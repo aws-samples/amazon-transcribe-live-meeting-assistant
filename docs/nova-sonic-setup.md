@@ -12,7 +12,7 @@ This guide walks you through setting up the AWS Nova Sonic 2 voice assistant wit
 
 - LMA deployed (version 0.2.26 and above)
 - AWS account with Bedrock access
-- AWS Nova Sonic 2 model access enabled in your region
+- Model access enabled in your region for the model the voice assistant uses: Amazon Nova 2.5 Sonic (`amazon.nova-2-5-sonic`) by default, or Nova 2 Sonic if you set Model ID to `amazon.nova-2-sonic-v1:0`
 
 ## Key Advantages of AWS Nova Sonic 2
 
@@ -31,7 +31,7 @@ This guide walks you through setting up the AWS Nova Sonic 2 voice assistant wit
 
 1. Go to AWS Bedrock console
 2. Navigate to **Model access** in the left sidebar
-3. Verify **AWS Nova Sonic 2** is available in your region
+3. Verify **Amazon Nova 2.5 Sonic** (`amazon.nova-2-5-sonic`), the model LMA uses by default, is available in your region. It is offered in the same regions as Nova 2 Sonic: us-east-1, us-west-2, eu-north-1 and ap-northeast-1
 4. If it is not available there, you do not have to move the whole deployment: set
    the **`AmazonNovaSonicRegion`** stack parameter to a region where it is, and
    only the voice assistant's model calls go there. Everything else — the
@@ -42,7 +42,7 @@ This guide walks you through setting up the AWS Nova Sonic 2 voice assistant wit
 ### 1.2 Enable Model Access
 
 1. Click **Manage model access**
-2. Find **AWS Nova Sonic 2** in the list
+2. Find **Amazon Nova 2.5 Sonic** in the list (and **Nova 2 Sonic** too, if you set Model ID to `amazon.nova-2-sonic-v1:0`)
 3. Check the box to enable access
 4. Click **Save changes**
 5. Wait for access to be granted (usually immediate)
@@ -138,7 +138,7 @@ These are the settings the page edits, under the names the configuration stores 
 | `systemPrompt` | String | Custom system prompt for the voice assistant | "You are Jamie, a friendly meeting assistant" |
 | `promptMode` | String | How to apply custom prompt: `base`, `inject`, or `replace` | `inject` |
 | `voiceId` | String | Nova Sonic voice ID (see available voices below) | `tiffany` |
-| `modelId` | String | Bedrock model ID | `amazon.nova-sonic-v1:0` |
+| `modelId` | String | Bedrock model ID. Defaults to Amazon Nova 2.5 Sonic; `amazon.nova-2-sonic-v1:0` selects Nova 2 Sonic | `amazon.nova-2-5-sonic` |
 | `endpointingSensitivity` | String | Turn-taking sensitivity: `HIGH`, `MEDIUM`, or `LOW` | `MEDIUM` |
 | `meetingMode` | String | Meeting behavior mode: `normal`, `group`, or `translator` (default: `normal`) | `group` |
 | `translatorLanguageA` | String | First language for Translator Mode (default: `English`) | `English` |
@@ -414,11 +414,11 @@ View logs in CloudWatch:
 
 ### Issue: "Model Access Denied"
 
-**Cause:** AWS Nova Sonic 2 model access not enabled, or enabled in the wrong region
+**Cause:** model access is not enabled for the configured Model ID (Amazon Nova 2.5 Sonic by default), or is enabled in the wrong region
 
 **Solution:**
 - Go to Bedrock console → Model access
-- Enable AWS Nova Sonic 2 model
+- Enable the model the Model ID setting names: Amazon Nova 2.5 Sonic by default
 - Wait for access to be granted
 - Verify the model is available and enabled in the region the Virtual Participant
   is actually calling. If **`AmazonNovaSonicRegion`** is set, that is the region to
@@ -645,7 +645,7 @@ For issues specific to:
 
 ✅ **What You Need:**
 - AWS account with Bedrock access
-- AWS Nova Sonic 2 model enabled
+- Model access to Amazon Nova 2.5 Sonic (the default), or to Nova 2 Sonic if Model ID is `amazon.nova-2-sonic-v1:0`
 - 2 CloudFormation parameters (`amazon_nova_sonic` + activation mode)
 - No external API keys
 

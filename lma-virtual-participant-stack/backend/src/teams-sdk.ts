@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { sdkChatMeta } from './meeting-consent.js';
 import { Page, ConsoleMessage } from 'playwright-core';
 import { CommunicationIdentityClient } from '@azure/communication-identity';
 import { details, matchesEndCommand, matchesChatCommand, exitMessagesFor, ExitInfo, MeetingInitOptions } from './details.js';
@@ -20,6 +21,9 @@ import { ACS_FALLBACK_SUBCODES, AcsJoinRefusedError, acsRefusalFallsBack, report
 import { FirstAttendeeWait } from './first-attendee-wait.js';
 
 const log = createLogger('teams-sdk');
+
+/** How often the active speaker is read from the ACS page (acs-active-speaker.ts). */
+const SPEAKER_POLL_MS = 500;
 
 export function endpointFromConnectionString(connectionString: string): string {
     const match = /endpoint=([^;]+)/i.exec(connectionString);
@@ -254,7 +258,9 @@ export default class TeamsSdk {
 
         listen('console', (message: ConsoleMessage) => {
             const text = message.text();
-            if (text.includes('[LMA-TeamsSDK]')) {
+            if (text.includes('[LMA-TeamsSDK][debug]')) {
+                log.debug(`TeamsSDK page: ${text}`);
+            } else if (text.includes('[LMA-TeamsSDK]')) {
                 log.info(`TeamsSDK page: ${text}`);
             } else if (message.type() === 'error' || message.type() === 'warning') {
                 log.info(`TeamsSDK page ${message.type()}: ${text.slice(0, 500)}`);
@@ -456,7 +462,35 @@ export default class TeamsSdk {
                 transcriptionService.startTranscription();
             }
 
+            // Who is talking, read on its own short timer: the meeting page
+            // names a row by the speaker reported during its speech, so a
+            // change seen only on the 3 s monitor tick arrives late, and a short
+            // turn between two ticks not at all (acs-active-speaker.ts).
             let lastSpeaker = '';
+            let speakerPollBusy = false;
+            const speakerTimer = setInterval(async () => {
+                if (speakerPollBusy || this.ended || page.isClosed()) return;
+                speakerPollBusy = true;
+                try {
+                    const pick = await page
+                        .evaluate(() => (window as any).__lmaPickSpeaker?.() ?? null)
+                        .catch(() => null);
+                    if (!pick || !pick.speaker) return;
+                    const speakerKey = `${pick.speaker}\u0000${pick.speakerId}`;
+                    if (speakerKey === lastSpeaker) return;
+                    lastSpeaker = speakerKey;
+                    if (pick.speaker === details.scribeIdentity || pick.speaker === details.scribeName) return;
+                    this.lastMeetingSpeaker = pick.speaker;
+                    this.lastMeetingSpeakerId = pick.speakerId || null;
+                    // Don't overwrite the agent's label mid-utterance; the
+                    // detector's 'stopped' handler restores this speaker.
+                    if (!agentSpeakingDetector.isSpeaking()) {
+                        await this.reportSpeaker(pick.speaker, this.lastMeetingSpeakerId);
+                    }
+                } finally {
+                    speakerPollBusy = false;
+                }
+            }, SPEAKER_POLL_MS);
             let consecutiveLonely = 0;
             const POLLS_BEFORE_LONELY = 2;
             // Until somebody else has been counted, a lonely count does not end the
@@ -467,8 +501,6 @@ export default class TeamsSdk {
             const monitorTimer = setInterval(async () => {
                 if (this.ended || page.isClosed()) return;
                 let snap: {
-                    speaker: string;
-                    speakerId: string;
                     chats: Array<{ senderName: string; senderId?: string | null; text: string; id?: string | null; time?: string | null; links?: string[] }>;
                     count: number;
                     call: { page: string; callState: string };
@@ -479,8 +511,6 @@ export default class TeamsSdk {
                         const w = window as any;
                         const chats = w.__lmaChatQueue.splice(0, w.__lmaChatQueue.length);
                         return {
-                            speaker: w.__lmaActiveSpeaker || '',
-                            speakerId: w.__lmaActiveSpeakerId || '',
                             chats,
                             count: w.__lmaParticipantCount(),
                             call: w.__lmaCallState(),
@@ -509,20 +539,6 @@ export default class TeamsSdk {
                     return;
                 }
 
-                const speakerKey = `${snap.speaker}\u0000${snap.speakerId}`;
-                if (snap.speaker && speakerKey !== lastSpeaker) {
-                    lastSpeaker = speakerKey;
-                    if (snap.speaker !== details.scribeIdentity && snap.speaker !== details.scribeName) {
-                        this.lastMeetingSpeaker = snap.speaker;
-                        this.lastMeetingSpeakerId = snap.speakerId || null;
-                        // Don't overwrite the agent's label mid-utterance; the
-                        // detector's 'stopped' handler restores this speaker.
-                        if (!agentSpeakingDetector.isSpeaking()) {
-                            await this.reportSpeaker(snap.speaker, this.lastMeetingSpeakerId);
-                        }
-                    }
-                }
-
                 if (snap.count >= 1) meetingConsent.noteAttendeeCount(snap.count);
 
                 for (const chat of snap.chats) {
@@ -549,7 +565,7 @@ export default class TeamsSdk {
                     // Read with its address reduced to "LMA".
                     const body = route.text;
                     // A consent reply, or "LMA start" while consent is withheld.
-                    if (await meetingConsent.handleChat(sender, body, chat.senderId ?? null)) continue;
+                    if (await meetingConsent.handleChat(sender, body, chat.senderId ?? null, sdkChatMeta(chat.id, chat.time, chat))) continue;
                     if (matchesEndCommand(body)) {
                         log.info(`[teams-sdk] asked to leave by ${sender || 'a participant'} (message of ${String(body ?? '').length} characters)`);
                         await this.sendMessages(page, exitMessagesFor(sender));
@@ -650,6 +666,7 @@ export default class TeamsSdk {
             );
             const exitInfo = await Promise.race([this.endRequested, timeoutPromise]);
             clearInterval(monitorTimer);
+            clearInterval(speakerTimer);
             details.start = false;
 
             log.info(`Meeting ended (reason=${exitInfo.reason} trigger=${exitInfo.trigger ?? 'n/a'}).`);

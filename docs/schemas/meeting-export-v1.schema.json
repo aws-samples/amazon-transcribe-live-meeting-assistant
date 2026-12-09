@@ -40,13 +40,27 @@
       "type": "array",
       "items": { "$ref": "#/$defs/segment" }
     },
-    "links": { "type": "array", "items": { "$ref": "#/$defs/link" } },
+    "links": {
+      "description": "Every address typed in the meeting chat, once, with when it was first shared. Absent when the chat was not included, and when the transcript was deleted with everything drawn from it. After a deletion of the transcript alone, the links it kept, each with sharedBy null.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/link" }
+    },
     "keyframes": { "type": "array", "items": { "$ref": "#/$defs/keyframe" } },
     "summary": { "$ref": "#/$defs/summary" },
     "actionItems": { "type": "array", "items": { "$ref": "#/$defs/actionItem" } },
+    "decisions": {
+      "description": "The decisions the summary's DECISIONS section lists, in its order, read from the section as stored. Present only when the summary has such a section, and empty when it lists none. Added within version 1, so an older export does not have it.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/decision" }
+    },
+    "risks": {
+      "description": "The risks, dependencies, constraints and blockers the summary's RISKS AND CONSTRAINTS section lists, in its order, read from the section as stored. Present only when the summary has such a section, and empty when it lists none. Added within version 1, so an older export does not have it.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/risk" }
+    },
     "guidance": { "type": "array", "items": { "$ref": "#/$defs/guidanceItem" } },
     "whiteboards": {
-      "description": "The meeting's whiteboards as they are now, in the order they were made; earlier versions are not included. Empty when the transcript was deleted under the Retention settings, as whiteboards are deleted with it. Absent from exports made by a version of LMA without whiteboards.",
+      "description": "The meeting's whiteboards as they are now, in the order they were made; earlier versions are not included. Empty when the transcript was deleted under the Retention settings with everything drawn from it, as whiteboards are deleted with it; kept when only the transcript itself was deleted. Absent from exports made by a version of LMA without whiteboards.",
       "type": "array",
       "items": { "$ref": "#/$defs/whiteboard" }
     }
@@ -72,7 +86,11 @@
         "audience": { "enum": ["internal", "external", null] },
         "summaryProfile": { "type": "string", "description": "The meeting's summary profile; default when it has none." },
         "transcriptRetained": { "type": "boolean" },
-        "transcriptDeletedAt": { "type": "string", "format": "date-time" }
+        "transcriptDeletedAt": { "type": "string", "format": "date-time" },
+        "transcriptDeletionScope": {
+          "enum": ["everything", "raw_content"],
+          "description": "What the transcript deletion removed, present when transcriptDeletedAt is: everything (the transcript and everything drawn from it) or raw_content (the transcript itself; whiteboards, attachments and links are kept)."
+        }
       }
     },
     "participant": {
@@ -227,8 +245,8 @@
                 "description": "For a pre_meeting event, how the attendee was matched to the meeting's participant list: display_name, their display name in the meeting was that of one listed person. Null for every other event."
               },
               "matchedNameSource": {
-                "enum": ["list", "display_name", "short_name", null],
-                "description": "For a pre_meeting event, which of the listed person's names the attendee's display name was: list, the name their participant list entry gives; display_name, their LMA account's display name; short_name, one of their account's short names. Null for every other event."
+                "enum": ["list", "display_name", "short_name", "phone_number", null],
+                "description": "For a pre_meeting event, which of the listed person's names the attendee's display name was: list, the name their participant list entry gives; display_name, their LMA account's display name; short_name, one of their account's short names; phone_number, the phone label the platform showed for one of their account's phone numbers (the number itself is not exported). Null for every other event."
               },
               "givenInAdvance": {
                 "oneOf": [
@@ -247,6 +265,11 @@
                   }
                 ],
                 "description": "For a pre_meeting event, the consent given in advance it counted: its scope, when it was given, until when it counts, and the hash and version of its text. Never the person's address. Null for every other event."
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "The ids of the consent evidence images taken for this event, such as the chat screenshot taken when a typed objection was read. The images are not in the export. Empty when none was taken for it, including every event recorded before evidence named its event. Added within version 1: an older export may not have it."
               }
             }
           }
@@ -374,6 +397,29 @@
         "startTime": { "$ref": "#/$defs/nullableNumber", "description": "Seconds on the meeting's timeline: the time stored with the item, else its segment's start." },
         "endTime": { "$ref": "#/$defs/nullableNumber", "description": "The end of the segment the item names; null when it names none, or the segment is not in the transcript." },
         "segmentId": { "$ref": "#/$defs/nullableString" }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "required": ["text", "decidedBy", "applies", "startTime", "endTime", "segmentId"],
+      "properties": {
+        "text": { "type": "string", "description": "The decision, as the summary states it." },
+        "decidedBy": { "$ref": "#/$defs/nullableString", "description": "Who decided, as the summary states it; null when it says not stated. Not checked against the meeting's speakers." },
+        "applies": { "$ref": "#/$defs/nullableString", "description": "When or for what period it applies, as the summary states it; null when it says not stated." },
+        "startTime": { "$ref": "#/$defs/nullableNumber", "description": "Seconds on the meeting's timeline, from the time the summary gives; null when it gives none." },
+        "endTime": { "$ref": "#/$defs/nullableNumber", "description": "The end of the transcript segment that time falls in; null when there is no time, when the time is not inside a transcript segment, or the transcript was deleted." },
+        "segmentId": { "$ref": "#/$defs/nullableString", "description": "The transcript segment that time falls in; null when there is no time, when the time is not inside a transcript segment, or the transcript was deleted." }
+      }
+    },
+    "risk": {
+      "type": "object",
+      "required": ["text", "raisedBy", "startTime", "endTime", "segmentId"],
+      "properties": {
+        "text": { "type": "string", "description": "The risk, dependency, constraint or blocker, as the summary states it." },
+        "raisedBy": { "$ref": "#/$defs/nullableString", "description": "Who raised it, as the summary states it; null when it says not stated. Not checked against the meeting's speakers." },
+        "startTime": { "$ref": "#/$defs/nullableNumber", "description": "Seconds on the meeting's timeline, from the time the summary gives; null when it gives none." },
+        "endTime": { "$ref": "#/$defs/nullableNumber", "description": "The end of the transcript segment that time falls in; null when there is no time, when the time is not inside a transcript segment, or the transcript was deleted." },
+        "segmentId": { "$ref": "#/$defs/nullableString", "description": "The transcript segment that time falls in; null when there is no time, when the time is not inside a transcript segment, or the transcript was deleted." }
       }
     },
     "guidanceItem": {

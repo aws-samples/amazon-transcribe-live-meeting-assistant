@@ -37,7 +37,7 @@ def get_default_config():
         '*Information*': DEFAULT_CONFIG_INFO,
         'systemPrompt': 'You are Alex, an AI meeting assistant. Be concise and helpful.',
         'promptMode': 'base',
-        'modelId': 'amazon.nova-2-sonic-v1:0',
+        'modelId': 'amazon.nova-2-5-sonic',
         'voiceId': 'tiffany',
         'endpointingSensitivity': 'MEDIUM',
         'meetingMode': 'normal',

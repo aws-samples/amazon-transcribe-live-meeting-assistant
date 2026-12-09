@@ -42,6 +42,7 @@ COMPAT_COPIES = (
     LAMBDA_FUNCTIONS / "meeting_whiteboards" / "bedrock_compat.py",
     LAMBDA_FUNCTIONS / "keyframe_text_extractor" / "bedrock_compat.py",
     LAMBDA_FUNCTIONS / "chat_attachment_summarizer" / "bedrock_compat.py",
+    LAMBDA_FUNCTIONS / "vocabulary_suggestions" / "bedrock_compat.py",
     REPO / "lma-meetingassist-setup-stack" / "src" / "bedrock_compat.py",
 )
 

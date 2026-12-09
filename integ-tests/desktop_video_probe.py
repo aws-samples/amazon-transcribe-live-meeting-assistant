@@ -66,6 +66,7 @@ from pathlib import Path
 
 import boto3
 import cognito_test_user
+import transcriber_auth
 from ws_stream_probe import (
     _event_sourcing_table,
     _meeting_exists,
@@ -316,25 +317,17 @@ def build_media(region: str | None, workdir: Path | None = None) -> Media:
 
 # ── streaming ──────────────────────────────────────────────────────────────
 
-def _ws_url(ws_ep: str, tokens: dict) -> str:
-    return (
-        f"{ws_ep}?authorization=Bearer%20{tokens['access']}"
-        f"&id_token={tokens['id']}&refresh_token={tokens['refresh']}"
-    )
-
-
 async def _stream(ws_ep: str, tokens: dict, call_id: str, agent_id: str, media: Media,
                   handles_refusal: bool = True) -> dict:
     """Audio socket + video socket, both paced against one clock. Returns socket states."""
     import websockets
 
-    url = _ws_url(ws_ep, tokens)
     observed: dict = {"audio_state": None, "video_state": None, "video_close": None,
                       "video_close_reason": None, "fragments_sent": 0, "video_bytes": 0}
     chunk_ms = 200
     chunk_bytes = SAMPLE_RATE * chunk_ms // 1000 * 4
 
-    async with websockets.connect(url, max_size=None, open_timeout=25) as audio_ws:
+    async with transcriber_auth.connect(ws_ep, tokens, max_size=None, open_timeout=25) as audio_ws:
         # No `channels` field: see ws_stream_probe._stream_wav. The speaker
         # labels use the older names agentId/fromNumber, as the desktop apps
         # send them, so the suite covers the server reading those as well as
@@ -357,7 +350,7 @@ async def _stream(ws_ep: str, tokens: dict, call_id: str, agent_id: str, media: 
             # The app opens its video socket after the audio one, and reports
             # how far into the audio its first frame is.
             await asyncio.sleep(LEAD_SECONDS / 2)
-            async with websockets.connect(url, max_size=None, open_timeout=25) as video_ws:
+            async with transcriber_auth.connect(ws_ep, tokens, max_size=None, open_timeout=25) as video_ws:
                 try:
                     await video_ws.send(json.dumps({
                         "callEvent": "START_VIDEO", "callId": call_id,

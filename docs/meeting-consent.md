@@ -61,6 +61,15 @@ An opt-in meeting is granted by one of two **consent rules**:
   invitation's terms. An objection from any participant still stops recording
   and transcription, whatever the owner attested.
 
+Under either rule, an opt-in meeting is granted only once its **notice has been
+recorded as posted** in the meeting (`NoticePostedAt` on the record). This
+holds even when everyone present is already covered by a
+[consent given in advance](#consent-given-in-advance), has consented aloud, or
+the owner has attested: until the notice is in the meeting, the people in it
+have not been asked. A notice that can never be posted therefore leaves the
+meeting withheld; see
+[When the notice cannot be posted](#when-the-notice-cannot-be-posted).
+
 ## Status, and when a meeting may be captured
 
 Each meeting's consent record has a **status**, worked out again every time
@@ -69,8 +78,8 @@ something is recorded on it:
 | Status | Meaning |
 |---|---|
 | `not_required` | The meeting runs in mode Off, or its consent was never started. |
-| `pending` | Notify: the notice has not been recorded as posted yet. Opt-in: the rule is not met yet. |
-| `granted` | Notify: the notice was posted and nobody has objected. Opt-in: the rule is met and nobody has objected. |
+| `pending` | Notify: the notice has not been recorded as posted yet. Opt-in: the rule is not met yet, or the notice has not been recorded as posted yet. |
+| `granted` | Notify: the notice was posted and nobody has objected. Opt-in: the rule is met, the notice was recorded as posted, and nobody has objected. |
 | `objected` | A participant's latest reply is an objection. |
 
 The record also says whether the meeting **may be recorded and transcribed
@@ -87,7 +96,11 @@ been started and granted, because the absence of a record is not consent.
 Every change of status, or of whether the meeting may be captured, is added to
 the record's **status history** with the time and a short reason ("1
 participant objected", "every participant consented"), so the record shows when
-recording stopped and resumed as well as why.
+recording stopped and resumed as well as why. An opt-in meeting whose rule is
+met but whose notice is not recorded yet is `pending` with the reason *"…, but
+the consent notice has not been recorded as posted in the meeting"*; the entry
+is added when the status or `CaptureAllowed` changes, so a meeting that was
+already `pending` for another reason keeps that entry until it is granted.
 
 ## How a reply is read
 
@@ -168,16 +181,21 @@ the `ConfigurationPreset` stack parameter; see
 | Keep evidence screenshots | Whether evidence images stay with the meeting. Off: each image is deleted once its check is stored, and the Virtual Participant stores only images it has checked automatically, so it keeps no participant-list screenshots and none for objections recorded in LMA or said aloud (see [Evidence screenshots](#evidence-screenshots)) | On |
 | Evidence check model | The Amazon Bedrock vision model that checks evidence images; see [Checking evidence with a vision model](#checking-evidence-with-a-vision-model) | Amazon Nova Lite |
 | Streaming clients without a consent step | What the WebSocket transcriber does, in Notify or Opt-in, with a meeting from a client that shows no consent step: **Accept with a warning** (captured as before, with no consent record, and a warning logged) or **Refuse** (not recorded or transcribed, and the client is told why). When the consent settings cannot be read, such a meeting is refused whichever is chosen. See [Clients without a consent step](#clients-without-a-consent-step) | Accept with a warning |
-| Virtual Participant leaves after an objection | Whether a Virtual Participant leaves the meeting after a participant objects, in the chat or aloud, rather than staying in it without recording | Off |
+| Uploaded recordings | Whether **Upload Audio** accepts a recording, whatever the mode: **Allow** (the recording was made outside LMA, so an upload relies on the consent obtained when it was recorded, which the uploader confirms) or **Refuse uploads**. See [Uploaded recordings](#uploaded-recordings) | Allow |
+| Virtual Participant leaves after an objection | Whether a Virtual Participant leaves the meeting after any objection, rather than staying in it without recording: one typed in the chat or said aloud, one recorded in LMA (**Record an objection**, or `recordMeetingConsentEvent`), and a consent given in advance that is withdrawn during the meeting. See [Objections](#objections) | Off |
 | Read spoken replies | Whether a Virtual Participant also reads consent replies and objections said aloud and addressed to LMA, sending the meeting audio to the transcription engine while consent is awaited, or reads the chat only; see [Spoken replies](#spoken-replies) | On |
+| Read spoken replies from the meeting's captions | With **Read spoken replies** on: whether a Virtual Participant on Google Meet or Teams in the browser also turns the meeting's live captions on for itself, hidden, and reads spoken replies there as a second signal, keeping an image of the matched caption line as the reply's evidence. Off: spoken replies are read by its own listening only. See [Replies read from the meeting's captions](#replies-read-from-the-meetings-captions) | On |
 | Allow consent given in advance | Whether a person on a meeting's participant list can consent before the meeting from its consent link, and manage it on My consents, and whether a Virtual Participant's meeting counts it for an attendee matched to the list. Off: no new one can be given and none is counted in a meeting; each person can still read and withdraw their own. See [Consent given in advance](#consent-given-in-advance) | On |
 | Longest consent given in advance, in days | How far ahead a consent for an organizer's meetings may run, and how long a consent for one meeting counts: 1 to 365 | 365 |
-| Consent text (given in advance) | The text a person agrees to, kept exactly with each consent; `{organizer}`, `{meeting}` and `{scope}` are filled in | "I agree that {organizer} may record and transcribe {scope} with Live Meeting Assistant, including what I say, what I type in the meeting chat and, where the meeting's video is recorded, my camera feed and any screen I share. I can withdraw this consent at any time on the My consents page, and I can still object during any meeting." |
+| Consent text (given in advance) | The text a person agrees to, kept exactly with each consent; `{organizer}`, `{meeting}`, `{scope}` and `{retention}` are filled in | "I agree that {organizer} may record and transcribe {scope} with Live Meeting Assistant, including what I say, what I type in the meeting chat and, where the meeting's video is recorded, my camera feed and any screen I share. I can withdraw this consent at any time on the My consents page, and I can still object during any meeting." |
 | Keep sign-in device details with consents given in advance | Whether a consent given in advance also keeps the request's IP address and the browser's user agent | Off |
 
 In the two texts, `{LMA_USER}` is the person using LMA in the meeting,
 `{meeting}` the meeting's name, and `{consent_phrase}` and `{objection_phrase}`
-the first phrase of each list. Any other text in braces is posted as written.
+the first phrase of each list. `{retention}`, in these two texts and in the
+consent text given in advance, says what is kept, for how long, and what is
+deleted after the summary; see [The retention placeholder](#the-retention-placeholder).
+Any other text in braces is posted as written.
 The shipped texts say nothing about how to reply, because each capture method
 reads replies in its own way: a Virtual Participant posts one line after the
 notice that gives the reply in the form it reads (see
@@ -201,6 +219,54 @@ settings, since its record decides its own gate. A streaming client that sends
 no consent step is refused while they cannot be read; see
 [Clients without a consent step](#clients-without-a-consent-step).
 
+### The retention placeholder
+
+`{retention}` is filled with sentences LMA writes from the **Retention**
+settings and the stack's retention periods, so a notice or a consent text does
+not have to repeat them, and stays right when they change. It names what a
+meeting keeps as a participant knows it: the summary, the notes (the
+whiteboards), the transcript, the recordings and the shared files (the chat
+attachments). It names the shared files only when **Virtual Participant ›
+Capture chat attachments** is on, since otherwise a meeting keeps none. When
+only the transcript itself is deleted, it also names the links shared in the
+chat, which the deletion keeps on the meeting record for the meeting record's
+period. It says first what is deleted after the summary, and when, then what
+is kept, and for how long:
+
+- **Delete the transcript after the summary** and **Delete the recordings
+  after the summary** give the deletions. With **What the transcript deletion
+  removes** at **The transcript and everything drawn from it**, the notes and
+  the shared files are deleted with the transcript.
+- **Days to keep meeting records** gives the summary's period, and **Days to
+  keep transcript segments** that of the transcript, the notes and the shared
+  files, at most the meeting record's. Each is at most its stack parameter.
+- `AudioRecordingExpirationInDays` gives the recordings' period.
+
+For example, with the transcript deleted 15 minutes after the summary,
+**Only the transcript itself** kept, the recordings kept, chat attachments
+captured and every period at 90 days:
+
+> The transcript and the chat lines in it are deleted 15 minutes after the
+> summary is written. The summary, the notes, the recordings, the shared files
+> and the links shared in the chat are kept for 90 days, unless the meeting is
+> deleted sooner.
+
+With nothing deleted after the summary, chat attachments captured and every
+period at 90 days:
+
+> The summary, the notes, the transcript, the recordings and the shared files
+> are kept for 90 days, unless the meeting is deleted sooner.
+
+The meeting consent resolver fills the placeholder in the notice it records
+for a meeting, and the advance consent resolver in the text a person agrees
+to. A capture client that shows the notice itself (Stream Audio/Video, the
+browser extension and the Desktop Capture App) is given the sentences with the
+notice by the WebSocket transcriber (`retentionText`), which reads them from
+`getMeetingConsentDefaults`; a Virtual Participant reads them there too before
+it posts the notice. When the sentences cannot be read, the placeholder and
+the space before it are left out, and the rest of the text is shown or posted
+as written. The sentences are read when the text is shown, so a meeting, or a
+consent given in advance, keeps the sentences it was given with.
 ### When video is recorded
 
 Whenever a meeting's video is recorded, the notice (or the consent request in
@@ -244,7 +310,9 @@ on its **Details** tab. It shows:
 - the **mode** and, for opt-in, the **rule**;
 - the **status**, and whether the meeting may be **recorded and transcribed**
   now (*Allowed* or *Withheld*);
-- the **notice** posted, and when it was first posted;
+- the **notice** posted, and when it was first posted. An opt-in meeting whose
+  notice is not posted yet reads *"Not posted yet. Recording and transcription
+  stay withheld until the notice is recorded as posted in the meeting."*;
 - the **participants**: everyone listed as present, then anybody else who was
   listed or replied, each with their latest reply (*Consented*, *Objected* or
   *No reply*). The seats a Virtual Participant lists for people it has counted
@@ -256,18 +324,37 @@ on its **Details** tab. It shows:
   a participant's reply, and is listed with it;
 - the owner's **attestation**, when there is one;
 - the **evidence** images as thumbnails, each with what it was taken for and,
-  when it has been checked, the vision model's verdict (shown as *Image check:*,
-  because it reports what that image shows, which can differ from the record's
-  status), confidence and summary, the participants with no visible consent,
-  and those whose consent was said aloud or entered in LMA and so is not
-  expected in the image (*"Consented aloud or in LMA, so not expected in this
-  image: Bo Chen"*); a chat image not checked yet says *Image check: not run*,
-  and a participant-list image, which is never checked automatically, says
-  *"Not checked: participant lists are kept as a record"*. Selecting one opens
-  it full size;
+  when it has been checked, the vision model's verdict (shown as *Image check:*
+  *Confirmed*, *Not visible in the screenshot* or *Contradicts the record*,
+  because it compares that image with the replies on record when it was taken)
+  with one sentence saying why, the participants whose typed reply is not
+  visible (*"Typed reply not visible for: Bo Chen"*), and those whose consent
+  was said aloud or entered in LMA and so is not expected in the image
+  (*"Consented aloud or in LMA, so not expected in this image: Bo Chen"*). The
+  model, its confidence, its own summary and the tokens used are under **Check
+  details**. A check stored by an earlier version shows its old verdict marked
+  *(older check)* (see
+  [Checking evidence with a vision model](#checking-evidence-with-a-vision-model)).
+  A chat image not checked yet says *Image check: not run*, and a
+  participant-list image, which is never checked automatically, says *"Not
+  checked: participant lists are kept as a record"*. Selecting one opens it
+  full size;
 - a **timeline** of everything, oldest first: consent started, notices posted,
   replies and attestations, and each change of status with its reason. Replies
   are placed by when LMA recorded them, the order the status is decided in.
+  Each reply is one line saying who replied, how (typed in the meeting chat,
+  said aloud, entered on the meeting page, or given in advance), and the words,
+  with a link to each screenshot taken for it (*"Bo Chen objected, typed in the
+  meeting chat: "LMA, I object" · screenshot · participant list"*). A spoken
+  reply linked to the transcript line it was read from says so (*"…, said
+  aloud, from its transcript line: …"*), and a spoken reply says which signals
+  confirmed it: LMA's listening, the meeting's captions, or both (*"Bo Chen
+  consented, said aloud, confirmed by LMA's listening and the meeting's
+  captions: "LMA, I consent." · caption line"*; see [Replies read from the
+  meeting's captions](#replies-read-from-the-meetings-captions)). A reply
+  recorded before signals were recorded says neither. A screenshot deleted after its check
+  is named as such instead of linked. Images stored before images named their
+  event are not linked from the timeline, only listed under Evidence.
 
 If the record cannot be read when the page opens, the section says so rather
 than disappearing, and the summary download has no record to include until one
@@ -302,13 +389,21 @@ The summary's downloads and its copy to the clipboard, under **Download** in
 the meeting page's header, add the consent record after the summary: the
 mode, rule and status, whether capture was allowed at the time of the download,
 the notice, the attestation, each participant's latest reply (with the
-seats not yet identified counted on one line, as on the page), the timeline, and
-each evidence image, described by its note with when it was captured and its
-image check (*"- Meeting chat when Bo Chen objected (screenshot captured
-2026-11-02T10:02:30.000Z). Image check: Objection found (model
-amazon.nova-lite-v1:0, confidence 0.9)"*, *"Image check: not run"*, or, for
-a participant list, *"Not checked: participant lists are kept as a record"*),
-followed by the note that the record is supporting
+seats not yet identified counted on one line, as on the page), the timeline,
+one line per event as on the page, with each screenshot taken for it named by
+its file name, the name the Everything archive gives it under
+`consent/evidence/` (*"- 2026-11-02T10:02:00.000Z Bo Chen objected, typed in
+the meeting chat: "LMA, I object" [screenshot
+2026-11-02T10-02-30-000Z-chat-1a2b3c.jpg; screenshot
+2026-11-02T10-02-31-000Z-participants-4d5e6f.jpg]"*; the download carries no
+links, which would expire), and each evidence image, described by its note
+with its file name, when it was captured and its image check (*"- Meeting chat
+when Bo Chen objected (screenshot 2026-11-02T10-02-30-000Z-chat-1a2b3c.jpg
+captured 2026-11-02T10:02:30.000Z). Image check: Contradicts the record. The
+screenshot shows an objection from Bo Chen that the record does not hold.
+Details: model amazon.nova-lite-v1:0, confidence 0.9"*, *"Image check: not
+run"*, or, for a participant list, *"Not checked: participant lists are kept
+as a record"*), followed by the note that the record is supporting
 evidence and not a legal determination. A meeting without a consent record
 downloads as before. The email link carries the summary only.
 
@@ -324,7 +419,7 @@ replies are read.
 | **Stream Audio/Video** | Shown to the LMA user, with a copy button, to read out or post in their meeting | Attested by the LMA user, who owns the meeting (opt-in is met by the rule **The meeting owner attests**); an objection is reported with **Participant objected** | Available. See [Stream Audio/Video and the Desktop Capture App](#stream-audiovideo-and-the-desktop-capture-app). |
 | **Desktop Capture App** (macOS and Windows) | As for Stream Audio/Video, with a copy button | As for Stream Audio/Video; evidence is a frame of the screen-video source selected in the app | Available in builds that include it. Earlier builds show no consent step and are treated as [clients without a consent step](#clients-without-a-consent-step). See [The Desktop Capture App](#the-desktop-capture-app). |
 | **Browser extension** | As for Stream Audio/Video, with a copy button and **Post in meeting chat**, which counts as posted only once the user confirms the notice appeared | As for Stream Audio/Video | Available in builds that include it. Earlier builds show no consent step and are treated as [clients without a consent step](#clients-without-a-consent-step). See [Meeting consent](browser-extension.md#meeting-consent). |
-| **Upload Audio** | None: the recording already exists | — | Not applicable. A recording should only be uploaded with the consent its participants gave when it was made. |
+| **Upload Audio** | None: the recording already exists | — | Not applicable. A recording should only be uploaded with the consent its participants gave when it was made, which the uploader confirms; a deployment can refuse uploads. See [Uploaded recordings](#uploaded-recordings). |
 
 Until a capture method runs the flow, its meetings have no consent record. A
 streaming client's are captured or refused as the setting **Streaming clients
@@ -339,7 +434,13 @@ A capture client follows the same steps whichever method it is:
    rule only when they differ from the deployment's. The answer holds the
    notice text to post, its placeholders filled.
 3. **Post the notice** where participants will see it, and record that it was
-   posted with `recordMeetingConsentNotice`.
+   posted with `recordMeetingConsentNotice`. Only LMA's backend roles may call
+   it, at the time the notice is posted: the Virtual Participant, once the
+   platform reports the notice in the chat, and the WebSocket transcriber, for a
+   streaming client whose capture session is starting (see
+   [What the transcriber records, and when](#what-the-transcriber-records-and-when)).
+   A signed-in user, the meeting's owner or an Admin included, cannot record a
+   notice, and every notice is recorded at the time of the request.
 4. **Keep the participant list current** with `setMeetingConsentParticipants`
    as people join and leave, leaving out LMA's own participant. A backend role's
    list is also matched against consents given in advance (see
@@ -493,7 +594,9 @@ as turned off for the VP, it stops instead (see
 [When Teams turns the chat off](#when-teams-turns-the-chat-off)). A notice re-posted for somebody
 who joined is handled the same way. In notify this keeps the status `pending`,
 which still allows capture, until participants can actually see the notice; in
-opt-in, capture stays withheld as it would anyway.
+opt-in, capture stays withheld until the notice is recorded as posted, whatever
+replies or attestation are on the record (see
+[When the notice cannot be posted](#when-the-notice-cannot-be-posted)).
 
 ### Opt-in
 
@@ -540,6 +643,54 @@ VP was waiting, it says that consent was given but stays paused until
   attestation: the chat and the speaker indicator show a display name, which
   cannot be matched reliably to the LMA user who owns the meeting.
 
+Under either rule the VP starts capture only once the record holds the notice
+as posted (`NoticePostedAt`), and checks that itself as well as the record's
+`CaptureAllowed`. A consent typed or said before the notice is in the chat is
+recorded and counts once it is. While the rule is met and only the notice is
+missing, the detail line reads *"Waiting for consent: the consent notice has not
+been recorded as posted in the meeting yet."* If the notice was posted but its
+record could not be written, the VP records it again on its next read of the
+record (every 10 seconds), and then at most every 30 seconds while the write
+keeps failing.
+
+#### When the notice cannot be posted
+
+An opt-in meeting whose notice the VP cannot post is **not recorded or
+transcribed**, for as long as the notice is not posted:
+
+- **The chat is turned off for the VP** before the notice reached it (see
+  [When Teams turns the chat off](#when-teams-turns-the-chat-off)). The VP does
+  not try the notice again, so the meeting stays withheld for the rest of the
+  VP's session. The detail line reads *"Not recording: the consent notice could
+  not be posted because the meeting chat is turned off for the Virtual
+  Participant. An opt-in meeting is recorded only once its notice has been
+  posted in the meeting."*
+- **Its 40 attempts are used up** (about 20 minutes). The detail line reads
+  *"Not recording: the consent notice could not be posted in the meeting chat.
+  An opt-in meeting is recorded only once its notice has been posted; it is
+  posted again when somebody joins."* The notice is tried again when somebody
+  joins, as it is in any meeting, and the meeting is granted once it is posted
+  and the rule is met.
+
+Replies and objections are still read and recorded while the meeting waits,
+including spoken ones, and an attestation is still recorded, but none of them
+starts capture. The VP does not fall back to saying the request aloud, even with
+**Read spoken replies** on and a voice assistant configured: the voice assistant
+starts only once capture is allowed, and it speaks model-generated replies, not
+a fixed text, so it cannot be relied on to read the notice word for word. The
+meeting page's Consent section shows the notice as *Not posted yet*, with a line
+saying that recording and transcription stay withheld until it is recorded as
+posted.
+To record such a meeting, launch a Virtual Participant again once the chat is
+available, or use a capture method that records the notice itself (see
+[Stream Audio/Video and the Desktop Capture App](#stream-audiovideo-and-the-desktop-capture-app)).
+
+While capture is withheld, the VP's live view (the **VNC Preview**) does not open either,
+for the owner, a user the VP is shared with or an Admin, and a viewer connected while the VP
+was joining is disconnected: it opens once the meeting's consent allows recording and
+transcription. See
+[How a viewer is authorized](virtual-participant.md#how-a-viewer-is-authorized).
+
 ### Objections
 
 In every mode an objection, typed in the chat or said aloud, stops capture at
@@ -570,15 +721,35 @@ and while capture is still stopped by the first, is acted on and recorded once.
   not. It stops for the rest of the meeting the first time capture is withheld
   after it started, and what it recorded until then is kept on the meeting as
   usual.
-- With it on, the VP also posts its usual goodbye and leaves. Its status ends
+- With it on, the acknowledgement ends *"It will now leave the meeting."*; once
+  the objection's evidence screenshots are stored (or after 30 seconds, if they
+  take longer), the VP posts its usual goodbye and leaves. Its status ends
   `COMPLETED` with *"Left after <name> objected to recording."* and the end
   trigger `consent-objection`.
 
-An objection recorded somewhere else, by a signed-in user with **Record an
-objection** in the meeting page's Consent section or through the API
-(`recordMeetingConsentEvent`), reaches the VP at its next read of the record.
-It stops capture in the same way and posts *"An objection for <name> was
-recorded in LMA. …"*.
+An objection recorded somewhere else reaches the VP at its next read of the
+record, about every 10 seconds. That is an objection recorded by a signed-in
+user with **Record an objection** in the meeting page's Consent section or
+through the API (`recordMeetingConsentEvent`), and a consent given in advance
+that the person withdraws during the meeting (see [Consent given in
+advance](#consent-given-in-advance)). It stops capture in the same way and
+posts *"An objection for <name> was recorded in LMA. …"* or *"<name> withdrew
+the consent they gave in advance. …"*. With **Virtual Participant leaves after
+an objection** on, it takes the same path as an objection in the chat or said
+aloud: the message ends *"It will now leave the meeting."*, and the VP waits
+for the evidence screenshots, says goodbye and leaves. Those screenshots are
+not checked automatically, and are taken only where **Keep evidence
+screenshots** is on (see [Evidence screenshots](#evidence-screenshots)); where
+none are taken, the VP leaves straight after the message.
+
+The VP leaves once per meeting. Once it has decided to leave, a further
+objection, by any route, is recorded but does not start a second goodbye, and
+an objection or withdrawal that reaches it from the record in that time posts
+nothing more. Capture stays stopped until it has left. An objection that was
+already on the record when the VP started (a VP that restarted, or one launched
+after the objection) was acknowledged before and does not make it leave: it
+withholds capture as the record says, and only an objection recorded after the
+VP started is acted on.
 
 ### Replies in the chat
 
@@ -700,18 +871,106 @@ finalises it being the reply:
   are replies, as is a typed sentence containing an objection phrase.
 
 Speech engines often write `LMA` as its letters, so *"L M A"* and *"L.M.A."*
-are read as `LMA`. Only final results are read, never the engine's partial
-results.
+are read as `LMA`. So is *"Alame"*, a word a speech engine has been seen to
+write for a spoken `LMA` (`SPOKEN_LMA_MISHEARINGS` in the Virtual
+Participant's `consent-matcher.ts`), as a whole word and in spoken replies
+only. The list holds only transcripts that were actually seen, and no common
+English word, name or acronym, because an entry is read exactly as `LMA` is,
+so an addressed sentence that holds an objection phrase anywhere is an
+objection: *"Alma"* and *"Game"* are not read as `LMA`, and *"EMA"* and
+*"LME"*, also seen for `LMA`, are read only as near misses (below), next to a
+reply phrase.
 
-**Who said it.** A spoken reply is attributed to the participant the VP shows
-as speaking during it, the same name the transcript gives that audio: on Amazon
-Transcribe, the active speaker the platform showed for most of the utterance;
-on the MicroVM engine, the attendee the row is named after, without the
-engine's voice label (`spk_0`), which is not a name. A named speaker also
+**A reply addressed to a near miss of `LMA`.** A reply is also read when it is
+addressed to a word that is close to `LMA` without being it: a word of three
+or four letters one letter away from `lma` (one letter changed or one added,
+in any case), or one of the phrases Amazon Transcribe has been seen to write
+for a spoken `LMA`, *"Ella May"* and *"Allie May"*
+(`SPOKEN_LMA_NEAR_MISS_PHRASES`, as whole words, so *"Ella Mayer"* is not
+one). Consent and objections are equally tolerant of a near miss, because a
+spoken consent the VP misses is as frustrating for the participant as a
+missed objection. The near miss has to be next to the phrase, in an utterance
+of up to 200 characters, outside quotation marks, and not in an `LMA ask`
+question:
+
+- **An objection** is the near miss directly before or directly after one of
+  the objection phrases, or with only *"please"* between them. *"LNA, I
+  object."*, *"MMA, please stop recording now"*, *"I do not consent, LNA."* and
+  *"Ella May, I object"* are objections; `LNA object` and `LNA no consent` are
+  too, as the whole utterance. A word between the near miss and the phrase
+  other than *"please"* (*"LNA, can you stop recording?"*) leaves it ordinary
+  speech.
+- **Consent** is read by the same rules as for `LMA` itself, with the near
+  miss as the addressee: the near miss with a consent phrase and nothing else
+  (*"EMA, I consent."*, *"I agree, LNA"*, `LNA consent`), or the near miss
+  followed at once by a consent phrase that ends its clause (*"OK, so that's the
+  plan. Ella May, I consent."*). *"LNA, I agree with Ana that we should
+  start"* is not consent, as it would not be with `LMA`.
+
+What keeps ordinary speech from being read as a reply is the list of excluded
+words (`LMA_NEAR_MISS_EXCLUSIONS`): a near miss that is an English word, a
+common name or an acronym said in meetings in its own right (*"Alma"*,
+*"Elma"*, *"Uma"*, *"Lima"*, *"LMS"*, *"LMK"*, *"LMAO"* and others) is never an
+addressee, since people say *"Uma, I agree."* and *"I asked Uma. I don't
+agree."* in conversation. A speech engine writes words for ordinary speech, so
+a string like *"LNA"* next to *"I object"* is almost always somebody saying the
+letters. Two words that are also names stay near misses on purpose, because
+they are the measured transcripts of a spoken `LMA`: *"EMA"* (Amazon
+Transcribe, on a Zoom meeting) and *"MMA"* (Amazon Transcribe, for synthesized
+speech). So *"Ema, I agree."* said to a colleague called Ema, and *"I told
+Ella May I object to the plan"*, are read as replies from the speaker. Such a
+reply is acted on like any other, and a participant whose words were read as
+consent by mistake can object at any time.
+
+**A consent phrase as a speech engine mis-heard it.** Amazon Transcribe has
+been seen to write *"I can send"* for a spoken *"I consent"* on a Zoom meeting
+(`SPOKEN_CONSENT_PHRASE_MISHEARINGS`). In a spoken reply, those words are read
+as *"I consent"* when *"I consent"* is one of the deployment's consent
+phrases, under the consent rules above, with `LMA` or a near miss of it as the
+addressee: *"LMA I can send"* and *"EMA, I can send."* are consent; *"I can
+send"* alone, and *"LMA, I can send it now"*, which is an ordinary sentence,
+are not.
+
+The chat is unaffected by all of this: there `LMA` is typed, and only `LMA`
+addresses a reply, and only the phrases typed are read.
+
+A reply said aloud can still be missed when the engine mis-hears it in another
+way, which is why every notice also gives the form to type in the chat. Only
+final results are read, never the engine's partial results.
+
+**Who said it.** A reply heard while capture runs and written as one
+person's transcript rows is attributed, on both engines, to the participant
+its row is named after, whatever named the row: a short row is named after the
+participant the platform held steadily over it (shown without a change from at
+least 3 s before the reply until its end, with no other voice heard in those
+3 s; see the short-row rule in
+[Naming rows from the voice as well](virtual-participant.md#naming-rows-from-the-voice-as-well)),
+and captions or an enrolled voice can name it too, so the record and the row
+always agree. That is, the reply is attributed to the
+participant its transcript row is named after, without the engine's voice label
+(`spk_0`), which is not a name. The row's name is the
+Virtual Participant's one attribution of that audio, from the platform's
+active speaker and, with voice separation on, the voice label (see
+[Naming rows from the voice as well](virtual-participant.md#naming-rows-from-the-voice-as-well)),
+so the consent record and the transcript name the same person for a reply
+written as one person's rows. Amazon Transcribe can write one result as rows under two names, because
+its rows are cut where the platform's active speaker changes (with voice
+separation on or off). Such a reply is attributed to the participant the platform held steadily over it when one of its rows is named after them; otherwise to the participant the
+platform showed for most of it when one of its rows is named after them, and is
+linked to no row; when none of its rows is, as when proven voices name them
+otherwise, it is handled as a reply whose speaker the VP cannot name. A result
+that could not be written as rows at all is attributed to the participant shown
+for most of it. A reply heard while
+consent is awaited has no row, since nothing is written then, so it is
+attributed to the active speaker the platform showed for most of the
+utterance, as before; the listening session keeps no count of voices of its
+own, so a voice label there names nobody. A named speaker also
 counts as seen for [Who is present](#who-is-present). A reply whose speaker the
-VP cannot name (nobody was shown speaking yet, or the platform shows a
-placeholder) is handled as a chat reply without a sender: a consent is not
-recorded, and under the each-participant rule the chat says *"Live Meeting
+VP cannot name (nobody was shown speaking yet, the platform or the row shows a
+placeholder, or none of the rows it was written as is named after the
+participant shown for most of it) is handled as a chat
+reply without a sender: a consent is not recorded, and under the
+each-participant rule the chat says *"Live Meeting
 Assistant heard consent said aloud but could not tell who said it, so it was
 not recorded."*; an objection still stops capture and is recorded for
 *Unidentified participant*. Each reply is recorded with `voice` as its source,
@@ -741,13 +1000,45 @@ final result is attributed and read as above, and then discarded inside the VP:
   transcript, the summary or anything built from the transcript;
 - it is not written to the audio recording, which records silence while
   capture is withheld, and it does not reach the voice assistant;
-- it is not logged, at any log level, including `DEBUG`;
+- it is not logged at the default `INFO` log level or above; at `DEBUG` only
+  the text of a result that is close to a reply is logged (see below);
 - only a reply is kept, as an event on the consent record, with the words that
   were read as the reply.
 
 When consent is given, the listening session is closed before capture starts,
 and transcription opens sessions of its own, so no audio heard while consent was
 awaited reaches the transcript.
+
+**What the VP logs about a listening session.** At `INFO` and above, numbers
+only, never what was heard (for `DEBUG`, see below): every minute of audio sent, and again when the session closes, a line
+such as *"[consent] listening for spoken replies: 120.0s of audio sent; 2 final
+result(s) (last ending at 95.3s, 24.7s before now); level mean -38.2 dBFS,
+loudest second -24.9 dBFS, 31 of 120 whole second(s) below -60 dBFS"*. When a
+reply said aloud was acted on late or not at all, these lines tell the two
+likely causes apart. If the level is near silence, the meeting audio did not
+reach the session. If the level is that of speech but there are few or no final
+results, the engine heard the audio but did not finalise it. Only final results
+with text are counted, so an engine that finalises only empty results also
+shows none. For the MicroVM
+engine, the MicroVM's own session summary (`recognizer_events`, `segments`) says
+the same from the engine's side.
+
+**Near-miss reply candidates, at the `DEBUG` log level only.** At `INFO` (the
+default) and above the VP logs no text of anything heard. With the Virtual
+Participant's log level set to `DEBUG` (the stack's `LogLevel` parameter), it
+also logs the text of a final result that was not read as a reply but is
+close to one, so that a reply that was missed can be diagnosed: a result
+holding `LMA` (or its letters, or a mis-hearing of it listed above), a near
+miss of `LMA`, one of the deployment's consent or objection phrases, or
+*"I can send"*. The line reads *"[consent] a spoken utterance close to a reply
+was not read as one: "EMA, I contend.""*, with the text cut to its first 200
+characters. A result is logged when it holds any of those, addressed to
+`LMA` or not, so at `DEBUG` an ordinary sentence that holds a reply phrase,
+such as *"I agree with the plan"*, is logged too. Other speech, and a result
+that was read as a reply, are not logged. This applies to the speech engine's results the consent flow reads:
+those of the listening session while consent is awaited, and the meeting's
+transcription results while capture runs. Caption text is never logged (see
+[Replies read from captions](#replies-read-from-the-meetings-captions)).
 
 **What this means for processing.** While consent is awaited the meeting audio
 is processed by the transcription engine, although nothing is kept apart from
@@ -759,6 +1050,98 @@ the MicroVM engine it stays on the MicroVM, which runs, and is billed, from the
 time the VP is admitted rather than from when consent is given. Choose the
 mode with this in mind, and turn **Read spoken replies** off where no meeting audio may leave the Virtual Participant before consent.
 
+### Replies read from the meeting's captions
+
+On Google Meet and on Teams joined through the browser, the meeting app's own
+live captions name the person speaking on every line. With **Read spoken
+replies** and **Read spoken replies from the meeting's captions** both on (the
+shipped defaults), a VP in a meeting that runs a consent flow turns those
+captions on for itself when it is admitted, hidden from its recording, its
+screenshots and its live view, and reads spoken replies there too, as a second
+signal beside its own listening (the listening session while consent is
+awaited, the meeting's transcription while it is captured). It reads them at the
+same times as its own listening hears replies: while consent is awaited, and
+while the meeting is captured, but not while transcription is paused from the
+chat (`LMA pause`).
+
+**The two signals.** A caption line is read as a spoken reply by the same rules
+as an utterance (see [Spoken replies](#spoken-replies)): addressed to LMA, with
+the deployment's phrases. A platform such as Google Meet shows a speaker's whole
+turn as one growing line, so a line is read sentence by sentence, a sentence
+together with the one before it (captions can write *"LMA. I consent."*), and
+only the sentence or two that make the reply are kept as its words. Captions
+show words as they are said, so an objection counts as soon as it is read, and a
+consent once its sentence has ended (a full stop, or more words after it) or the
+line has shown it unchanged for a second and a half; *"LMA, I consent"* that
+goes on as *"... to the transcript only"* is not consent.
+
+The VP acts on whichever signal hears a reply first: an objection stops capture
+at once, and a consent is recorded at once. When the other signal hears the same
+reply (the same decision from the same participant, within 20 seconds), it is
+not a second reply: the signal is added to the reply already recorded. An
+objection with no speaker the listening session could name and the same
+objection named by the captions are one objection. Each reply said aloud is
+recorded with `Signals`: `listening`, `captions` or both (see [API](#api)), and
+the meeting page says which confirmed it.
+
+**When the two signals disagree on who replied.** The listening session names
+the participant the platform showed speaking, which lags, so on Google Meet it
+has been measured naming the previous speaker. The captions name the person
+whose audio the words came from. A reply the two signals read with the same
+decision and the same words within 10 seconds, but under different names, is
+one reply, and it is the participant the captions name:
+
+- An objection stops capture as soon as either signal reads it; nothing waits
+  for the other. If the listening session read it first, under another name,
+  the recorded objection moves to the participant the captions name, the chat
+  gets *"Correction: that objection was Sam Okafor's, as the meeting's captions
+  show, not Dana Ruiz's."*, and capture stays stopped.
+- A consent is never credited to the speaker the listening session named when
+  the captions name somebody else. While the captions are on and read, a
+  consent the listening session hears first waits up to 4 seconds for the
+  captions before it is recorded; if they name somebody else, it is recorded
+  for them. If the captions read it first, the listening session's reading
+  under another name only adds its signal. A consent only the listening
+  session heard is recorded for the speaker it names, as without captions.
+- The event is marked `ListeningSpeakerDiffered`, and the meeting page adds
+  *"(LMA's listening named another speaker)"*. The other name is not kept, and
+  nor is anything the listening session heard.
+
+Two people who say the same reply within 10 seconds of each other, one heard
+only by each signal, are taken as one reply in this way; whoever was not
+credited can say it again.
+
+**The caption line as evidence.** When the captions hear a reply, the VP takes a
+picture of that caption line while it is still on screen: the speaker's name as
+the meeting app shows it and the words of the reply, with the rest of the line
+inside the picture (the speaker's earlier words in the same turn) blacked out.
+For the moment the picture takes, that one line, with its other words blacked
+out, is shown in the VP's own window; the rest of the caption area stays
+hidden. A screen recording, key frame or live view taken in that moment can
+show that line as the picture does. The image is stored with the reply's event, as an evidence image whose
+key ends `-caption-<suffix>.jpg`, and checked automatically (see [Checking an
+image of a caption line](#checking-an-image-of-a-caption-line)); a chat
+screenshot cannot show a reply said aloud, and this can. A reply heard by the
+listening session alone has no such image. If the line has left the screen
+before the picture is taken, the reply is recorded without one.
+
+**What is read, and what is kept.** Before consent, other people's caption text
+reaches the VP's consent flow only to be matched against the reply phrases, and
+is then dropped: it is not stored, not sent anywhere and not logged, at any log
+level. From a line that holds a reply, only the reply's words (on its event) and
+the image of the reply are kept. The VP remembers, per line, how many replies it
+has held and the last one's decision, and nothing of its text. Lines already on
+screen when the VP starts reading are skipped. The captions are a view in the
+VP's own window: turning them on is not announced to the meeting by either
+platform (not checked live on every client).
+
+**Where captions are not available.** Where the platform offers no captions (any
+other join), where the meeting's organiser turned live captions off, where the
+VP cannot turn them on, or with either setting off, replies said aloud are read
+by the VP's listening alone, exactly as before. With **Virtual Participant ›
+Name voices from the meeting's captions** off, the VP still turns the captions
+on for consent replies when this setting is on, and reads them only for those.
+
 ### Who is present
 
 The participant list the VP keeps on the record decides the each-participant
@@ -766,23 +1149,42 @@ rule, so it is never allowed to be shorter than the meeting:
 
 - **Where the platform gives a list of names** that accounts for everybody the
   attendee count shows (the Teams join through Azure Communication Services,
-  and the Teams browser join from its People pane; see below), the list is
-  those names.
-- **Where it gives only a count** (the Chime, Zoom and Google Meet browser
-  joins, the Zoom Meeting SDK join, and the Teams browser join when its People
-  pane cannot be read), the list is the names the VP
-  has seen since the count last went up, as the active speaker, as the speaker
-  of a spoken reply, or as a chat sender, plus one
-  *Unidentified participant N* for each seat no name accounts for (the meeting
-  page counts these seats on one line rather than listing them). An
-  unidentified participant can never consent, so the meeting is not granted
-  until everybody present has spoken or written in the chat, and consented.
-  When the count goes up, the names seen before stop counting, because one of
-  them may have left in the meantime: everybody present has to be seen again
-  (speaking is enough; their consent is already on the record). When it goes
-  down while consent is still awaited, the same applies. While consent is
-  granted it does not, because a departure cannot add anybody who has not
-  consented.
+  the Teams browser join from its People pane, the Zoom browser join from its
+  participants pane, and the Zoom Meeting SDK join from the SDK's attendee
+  list; see below), the list is those names.
+- **Where it gives only a count** (the Chime and Google Meet browser joins,
+  and the Teams and Zoom joins when their participant list cannot be read or
+  has fewer names than the count), the list is the names the VP has seen since the count
+  last went up, as the active speaker, as the speaker of a spoken reply, or as a
+  chat sender, plus one *Unidentified participant N* for each seat no name
+  accounts for (the meeting page counts these seats on one line rather than
+  listing them). An unidentified participant can never consent, so the meeting
+  is not granted until everybody present has spoken or written in the chat, and
+  consented. When the count goes up, the names seen before stop counting,
+  because one of them may have left in the meantime: everybody present has to be
+  seen again (speaking is enough; their consent is already on the record). On
+  Google Meet, a participant whose consent the VP has read is also seen again
+  from their tile, which Meet shows while they are in the call, so the meeting
+  is granted a few seconds after the last consent rather than when each of them
+  next speaks or writes; a tile counts for nobody else. On every platform that
+  reports an attendee count, a newcomer whose own consent the VP read in the
+  meeting chat shortly before the count went up (within the window given under
+  the attendee count below) is seen again at once: somebody the VP had not seen
+  anywhere in the meeting before that reply, at a moment when every seat already
+  counted had a name, whose typed reply is often read before the platform counts
+  them. It counts for that sender only, and at that rise only, so two newcomers
+  who join one at a time are each counted by their own reply or their next
+  sighting. The consent of somebody seen earlier in the meeting does not count
+  this way, even when repeated after a join, since they may have left before the
+  count rose. Nor does a first consent given while somebody present was still
+  unidentified, since it may come from that seat. Nor does a spoken consent,
+  whose speaker can still be corrected from the captions. Any earlier message in
+  the chat counts as seeing its sender, so a newcomer who writes something else
+  before consenting is counted when they next speak or write after the count
+  rose. No earlier reply counts once the count has gone down, since who left is
+  not known. When the count goes down while consent is still awaited, the names
+  seen before stop counting too. While consent is granted it does not, because a
+  departure cannot add anybody who has not consented.
 - **Where it gives neither** (the Webex browser join), the names seen can never
   be shown to be everybody, so one unidentified participant is always listed
   and the each-participant rule is never met, whether replies are typed or
@@ -833,6 +1235,57 @@ awaited, the detail line also says that it can no longer read the participant
 list and that the owner-attests rule, where the deployment allows it, is the
 way to start recording in a meeting like this one.
 
+**The Zoom participants pane.** On the Zoom browser join the VP reads the
+participant list from Zoom's participants pane, the same way as the Teams
+People pane above: it opens the pane from the toolbar (the button Zoom labels
+*"open the participants list pane"*), reads the display name on each row,
+leaving out its own row (the one Zoom marks *me*) and any role badge after a
+name, such as *(Host)*, *(Co-host)*, *(Guest)* or *(Host, me)*, and closes the
+pane again at once, normally within a few seconds. A parenthesis that is not a
+list of roles, such as *"Dan (Sales)"*, stays part of the name. Attendees
+still in the waiting room, which Zoom shows in the same pane when the VP is a
+host, are not listed; a waiting-room marker that also covers the VP's own row
+is taken as part of the pane around the whole list, not as the waiting room. As on Teams, the pane is opened when the consent flow
+asks for the list, at most once a minute, with the last list read used in
+between; it is never opened while a message is being posted or an evidence
+screenshot taken, and posts wait for it to close. The attendee count is still
+the toolbar counter the VP already reads. When the pane's title shows a count
+(*"Participants (N)"*, N counting the VP), the list is used only when it has
+no more rows than N; a pane in any other shape (another title, no participant
+rows) is not used, and the VP logs its shape once, without any names. When the
+pane gives fewer names than the count, for example in a long meeting where
+Zoom draws only the rows in view and the VP does not scroll the list, the seats
+no name accounts for are listed as unidentified participants, as above. When
+the participants button or the list cannot be found within about 3 seconds,
+the VP falls back to the count and the names it has seen, and tries again a
+minute later.
+
+In the Zoom web client the participants pane opens beside the chat, and Zoom
+can close the chat while the pane is open. So each time the pane closes the
+VP checks that the chat compose box is on screen, and when it is not, opens the
+chat once (the VP's chat panel keeper, which otherwise reopens a chat Zoom has
+closed, stands aside while the pane is open). If the chat was on screen before
+the pane opened and does not come back, the VP does not open the participants
+pane again in that meeting, for the list or for an evidence screenshot, logs
+that once, and falls back to the count and the names it has seen; the chat
+panel keeper goes on trying to reopen the chat as before. A chat that was not
+on screen before the pane opened (Zoom closes it while someone shares their
+screen) does not count against the pane.
+
+**The Zoom Meeting SDK's attendee list.** On the Zoom Meeting SDK join the VP
+reads the list from the SDK's own attendee list (`getAttendeeslist`) each time
+the consent flow asks for it, without opening anything on screen, leaving out
+itself and attendees the SDK shows on hold. When the SDK gives no list within
+about 3 seconds, the VP falls back to the count and the names it has seen.
+
+The Zoom participants pane's markup (its class names, the *"Participants (N)"*
+title, the *me* badge and the waiting-room list) and the SDK attendee list's
+fields were written from the Zoom web client's and the SDK's published markup
+and typings. One live Zoom meeting has been read so far: there the pane showed
+no title the VP could find, and every row, the VP's own included, was marked as
+in the waiting room, which the rule above handles. A Zoom meeting whose pane is
+in neither shape behaves as before: count and names seen.
+
 The count is the one each platform handler already reads to leave a meeting it
 is alone in: whenever the count on the page changes on the Chime and Zoom
 browser joins (plus a check every 30 seconds on Zoom), every 3 seconds on the
@@ -842,7 +1295,17 @@ and every 20 seconds on the Google Meet join. On the Teams browser join the
 People pane's count is read at most once a minute. One person leaving and
 another joining between two readings leaves the count unchanged, which the VP
 cannot see; the window is as long as the interval between readings, so up to
-about a minute on the Teams browser join when the badge is not shown.
+about a minute on the Teams browser join when the badge is not shown. A
+newcomer's chat consent also stands for the seat counted at the next rise of the
+count, if that rise comes soon enough after it (see the each-participant rule
+above): within the longest of the latest intervals between readings plus 10
+seconds (for example about 13 seconds on the SDK joins, which read it every 3
+seconds), and at most 75 seconds, which is also the window on the joins that
+report only changes and until three readings have been seen. So if a newcomer
+consents and leaves before any reading counts them, and somebody else joins
+within that window, the VP does not see the one who joined. When a reading comes
+later than the window, the consent is not credited and the newcomer is counted
+at their next sighting.
 
 The names are display names, as everywhere in the record. The VP's own
 identities are never listed.
@@ -869,7 +1332,8 @@ handles the chat being turned off when it happens:
   check of the chat pane (every 12 seconds) as well as when a post fails, it
   logs it once, posts nothing more, and does not try the notice again. A notice
   that was not posted before then is not recorded as posted, so a notify
-  meeting stays `pending`. The VP's detail line on the Virtual Participants
+  meeting stays `pending`, and an opt-in meeting is not recorded or transcribed
+  at all (see [When the notice cannot be posted](#when-the-notice-cannot-be-posted)). The VP's detail line on the Virtual Participants
   page ends with *"The meeting chat is turned off for the Virtual Participant,
   so it cannot post or read chat messages."* The VP cannot turn the chat back
   on, so it does not look again.
@@ -881,7 +1345,9 @@ handles the chat being turned off when it happens:
 
 What still works when the chat is off: consent and objections said aloud
 (unless **Read spoken replies** is off), the owner's **Attest that everyone
-agreed** on the meeting page, and an objection recorded on the meeting page.
+agreed** on the meeting page, and an objection recorded on the meeting page. In
+opt-in these grant the meeting only if the notice was posted before the chat was
+turned off.
 The chat commands (`LMA leave`, `LMA pause`, `LMA start`, `LMA help`) and
 replies typed in the chat do not: remove the VP from the meeting's participant
 list, or end it from LMA. Where who replied matters and the chat may be turned
@@ -892,8 +1358,8 @@ off, choose the owner-attests rule for Teams meetings.
 | Join | Chat sender | Spoken replies | Who is present | Each participant consents | Participant list screenshot |
 |---|---|---|---|---|---|
 | Chime | Shown | Read, under the active speaker | Count | Yes | The chat and the attendee list are on screen together, so one screenshot has both |
-| Zoom (browser) | Shown | Read, under the active speaker | Count | Yes | The participants pane is opened, shot and closed again |
-| Zoom (Meeting SDK) | Shown | Read, under the active speaker | Count | Yes | One screenshot of LMA's SDK page |
+| Zoom (browser) | Shown | Read, under the active speaker | Names, from the participants pane (count and names seen when it cannot be read); see [Who is present](#who-is-present) | Yes | The participants pane is opened, shot and closed again, and the VP checks that the chat is still there (see [Who is present](#who-is-present)) |
+| Zoom (Meeting SDK) | Shown | Read, under the active speaker | Names, from the SDK's attendee list (count and names seen when it gives none) | Yes | One screenshot of LMA's SDK page |
 | Teams (browser) | Shown on the anonymous light-meetings client (read from the heading Teams shows with each message, *"<text> by <sender>"*); not shown elsewhere | Read, under the active speaker | Names, from the People pane (count and names seen when it cannot be read); see [Who is present](#who-is-present) | Yes; **aloud only** off the light-meetings client, where senders are not read | The People pane is opened, shot and closed again, and the VP checks that the chat is still there (see [Who is present](#who-is-present)). The chat can be turned off for the VP soon after it joins; see [When Teams turns the chat off](#when-teams-turns-the-chat-off) |
 | Teams (Azure Communication Services) | Shown | Read, under the active speaker | Names | Yes | One screenshot of LMA's SDK page |
 | Webex (browser) | Shown | Read, under the active speaker | **None** | **No**: see [Who is present](#who-is-present) | The participants panel is opened, shot and closed again |
@@ -904,11 +1370,16 @@ Opening and closing panels is best effort: a button the VP cannot find means a
 chat screenshot without a participant list, never a held-up meeting. The panel
 buttons, the participant-name reading, and spoken replies on every join were
 written against each platform's current page and have not all been exercised
-in a live meeting yet. On Google Meet in particular, neither the chat sender
-reading nor the speaking-tile reading has been confirmed in a live meeting (see
-[Google Meet](virtual-participant.md#google-meet) in the Virtual Participant guide), so a
-reply there could be recorded under the wrong name until they are; use the
-owner-attests rule on Meet where that matters. On the Teams browser join, the
+in a live meeting yet. On Google Meet, the chat sender reading is confirmed in
+a live meeting: on 2026-11-30, in a Google Meet meeting with three guests who
+typed their replies in the chat, the VP thanked each guest by name and named
+the one who objected. The speaking-tile reading, which names the person behind
+a spoken reply, has not been confirmed in a live meeting (see
+[Google Meet](virtual-participant.md#google-meet) in the Virtual Participant
+guide), so a reply said aloud on Meet could be recorded under the wrong name
+until it is. Typed replies need no workaround; where participants may reply
+aloud and who replied matters, use the owner-attests rule on Meet. On the Teams
+browser join, the
 People pane's list, the message headings and their senders (the organizer's
 and an anonymous guest's) were measured in live meetings with test clients on
 2026-11-15, but the VP's own reading of them has not yet run in a live meeting.
@@ -918,8 +1389,33 @@ and an anonymous guest's) were measured in live meetings with test clients on
 When the meeting's status becomes `granted` (in notify, once the notice is
 recorded as posted), and on every objection, the VP takes a screenshot of the
 meeting page with the chat open, then, where the platform allows it, opens the
-participant list, takes a second one, and puts the chat back. On the Teams
-browser join the participant-list screenshot is taken under the same check of
+participant list, takes a second one, and puts the chat back.
+
+Each consent typed in the chat also gets a chat screenshot of its own, taken as
+soon as the reply is read, and kept with the message it was read from (see
+[Evidence for each typed reply](#evidence-for-each-typed-reply)). When the
+consent that grants the meeting was typed in the chat, the screenshots taken at
+the grant are then of the participant list only, noted *"Participant list when
+consent was granted"*: the replies already have their own chat images, and one
+image of a busy chat cannot show replies that have scrolled out of view.
+
+Before the chat's screenshot the VP makes sure the chat is open: on Google
+Meet and the Zoom browser join it opens the chat panel if it is closed, and on
+the Teams browser join it brings the chat back the one way it ever does (the
+toolbar's chat button, where the client has one). Each of these does nothing
+when the chat is already open, because the toolbar buttons are toggles. On
+Webex the chat is not reopened, because its toggle does not say whether the
+chat is open; on Amazon Chime and the SDK joins the chat is always shown.
+When the screenshots are for a reply typed in the chat, the VP then scrolls
+that reply's message into view, so that the reply the image is checked for is
+on screen: the element carrying the platform's id for the message where the
+chat's elements carry it, else the latest message with the reply's words whose
+element also shows the sender's name (several participants often send the same
+words), else the latest message with the words. This is best effort: a chat that renders
+only the messages in view (the Teams chat pane can) may not have the reply to
+scroll to, and the screenshot is then taken as the chat stands.
+
+On the Teams browser join the participant-list screenshot is taken under the same check of
 the chat as the People pane reading, and is not taken once the VP has stopped
 opening the People pane in that meeting. The screenshots
 are taken from the meeting page itself, so nothing open in the live view covers
@@ -935,34 +1431,121 @@ the owner-attests rule, where the owner's attestation grants it;
 *"Meeting chat when Bo Chen objected"*; *"… after an objection for Bo Chen was
 recorded in LMA"*; and, when capture resumes after an objection, *"Meeting chat
 when Bo Chen consented"*, naming the latest participant to consent after the
-latest objection on the record. For each chat screenshot the VP then
-asks for the vision-model check (`verifyMeetingConsentEvidence`) without
-waiting for it; a participant list on its own is not checked, because the check
-reads a chat for the notice and the replies, and the meeting page and the
-download show it as *"Not checked: participant lists are kept as a record"*. Nor are the screenshots taken for
-an objection that was not made in the chat: one recorded in LMA (**Record an
-objection**, or `recordMeetingConsentEvent` through the API) or one said aloud.
-Such an objection never appears in the chat as a participant's reply, and LMA's
-own announcement of it is not read as one, so a check of that chat could only
-report what else the chat shows, such as an earlier consent. With **Keep
+latest objection on the record. Each image is also stored against the event it
+was taken for (`EventId`: the objection, or the consent that granted or resumed
+the meeting; none for the notice or an attestation), which is how the meeting
+page and the downloads link a timeline line to its screenshots, and with the
+names the VP itself is shown under in the meeting (`OwnNames`, from its
+display name), so that the check never reads one of the VP's own messages as a
+reply, whatever the deployment named the VP.
+
+The VP asks for the vision-model check (`verifyMeetingConsentEvidence`) of the
+chat screenshot, without waiting for it, only when the images are for a reply
+typed in the chat, or for no single reply (the notice posted, an owner's
+attestation). A participant list on its own is never checked, because the
+check reads a chat for the notice and the replies, and the meeting page and the
+download show it as *"Not checked: participant lists are kept as a record"*.
+Nor are the screenshots checked that were taken for a reply not typed in the
+chat: a consent or an objection said aloud, one recorded in LMA (**Record an
+objection**, or `recordMeetingConsentEvent` through the API), or a consent
+given in advance. Such a reply never appears in the chat as a participant's
+message, and LMA's own announcement of it is not read as one. A spoken reply is
+evidenced by its event, with the words as transcribed, `voice` as its source,
+and its link to the transcript line it was read from (see
+[Which speaker gave a reply](#which-speaker-gave-a-reply)), and, where the
+meeting's captions showed it, by an image of that caption line, which is
+stored against the event with a note such as *"Caption line when Bo Chen
+consented aloud"* and is checked automatically (see [Replies read from the
+meeting's captions](#replies-read-from-the-meetings-captions) and [Checking an
+image of a caption line](#checking-an-image-of-a-caption-line)). A caption
+line image is checked, so it is stored whether or not **Keep evidence
+screenshots** is on, and with it off is deleted once its check is stored. With **Keep
 evidence screenshots** on, those images are kept and listed like the others,
-and the owner or an Admin can still check them with **Check with model**.
+and the owner or an Admin can still check them with **Check with model**; the
+check then does not look for the spoken reply in the image.
+
+### Evidence for each typed reply
+
+Each consent or objection typed in the meeting chat is kept with:
+
+- **its own chat screenshot**, taken when the VP reads the reply, with that
+  reply scrolled into view, stored against the reply's event (`EventId`);
+- **the message as read** (`ChatMessage` on that evidence entry): the sender's
+  display name and the text as the VP read them; the platform's id for the
+  message and the time the platform shows with it, where it gives them; when
+  the VP read it (`ReceivedAt`); and the message's element on the meeting page
+  (its HTML, as found when the reply was scrolled into view), stored as a
+  SHA-256 of what was read (at most 16,000 characters) and its first 1,500
+  characters (`Snippet`). An SDK join keeps the meeting SDK's message where its
+  element is not found: its id, time, sender's display name and text, and
+  nothing else the SDK's event carries. A reply whose element is not found
+  keeps no snippet (`SnippetSource` `none`). An SDK join's time is the
+  message's own time as an ISO 8601 timestamp.
+- **its own check**: the vision-model check of that screenshot is told the
+  reply it was taken for (its sender and text), and looks for it under the name
+  written with it. A meeting app shows a round avatar with the sender's first
+  letter or two beside each message; a reply the model lists under those
+  letters, with the subject reply's text, is taken as the subject reply's.
+
+What each platform gives:
+
+| Platform | Message id | Time shown with the message | Message element |
+|---|---|---|---|
+| Google Meet | Yes (`data-message-id`) | Yes, the group header's time | Yes |
+| Zoom (browser join) | Yes | Yes | Yes |
+| Microsoft Teams (browser join) | Yes | Yes | Yes |
+| Webex | Yes | No: the chat shows none | Yes |
+| Amazon Chime | No | No: the chat shows none | Yes |
+| Teams through Azure Communication Services, Zoom Meeting SDK | Yes | Yes | The page element, else the SDK's message |
+
+The message as read is part of the consent record and kept as the record is,
+including when **Keep evidence screenshots** is off and the screenshot is
+deleted after its check. Deleting the transcript after the summary removes the
+element's HTML (`Snippet`) and the message id from every typed reply's message;
+it keeps the sender and text, the platform's time, when it was read, and the
+element's SHA-256 and length. A message recorded after the transcript was
+deleted is stored without them.
+
+The meeting page's **Consent** section shows, under each reply's screenshot,
+the message as read, the platform's time and id, when LMA read it, and the
+message element (as text, never rendered) with its SHA-256.
+`get_meeting_consent` gives the same in its `evidence` list, without the
+images. The meeting export does not include evidence.
+
+A VP keeps at most 24 images per meeting (see below), and at most 18 of them
+are screenshots of typed consents. In a meeting with more typed consents than
+that, the later ones are still recorded as replies and still count towards
+consent, but get no screenshot (and so no message as read) of their own. The
+remaining images are kept for the participant list when consent is granted and
+for objections, so those still get screenshots however many people typed their
+consent first.
+
+A meeting's consent record is held to a fixed size. When it has to be shrunk
+to fit, the message element of each typed reply is given up after the
+evidence checks' explanations, then the words of each message as read, oldest
+first, then the rest of each message but its element's SHA-256 and length,
+where it was read from and when; the speaker links go last. The meeting page
+then says what was not kept.
 
 With **Keep evidence screenshots** off, the VP stores only the screenshots it
 asks to have checked: the chat screenshot (or, where the chat and the
 participant list are on screen together, the one screenshot of both) after the
-notice, when consent is granted or
-resumes, and when an objection is typed in the chat. It stores no participant
-list screenshot, and nothing for an objection recorded in LMA or said aloud,
-because each image is deleted once its check is stored and these would never
-be checked. Each stored image is deleted after its automatic check, and the
+notice, when consent is granted or resumes by a consent typed in the chat (or
+by an attestation), and when an objection is typed in the chat. It stores no
+participant list screenshot, and nothing for a reply said aloud, recorded in
+LMA or given in advance, because each image is deleted once its check is stored
+and these would never be checked. This is deliberate for participant lists: a
+participant list cannot be checked, so with **Keep evidence screenshots** off
+no participant-list screenshot is ever kept, and the record's participant list
+(`Participants`, `ParticipantsSeen`) is the only record of who was present.
+Each stored image is deleted after its automatic check, and the
 entry keeps the check, so the meeting page shows it as deleted after its check
 and offers no **Check with model**. A manual check started on the meeting page
 just before the automatic check deleted the image fails, and the entry then
 shows the same deleted state. The VP reads the setting from the consent API
 when consent starts; if it cannot, it treats the setting as off. An image whose
 automatic check fails, or that was uploaded but could not be added to the
-record, stays until the meeting is deleted or the lifecycle rule removes it.
+record, stays until the meeting is deleted or its record expires.
 Neither the screenshots nor the
 check ever hold up the meeting: a failure is logged and the meeting carries on.
 A VP keeps at most 24 images per meeting, below the record's 30, and takes no
@@ -972,7 +1555,9 @@ that objection's screenshots.
 ### Not done yet
 
 - The notice is posted in the chat only, not spoken by the voice assistant, so
-  a participant who cannot see the chat hears no request to reply.
+  a participant who cannot see the chat hears no request to reply, and an
+  opt-in meeting whose chat the VP cannot post in is not recorded (see
+  [When the notice cannot be posted](#when-the-notice-cannot-be-posted)).
 - [Spoken replies](#spoken-replies) have been exercised in a live meeting on
   the Teams browser join with Amazon Transcribe only: a spoken objection and a
   spoken consent were recorded under the speaker's name, though one of two
@@ -980,14 +1565,18 @@ that objection's screenshots.
   short reply is heard on the other joins and on the ASR MicroVM engine, and how
   often it is attributed to the right speaker, has not been measured.
 - A spoken reply is kept only as its event: the words as transcribed, the
-  speaker's name, `voice` as the source and the time. No audio of it is kept,
-  and while capture is withheld nothing else of the meeting audio is either.
+  speaker's name, `voice` as the source, the time and, where it was linked, the
+  transcript line it was read from. No audio of it is kept, and while capture
+  is withheld nothing else of the meeting audio is either. Keeping an audio
+  clip of a spoken reply has not been decided: it would mean keeping audio
+  before everyone has agreed.
 - An evidence screenshot is taken of the chat, and its check reads only what
-  the chat shows. So a reply said aloud, or one that has scrolled out of view,
-  is not in it, and the check for that screenshot then reads `inconclusive` and
-  may list the participant as missing; the event itself still records the
-  reply and how it was given. On the Teams browser join the chat screenshot
-  does not always show the latest messages.
+  the chat shows. A reply typed in the chat is scrolled into view before the
+  screenshot where the VP can find it, but a chat that renders only the
+  messages in view may not have it; the check then reads `not_visible` and
+  names the participant. On the Teams browser join the chat screenshot does not
+  always show the latest messages. Opening the chat and scrolling a reply into
+  view have not been exercised in a live meeting.
 - With **Keep evidence screenshots** off (it is on by default) an image is
   deleted once its check is stored, so the record keeps the check's result
   and no image, and no participant-list screenshot is kept.
@@ -1058,7 +1647,11 @@ streams, through the meeting consent API:
    topic for the notice's placeholders;
 2. records the notice as posted, if the user confirmed, with the channel the
    method implies (out loud: `voice`; chat: `chat`; invitation: `invite`) and
-   the text as the page showed it;
+   the text as the page showed it. This is the only way a streaming client's
+   notice reaches the record: `recordMeetingConsentNotice` accepts backend
+   roles only, so the Stream Audio page, the browser extension and the Desktop
+   Capture App never call it themselves, and the notice is recorded at the time
+   the capture session starts;
 3. in opt-in, relays the attestation, which the record attributes to the
    meeting's owner (the signed-in user who streams), with the method and the
    note, or a sentence saying how everyone agreed when there is no note;
@@ -1085,7 +1678,11 @@ exists and only a backend role may add evidence.
   recorded as posted.
 - **Opt-in:** nothing is transcribed or recorded until the record answers that
   the meeting may be captured, usually a second or two after Start. Audio sent
-  before then is discarded, not buffered. If the record cannot be written —
+  before then is discarded, not buffered. The record grants the meeting only
+  once the notice is recorded as posted (step 2 above) and the attestation is
+  recorded, so if the notice cannot be recorded the meeting is not captured, and
+  the page shows `NOTICE_NOT_RECORDED` with *"…an opt-in meeting starts only
+  once its notice is recorded."* If the record cannot be written —
   the meeting was not created in time, the API refused the attestation, or the
   transcriber has no API configured — the meeting is ended without anything
   having been captured, and the page says why.
@@ -1186,6 +1783,24 @@ Starting the meeting again once the settings can be read captures it as the
 setting says. A client
 that sent a consent step is treated as before: its step is recorded in the mode
 it was shown for, and capture waits for the record.
+
+### Uploaded recordings
+
+**Upload Audio** has no consent step: the recording was made outside LMA, which
+cannot ask the people in it. An uploaded recording is therefore not held to the
+meeting's consent mode, and the setting **Uploaded recordings** decides whether
+it is accepted at all:
+
+- **Allow** (the shipped default, and what every preset leaves it at): the
+  upload relies on the consent obtained when the recording was made. The Upload
+  Audio page says so above the file picker: *By uploading a recording, you confirm that everyone in it agreed to being recorded when it was made, and that it may be transcribed and summarized.*
+- **Refuse uploads:** `createUploadMeeting` refuses every upload, whatever the
+  mode, and the Upload Audio page shows why: *Uploading a recording is turned off on this deployment (Meeting Consent › Uploaded recordings: Refuse uploads).* No upload job is created
+  and no upload link is given.
+
+When the consent settings cannot be read, an upload is refused, with a message
+asking to try again. **Streaming clients without a consent step** does not
+apply to uploads.
 
 ## Consent given in advance
 
@@ -1441,15 +2056,19 @@ consents (`PK = pmc#<address>`, `SK = account-names`):
 | `DisplayName`, `ShortNames` | The names, as described in [The match is by display name](#the-match-is-by-display-name) |
 | `ConfirmedNames` | Those of the names an Admin set or confirmed, as they are compared (trimmed, case-folded, spacing collapsed); only these count in a match |
 | `ConfirmedAccountName` | The user pool's `name` attribute as an Admin confirmed it, compared the same way; the attribute counts in a match only while it is still that value |
+| `PhoneNumbers` | The phone numbers the person joins meetings from, each its digits with the country code (E.164 without the `+`), as described in [Attendees who join by phone](#attendees-who-join-by-phone) |
+| `ConfirmedPhoneNumbers` | Those of the numbers an Admin set or confirmed; only these count in a match |
 | `ConfirmedBy`, `ConfirmedAt` | The Admin who last confirmed names, and when |
 | `UpdatedAt`, `UpdatedBy` | When they were last changed, and the username that changed them (the person or an Admin) |
 
 Each name of at least three characters also has a search entry for the
 participant list's account search (`PK = acn#<its first three characters>`),
 holding the name, the address and the display name, written and removed with
-the names. The names are not part of any meeting: a meeting's record keeps only
+the names. Phone numbers have no search entry: nobody finds an account by its
+number. The names are not part of any meeting: a meeting's record keeps only
 which kind of name matched (`MatchedNameSource`), never the name's owner's
-address.
+address, and for a phone number only the number masked but for its last three
+digits (`MatchedPhoneNumber`), never the full number.
 
 A request to be added to a meeting's participant list is kept under the meeting
 (`PK = pmr#c#<CallId>` or `pmr#vp#<id>`, `SK = <address>`) for 30 days, with a
@@ -1509,14 +2128,18 @@ Opt-in:
    for its owner and, when it names one, its label, or a `deployment`
    consent), source `pre_meeting`, with the basis of the match
    (`MatchBasis: display_name`), which of the person's names matched
-   (`MatchedNameSource`: `list`, `display_name` or `short_name`), the
-   consent's scope, when it was given and until when, and the hash and version
+   (`MatchedNameSource`: `list`, `display_name`, `short_name` or
+   `phone_number`, with `MatchedPhoneNumber`, the number masked but for its
+   last three digits, for a phone number), the consent's scope, when it was given and until when, and the hash and version
    of its text (`PreMeeting` on the event). The person's address is not copied
    to the meeting's record. In
    Opt-in under the each-participant rule, capture starts once everyone present
-   is covered, by a consent given in advance or a reply in the meeting.
+   is covered, by a consent given in advance or a reply in the meeting, and the
+   notice has been recorded as posted: a meeting whose attendees are all covered
+   in advance still waits for its notice.
 4. **The Virtual Participant says who is covered.** Once the notice is in the
-   chat it posts *"Consent given in advance is on record for Bo Chen and Cy
+   chat (in opt-in, once it is also recorded as posted, so that the notice is
+   the first posting on the record) it posts *"Consent given in advance is on record for Bo Chen and Cy
    Diaz. Anyone can still object: "LMA, I object"."*, by display name only, and
    records that line with the notices. A notice posted again for newcomers ends
    with the same line for everyone covered then.
@@ -1535,9 +2158,11 @@ consents, each meeting that counted it and has not ended records an objection
 from that attendee (source `pre_meeting`, *Withdrew the consent given in
 advance*). The Virtual Participant reads it within about 10 seconds, stops
 capture, and posts *"Bo Chen withdrew the consent they gave in advance. Live
-Meeting Assistant has stopped recording and transcribing."* A meeting that has
-ended is not changed. Deleting an account withdraws its consents for later
-meetings only.
+Meeting Assistant has stopped recording and transcribing."* With **Virtual
+Participant leaves after an objection** on, the message ends *"It will now leave
+the meeting."* and the VP then leaves, as after any other objection (see
+[Objections](#objections)). A meeting that has ended is not changed. Deleting
+an account withdraws its consents for later meetings only.
 
 **When it is looked up.** An attendee is looked up when the Virtual Participant
 lists them as present, which it does whenever the list changes. A consent given
@@ -1570,6 +2195,7 @@ kinds of name:
 | The list entry's name | The `Name` of a `Name <email>` entry on the meeting's participant list, typed by the organizer or added with the list editor's account search | Always, in that meeting | `list` |
 | The account's display name | **Your names in meetings** on My consents, or an Admin in User Management. When the account has none, the user pool's standard `name` attribute, when set | Once an Admin has set or confirmed it | `display_name` |
 | The account's short names | Up to five other names the person shows in meetings ("Bob" for "Robert Chen"), set in the same places | Once an Admin has set or confirmed it | `short_name` |
+| The account's phone numbers | Up to three numbers the person joins meetings from by phone, set in the same places; an attendee matches when the platform shows them by a phone label that fits one (see [Attendees who join by phone](#attendees-who-join-by-phone)) | Once an Admin has set or confirmed it | `phone_number` |
 
 The account's confirmed names apply in every meeting whose participant list has
 the account's address, so a list entry with no name, `ana@example.com` alone,
@@ -1579,7 +2205,7 @@ when the attendee showed that one.
 
 The same safety rule applies across all the names that count: an attendee is
 matched to a listed person only when exactly one person on the list goes by the
-name the attendee shows (in any of the three ways), only one attendee shows it,
+name the attendee shows (in any of the four ways), only one attendee shows it,
 and no other attendee present, or already on the meeting's consent record from
 an earlier listing, shows another of that person's names. When two people on
 the list go by "Sam", nobody showing "Sam" is matched, and both are asked in
@@ -1646,6 +2272,58 @@ asked in the meeting as usual, and the next listing tries again. The meeting
 consent resolver keeps the user pool's answer for an address for up to five
 minutes, so an account deleted or disabled in that time can still count by its
 names until then; its consents stop counting when it is deleted.
+
+### Attendees who join by phone
+
+Someone who dials in to a meeting by phone is shown by the platform with a
+label made from their number rather than a name. Zoom, for one, shows a caller
+from +1 202 555 0123 as `1202****123`, with a `(Guest)` suffix in its own
+window: the country and area code and the last three digits, the rest masked.
+A spoken reply such as *"LMA, I consent"* is attributed to that label, as to
+any other display name, and the label is all the meeting's record holds about
+who replied.
+
+So that a consent given in advance still counts for them, a person adds the
+numbers they call from under **Phone numbers** in **Your names in meetings** on
+My consents, and an Admin can set them with **Edit names** in User Management.
+Up to three numbers are kept, each written with its country code and starting
+with `+` (or `00`); spaces, `-`, `.`, `(` and `)` may separate the digits.
+They are kept as their digits with the country code (E.164 without the `+`,
+for example `12025550123`), 7 to 15 digits, and a number written twice is kept
+once. A number written without a country code is refused, since it could never
+match the label the platform shows. They follow the rule the names follow: a
+number the person adds waits for an Admin to confirm it (**Confirm names**, or
+**Edit names** and **Save**), one an Admin saves is confirmed, and a number the
+person keeps unchanged stays confirmed. Only a confirmed number counts.
+
+**When a label matches a number.** An attendee's display name is read as a
+phone label when, once spaces, `+`, `-`, `(` and `)` and a trailing role in
+parentheses such as `(Guest)` are removed, it holds only digits and the mask
+character `*`, with at least six digits showing. It matches a number when the
+two have the same length and every digit the label shows is the number's digit
+at that position; a label with nothing masked is the whole number and matches
+it the same way. `1202****123` matches `12025550123`; `1202*****123` (one
+character longer) and `1202****124` do not. A label that shows fewer than six
+digits matches nobody. Only `*` is recognised as a mask: a platform that masks
+with other characters is not matched by number until LMA recognises them.
+
+**The same safety rule applies.** A phone label is one more name a listed
+person goes by: it matches only when it fits the confirmed number of exactly
+one listed person (and no other listed person goes by it as a name), only one
+attendee shows it, and no other attendee present or on the record shows
+another of that person's names. When two people on the list have numbers that
+the label's visible digits both fit, nobody is matched, and both are asked in
+the meeting as usual. A number counts only for the account that keeps it, in
+meetings whose participant list has that account's address.
+
+**What is recorded.** The consent event names the attendee by the label the
+platform showed (`1202****123 (Guest)`), with `MatchedNameSource:
+phone_number` and `MatchedPhoneNumber`, which of the person's numbers matched,
+masked but for its last three digits (`********123`). The full number is never
+copied to the meeting's consent record, its export or the meeting page, and
+the functions that keep and match the numbers do not log them. The numbers are
+kept with the person's names, under their address, and are deleted with the
+account and by an erasure of the person's consent records.
 
 ## Administering consents given in advance
 
@@ -1768,9 +2446,9 @@ holds:
 | `NoticeText` | The notice or request for this meeting, placeholders filled |
 | `NoticePostedAt`, `Notices` | When the notice was first posted; each posting, with its channel (`chat`, `voice`, `banner` or `invite`), text, time and who recorded it. The first posting and the latest 9 are kept |
 | `Participants`, `ParticipantsSeen` | Who is present now, as last listed, and everyone ever listed (the first 500) |
-| `Events` | Every reply and attestation in the order recorded: the participant's display name, `consent` or `objection`, where it was read (`chat`, `voice`, `ui` for an entry a signed-in user made, `attestation`, or `pre_meeting` for a consent given in advance and the objection recorded when it is withdrawn, with the consent's scope, times, text hash and version, the match's basis and which of the person's names matched in `PreMeeting`), the words when sent, when it happened, when it was recorded and by whom, and, for a reply linked to the transcript speaker who gave it, that speaker: the transcript line a reply said aloud was read from, or, for a chat reply on a join whose platform gives participant ids, the sender's platform participant id and the speaker last written with it (`SpeakerLink`; see [Which speaker gave a reply](#which-speaker-gave-a-reply)) |
+| `Events` | Every reply and attestation in the order recorded: the participant's display name, `consent` or `objection`, where it was read (`chat`, `voice`, `ui` for an entry a signed-in user made, `attestation`, or `pre_meeting` for a consent given in advance and the objection recorded when it is withdrawn, with the consent's scope, times, text hash and version, the match's basis and which of the person's names matched in `PreMeeting`), the words when sent, when it happened, when it was recorded and by whom, and, for a reply linked to the transcript speaker who gave it, that speaker: the transcript line a reply said aloud was read from, or, for a chat reply on a join whose platform gives participant ids, the sender's platform participant id and the speaker last written with it (`SpeakerLink`; see [Which speaker gave a reply](#which-speaker-gave-a-reply)), and, for a reply said aloud, what heard it (`Signals`: `listening`, `captions` or both; see [Replies read from the meeting's captions](#replies-read-from-the-meetings-captions)) |
 | `Attestation` | Who attested, how (`verbal`, `chat` or `invite_terms`), what they said, and when |
-| `Evidence` | The images kept: each one's id, kind (`screenshot` or `invitation`), where it is stored, when it was taken, a note, the vision model's check of it (`Verification`) when one ran, and when the image was deleted after its check (`ImageDeletedAt`) when screenshots are not kept |
+| `Evidence` | The images kept: each one's id, kind (`screenshot` or `invitation`), where it is stored, when it was taken, a note, the vision model's check of it (`Verification`) when one ran, when the image was deleted after its check (`ImageDeletedAt`) when screenshots are not kept, and, on the chat screenshot of a typed reply, the message as read (`ChatMessage`; see [Evidence for each typed reply](#evidence-for-each-typed-reply)) |
 | `StatusHistory` | Each change of status or of `CaptureAllowed`, with the time and reason; the latest 100 are kept |
 | `StartedAt`, `StartedBy`, `UpdatedAt`, `Version` | When and by whom consent was started; when it last changed; a count that increases with every write |
 
@@ -1800,15 +2478,33 @@ share a folder, as they do for key frames.
 Only a backend role can add one, and only from that folder. `getMeetingConsent`
 signs an hour-long link to each image for whoever may read the meeting.
 
-Deleting a meeting deletes its consent record, which is part of the meeting
-row, and every image in its evidence folder. A lifecycle rule on
-`lma-consent-evidence/` also deletes the images after
-`TranscriptionExpirationInDays`, as for the key frames. The record itself is
-kept as long as the meeting record (`MeetingRecordExpirationInDays`), which is
-usually longer, so a record can go on listing images that have expired: their
-entries and anything stored about them remain, and a link to one leads nowhere.
-If the images are needed for as long as the record, keep the two retentions
-equal, or copy the images elsewhere before they expire.
+The images are kept exactly as long as the consent record they support, which
+is part of the meeting record and so is kept for **Retention › Days to keep
+meeting records**, at most `MeetingRecordExpirationInDays`. Deleting a meeting
+deletes every version of every image in its evidence folder, then the record.
+When the meeting record expires instead, DynamoDB's time to live removes it and
+the meetings table's stream passes the removal to the meeting controls
+function, which deletes every version and delete marker in the meeting's
+evidence folder shortly after the record is removed. DynamoDB
+removes an expired record within a few days of its expiry time, and the images
+go when it does. A shorter period set on the Configuration page applies to the
+records written after it, and their images follow them. The images do not
+depend on `TranscriptionExpirationInDays` or on the transcript's deletion after
+the summary.
+
+A lifecycle rule on `lma-consent-evidence/` (`ConsentEvidenceRetention`) is a
+backstop for an image whose removal could not be processed: the meeting
+controls function retries a failed deletion, and a stream record that still
+fails is described on the meeting sharing failures queue. The rule expires
+images after `MeetingRecordExpirationInDays` rounded up to whole days plus 14
+days (104 days with the default of 90), which is longer than any meeting record
+written with that parameter is kept. The stack computes the value when it is
+deployed or updated, since a lifecycle rule takes whole days and the parameter
+may be a part of one. Lowering `MeetingRecordExpirationInDays` on a stack update
+shortens the rule for existing images too, while meeting records written before
+the update keep the expiry they were written with; to keep their images as long
+as those records, lower the parameter only once the older records have expired,
+or copy the images elsewhere first.
 
 ## Which speaker gave a reply
 
@@ -1827,12 +2523,14 @@ Participant while the meeting is being transcribed, on every platform and with
 either transcription engine. Its words are a final line of the transcript the
 Virtual Participant writes itself, so the reply is recorded with that line's
 segment id, channel and speaker as stored (`SpeakerLink`, with when it was
-linked and by whom). It is linked only when the line's speaker, without the
-speech engine's voice label, is the participant the reply is recorded under,
-because the two were attributed together; the meeting consent resolver checks
-the same before storing the link. On Amazon Transcribe one result can be
-written as several lines with different speakers, and such a result is linked
-to none of them.
+linked and by whom). The reply is attributed to that line's speaker (see
+[Spoken replies](#spoken-replies)), so a reply heard while capture
+runs is linked whenever it was written as one speaker's lines. The link is
+still made only when the line's speaker, without the speech engine's voice
+label, is the participant the reply is recorded under; the meeting consent
+resolver checks the same before storing the link. On Amazon Transcribe one
+result can be written as several lines with different speakers; such a result
+is linked to none of them.
 
 **A reply typed in the chat (`platform_identity`).** On two joins the meeting
 platform gives each participant one stable id, both with the active speaker and
@@ -1927,51 +2625,130 @@ cannot show, and asked to report what the picture shows:
 The model is also sent the notices as LMA posted them in the chat, and told
 that the screenshot is taken in LMA's own meeting window, where LMA's messages
 appear as the window's own (on one side with no sender name, or under "You") or
-under LMA's participant name, which starts with "LMA". Only a participant's
-message is a reply: LMA's notice and its other messages, and the reply phrases
-the notice quotes (*reply "I object"*), are never read as consent or an
-objection. LMA also leaves out of the answer, before drawing the verdict, any
-reply the model marks as LMA's, any reply under a sender name of that kind, and
-any reply of six words or more that appears word for word in a notice LMA
-posted; and when the only objection the model listed was such a message and
-every other reply it listed is a consent, its report that somebody objected is
-not kept. A short reply such as *"I object"* from a participant is never left
-out for its words alone, although the notice contains them.
+under LMA's participant name, which starts with "LMA". It is also given the
+names the Virtual Participant that took the image goes by in that meeting
+(`OwnNames` on the evidence entry, from the VP's display name), which need not
+start with "LMA". Only a participant's message is a reply: LMA's notice and
+its other messages, and the reply phrases the notice quotes (*reply "I
+object"*), are never read as consent or an objection. LMA also leaves out of
+the answer, before drawing the verdict, any reply the model marks as LMA's, any
+reply under a sender name of that kind or under one of the VP's own names
+(with or without a platform suffix such as "(Guest)"), and any reply of six
+words or more that appears word for word in a notice LMA posted; and when the
+only objection the model listed was such a message and every other reply it
+listed is a consent, its report that somebody objected is not kept. A short
+reply such as *"I object"* from a participant is never left out for its words
+alone, although the notice contains them.
 
-From that answer LMA draws a **verdict**, the same way whichever model answered:
+From that answer LMA draws a **verdict** by comparing what the image shows with
+the replies on the record **when the image was taken**: the record's events
+recorded up to a few seconds after the image's capture time, so an image
+checked later is not judged against replies given since. The verdict is drawn
+the same way whichever model answered, and comes with one sentence saying why
+(`Explanation`):
 
-| Verdict | When |
-|---|---|
-| `objection_found` | The model reported an objection, or a visible reply reads as one. Reported whatever the model's confidence. |
-| `supports_consent` | The notice is visible, nobody objected, the model's confidence is at least 0.5, and — for the opt-in rule **Each participant consents** — every participant listed as present whose consent is expected in the chat has a visible reply reading as consent. |
-| `inconclusive` | Anything else, including an answer that could not be read. For the each-participant rule, the participants with no visible consent are listed (`MissingParticipants`). |
+| Verdict | Shown as | When |
+|---|---|---|
+| `contradicts` | Contradicts the record | The image shows something the record does not hold: a participant's latest visible reply is an objection the record holds no objection from them for; or a consent from somebody whose reply on the record is an objection and who never consented on it; or the model reported an objection it did not attribute to anybody while nobody's reply on the record is one. Reported whatever the model's confidence. |
+| `not_visible` | Not visible in the screenshot | What would confirm the record is not in the image: the answer could not be read; the model's confidence is below 0.5; a participant whose latest reply on the record was typed in the chat has no visible latest reply saying the same (they are listed as `MissingParticipants`); or no typed reply is expected and the notice is not visible. |
+| `confirmed` | Confirmed | Otherwise: every latest reply on the record that was typed in the chat is visible as its sender's latest visible reply, or, with none expected, the notice is visible; and nothing visible disagrees with the record. |
 
-Under the each-participant rule the image is judged only against the
-participants whose consent belongs in the chat. A participant whose latest reply
-is a consent said aloud or entered in LMA is not looked for in the image, and is
-listed on the result as `ConsentedOutsideChat` so that a reader sees why; so a
-chat image of a meeting where Ana consented in the chat and Bo said *"LMA, I
-consent"* supports consent when it shows Ana's reply. Everyone else listed is
-looked for, including participants who have not replied yet and those whose
-latest reply is an objection. When every participant consented outside the
-chat, the image supports consent when it shows the notice and no objection.
-The list is taken from the record when the check runs, whether the Virtual
-Participant asked for it or somebody chose **Check with model**.
+When the image was taken for one event (the `EventId` on its evidence entry),
+only the latest typed reply of that event's participant decides between
+`confirmed` and `not_visible`: it is the reply the VP scrolled into view, and
+in a busy chat the earlier replies may have scrolled out of view. Other typed replies out of view are still listed in
+`MissingParticipants`, and the sentence says they are out of view and that the
+image was not taken for them, without changing the verdict. An image that names
+no event, such as one taken for the notice or an attestation, is judged
+against every latest typed reply on the record.
 
-The result is stored on the evidence entry as `Verification`, with the model's
-id, when the check ran, who ran it and the tokens it used. The verdict
-describes that one image, not the meeting: an earlier reply scrolled out of
-view, or an objection made outside the chat, is not in it, and when a
-participant's replies are both visible the verdict does not apply the record's
-rule that their latest reply counts. The meeting page and the summary download
-show it as the *image check*. It is supporting evidence only: **it never changes the meeting's consent status**, which follows
-only from the replies and attestations recorded on the meeting. A check that
-finds an objection nobody recorded is for a person to look at — the owner can
-record the objection — and a check that supports consent does not grant it.
+Only replies typed in the chat are looked for in a chat image. A reply said
+aloud, entered in LMA or given in advance is never looked for and never makes
+a participant "missing": its event is its evidence (for a spoken reply, with
+its link to the transcript line it was read from). Participants whose latest
+reply is a consent given that way are listed on the result as
+`ConsentedOutsideChat`, so that a reader sees why they are not looked for. So
+a chat image of a meeting where Ana consented in the chat and Bo said *"LMA, I
+consent"* is `confirmed` when it shows Ana's reply. A participant with no
+reply yet is not looked for either: there is nothing of theirs on the record
+to confirm. A consent visible in the image that the record does not hold does
+not contradict it, because the record is the stricter of the two: a consent it
+missed grants nothing.
+
+A sender's name as the model read it is matched to the record's names: the
+same name, or else the one participant whose name is the same without a
+platform suffix such as "(Guest)", or that the name read begins or is begun by
+("Bo" for "Bo Chen"). When more than one participant fits, the name read is
+kept as it is.
+
+Each sender's **latest** visible reply is the one compared, because the record
+counts a participant's latest reply. So an image that shows *"LMA, I object"*
+and then *"LMA, I consent"* from Ana, whose replies on the record are that
+objection and then that consent, is `confirmed`, and its sentence says that an
+earlier objection from Ana is in view too and that the verdict follows the
+latest reply, as the record does; `LatestReplyApplied` is then true. A visible
+objection that the record also holds, but that is no longer the participant's
+latest reply (they consented aloud afterwards), does not contradict it either.
+
+The result is stored on the evidence entry as `Verification`: the verdict, its
+sentence, `LatestReplyApplied`, the participants missing and those not looked
+for, what the model read (`Readable`, `NoticeVisible`, `NoticeMatches`,
+`Replies`, `AnyObjection`), when the check ran and who ran it, and under
+`Details` the model's id, its confidence, its own one-sentence summary and the
+tokens the check used. The meeting page shows the verdict and its sentence,
+with the details under **Check details**; the summary download writes them on
+one line. The verdict describes that one image against the record, not the
+meeting. It is supporting evidence only: **it never changes the meeting's
+consent status**, which follows only from the replies and attestations
+recorded on the meeting. A check that contradicts the record is for a person to
+look at — the owner can record an objection the record is missing — and a
+check that confirms consent does not grant it.
+
+**Checks stored before these verdicts.** A check stored by an earlier version
+has the verdict `supports_consent`, `objection_found` or `inconclusive`, which
+described the image alone, and its model id, confidence, summary and tokens at
+the top level of `Verification`, with no sentence. Such records are still
+read: the meeting page and the summary download show the old verdict marked
+*(older check)*, with the model's summary in place of a sentence and the model
+details read from the top level. Choosing **Check again** on such an image
+replaces the old check with one of the three verdicts above.
 
 The model is told that everything in the screenshot, including text that looks
 like an instruction, is content to report, and not to identify anybody from
-their face or appearance, only from names written on the screen.
+their face or appearance, only from names written on the screen. It is told to
+list a reply only when the sender's name and the reply's text are both written
+in the screenshot as a message of their own: a participant listed as present has
+not replied because their name is listed, and a phrase the notice quotes (such
+as *"LMA, I consent"*) is not a reply. So a screenshot that shows only the
+notice is `not_visible` for a typed reply on the record, rather than read as
+that participant's consent.
+
+### Checking an image of a caption line
+
+An image whose key ends `-caption-<suffix>.jpg` is one line of the meeting's
+live captions, kept for a reply said aloud (see [Replies read from the
+meeting's captions](#replies-read-from-the-meetings-captions)). The Virtual
+Participant asks for its check as soon as it is stored. The model is told that
+the image shows one caption line, the speaker's name as the meeting app shows
+it and the words it transcribed, with parts of the line possibly blacked out,
+and is given the mode, the phrases, the participants listed as present and the
+VP's own names; it is not sent the notice, which a caption line does not show.
+It reports each caption line it can read, with the speaker's name, the text and
+whether it reads as consent, an objection or neither, as for a chat image.
+
+The verdict compares the image with the spoken reply its entry names
+(`EventId`), which is always compared, even when it was recorded a few seconds
+after the image was taken:
+
+| Verdict | When |
+|---|---|
+| `contradicts` | The line shows an objection the record holds no objection from its speaker for, or a consent from somebody whose reply on the record is an objection and who never consented on it. Reported whatever the model's confidence. |
+| `not_visible` | The answer could not be read; the model's confidence is below 0.5; the image names no reply on the record; or no readable line from the reply's participant says what the reply says (they are listed as `MissingParticipants`). |
+| `confirmed` | A readable line from the reply's participant, matched to the record's names as chat senders are, says what the record holds for that reply. |
+
+The result is stored and shown as for a chat image. The caption check has not
+been measured across models; `integ-tests/test_consent_evidence_verdicts.py`
+checks one synthetic caption line against the deployment's own model.
 
 **Model and cost.** The model is **Evidence check model** in the Meeting Consent
 settings; the shipped default is Amazon Nova Lite (`amazon.nova-lite-v1:0`), the
@@ -1994,18 +2771,31 @@ followed by an objection (`objection_found`):
 | Amazon Nova 2 Lite | 12 of 12 | about 790 / 140 | about $0.0006 | about 1.3 s |
 | Claude Haiku 4.5 | 12 of 12 | about 2,120 / 190 | about $0.003 | about 1.8 s |
 
-Four synthetic screenshots are a small sample with clean, legible text. Real
-chat panels are smaller, busier and partly hidden, so expect more `inconclusive`
-results from them, and choose a larger model if the default reads them poorly.
+These measurements were taken with the earlier verdicts, which judged the
+image alone, and before the instruction above about which replies to list.
+The three verdicts that compare the image with the record have not been
+measured across models in the same way. When this instruction was added, a
+one-off manual run of the verifier's prompt and verdict code on the six
+synthetic screenshots that `integ-tests/test_consent_evidence_verdicts.py`
+builds (Amazon Nova Lite twice each, Amazon Nova 2 Lite and Claude Haiku 4.5
+once each) found that every model gave the expected verdict and listed no
+reply that was not in the image. Nothing in the repository repeats that run
+across models; the integration test checks the six cases against the
+deployment's own model, so run it with each model to measure a prompt change.
+Six synthetic screenshots are a small sample with clean, legible text. Real
+chat panels are smaller, busier and partly hidden, so expect more
+`not_visible` results from them, and choose a larger model if the default
+reads them poorly.
 
 **Keeping or deleting the image.** With **Keep evidence screenshots** on (the
-default), the image stays with the meeting until the meeting is deleted. With it
+default), the image stays with the meeting until the meeting is deleted or its
+record expires. With it
 off, the image is deleted as soon as its check is stored, and the entry keeps
 the check and `ImageDeletedAt`; such an entry cannot be checked again. The
 Virtual Participant then stores only images it has checked automatically (see
 [Evidence screenshots](#evidence-screenshots)). If the
 deletion fails, the check is still stored and the image is left for the
-meeting's deletion or the lifecycle rule to remove. If the image is deleted but
+meeting's deletion or expiry to remove. If the image is deleted but
 `ImageDeletedAt` cannot be recorded, the failure is logged with the evidence
 id, and the entry goes on looking as if its image were kept.
 
@@ -2019,9 +2809,9 @@ result is seen on the next read of the record.
 | Operation | Who |
 |---|---|
 | Read the record (`getMeetingConsent`, `Call.Consent`, `onUpdateMeetingConsent`) | The meeting's owner, the Users and Admins it is shared with, Admins, and LMA's backend roles. A Participant it is shared with reads the mode, rule, status, notice and replies through `getParticipantMeeting`, without the attestation statement, the evidence or the status history (see [What a Participant sees of a shared meeting](user-based-access-control.md#what-a-participant-sees-of-a-shared-meeting)) |
-| Read the deployment's mode, rule and **Allow a different choice per meeting** (`getMeetingConsentDefaults`) | Any signed-in user (Cognito user pool); it returns those three values only |
+| Read the deployment's mode, rule and **Allow a different choice per meeting**, and the retention sentences (`getMeetingConsentDefaults`) | Any signed-in user (Cognito user pool), and a backend role (IAM), which the WebSocket transcriber and the Virtual Participant read the retention sentences with; it returns those four values only |
 | Start consent (`startMeetingConsent`) | The owner, an Admin, or a backend role |
-| Record that the notice was posted (`recordMeetingConsentNotice`) | The owner, an Admin, or a backend role |
+| Record that the notice was posted (`recordMeetingConsentNotice`) | A backend role only: the Virtual Participant, and the WebSocket transcriber for the streaming client whose capture session is starting. The notice is recorded at the time of the request; a `PostedAt` in the input is not used |
 | List the participants present (`setMeetingConsentParticipants`) | The owner, an Admin, or a backend role |
 | Record a reply (`recordMeetingConsentEvent`) | A backend role, for a reply read from the chat or the speech. A signed-in user who can read the record may record an **objection**; only the owner or an Admin may record **consent** on a participant's behalf. A signed-in user's entry is recorded as source `ui` under their own username; the meeting page's **Record an objection** makes one |
 | Attest (`attestMeetingConsent`) | The meeting's owner, or a backend role relaying the owner's attestation and naming them |
@@ -2071,14 +2861,18 @@ fragment ConsentRecord on MeetingConsent {
   Events {
     EventId ParticipantName Decision Source Text OccurredAt RecordedAt RecordedBy
     SpeakerLink { Basis SegmentId Channel Speaker LinkedAt LinkedBy }
+    Signals ListeningSpeakerDiffered
   }
   Attestation { AttestedBy Method Statement AttestedAt RecordedBy }
   Evidence {
-    EvidenceId Kind S3Key CapturedAt AddedAt Note SignedUrl ImageDeletedAt
+    EvidenceId Kind S3Key CapturedAt AddedAt Note SignedUrl ImageDeletedAt EventId
     Verification {
-      Verdict MissingParticipants ConsentedOutsideChat Readable NoticeVisible NoticeMatches
-      Replies { Name Text Decision }
-      AnyObjection Confidence Summary ModelId VerifiedAt VerifiedBy InputTokens OutputTokens
+      Verdict Explanation LatestReplyApplied MissingParticipants ConsentedOutsideChat
+      Readable NoticeVisible NoticeMatches Replies { Name Text Decision } AnyObjection
+      Details { ModelId Confidence Summary InputTokens OutputTokens }
+      VerifiedAt VerifiedBy
+      # A check stored before Details has these at the top level instead.
+      Confidence Summary ModelId InputTokens OutputTokens
     }
   }
   StatusHistory { Status CaptureAllowed At Reason }
@@ -2099,7 +2893,7 @@ query {
 
 # Before any meeting exists, as the Create Virtual Participant form reads it.
 query {
-  getMeetingConsentDefaults { Mode Rule AllowPerMeetingOverride }
+  getMeetingConsentDefaults { Mode Rule AllowPerMeetingOverride RetentionText }
 }
 
 mutation {
@@ -2109,6 +2903,7 @@ mutation {
   }) { CallId Owner SharedWith Consent { ...ConsentRecord } }
 }
 
+# Backend roles only (signed with SigV4).
 mutation {
   recordMeetingConsentNotice(input: { CallId: "<CallId>", Channel: "chat" }) {
     CallId Owner SharedWith Consent { ...ConsentRecord }
@@ -2137,7 +2932,11 @@ mutation {
 mutation {
   addMeetingConsentEvidence(input: {
     CallId: "<CallId>", S3Key: "lma-consent-evidence/<meeting>/chat-0001.jpg",
-    Kind: "screenshot", CapturedAt: "2026-11-02T10:01:30.000Z", Note: "Chat panel after the request"
+    Kind: "screenshot", CapturedAt: "2026-11-02T10:01:30.000Z", Note: "Chat panel after the request",
+    # Optional: the event on the record the image was taken for (dropped when
+    # the record has no such event), and the names the capture client is shown
+    # under in the meeting, at most 3, whose messages are never read as replies.
+    EventId: "<EventId>", OwnNames: ["LMA - Ana Silva"]
   }) { CallId Owner SharedWith Consent { ...ConsentRecord } }
 }
 
@@ -2175,7 +2974,20 @@ Arguments that are checked:
   (`SpeakerLink: { SegmentId, Channel, Speaker }`); it is stored only as
   [Which speaker gave a reply](#which-speaker-gave-a-reply) describes, and a
   link that is not stored never stops the reply being recorded. A signed-in
-  user's link is ignored. An attestation
+  user's link is ignored.
+- A backend role's reply said aloud may name what heard it, `Signals`:
+  `listening`, `captions` or both; other values, and `Signals` on any other
+  reply or from a signed-in user, are dropped. With `ConfirmsEventId` as well,
+  the signals are added to that spoken reply already on the record, when it has
+  the same participant (compared as replies are) and decision, instead of a new
+  reply being recorded; when it names no such reply, or the reply lists every
+  signal sent already, nothing is written and the record is answered as it is.
+  With `ListeningSpeakerDiffered: true` as well, the listening session named a
+  different speaker than the captions: `ParticipantName` is the one the
+  captions name, and when the reply was recorded under another name it is
+  recorded under that one from now on, without its speaker link, and marked
+  `ListeningSpeakerDiffered`; this is accepted only with `captions` among the
+  `Signals` sent. A signed-in user's `ConfirmsEventId` is ignored. An attestation
   a backend role relays is recorded as the meeting owner's; `AttestedBy`, when
   given, must name the owner.
 - Names are cut at 100 characters, reply and statement texts at 500, notices
@@ -2276,7 +3088,8 @@ the caller's is refused as one that does not exist. A person may have at most
   the meeting took place is for your organisation to decide.
 - **A streamed meeting's consent is the user's word.** Stream Audio/Video and the
   Desktop Capture App cannot see the participants or the meeting chat, so an
-  opt-in meeting from either is granted on the LMA user's attestation alone. An evidence screenshot is the
+  opt-in meeting from either is granted on the LMA user's attestation, once the
+  notice the user confirmed is recorded, with no participant's own reply. An evidence screenshot is the
   only part of the record that shows what the participants saw or replied.
 - **Not every capture method runs the flow yet.** See
   [Flows by capture method](#flows-by-capture-method).

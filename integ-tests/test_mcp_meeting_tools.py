@@ -108,6 +108,14 @@ def test_transcript_pages_return_each_segment_once(observed) -> None:
         assert field in observed["pages_segment_fields"], field
 
 
+def test_text_transcript_is_read_only_for_the_authorised_meeting(observed) -> None:
+    """A document under the meeting's file name whose metadata names another id is not returned."""
+    other = observed["text_document_other"]
+    assert other["error"] and "not found" in other["text"], other
+    own = observed["text_document_own"]
+    assert not own["error"] and own["transcript"] == "Bob: our words", own
+
+
 # ── meeting preparation ─────────────────────────────────────────────────────
 
 
@@ -174,8 +182,12 @@ def test_the_consent_record_is_given_in_lma_s_own_values(observed) -> None:
     assert (consent["mode"], consent["rule"]) == ("opt_in", "each_participant"), consent
     assert consent["status"] in ("pending", "granted"), consent
     assert isinstance(consent["captureAllowed"], bool), consent
-    assert [notice["channel"] for notice in consent["notices"]] == ["chat"], consent["notices"]
-    assert consent["notices"][0]["postedAt"], consent["notices"]
+    if observed.get("consent_notice_skipped"):
+        # Only a backend role records a notice, and the runner's credentials are not an assumed role.
+        assert consent["notices"] == [], consent["notices"]
+    else:
+        assert [notice["channel"] for notice in consent["notices"]] == ["chat"], consent["notices"]
+        assert consent["notices"][0]["postedAt"], consent["notices"]
     replies = [event for event in consent["events"] if event["source"] != "attestation"]
     assert replies == [
         {
@@ -192,11 +204,15 @@ def test_the_consent_record_is_given_in_lma_s_own_values(observed) -> None:
             "matchBasis": None,
             "matchedNameSource": None,
             "givenInAdvance": None,
+            # No evidence image was taken for an entry made on the page.
+            "evidenceIds": [],
         }
     ], consent["events"]
     assert replies[0]["at"], replies
     assert consent["hasEvidence"] is False, consent
-    for removed in ("consentGivenBy", "participants", "evidence"):
+    # The evidence list is part of the answer; this meeting has no evidence images.
+    assert consent.get("evidence") == [], consent
+    for removed in ("consentGivenBy", "participants"):
         assert removed not in consent, consent
 
 

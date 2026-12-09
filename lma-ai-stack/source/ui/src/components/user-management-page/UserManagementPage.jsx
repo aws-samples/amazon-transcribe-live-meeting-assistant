@@ -39,7 +39,11 @@ import {
   namesInput,
   namesProblem,
   namesSummary,
+  parsePhoneNumbers,
   parseShortNames,
+  phoneNumberText,
+  phoneNumbersProblem,
+  phoneNumbersText,
   shortNamesProblem,
   shortNamesText,
 } from '../common/account-names';
@@ -109,10 +113,19 @@ export const lastActiveText = (item, lastSignInAvailable) => {
  * The display name and short names fields, shared by Create user and Edit
  * names: the names an account goes by in meetings, by which a meeting's
  * attendees are matched to its participant list for their consent given in
- * advance.
+ * advance. Edit names also shows the phone numbers (``onPhoneNumbers``).
  */
-export const NamesFields = ({ displayName, shortNames, onDisplayName, onShortNames, accountName = '' }) => {
+export const NamesFields = ({
+  displayName,
+  shortNames,
+  onDisplayName,
+  onShortNames,
+  accountName = '',
+  phoneNumbers = '',
+  onPhoneNumbers = null,
+}) => {
   const shortProblem = shortNamesProblem(displayName, parseShortNames(shortNames));
+  const numbersProblem = phoneNumbersProblem(parsePhoneNumbers(phoneNumbers));
   return (
     <>
       <FormField
@@ -153,6 +166,29 @@ export const NamesFields = ({ displayName, shortNames, onDisplayName, onShortNam
           ariaLabel="Short names"
         />
       </FormField>
+      {onPhoneNumbers && (
+        <FormField
+          label={
+            <span>
+              Phone numbers <i>- optional</i>
+            </span>
+          }
+          description={
+            'The numbers the person joins meetings from by phone, separated by commas. A meeting may show a caller ' +
+            'by their number, partly hidden (1202****123), instead of a name.'
+          }
+          constraintText="At most 3, each with its country code, starting with +."
+          errorText={numbersProblem || undefined}
+        >
+          <Input
+            value={phoneNumbers}
+            onChange={({ detail }) => onPhoneNumbers(detail.value)}
+            placeholder="For example, +1 202 555 0123"
+            ariaLabel="Phone numbers"
+            inputMode="tel"
+          />
+        </FormField>
+      )}
     </>
   );
 };
@@ -163,10 +199,18 @@ NamesFields.propTypes = {
   onDisplayName: PropTypes.func.isRequired,
   onShortNames: PropTypes.func.isRequired,
   accountName: PropTypes.string,
+  phoneNumbers: PropTypes.string,
+  onPhoneNumbers: PropTypes.func,
 };
 
-/** Whether some of a user's names in meetings wait for an Admin to confirm them. */
-export const hasUnconfirmedNames = (item) => (item?.unconfirmedNames || []).length > 0;
+/** A user's names and phone numbers no Admin has confirmed yet, as shown. */
+const unconfirmedOf = (item) => [
+  ...(item?.unconfirmedNames || []),
+  ...(item?.unconfirmedPhoneNumbers || []).map(phoneNumberText),
+];
+
+/** Whether some of a user's names in meetings (or phone numbers) wait for an Admin to confirm them. */
+export const hasUnconfirmedNames = (item) => unconfirmedOf(item).length > 0;
 
 // The notice above the table when names wait for an administrator to confirm them.
 export const unconfirmedNamesNotice = (count) =>
@@ -175,12 +219,14 @@ export const unconfirmedNamesNotice = (count) =>
 
 /** The Names in meetings cell: the names, and whether some are not confirmed yet. */
 export const NamesCell = ({ item }) => {
-  const text = namesSummary(item.displayName, item.shortNames, item.accountName);
+  const names = namesSummary(item.displayName, item.shortNames, item.accountName);
+  const numbers = phoneNumbersText(item.phoneNumbers);
+  const text = numbers ? `${names === '-' ? '' : `${names}; `}${numbers}` : names;
   if (!hasUnconfirmedNames(item)) return text;
   return (
     <SpaceBetween direction="horizontal" size="xs">
       <span>{text}</span>
-      <StatusIndicator type="pending">Not confirmed: {item.unconfirmedNames.join(', ')}</StatusIndicator>
+      <StatusIndicator type="pending">Not confirmed: {unconfirmedOf(item).join(', ')}</StatusIndicator>
     </SpaceBetween>
   );
 };
@@ -191,6 +237,8 @@ NamesCell.propTypes = {
     shortNames: PropTypes.arrayOf(PropTypes.string),
     accountName: PropTypes.string,
     unconfirmedNames: PropTypes.arrayOf(PropTypes.string),
+    phoneNumbers: PropTypes.arrayOf(PropTypes.string),
+    unconfirmedPhoneNumbers: PropTypes.arrayOf(PropTypes.string),
   }).isRequired,
 };
 
@@ -292,6 +340,7 @@ const UserManagementPage = () => {
   const [namesOpen, setNamesOpen] = useState(false);
   const [namesDisplay, setNamesDisplay] = useState('');
   const [namesShort, setNamesShort] = useState('');
+  const [namesPhones, setNamesPhones] = useState('');
   const [namesBusy, setNamesBusy] = useState(false);
   const [namesErr, setNamesErr] = useState(null);
 
@@ -464,6 +513,7 @@ const UserManagementPage = () => {
     if (!namesTarget) return;
     setNamesDisplay(namesTarget.displayName || '');
     setNamesShort(shortNamesText(namesTarget.shortNames));
+    setNamesPhones(phoneNumbersText(namesTarget.phoneNumbers));
     setNamesErr(null);
     setNamesOpen(true);
   };
@@ -477,7 +527,12 @@ const UserManagementPage = () => {
       await client.graphql({
         query: setUserAccountNames,
         variables: {
-          input: { username: namesTarget.username, ...names, accountName: namesTarget.accountName || null },
+          input: {
+            username: namesTarget.username,
+            ...names,
+            phoneNumbers: parsePhoneNumbers(namesPhones),
+            accountName: namesTarget.accountName || null,
+          },
         },
       });
       setSuccess(`The names in meetings of ${namesTarget.email || namesTarget.username} are saved.`);
@@ -504,6 +559,7 @@ const UserManagementPage = () => {
             username: namesTarget.username,
             displayName: namesTarget.displayName || '',
             shortNames: namesTarget.shortNames || [],
+            phoneNumbers: (namesTarget.phoneNumbers || []).map(phoneNumberText),
             accountName: namesTarget.accountName || null,
             confirmOnly: true,
           },
@@ -804,7 +860,10 @@ const UserManagementPage = () => {
                 variant="primary"
                 onClick={handleSaveNames}
                 loading={namesBusy}
-                disabled={Boolean(namesProblem(namesDisplay, parseShortNames(namesShort)))}
+                disabled={Boolean(
+                  namesProblem(namesDisplay, parseShortNames(namesShort)) ||
+                    phoneNumbersProblem(parsePhoneNumbers(namesPhones)),
+                )}
               >
                 Save
               </Button>
@@ -826,6 +885,8 @@ const UserManagementPage = () => {
             onDisplayName={setNamesDisplay}
             onShortNames={setNamesShort}
             accountName={namesTarget?.accountName || ''}
+            phoneNumbers={namesPhones}
+            onPhoneNumbers={setNamesPhones}
           />
         </SpaceBetween>
       </Modal>

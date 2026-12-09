@@ -20,6 +20,7 @@ LMA ships with a built-in **User Management** page that lets administrators crea
 - [Last sign-in](#last-sign-in)
 - [Last active](#last-active)
 - [Exporting users for an access review](#exporting-users-for-an-access-review)
+- [Who made each change](#who-made-each-change)
 - [Security model](#security-model)
 - [Guard rails](#guard-rails)
 - [Email domain restrictions](#email-domain-restrictions)
@@ -113,25 +114,33 @@ meeting whose list has the account's address once an Admin has set or
 confirmed them, so an entry with the address alone can still match (see
 [The match is by display name](meeting-consent.md#the-match-is-by-display-name)).
 Names a person sets for themselves help others find them in the participant
-list's account search at once, and count in a match once confirmed.
+list's account search at once, and count in a match once confirmed. An account
+can also keep up to three **phone numbers**, which match the label a meeting
+platform shows for someone who joins by phone (`1202****123`); they follow the
+same confirmation rule and are never used by the account search (see
+[Attendees who join by phone](meeting-consent.md#attendees-who-join-by-phone)).
 
 - The **Names in meetings** column of the users table shows each user's
   display name with their short names in brackets, or, when they have no
   display name, the user pool's standard `name` attribute, which stands in for
-  it. The text filter searches it too. Names not confirmed yet are listed
-  after them, as **Not confirmed**.
+  it, followed by the user's phone numbers. The text filter searches the names,
+  not the numbers.
+  Names and phone numbers not confirmed yet are listed after them, as **Not
+  confirmed**.
 - **Create user** takes both, optionally; they are confirmed.
-- **Edit names**, with one user selected, changes them for any user; the names
-  saved are confirmed, and so is the user pool's `name` attribute when no
-  display name is saved.
+- **Edit names**, with one user selected, changes them, and the user's phone
+  numbers, for any user; the names and numbers saved are confirmed, and so is
+  the user pool's `name` attribute when no display name is saved.
 - **Confirm names**, with one user selected who has names not confirmed yet,
-  confirms their names as the list shows them, including the user pool's `name`
-  attribute when it is shown as the display name; if the names or that
-  attribute changed since the list was read, nothing is confirmed and
+  confirms their names and phone numbers as the list shows them, including the
+  user pool's `name` attribute when it is shown as the display name; if the
+  names, the numbers or that attribute changed since the list was read, nothing
+  is confirmed and
   **Refresh** shows the new ones.
 - Each person also sets their own on **My consents › Your names in meetings**,
-  whatever their role. A name they add or change waits for an Admin to confirm
-  it; the names they keep unchanged stay confirmed.
+  whatever their role, with their phone numbers. A name or number they add or
+  change waits for an Admin to confirm it; the ones they keep unchanged stay
+  confirmed.
 - A Participant account made with **Create accounts for participants without
   one** goes by the name its list entry gives it, confirmed when an Admin made
   the account.
@@ -144,8 +153,12 @@ A display name is at most 100 characters and each short name at most 50; names
 are trimmed, `<`, `>` and control characters are refused, and a short name that
 repeats another, or the display name, ignoring case and spacing, is kept once.
 Short names are typed separated by commas. Clearing both fields removes the
-names. The names are kept in LMA, with the account's consents given in advance,
-not in the user pool, and the user pool's schema is not changed.
+names. Phone numbers are typed separated by commas too, each with its country
+code and starting with `+`, and are kept as their digits with the country code;
+clearing the field removes them. The names and numbers are kept in LMA, with
+the account's consents given in advance, not in the user pool (the user pool's
+`phone_number` attribute is neither read nor written), and the user pool's
+schema is not changed.
 
 ## Deleting users
 
@@ -225,6 +238,46 @@ In the CSV and table, a user with no recorded sign-in (or activity) shows `Not r
 
 The command runs with your AWS credentials, not as an LMA user, so it needs IAM permissions on the stack's resources rather than membership of the `Admin` group. The permissions are listed under [`lma users list`](lma-cli.md#lma-users-list--list-users-for-an-access-review).
 
+## Who made each change
+
+Each change an Admin makes on this page is recorded once it has been made, with who made it and when: creating a user, changing a user's role, setting or confirming a user's names, and deleting a user. Each Participant account created from a meeting page with **Create accounts for participants without one** is recorded the same way, one entry per account, whether an Admin or the meeting's owner (a User) created it (see [Participant accounts for a meeting](#participant-accounts-for-a-meeting)). Changes to the installed [MCP servers](mcp-servers.md#who-made-each-change), including a server's OAuth sign-in, and to the meeting assistant's [skills](meeting-assistant-skills.md#who-made-each-change) are recorded the same way. A change that is refused (for example, an Admin changing their own role) or that is rolled back records nothing.
+
+The person who made the change, the **actor**, is named with the same identity the configuration store records as a revision's author (see [What a revision records](configuration-store.md#what-a-revision-records)): their email address, or their Cognito username where the token carries none, read from the verified token and never from the request. A skill or MCP server change made with the LMA SDK or CLI is signed with AWS credentials, so its actor is the signing IAM principal's ARN.
+
+Each change is recorded in two places:
+
+- **A log line.** The function that made the change (`UserManagement`, `MCPServerManager`, `OAuthManager` or `SkillsManager`, under `/<stack-name>/lambda/`) logs one line at INFO that starts with `admin action:`, followed by a JSON object with `AuditId`, `Action`, `Actor`, `Target`, `At` (ISO 8601, UTC) and, for some actions, `Details`. The log line is written first, so it is there even if the audit entry below cannot be written. It is kept for the stack's `CloudWatchLogsExpirationInDays`.
+- **An audit entry in the meetings table.** The same fields are written to the AI stack's `EventSourcingTable` with `PK = admaudit#<YYYY-MM>` (the month of `At`) and `SK = <At>#<AuditId>`. Each entry expires with the meeting records (`ExpiresAfter`, from the `MeetingRecordExpirationInDays` parameter). Each of the four functions may only put items under `admaudit#`, and may not read or delete them; the functions write each entry with a put that is conditional on its key being new, so they do not replace an existing one. If the entry cannot be written, the change still succeeds and the function logs a warning naming the `AuditId`.
+
+To list a month's entries, newest first, with your AWS credentials:
+
+```bash
+aws dynamodb query --table-name <EventSourcingTable> \
+  --key-condition-expression "PK = :pk" \
+  --expression-attribute-values '{":pk": {"S": "admaudit#2026-12"}}' \
+  --no-scan-index-forward
+```
+
+| `Action` | Made by | `Target` | `Details` |
+|---|---|---|---|
+| `user.create` | `createUser` | The new user's address | `role`; `forMeeting`, whether the user was invited to a meeting; `namesSet`, whether names were given |
+| `user.set_role` | `setUserRole` | The user's username | `from` and `to`, the old and new roles |
+| `user.set_names` | `setUserAccountNames` (**Edit names** and **Confirm names**) | The user's username | `confirmOnly`, true for **Confirm names**, and `phoneNumbersSet`, whether phone numbers were sent. The names and numbers themselves are not recorded |
+| `participant_account.create` | `createParticipantAccounts`, one entry per account it creates; an account that already existed, or that was not created, gets none. The actor is the Admin or the meeting's owner who asked | The new account's address | `role` (always `Participant`); `callerRole`, `Admin` or `User`; `meetingKind`, `call` when the meeting was named by its id, `vp` when it was named by its Virtual Participant; `meeting`, that id, or a digest of it where the id holds a URL; `namesSet`, whether the name the participant list gives the person was kept for the account. The name itself is not recorded |
+| `user.delete` | `deleteUser` | The user's username, or, when their consent records were deleted with them, their Cognito `sub` only | `role`; `subject`, the Cognito `sub`; `consentRecordsDeleted` |
+| `mcp_server.install`, `mcp_server.update`, `mcp_server.uninstall` | `installMCPServer`, `updateMCPServer`, `uninstallMCPServer` | The server's id, or a digest of it where the id holds a URL | See [MCP Servers](mcp-servers.md#who-made-each-change) |
+| `mcp_server.set_credentials` | `updateMCPServerCredentials` | The server's id, or a digest of it where the id holds a URL | `AuthType` only |
+| `mcp_server.oauth_sign_in` | `handleOAuthCallback`, once it has stored the server's credentials; the actor is the Admin who completed the sign-in | The server's id, or a digest of it where the id holds a URL | `AuthType`; `Created`; `Name`; `StartedBy`, the Admin who started the sign-in (`initOAuthFlow`). See [MCP Servers](mcp-servers.md#who-made-each-change) |
+| `mcp_server.import_create`, `mcp_server.import_update` | `importMCPServerLibrary`, one entry per server it creates or updates | The server's id, or a digest of it where the id holds a URL | As for an install |
+| `skill.create`, `skill.update`, `skill.delete` | `createSkill`, `updateSkill`, `deleteSkill` | The skill's id | `Name`; for an update, `PreviousUpdatedBy` |
+| `skill.import_create`, `skill.import_update` | `importSkill`, and `importSkillLibrary` for each skill it creates or updates | The skill's id | `Name` |
+| `vocabulary.accept_suggestions` | `acceptVocabularySuggestions`, logged by the `VocabularySuggestionsFunction` under `/<AI stack name>/resolvers/lambda/` | The Amazon Transcribe custom vocabulary's name | `Added`, how many phrases were added; `Named`, how many suggestions the request named; `LanguageCode`. The terms themselves are not recorded. See [Custom vocabulary suggestions](transcription-and-translation.md#custom-vocabulary-suggestions) |
+| `vocabulary.reject_suggestions` | `rejectVocabularySuggestions`, logged by the same function | `vocabulary-suggestions` | `Rejected`, how many suggestions were rejected |
+
+No entry holds credentials, passwords, a skill's text or a person's names: `Details` holds only the fields listed above, and the `AuthConfig` and `ImportedAuth` fields of an MCP server are dropped from anything recorded. An MCP server's id, name or package that holds a URL is recorded as a digest of it, as [MCP Servers](mcp-servers.md#who-made-each-change) describes.
+
+A user's names keep their own record of who last set them, `UpdatedBy` on the names item, and a skill keeps `CreatedBy` and `UpdatedBy` (see [What a Skill Holds](meeting-assistant-skills.md#what-a-skill-holds)). The audit entries add what those records cannot show: every change rather than only the latest, deletions, and the changes that keep no record of their own, such as a role change.
+
 ## Security model
 
 Authorization for user management is enforced at **three independent layers**:
@@ -272,7 +325,8 @@ Besides this page, there is one other way an account is created: from a meeting'
 - **Only people on that meeting's list.** Every address in the request must be on the meeting's participant list (compared ignoring case); a request naming anyone else is refused as a whole.
 - **Only the Participant role.** Each new account is added to the `Participant` group and nothing else. An address that already has an account is reported as existing and its account is not changed. Accounts with the User or Admin role, and changes of role, are made only on this page, by an Admin.
 - **Email domain restrictions apply.** When `AllowedSignUpEmailDomain` is set, an address outside those domains is reported as not allowed and no account is created for it, exactly as for **Create user** (see [Email domain restrictions](#email-domain-restrictions)).
-- **Limits.** One request creates at most 25 accounts; choose the button again for the rest. A User may create at most 25 accounts this way per day (UTC), counted across all their meetings; the answer says how many remain. A User may also look up the accounts of at most 1,000 different addresses a day (UTC); an address counts once a day however often its list is read, and the day's count keeps only a hash of each address. This is so that a list cannot be rewritten over and over to find out who has an account. Admins have neither daily limit.
+- **Limits.** One request creates at most 25 accounts; choose the button again for the rest. A User may create at most 25 accounts this way per day (UTC), counted across all their meetings; the answer says how many remain. A User may also look up the accounts of at most 300 different addresses a day (UTC), three full participant lists; an address counts once a day however often its list is read, and the day's count keeps only a hash of each address. This is so that a list cannot be rewritten over and over to find out who has an account. Admins have neither daily limit.
+- **Recorded.** Each account created is recorded as a `participant_account.create` entry naming who created it (the Admin or the meeting's owner, from their verified token), the meeting and the new account's address, but not the name the list gives the person; see [Who made each change](#who-made-each-change).
 
 Cognito sends each new account the same invitation email as **Create user**, with one paragraph more: it names the meeting and gives the link to its consent page, where the person can say, once signed in, whether they agree to the meeting's being recorded and transcribed (see [Consent given in advance](meeting-consent.md#consent-given-in-advance)), and the Participant paragraph about the My consents page described in [What the invitation says about consent](#what-the-invitation-says-about-consent). The user pool's CustomMessage trigger builds these paragraphs, for the admin-created invitations only, from the meeting's name and identifier, the account's role and the consent setting sent with the request, and the web UI's own address; every other Cognito message is unchanged. On a Virtual Participant's page the list read and acted on is the meeting's once the Virtual Participant has created its meeting, and its own until then. With the user pool's default email configuration (`COGNITO_DEFAULT`), Cognito sends only a small number of emails per day for the whole user pool (50 at the time of writing; see [Email settings for Amazon Cognito user pools](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-email.html)). Every invitation, password reset and verification email counts against it, so creating accounts for a large meeting can use it up. A deployment that needs to invite more people should configure the user pool to send email through Amazon SES.
 
@@ -283,7 +337,7 @@ as the meeting record exists and whenever the list changes, so a listed person w
 finds it under **Shared meetings**; see
 [Sharing with the participant list](user-based-access-control.md#sharing-with-the-participant-list).
 
-To answer the meeting page's account status (`getMeetingParticipantAccounts`), the same Lambda function reads the meeting's owner and participant list (`dynamodb:GetItem` on the meeting records and the Virtual Participant table) and looks up each address in the user pool. For **Create user** with a meeting it also appends the address to that list (`dynamodb:UpdateItem` on the meeting records and the Virtual Participant table), and for every invitation it reads the Meeting Consent section of the configuration (`dynamodb:GetItem` on the configuration table). The two daily counts are items in the meeting table under the user's `usr#` key, which expire after two days.
+The meeting page's account status (`getMeetingParticipantAccounts`) tells an Admin each listed person's role (`Admin`, `User` or `Participant`), and tells the meeting's owner, a User, only whether each person has an account (`account`), or `none`. To answer it, the same Lambda function reads the meeting's owner and participant list (`dynamodb:GetItem` on the meeting records and the Virtual Participant table) and looks up each address in the user pool. For **Create user** with a meeting it also appends the address to that list (`dynamodb:UpdateItem` on the meeting records and the Virtual Participant table), and for every invitation it reads the Meeting Consent section of the configuration (`dynamodb:GetItem` on the configuration table). The two daily counts are items in the meeting table under the user's `usr#` key, which expire after two days.
 
 ## Troubleshooting
 
@@ -302,8 +356,8 @@ To answer the meeting page's account status (`getMeetingParticipantAccounts`), t
 **"Create accounts for participants without one" reports "limit reached"**
 : Either one request reached its 25 accounts (choose the button again) or you have created 25 participant accounts today (an Admin can create the rest, or try again the next day, UTC).
 
-**"You have looked up the accounts of 1000 different addresses today"**
-: The account status, and the button, look up each address on a meeting's list. Each different address counts once a day (UTC), however often the list is read again; after 1,000 different addresses in a day, a User's further lookups of new addresses are refused until the next day. An Admin is not limited.
+**"You have looked up the accounts of 300 different addresses today"**
+: The account status, and the button, look up each address on a meeting's list. Each different address counts once a day (UTC), however often the list is read again; after 300 different addresses in a day, a User's further lookups of new addresses are refused until the next day. An Admin is not limited.
 
 **"Email domain 'X' is not allowed"**
 : The `AllowedSignUpEmailDomain` CloudFormation parameter restricts new user emails to specific domains. Update the parameter on your stack and redeploy, or choose an email in an allowed domain.

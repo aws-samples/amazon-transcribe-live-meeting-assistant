@@ -96,6 +96,7 @@ title: "LMA Documentation"
 ### Administration
 
 - [CloudFormation Parameters Reference](cloudformation-parameters.md) — Complete reference of all stack parameters by category
+- [Custom Domain for the Web UI](custom-domain.md) — Serving the web UI from your own domain name: the two stack parameters, the us-east-1 certificate, the DNS record you create, which URLs follow the domain, and removing it again
 - [Configuration Guide](configuration-guide.md) — For administrators: which settings can be changed from the web UI without redeploying, where, when a saved change applies, and what to do when a save is refused
 - [Unified Configuration Store](configuration-store.md) — The shared runtime-configuration table: its key layout, the compressed record body, the three caching tiers a section can declare, conditional saves, the section schemas every save is checked against, the revision history every save records, and deploy-time seeding
 - [Stack Updates & Upgrades](stack-updates-and-upgrades.md) — Updating existing stacks, template URLs, version migration notes
@@ -109,8 +110,10 @@ title: "LMA Documentation"
 ### Development
 
 - [Developer Guide](developer-guide.md) — Building from source, LMA CLI, local UI development, contributing
+- [Release Runbook](release-runbook.md) — For maintainers: what a release consists of, the order of `make release`'s steps (merge, tag, publish to every release Region, verify, GitHub Release, docs, next development version), and how to recover when one fails
 - [Scheduled Integration Tests](scheduled-integration-tests.md) — The nightly end-to-end run against a live stack: what it covers, how failures surface, and the one-time GitLab schedule / CI role / test-user setup it needs
 - [Synthetic Meeting Kit](../scripts/synthetic_meetings/README.md) — Scripted, fictional meetings (sprint planning, architecture review, customer discovery, incident review, retrospective, and an adversarial one) replayed into a deployed stack through Kinesis or as Polly-synthesized audio over the WebSocket transcriber, with pacing, part-way stops, extra START fields and cleanup
+- [Scripted Google Meet Guests and Simulated Meetings](../scripts/meeting_guest/README.md) — Scripted guests in a real Google Meet meeting (speech, chat, a shared slide), per-speaker tracks from a conversation script, and a storyboard runner for whole simulated meetings with a Virtual Participant, its consent step and a report
 - [Test Coverage](test-coverage.md) — `make test-coverage`: line coverage per component, how unimported files are accounted for, and the current baseline
 - [Virtual Participant Local Development](virtual-participant-local-dev.md) — Run the VP locally on EC2 via `make vp-start` with VSCode Remote-SSH + VNC
 - [LMA CLI Reference](lma-cli.md) — Command-line interface for deploy, publish, status, logs, Virtual Participant, and the `lma load` plugin

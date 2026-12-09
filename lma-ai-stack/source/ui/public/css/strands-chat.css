@@ -586,6 +586,7 @@ img.lma-keyframe {
     background-color: var(--chat-border);
 }
 /* The divider above the composer is the row's while the row has buttons, and the composer's own otherwise. */
+.composer-suggestions:not(:empty) + .ask-context + .attached-files + .input-container,
 .composer-suggestions:not(:empty) + .ask-context + .input-container,
 .composer-suggestions:not(:empty) + .input-container {
     border-top: 0;
@@ -644,4 +645,96 @@ img.lma-keyframe {
 }
 .more-menu-item.quick-action {
     color: var(--chat-link);
+}
+/* While an answer is coming, the row's buttons and the More menu's items wait for it (setRowAnswering). */
+.suggestion-button[aria-disabled='true'],
+.more-menu-item[aria-disabled='true'] {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.suggestion-button[aria-disabled='true']:hover {
+    border-color: var(--chat-chip-border);
+}
+.suggestion-button[aria-disabled='true']:active {
+    transform: none;
+}
+
+/* Files attached to this conversation, above the composer, and the paperclip that adds one. */
+.attached-files {
+    margin: 8px 12px 0;
+    font-size: 12px;
+    color: var(--chat-text);
+}
+.attached-files[hidden],
+.attach-button[hidden] {
+    display: none;
+}
+.attached-files-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.attached-file {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+    padding: 2px 4px 2px 8px;
+    border: 1px solid var(--chat-border);
+    border-radius: 12px;
+    background-color: var(--chat-context-bg);
+}
+.attached-file-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 180px;
+}
+.attached-file-state {
+    color: var(--chat-text-secondary);
+}
+.attached-file.failed {
+    border-color: #d91515;
+}
+.attached-file.failed .attached-file-state {
+    color: #d91515;
+}
+.attached-file-remove {
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1;
+    padding: 0 2px;
+    color: var(--chat-text-secondary);
+}
+.attached-file-remove:hover {
+    color: var(--chat-text);
+}
+.attached-files-note {
+    display: block;
+    margin-top: 4px;
+    color: var(--chat-text-secondary);
+}
+.attach-button {
+    flex: none;
+    padding: 4px 8px;
+    background: none;
+    border: 1px solid var(--chat-border);
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 16px;
+    line-height: 1;
+    color: var(--chat-text);
+}
+.attach-button:hover {
+    border-color: var(--chat-accent);
+}
+.attach-button:focus-visible,
+.attached-file-remove:focus-visible {
+    outline: 2px solid var(--chat-accent);
+    outline-offset: 1px;
 }

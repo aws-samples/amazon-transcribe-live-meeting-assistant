@@ -4,7 +4,6 @@
 """get_meeting_consent and share_meeting."""
 
 import json
-from types import SimpleNamespace
 
 import pytest
 from lma_speakers.participants import SPEAKER_FIELDS  # configuration layer
@@ -27,6 +26,7 @@ RECORD = {
         ],
         "Events": [
             {
+                "EventId": "ev1",
                 "ParticipantName": "ana silva",
                 "Decision": "objection",
                 "Source": "chat",
@@ -48,7 +48,7 @@ RECORD = {
             {"ParticipantName": "Owner", "Decision": "consent", "Source": "attestation"},
         ],
         "Attestation": None,
-        "Evidence": [{"EvidenceId": "e1"}, {"EvidenceId": "e2"}],
+        "Evidence": [{"EvidenceId": "e1", "EventId": "ev1"}, {"EvidenceId": "e2"}],
     },
 }
 
@@ -65,9 +65,13 @@ def test_the_consent_record_is_returned_without_its_images(meeting, who):
     answer = consent.execute(who, "m1")
     query = meeting.calls[0][0]
     assert "SignedUrl" not in query and "S3Key" not in query
+    # Each image's event, from which every event's evidenceIds are given.
+    assert "EventId" in query.split("Evidence {", 1)[1].split("}", 1)[0]
     assert answer["hasEvidence"] is True
     assert "Evidence" not in str(answer["events"])
-    assert "evidence" not in answer
+    # Each entry's check and message, never the image or a link to it.
+    assert [entry["evidenceId"] for entry in answer["evidence"]] == ["e1", "e2"]
+    assert "SignedUrl" not in str(answer["evidence"]) and "S3Key" not in str(answer["evidence"])
 
 
 def test_the_consent_values_are_lma_s_own_and_unchanged(meeting):
@@ -95,6 +99,7 @@ def test_the_consent_values_are_lma_s_own_and_unchanged(meeting):
                 "matchBasis": None,
                 "matchedNameSource": None,
                 "givenInAdvance": None,
+                "evidenceIds": ["e1"],
             },
             {
                 "participantName": "Ana Silva",
@@ -107,6 +112,7 @@ def test_the_consent_values_are_lma_s_own_and_unchanged(meeting):
                 "matchBasis": None,
                 "matchedNameSource": None,
                 "givenInAdvance": None,
+                "evidenceIds": [],
             },
             {
                 "participantName": "Bo Chen",
@@ -119,6 +125,7 @@ def test_the_consent_values_are_lma_s_own_and_unchanged(meeting):
                 "matchBasis": None,
                 "matchedNameSource": None,
                 "givenInAdvance": None,
+                "evidenceIds": [],
             },
             {
                 "participantName": "Owner",
@@ -131,10 +138,33 @@ def test_the_consent_values_are_lma_s_own_and_unchanged(meeting):
                 "matchBasis": None,
                 "matchedNameSource": None,
                 "givenInAdvance": None,
+                "evidenceIds": [],
             },
         ],
         "attestation": None,
         "hasEvidence": True,
+        "evidence": [
+            {
+                "evidenceId": "e1",
+                "kind": "screenshot",
+                "eventId": "ev1",
+                "capturedAt": None,
+                "note": None,
+                "imageDeleted": False,
+                "check": None,
+                "message": None,
+            },
+            {
+                "evidenceId": "e2",
+                "kind": "screenshot",
+                "eventId": None,
+                "capturedAt": None,
+                "note": None,
+                "imageDeleted": False,
+                "check": None,
+                "message": None,
+            },
+        ],
         "startedAt": None,
         "updatedAt": None,
     }
@@ -155,9 +185,14 @@ def test_a_speaker_is_never_matched_to_an_event_by_name(meeting, calls_table):
     assert "trs#m1" not in transcript_reads(calls_table)
 
 
+def _partition_of(query):
+    """The partition key a recorded query read."""
+    return query["KeyConditionExpression"].get_expression()["values"][1]
+
+
 def transcript_reads(table):
     """The partition keys the tool queried."""
-    return [q["KeyConditionExpression"].get_expression()["values"][1] for q in table.queries]
+    return [_partition_of(q) for q in table.queries]
 
 
 def line(segment_id, speaker, start, channel="REMOTE"):
@@ -237,11 +272,7 @@ def test_a_linked_reply_reads_only_the_fields_speaker_ids_need(calls_table, apps
     calls_table.put(line("r9", "Bo Chen (spk_1)", 9.0))
     appsync.answers["getMeetingConsent"] = {"getMeetingConsent": LINKED_RECORD}
     answer = consent.execute(caller(), "m1")
-    (read,) = [
-        q
-        for q in calls_table.queries
-        if transcript_reads(SimpleNamespace(queries=[q])) == ["trs#m1"]
-    ]
+    (read,) = [q for q in calls_table.queries if _partition_of(q) == "trs#m1"]
     projected = sorted(read["ExpressionAttributeNames"].values())
     assert projected == sorted(SPEAKER_FIELDS)
     assert "Transcript" not in projected
@@ -445,3 +476,60 @@ def test_share_meeting_checks_its_arguments(calls_table, controls, users, action
     with pytest.raises(ValueError, match=message):
         meeting_actions.share_meeting(caller(), "m1", users, action=action)
     assert controls.calls == []
+
+
+def test_a_reply_image_gives_its_check_and_the_message_it_was_taken_for(calls_table, appsync):
+    calls_table.put(meeting_row())
+    record = {
+        "CallId": "m1",
+        "Consent": {
+            "Mode": "opt_in",
+            "Rule": "each_participant",
+            "Status": "granted",
+            "Events": [
+                {"EventId": "ev1", "ParticipantName": "Bo", "Decision": "consent", "Source": "chat"}
+            ],
+            "Evidence": [
+                {
+                    "EvidenceId": "e1",
+                    "EventId": "ev1",
+                    "CapturedAt": "2026-12-04T04:17:18.465Z",
+                    "Note": "Meeting chat when Bo consented",
+                    "Verification": {
+                        "Verdict": "confirmed",
+                        "Explanation": "Shown.",
+                        "VerifiedAt": "2026-12-04T04:17:21Z",
+                    },
+                    "ChatMessage": {
+                        "Sender": "Bo",
+                        "Text": "LMA, I consent",
+                        "MessageId": "m-7",
+                        "PlatformTime": "4:17 AM",
+                        "ReceivedAt": "2026-12-04T04:17:11.004Z",
+                        "SnippetSource": "page",
+                        "SnippetSha256": "a" * 64,
+                        "SnippetLength": 120,
+                        "Snippet": "<div>Bo LMA, I consent</div>",
+                    },
+                }
+            ],
+        },
+    }
+    appsync.answers["getMeetingConsent"] = {"getMeetingConsent": record}
+    entry = consent.execute(caller(), "m1")["evidence"][0]
+    assert entry["check"] == {
+        "verdict": "confirmed",
+        "explanation": "Shown.",
+        "verifiedAt": "2026-12-04T04:17:21Z",
+    }
+    assert entry["message"] == {
+        "sender": "Bo",
+        "text": "LMA, I consent",
+        "messageId": "m-7",
+        "platformTime": "4:17 AM",
+        "receivedAt": "2026-12-04T04:17:11.004Z",
+        "snippetSource": "page",
+        "snippetSha256": "a" * 64,
+        "snippetLength": 120,
+        "snippet": "<div>Bo LMA, I consent</div>",
+    }

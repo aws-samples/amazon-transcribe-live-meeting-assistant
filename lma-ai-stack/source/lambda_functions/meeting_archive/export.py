@@ -16,10 +16,14 @@ it is decided before it is built: the ``getCall`` rule, as for every archive.
 
 What the export never holds: an image (key frames are given by their alt text),
 a recording, a signed link, or the consent evidence (only whether it exists).
-Once the transcript was deleted under the Retention settings, the transcript,
-the links from the chat and the participants are left out, the checklist's
-evidence has no quotes, and the whiteboards (deleted with the transcript) are an
-empty list.
+Once the transcript was deleted under the Retention settings, the transcript
+and the participants are left out and the checklist's evidence has no quotes.
+What else is left depends on what the deletion removed (``meeting.transcriptDeletionScope``):
+after ``everything`` the links from the chat are left out and the whiteboards,
+deleted with the transcript, are an empty list; after ``raw_content`` the
+whiteboards are given as they are, and the links as the deletion kept them on
+the meeting record (lma_chat_links.links_kept), each with ``sharedBy`` null,
+since no participant is listed for it to name.
 """
 
 from __future__ import annotations
@@ -30,7 +34,11 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Seque
 
 # pylint: disable=import-error
 from lma_channels import canonical_channel  # configuration layer
-from lma_chat_links import extract_links  # configuration layer
+from lma_chat_links import KEPT_LINKS_FIELD, extract_links, links_kept  # configuration layer
+from lma_config.transcript_deletion import (  # configuration layer
+    drawn_content_deleted,
+    recorded_scope,
+)
 from lma_consent.summary import (  # configuration layer
     consent_events,
     meeting_consent_output,
@@ -66,6 +74,8 @@ GUIDANCE = "guidance"
 
 MAX_ALT_TEXT = 200
 KEYFRAME_IMAGE = re.compile(r"!\[([^\]\n]*)\]\(keyframe:[A-Za-z0-9_-]{1,64}\)")
+#: A file the chat section lists (index.ATTACHMENT_LINK): exported as its name.
+ATTACHMENT_LINK = re.compile(r"\[((?:\\.|[^\]\\\n])*)\]\(attachment:[A-Za-z0-9_-]{1,64}\)")
 
 
 def parse_include(value: Any) -> List[str]:
@@ -142,6 +152,7 @@ def meeting_part(meeting: Mapping[str, Any], name: str) -> Dict[str, Any]:
     }
     if meeting.get("TranscriptDeletedAt"):
         part["transcriptDeletedAt"] = meeting["TranscriptDeletedAt"]
+        part["transcriptDeletionScope"] = recorded_scope(meeting)
     return part
 
 
@@ -251,6 +262,18 @@ def transcript_part(
     return entries
 
 
+def kept_links_part(meeting: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """The links a transcript deletion with the raw_content scope kept on the meeting record.
+
+    The same shape as links_part's. ``sharedBy`` is null: it names a
+    participant, and none is listed once the transcript is deleted.
+    """
+    return [
+        {"url": link["url"], "startTime": link["startTime"], "sharedBy": None}
+        for link in links_kept(meeting.get(KEPT_LINKS_FIELD))
+    ]
+
+
 def links_part(rows: Sequence[Mapping[str, Any]], speakers: Speakers) -> List[Dict[str, Any]]:
     """Every address typed in the meeting chat, once, with who shared it first and when."""
     found, seen = [], set()
@@ -267,6 +290,141 @@ def links_part(rows: Sequence[Mapping[str, Any]], speakers: Speakers) -> List[Di
                     "startTime": _seconds(row.get("StartTime")) or 0.0,
                     "sharedBy": speakers.id_of(row),
                 }
+            )
+    return found
+
+
+# ── decisions and risks, as the summary lists them ──────────────────────────
+
+#: The summary sections whose list the export also gives as data, by the key
+#: they are compared under (section_key): the DECISIONS and RISKS AND
+#: CONSTRAINTS sections of the discovery-session and engagement-full-record
+#: summary profiles, and names an Admin's own template is likely to give them.
+LISTED_SECTIONS = {
+    "decisions": ("DECISIONS", "KEY DECISIONS"),
+    "risks": ("RISKS AND CONSTRAINTS", "RISKS", "RISKS AND DEPENDENCIES"),
+}
+#: The labelled parts of an entry those sections ask for, and their names in the export:
+#: "- **<text>** - Decided by: <names>. Applies: <when>. Time: [MM:SS]".
+ENTRY_FIELDS = {"decisions": ("Decided by", "Applies"), "risks": ("Raised by",)}
+FIELD_NAMES = {"Decided by": "decidedBy", "Applies": "applies", "Raised by": "raisedBy"}
+ENTRY_LABEL = re.compile(r"(?<!\w)(Decided by|Applies|Raised by|Time):\s*", re.I)
+BULLET = re.compile(r"^[-*+]\s+(\S.*)$")
+LEAD = re.compile(r"^\*\*(.+?)\*\*\s*(?:[-–—:]\s*)?(.*)$")
+CLOCK = re.compile(r"^\[?(?:(\d{1,2}):)?(\d{1,3}):(\d{2})\]?$")
+MAX_LISTED_TEXT = 1000
+#: What the sections write for a part the meeting did not state.
+NOT_STATED = {"", "not stated", "none", "n/a", "unknown"}
+
+
+def section_key(title: str) -> str:
+    """A section title as the reading order compares it (summary.js sectionOrderKey)."""
+    text = str(title or "").upper().replace("&", " AND ")
+    return " ".join(re.sub(r"[^0-9A-Z]+", " ", text).split())
+
+
+def _listed_kind(title: str) -> Optional[str]:
+    key = section_key(title)
+    for kind, names in LISTED_SECTIONS.items():
+        if key in names:
+            return kind
+    return None
+
+
+def lists_entries(sections: Sequence[Tuple[str, str]]) -> bool:
+    """Whether the summary has a section whose entries the export gives as data."""
+    return any(_listed_kind(key) for key, _markdown in sections)
+
+
+def _clock_seconds(value: Optional[str]) -> Optional[float]:
+    match = CLOCK.match((value or "").strip())
+    if not match:
+        return None
+    hours, minutes, secs = match.groups()
+    return float(int(hours or 0) * 3600 + int(minutes) * 60 + int(secs))
+
+
+def _field(value: str) -> Optional[str]:
+    text = " ".join(value.replace("**", "").split()).rstrip(" .;,")
+    return None if text.lower() in NOT_STATED else text[:MAX_LISTED_TEXT]
+
+
+def parse_entry(kind: str, line: str) -> Optional[Dict[str, Any]]:
+    """One bullet of a DECISIONS or RISKS section as data; None for a line that is not one.
+
+    The entry's text is its bold lead, else the bullet up to its first labelled
+    part. Each labelled part the section asks for is kept as written, and null
+    when it says "not stated" or is missing; its Time is given in seconds. A
+    bullet in another shape keeps its text, with null parts. Only top-level
+    bullets are entries; an indented line is part of the entry above it.
+    """
+    bullet = BULLET.match(line)
+    if not bullet:
+        return None
+    body = bullet.group(1).strip()
+    lead = LEAD.match(body)
+    labels = list(ENTRY_LABEL.finditer(body))
+    if lead:
+        text, rest_at = lead.group(1), lead.start(2)
+    else:
+        text = body[: labels[0].start()] if labels else body
+        text, rest_at = re.sub(r"\s*[-–—]\s*$", "", text.strip()), 0
+    labels = [match for match in labels if match.start() >= rest_at]
+    parts: Dict[str, str] = {}
+    for position, match in enumerate(labels):
+        end = labels[position + 1].start() if position + 1 < len(labels) else len(body)
+        name = next(n for n in (*FIELD_NAMES, "Time") if n.lower() == match.group(1).lower())
+        parts.setdefault(name, body[match.end() : end])
+    cleaned = " ".join(text.replace("**", "").split())[:MAX_LISTED_TEXT]
+    if not cleaned:
+        return None
+    entry: Dict[str, Any] = {"text": cleaned}
+    for name in ENTRY_FIELDS[kind]:
+        entry[FIELD_NAMES[name]] = _field(parts.get(name, ""))
+    entry["startTime"] = _clock_seconds(_field(parts.get("Time", "")))
+    return entry
+
+
+def _segment_at(start: Optional[float], times: SegmentTimes) -> Optional[str]:
+    """The segment a time falls in, or None when it falls in none.
+
+    A time between two segments, or before the first or after the last, names
+    no segment, so an entry's ``endTime`` is never a segment's that ended
+    before its ``startTime``.
+    """
+    if start is None:
+        return None
+    for segment_id, (begins, ends) in times.items():
+        if begins is None:
+            continue
+        if begins <= start <= (ends if ends is not None else begins):
+            return segment_id
+    return None
+
+
+def listed_entries(
+    sections: Sequence[Tuple[str, str]], times: SegmentTimes
+) -> Dict[str, List[Dict[str, Any]]]:
+    """``decisions`` and ``risks``, each from the summary section that lists them.
+
+    Read from the section as it is stored, as the model wrote it or as somebody
+    edited it: an empty list when the section lists none, and no key at all
+    when the summary has no such section. Each entry is placed on the
+    transcript by its time while the transcript is kept, as an action item is.
+    """
+    found: Dict[str, List[Dict[str, Any]]] = {}
+    for key, markdown in sections:
+        kind = _listed_kind(key)
+        if kind is None:
+            continue
+        entries = found.setdefault(kind, [])
+        for line in (markdown or "").splitlines():
+            entry = parse_entry(kind, line)
+            if entry is None:
+                continue
+            start = entry.pop("startTime")
+            entries.append(
+                with_times({**entry, "segmentId": _segment_at(start, times)}, start, times)
             )
     return found
 
@@ -292,7 +450,10 @@ def summary_part(
             {
                 "key": key,
                 "label": section_label(key),
-                "markdown": KEYFRAME_IMAGE.sub(lambda m: f"({m.group(1)})", markdown or ""),
+                "markdown": KEYFRAME_IMAGE.sub(
+                    lambda m: f"({m.group(1)})",
+                    ATTACHMENT_LINK.sub(lambda m: m.group(1), markdown or ""),
+                ),
             }
             for key, markdown in sections
         ],
@@ -426,6 +587,9 @@ def build_export(
             {**entry, "consent": participant_consent(entry["speakerId"], events)}
             for entry in speakers.participants()
         ]
+    elif not retained and "chat" in wanted and not drawn_content_deleted(meeting):
+        # Deleted with the raw_content scope, which kept the links as data.
+        export["links"] = kept_links_part(meeting)
     if "consent" in wanted:
         # The same shape as get_meeting_consent's answer.
         export["consent"] = meeting_consent_output(
@@ -446,6 +610,8 @@ def build_export(
         summary = summary_part(meeting, sections, state or {})
         if summary is not None:
             export["summary"] = summary
+        # The summary's DECISIONS and RISKS AND CONSTRAINTS lists, as data.
+        export.update(listed_entries(sections, times))
     if "actionItems" in wanted:
         export["actionItems"] = [
             with_times(item, item.get("startTime"), times)
@@ -454,6 +620,9 @@ def build_export(
     if "guidance" in wanted:
         export["guidance"] = guidance_part(notifications)
     if "whiteboards" in wanted:
-        # Drawn from the transcript, so deleted with it.
-        export["whiteboards"] = whiteboards_part(whiteboards) if retained else []
+        # Drawn from the transcript, so deleted with it, unless the deletion
+        # removed the transcript alone.
+        export["whiteboards"] = (
+            [] if drawn_content_deleted(meeting) else whiteboards_part(whiteboards)
+        )
     return export

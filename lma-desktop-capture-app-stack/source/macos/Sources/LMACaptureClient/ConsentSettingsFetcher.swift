@@ -21,32 +21,46 @@ enum ConsentSettingsFetcher {
         let access = tokens?.accessToken ?? config.accessToken
         let idToken = tokens?.idToken ?? config.idToken
         guard !access.isEmpty,
-              let request = TranscriberSocket.authorizedRequest(
-                endpoint: config.endpoint, accessToken: access, idToken: idToken),
               let body = try? JSONSerialization.data(withJSONObject: Consent.settingsRequest),
               let text = String(data: body, encoding: .utf8) else { return nil }
 
         let session = URLSession(configuration: .ephemeral)
-        let task = session.webSocketTask(with: request)
-        task.resume()
-        defer {
-            task.cancel(with: .normalClosure, reason: nil)
-            session.invalidateAndCancel()
-        }
+        defer { session.invalidateAndCancel() }
+        // The connection in progress, so the timeout can cancel it.
+        let current = CurrentTask()
         return await withTaskGroup(of: Consent.Settings?.self) { group in
-            // The send is inside the timed task too: it waits for the upgrade, so
-            // an unreachable endpoint is bounded by `timeout` rather than by the
-            // session's request timeout.
+            // The capability check and the send are inside the timed task too:
+            // both wait on the network, so an unreachable endpoint is bounded by
+            // `timeout` rather than by the session's request timeout. The plan
+            // has one connection (TranscriberAuth.connectPlan); a send that
+            // fails is a connection that did not open, and is not retried.
             group.addTask {
-                do {
-                    try await task.send(.string(text))
-                } catch {
-                    return nil
-                }
+                let support = await TranscriberAuth.tokenProtocolSupport(
+                    endpoint: config.endpoint, timeout: min(timeout / 2, 3))
+                let plan = TranscriberAuth.connectPlan(support: support)
+                var index = 0
                 while true {
-                    guard let message = try? await task.receive() else { return nil }
-                    if case .string(let s) = message, case .settings(let settings)? = Consent.parseFrame(s) {
-                        return settings
+                    guard let request = TranscriberAuth.upgradeRequest(
+                        endpoint: config.endpoint, transport: plan[index], accessToken: access, idToken: idToken)
+                    else { return nil }
+                    let task = session.webSocketTask(with: request)
+                    current.set(task)
+                    task.resume()
+                    do {
+                        try await task.send(.string(text))
+                    } catch {
+                        task.cancel(with: .normalClosure, reason: nil)
+                        guard !Task.isCancelled,
+                              let next = TranscriberAuth.nextAttempt(plan, failedAt: index, opened: false)
+                        else { return nil }
+                        index = next
+                        continue
+                    }
+                    while true {
+                        guard let message = try? await task.receive() else { return nil }
+                        if case .string(let s) = message, case .settings(let settings)? = Consent.parseFrame(s) {
+                            return settings
+                        }
                     }
                 }
             }
@@ -56,9 +70,29 @@ enum ConsentSettingsFetcher {
             }
             let first = await group.next() ?? nil
             // Cancelling the socket is what ends a receive still waiting.
-            task.cancel(with: .normalClosure, reason: nil)
+            current.cancel()
             group.cancelAll()
             return first
+        }
+    }
+
+    /// The socket a fetch is using now, shared between its connecting task and
+    /// the one that ends it.
+    private final class CurrentTask: @unchecked Sendable {
+        private let lock = NSLock()
+        private var task: URLSessionWebSocketTask?
+        private var cancelled = false
+
+        func set(_ newTask: URLSessionWebSocketTask) {
+            lock.lock(); defer { lock.unlock() }
+            task = newTask
+            if cancelled { newTask.cancel(with: .normalClosure, reason: nil) }
+        }
+
+        func cancel() {
+            lock.lock(); defer { lock.unlock() }
+            cancelled = true
+            task?.cancel(with: .normalClosure, reason: nil)
         }
     }
 }

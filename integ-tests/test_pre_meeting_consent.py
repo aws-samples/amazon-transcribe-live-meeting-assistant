@@ -42,8 +42,9 @@ participant list sends, and given a label. Then:
     What a Virtual Participant does, without one: the runner's assumed role
     starts the meeting's consent (opt-in) and lists the attendee by a display
     name matching the list; the consent given in advance is recorded for them
-    (source pre_meeting, basis display_name) and capture is allowed, an
-    unlisted attendee withholds it again, and withdrawing the consent records
+    (source pre_meeting, basis display_name), capture stays withheld until the
+    notice is recorded as posted and is allowed then, an unlisted attendee
+    withholds it again, and withdrawing the consent records
     an objection on the meeting within a minute. Skipped unless the runner's
     credentials are an assumed role, which the consent API treats as a backend
     role.
@@ -624,6 +625,10 @@ LIST_PRESENT = (
 GET_CONSENT = "query Get($CallId: ID!) { getMeetingConsent(CallId: $CallId) { Consent { %s } } }" % (
     CONSENT_FIELDS_ON_RECORD
 )
+RECORD_NOTICE = (
+    "mutation Notice($input: RecordMeetingConsentNoticeInput!) "
+    "{ recordMeetingConsentNotice(input: $input) { Consent { %s } } }" % CONSENT_FIELDS_ON_RECORD
+)
 WITHDRAWAL_TIMEOUT_S = 60.0
 
 
@@ -671,7 +676,13 @@ def test_a_meeting_counts_a_consent_given_in_advance_and_a_withdrawal_as_an_obje
     assert (event["ParticipantName"], event["Decision"]) == ("integ  LISTED", "consent")
     assert event["PreMeeting"]["ConsentId"] == given["ConsentId"]
     assert event["PreMeeting"]["MatchBasis"] == "display_name"
-    assert record["CaptureAllowed"] is True, "everyone present is covered"
+    # Everyone present is covered, but an opt-in meeting is granted only once
+    # its notice is recorded as posted in the meeting.
+    assert (record["Status"], record["CaptureAllowed"]) == ("pending", False), record
+    noticed = _backend(deployment, RECORD_NOTICE, {"input": {"CallId": meeting, "Channel": "chat"}})
+    assert not noticed.get("errors"), noticed
+    record = noticed["data"]["recordMeetingConsentNotice"]["Consent"]
+    assert (record["Status"], record["CaptureAllowed"]) == ("granted", True), "everyone present is covered"
     # An attendee nobody listed is asked as usual.
     present = _backend(
         deployment,

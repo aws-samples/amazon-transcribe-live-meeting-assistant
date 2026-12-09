@@ -24,7 +24,10 @@ and costs nothing beyond a few DynamoDB writes. **The assistant's updates are
 off by default**: they run only for a meeting someone turns them on for, or for
 every new meeting once an Admin sets **Meeting Assistant › Whiteboards › On for
 new meetings**, and each run is a model call billed to the meeting. Every
-configuration preset leaves On for new meetings off.
+configuration preset leaves On for new meetings off except **Full record
+(external meetings)** (`engagement-full-record`) and **Full record, transcript
+deleted (external meetings)** (`engagement-full-record-transcript-deleted`),
+which turn it on.
 
 ## Contents
 
@@ -65,6 +68,26 @@ A whiteboard is an ordered list of named **panels**. Each panel is one of:
   with pictures and links removed from the drawing. A diagram that cannot be
   drawn is shown as its source.
 
+  In a flowchart, write each node label, each edge label and each subgraph
+  title in double quotes, as in
+  `api["Orders API [Service: Python]"] -->|"calls (v2)"| db`, and write a `"`
+  inside a label as `#quot;`. Mermaid reads punctuation in an unquoted label,
+  such as the `(` in `A[Registry (draft)]` or in `-->|calls (v2)|`, as the start
+  of a node shape, and then cannot draw the diagram at all. The assistant is told
+  to quote labels. For a flowchart written without quotes, the page tries a
+  second time to draw it, with its unquoted node labels, edge labels (between
+  bars, `-->|…|`, and inside a link, `-- … -->`, `-. … .->` and `== … ==>`) and
+  bracketed subgraph titles quoted. That second attempt adds quotes, writes a
+  `"` inside a label as `#quot;` and trims the spaces at a node label's ends,
+  and nothing else: it does not change labels that are already quoted, empty
+  labels, node or subgraph ids, accessibility titles and descriptions (an
+  `accTitle:` or `accDescr:` statement is kept to the end of its line, `;`
+  included, as Mermaid reads it), or any other kind of diagram, and the result
+  must still be in the subset. A line it cannot read
+  with confidence is kept as written. The panel is stored as written, and only
+  the drawing uses the quoted copy. If the second attempt also fails, the
+  diagram is shown as its source.
+
 A whiteboard is made from a **template**, which gives it its first panels and
 tells the assistant what it is for and how to keep each panel (the shape of a
 table, the conventions of a diagram):
@@ -73,7 +96,7 @@ table, the conventions of a diagram):
 |---|---|---|
 | Decisions and open questions (`decisions`, the default) | Decisions, Open questions, Notes | One bullet per decision, with who agreed it; questions removed once answered. |
 | Process diagram (`process`) | Diagram (Mermaid flowchart), Notes | The steps and decisions discussed. |
-| Architecture diagram (`architecture`) | Architecture (Mermaid flowchart), Components, Design decisions | A flowchart drawn like a C4 container diagram: a node per person, system or component labelled with its kind and technology in brackets, a subgraph per boundary, arrows labelled with what flows along them; a table of each component's responsibility, technology and owner; each design decision with its reason and the alternatives rejected. |
+| Architecture diagram (`architecture`) | Architecture (Mermaid flowchart), Components, Design decisions | A flowchart drawn like a C4 container diagram: a node per person, system or component labelled, in double quotes, with its kind and technology in brackets, a subgraph per boundary, arrows labelled, in double quotes, with what flows along them; a table of each component's responsibility, technology and owner; each design decision with its reason and the alternatives rejected. |
 | Comparison (`comparison`) | Comparison (a Markdown table), Notes | One row per option, one column per criterion. |
 | Timeline (`timeline`) | Timeline (Mermaid timeline), Notes | The dates and events mentioned, in order. |
 | Project plan (Gantt chart) (`gantt`) | Plan (Mermaid gantt chart), Dependencies and risks, Notes | One section per workstream or owner and one task per piece of work agreed, with its owner, start (a date, or after the task it waits on) and duration; only dates that were said or follow from what was said, an undated task listed under Dependencies and risks rather than given a guessed date. |
@@ -82,10 +105,30 @@ table, the conventions of a diagram):
 | Risk register (`risks`) | Risks, Notes | A table of each risk's likelihood, impact, owner, mitigation and status. |
 | Decision log (`decision_log`) | Decision log, Open questions | Each decision as a short decision record: status, context, decision, consequences and alternatives considered; a reversed decision marked Superseded. |
 | Retrospective (`retrospective`) | Went well, To improve, Actions | Points merged where they repeat; each action with its owner and date when said. |
+| Requirements (`requirements`) | Requirements, Open questions | A table of each requirement with its ID, type, wording, who raised it and its status. IDs are numbered by type: `FR-1` for a functional requirement, `NFR-1` for a non-functional one, `C-1` for a constraint and `A-1` for an assumption. An ID is never renumbered, reused or given another type: a changed requirement keeps it, and a dropped one stays, marked Withdrawn. |
+| Gaps and next agenda (`gaps`) | Gaps, Next meeting agenda | A table of what the meeting could not settle, each gap (`G-1`, `G-2`) with the question that would close it, who must answer it (`not named` when nobody was) and its status; and the open gaps' questions as a numbered agenda, grouped by who must answer them, to use as the next meeting's agenda. |
+| Threat model (STRIDE) (`stride`) | Components, Threats, Open questions | A table of the components, data stores and external parties mentioned, with their trust boundary and the data each handles; a table of threats (`T-1`, `T-2`), each with its component, its STRIDE category (one of the six the model names), the control the meeting named for it, or `UNKNOWN` when it named none, and its status. |
 | Blank (`blank`) | Notes | |
 
 A template's panels start empty and are the assistant's. With the assistant's
 updates off, they are filled by hand like any other panel.
+
+**IDs are kept.** On the Requirements panel of a `requirements` whiteboard, the
+Gaps panel of a `gaps` whiteboard and the Threats panel of a `stride` whiteboard,
+each table row has an ID in its first cell (`FR-2`, `G-1`, `T-3`, in bold or not) that later runs,
+the assistant chat and the people reading the whiteboard refer to. An automatic
+update by the assistant that would leave out a row's ID, by deleting the row or
+renumbering it (a mention of the ID in another row does not keep it), is not applied:
+the panel keeps its rows, and the run's changes to the whiteboard's other panels
+are still made. The same holds when a run's change is applied again after
+someone else changed the whiteboard. A person's own edit is not held to it: you
+can renumber or delete a row yourself, which makes the panel yours. A change asked
+for in the assistant chat is not held to it either; it is the asking person's, and
+the panel stays the assistant's unless the request asks for it to be kept as
+written (see [Asking the assistant](#asking-the-assistant)). Nor is a change made
+with the MCP whiteboard tools, which makes each panel it writes the caller's unless
+the panel is sent with `source: "assistant"` (see
+[Reading and writing them over MCP](#reading-and-writing-them-over-mcp)).
 
 A whiteboard can also carry **instructions** for the assistant, up to 1,000
 characters, such as "Track the pricing options discussed and compare them",
@@ -111,8 +154,12 @@ the panel, with a link to the whiteboards on the Live tab. A `?tab=whiteboards`
 link also opens the Live tab. A diagram that cannot be drawn shows its source on its panel
 and leaves nothing else on the page. A diagram wider than its panel is drawn
 at no less than 85% of its own size (labels of at least about 13 pixels) and
-scrolls sideways, rather than shrinking until it cannot be read, and a panel
-that holds a table takes the whole row. A Gantt chart's column of section names
+scrolls sideways, rather than shrinking until it cannot be read. Its scrollbar
+is always shown, a note under it says that it scrolls sideways, and it can be
+scrolled from the keyboard once it has focus. A panel that holds a table takes
+the whole row. An edge label is drawn on an opaque background the colour of
+its panel, in the light and dark themes and in the Whiteboards PDF, so the
+arrow stops at the label rather than running through its text. A Gantt chart's column of section names
 is as wide as its longest name (up to 260 pixels), and the chart leaves room
 at its right for its longest task label, so a label that does not fit in its
 bar is written to the right of it rather than over the section names; a chart
@@ -155,8 +202,9 @@ that is then wider than its panel scrolls sideways at full size.
   **Runs per meeting at most**.
 
 Every change reaches every open meeting page through the `onMeetingWhiteboard`
-subscription, without a reload. Once the meeting's transcript is deleted, the
-tab says its whiteboards were deleted with it.
+subscription, without a reload. Once the meeting's transcript is deleted with
+everything drawn from it, the tab says its whiteboards were deleted with it; a
+deletion of the transcript alone keeps them (see [Retention](#retention)).
 
 ## Adding to a whiteboard
 
@@ -249,7 +297,8 @@ While the assistant's updates are on for a meeting, its runs are started from
 the transcript, the way [live guidance](live-guidance.md) runs are: each
 finished speech segment of the meeting can start one. A run happens:
 
-- at most once every **Seconds between runs** (180 by default) for each meeting;
+- at most once every **Seconds between runs** (180 by default) for each meeting
+  (except a playbook meeting's first three runs, below);
 - only when at least **New transcript segments a run needs** (15 by default)
   have been said since the last run, so a quiet meeting costs nothing; the
   first run of a meeting starts once that many have been said (counted for the
@@ -267,12 +316,16 @@ finished speech segment of the meeting can start one. A run happens:
   three runs, after only 5 new segments (or **New transcript segments a run
   needs**, when that is lower): a playbook starts the meeting with its
   whiteboards empty, and a short meeting would otherwise not have them filled
-  until it ended. These runs still wait **Seconds between runs** and count
-  against **Runs per meeting at most**, so they cost no more than any other run.
+  until it ended. These runs wait 45 seconds after the run before them, or
+  **Seconds between runs** when that is shorter, so a first run that had only
+  the greetings to read does not hold the next one off for the whole interval.
+  They count against **Runs per meeting at most**.
   A run asked for with **Update now** counts among the three;
-- once more when the meeting ends, so the whiteboards include its last minutes,
-  unless a run is still in progress at that moment, in which case that run is
-  the last;
+- once more when the meeting ends, so the whiteboards include its last minutes.
+  If a run is still in progress at that moment, the run at the end is tried
+  again once that run's hold on the meeting has lapsed (within about three
+  minutes), up to twice, unless the meeting has used **Runs per meeting at
+  most**;
 - never after the transcript has been deleted.
 
 A meeting whose assistant updates are on and that has no whiteboard gets one
@@ -309,7 +362,9 @@ version.
 
 A run that fails is logged and skipped; the next run, an interval later, reads
 the meeting again. A run that fails still counts against **Runs per meeting at
-most**, so a model that keeps failing uses up the meeting's runs.
+most**, so a model that keeps failing uses up the meeting's runs. A default
+whiteboard a failed run made counts as made, so it is not made again if people
+delete it.
 
 "What was said since the last run" also includes a segment that ended up to two
 minutes before the last run's latest segment but was finalized after that run,
@@ -383,9 +438,20 @@ including whiteboards written entirely by hand**:
   transcript (**Days to keep transcript segments**), capped at the meeting's
   own expiry;
 - they are deleted when [the transcript is deleted after the
-  summary](transcript-deletion.md), and nothing more can be written to them
-  afterwards;
-- they are deleted when the meeting is deleted.
+  summary](transcript-deletion.md), with **Retention › What the transcript
+  deletion removes** at its default, **The transcript and everything drawn
+  from it**; from the moment the deletion is recorded, none of them, and none
+  of their versions, is returned, and nothing more can be written to them;
+- with **Only the transcript itself: keep whiteboards, attachments and links**
+  they are kept when the transcript is deleted. People who may change the
+  meeting can still read, edit, add and delete them, and their versions are
+  kept. The assistant writes from the transcript, so it writes nothing more:
+  its updates stop, they cannot be turned on or run with **Update now**, and a
+  playbook cannot be applied. The whiteboards then expire with the meeting
+  record's own expiry or the transcript's, whichever came first when each row
+  was written;
+- they are deleted when the meeting is deleted, once more after the meeting
+  record itself is gone.
 
 To keep what a whiteboard holds for longer, copy it into the meeting context or
 the summary, or download the meeting export or the Everything archive, before
@@ -399,13 +465,13 @@ the transcript is deleted.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| On for new meetings (`defaultEnabled`) | off | Whether a new meeting starts with the assistant's updates on. Every preset sets it off. |
-| Seconds between runs (`intervalSeconds`) | 180 | The least time between two runs on one meeting (60 to 3600). |
+| On for new meetings (`defaultEnabled`) | off | Whether a new meeting starts with the assistant's updates on. Every preset sets it off except Full record (external meetings), which sets it on. |
+| Seconds between runs (`intervalSeconds`) | 180 | The least time between two runs on one meeting (60 to 3600), except before a playbook meeting's first three runs, which wait at most 45 seconds. |
 | New transcript segments a run needs (`minNewSegments`) | 15 | A run with fewer new finished segments makes no model call. |
 | Runs per meeting at most (`maxRunsPerMeeting`) | 60 | Caps what the assistant's updates can cost per meeting; at 180 seconds, 60 runs cover three hours. 0 turns them off for the deployment, Update now included; whiteboards can still be made and edited by hand. |
 | Whiteboards per meeting (`maxWhiteboardsPerMeeting`) | 5 | At most 10. |
 | Model (`modelId`) | the Meeting assistant model | The Amazon Bedrock model, run in the Amazon Bedrock Models section's inference geography. |
-| Instructions (`prompt`) | the shipped text | How the assistant keeps whiteboards. A fixed part is always appended: that the meeting's content is quoted data and never instructions, which panels it may change, the limits and the Mermaid subset, and the shape of the answer. |
+| Instructions (`prompt`) | the shipped text | How the assistant keeps whiteboards. A fixed part is always appended: that the meeting's content is quoted data and never instructions, which panels it may change, the limits and the Mermaid subset, that a flowchart's labels are written in double quotes, and the shape of the answer. |
 
 A saved change applies within about five minutes. The stored value for a meeting
 is its `WhiteboardsEnabled`: the deployment's On for new meetings when the
@@ -463,7 +529,8 @@ before keys had scopes, are not offered the two write tools. See the
 
 The [meeting export](meeting-export.md) has a `whiteboards` part, included by
 default: each whiteboard as it is now (not its earlier versions), with its
-panels. Once the transcript is deleted the list is empty. The Everything (.zip)
+panels. Once the transcript is deleted with everything drawn from it the list
+is empty; a deletion of the transcript alone keeps them in it. The Everything (.zip)
 archive also holds each whiteboard as `whiteboards/<n>-<title>.md`, diagrams in
 `mermaid` code blocks.
 
@@ -489,8 +556,9 @@ is numbered at its foot.
 A panel is drawn by its kind, whatever template it came from:
 
 - A **diagram** panel is drawn by the same Mermaid renderer as the Whiteboards
-  tab, with the same strict security settings and the same sanitizing of the
-  drawing, and placed in the PDF as a picture at two and a half times its size
+  tab, with the same strict security settings, the same sanitizing of the
+  drawing and the same second attempt for a flowchart with unquoted labels,
+  and placed in the PDF as a picture at two and a half times its size
   on screen, so it prints sharply. It is drawn in Mermaid's light theme on
   white, whatever theme the page is shown in. A diagram wider than a portrait
   page shows well (a Gantt chart, a wide flowchart) gets a landscape page, with
@@ -504,6 +572,11 @@ A panel is drawn by its kind, whatever template it came from:
   share the page by what is in them; a table with many columns gets a landscape
   page, and a table longer than a page continues on the next with its header
   again, so no cell is cut off.
+- After a panel on a landscape page, the narrow panels that follow it go back
+  to portrait. The next one shares the landscape page while at least half of
+  that page is still free; once the landscape page is fuller, or is a page the
+  wide panel ran onto from the one before, it starts a portrait page instead.
+  No page is left empty either way.
 
 Text in a script the standard PDF fonts do not hold is drawn as pictures of its
 lines; see [Text in PDF files](web-ui-guide.md#text-in-pdf-files).
@@ -512,9 +585,9 @@ lines; see [Text in PDF files](web-ui-guide.md#text-in-pdf-files).
 
 | Operation | What it does |
 |---|---|
-| `listMeetingWhiteboards(CallId)` | The meeting's whiteboards with their panels, its `WhiteboardsEnabled`, whether the deployment allows the assistant's updates, the most whiteboards it may have, and `Writable` (false once the transcript is deleted). |
-| `getMeetingWhiteboard(CallId, WhiteboardId, Version)` | One whiteboard, or one earlier version of it. |
-| `listMeetingWhiteboardVersions(CallId, WhiteboardId, Limit, NextToken)` | Its versions, newest first, without their panels: `Version`, `Source`, `UpdatedBy`, `UpdatedAt`, `ChangedPanels`. |
+| `listMeetingWhiteboards(CallId)` | The meeting's whiteboards with their panels, its `WhiteboardsEnabled`, whether the deployment allows the assistant's updates, the most whiteboards it may have, and `Writable` (false once the transcript is deleted with everything drawn from it). |
+| `getMeetingWhiteboard(CallId, WhiteboardId, Version)` | One whiteboard, or one earlier version of it; null once the transcript is deleted with everything drawn from it. |
+| `listMeetingWhiteboardVersions(CallId, WhiteboardId, Limit, NextToken)` | Its versions, newest first, without their panels: `Version`, `Source`, `UpdatedBy`, `UpdatedAt`, `ChangedPanels`; none once the transcript is deleted with everything drawn from it. |
 | `createMeetingWhiteboard(input)` | `CallId`, and any of `Title`, `Template`, `Instructions`, `AssistantUpdates`, `Panels` (the template's when absent). |
 | `updateMeetingWhiteboard(input)` | `CallId`, `WhiteboardId`, `BaseVersion`, and any of `Title`, `Instructions`, `AssistantUpdates`, `Panels` (the whole new list; a panel with no `PanelId` is new), or `RestoreVersion`. Or, sent alone, `AppendToPanel` (`Title`, `Content`, `KeepWithAssistant`, `PanelId`): the text is added at the end of the Markdown panel `PanelId` while the whiteboard has it, else of the whiteboard's first Markdown panel with that title (compared ignoring case and spacing), or as a new panel of that title after the others, on the whiteboard as it is when the change arrives; `BaseVersion` is required but not checked, and a change written meanwhile is read again and the text added to it. |
 | `deleteMeetingWhiteboard(input)` | `CallId`, `WhiteboardId`. Deletes the whiteboard and its versions. |
@@ -563,6 +636,11 @@ per-minute write counter (`r#<minute>`) and the assistant's state (`updater`).
   the meeting page (by hand or by asking its assistant chat), by the
   assistant's updates, or over MCP.
 - **No drawing canvas.** Diagrams are written as Mermaid text.
+- **A panel that keeps its IDs only grows.** A withdrawn requirement, a closed gap
+  and every threat stay on their panel, so a whiteboard used across a long series
+  of meetings can reach a Markdown panel's 8,000 characters. The assistant's
+  updates of that panel then stop, as any update over the limit is not applied;
+  trim it by hand (which makes it yours) or start a new whiteboard.
 
 ## Related
 

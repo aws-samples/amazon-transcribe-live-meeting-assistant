@@ -126,7 +126,10 @@ questions:
     text: >-
       Do you also have recordings of past meetings that should be transcribed and
       summarized, and roughly how large is the largest file?
-    intent: Uploaded recordings take a separate batch path with a 5 GB limit and no consent flow.
+    intent: >-
+      Uploaded recordings take a separate batch path with a 5 GB limit and no consent
+      flow with the people recorded; the uploader confirms everyone agreed, and a
+      deployment can refuse uploads.
     answer_type: boolean
     priority: could
     phase: discovery
@@ -224,6 +227,11 @@ questions:
       - when: not yet decided
         then: Plan a legal and privacy review before go-live; LMA records evidence, not a determination.
         refs: [extension:recording-policy-and-legal-review]
+      - when: some participants join by phone and must agree first
+        then: >-
+          Have them give consent in advance with their phone numbers confirmed, since
+          a phone caller is known only by a masked number. See docs/meeting-consent.md.
+        refs: [capability:advance-consent, limitation:consent-identities-are-display-names]
     follow_ups: [retention-policy]
 
   - id: retention-policy
@@ -311,7 +319,7 @@ questions:
     text: >-
       Should the assistant speak in meetings, for example to answer questions aloud
       or interpret between two languages, and in how many meetings at once?
-    intent: Voice assistants share an account-wide Nova Sonic stream quota that cannot be raised.
+    intent: Voice assistants share an account-wide Nova Sonic stream quota (20 by default per model and Region).
     answer_type: text
     priority: could
     phase: discovery
@@ -334,6 +342,13 @@ questions:
       - capability:meeting-preparation
       - limitation:live-guidance-is-advice
       - limitation:assistant-fixed-instructions
+      - limitation:assistant-request-limits
+    implications:
+      - when: people ask the assistant, regenerate summaries or derive agendas more than about 200 times a day each
+        then: >-
+          Raise Meeting Assistant › dailyRequestsPerUser, or set it to 0 for no limit.
+          See docs/meeting-assistant.md.
+        refs: [limitation:assistant-request-limits, extension:configuration-settings]
 
   # ---------------------------------------------------------------- Integration
   - id: integration-targets
@@ -355,7 +370,13 @@ questions:
       - capability:external-mcp-servers-for-the-assistant
       - limitation:five-external-mcp-servers
       - limitation:notifications-in-lma-only
+      - capability:embeddable-components
     implications:
+      - when: people should work with meetings inside an existing web application
+        then: >-
+          Embed LMA's views and list that application's origin in
+          AllowedEmbedOrigins. See docs/embeddable-components.md.
+        refs: [extension:embed-components]
       - when: a system should receive every summary
         then: Add an EventBridge rule on Summary Ready that reads the meeting export. See docs/meeting-events.md.
         refs: [extension:meeting-event-rules, extension:consume-meeting-export]
@@ -378,6 +399,26 @@ questions:
     priority: should
     phase: discovery
     tests: [capability:user-management-and-sign-in, limitation:cognito-only-sign-in, extension:identity-federation]
+
+  - id: web-ui-domain
+    topic: Identity and deployment
+    text: >-
+      Must people reach LMA's web app on a domain name of your own, rather than the
+      address the deployment creates, and who manages DNS and certificates for it?
+    intent: >-
+      A custom domain is two optional stack parameters and an ACM certificate in
+      us-east-1; the DNS record is the customer's, and clients downloaded before the
+      change are downloaded again.
+    answer_type: boolean
+    priority: could
+    phase: discovery
+    tests: [capability:web-ui-custom-domain, extension:web-ui-custom-domain]
+    implications:
+      - when: "yes"
+        then: >-
+          Set the custom domain at the first deployment, before users download the
+          clients. See docs/custom-domain.md.
+        refs: [extension:web-ui-custom-domain]
 
   - id: data-residency
     topic: Identity and deployment
@@ -405,9 +446,24 @@ questions:
     text: >-
       Who will deploy and operate LMA in your AWS account, and does your organisation
       require deployments through a delegated role or IAM permissions boundaries on
-      every role?
-    intent: LMA is customer-operated; a delegated service role is supported, permissions boundaries are not yet.
+      every role? Does it turn on VPC Block Public Access, and may subnets be
+      excluded from it?
+    intent: >-
+      LMA is customer-operated; a delegated service role is supported, permissions
+      boundaries are not yet. Capture enters the VPC from the internet, so under VPC
+      Block Public Access the stack excludes its own public subnets.
     answer_type: text
     priority: should
     phase: pre-contract
-    tests: [limitation:permissions-boundary-not-supported-yet, prerequisite:deploy-permissions]
+    tests:
+      - limitation:permissions-boundary-not-supported-yet
+      - prerequisite:deploy-permissions
+      - prerequisite:vpc-block-public-access
+    implications:
+      - when: an organisation policy does not allow VPC Block Public Access exclusions
+        then: >-
+          Capture cannot work while BPA blocks ingress until the policy allows
+          exclusions for LMA's public subnets; deploy with
+          CreateVpcBlockPublicAccessExclusions set to false. See
+          docs/infrastructure-and-security.md.
+        refs: [prerequisite:vpc-block-public-access]

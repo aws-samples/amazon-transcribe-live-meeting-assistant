@@ -4,7 +4,7 @@
 
 _Latest release: **v0.4.0**. See the [CHANGELOG](./CHANGELOG.md) for what's new, and the [v0.4.0 upgrade notes](./docs/stack-updates-and-upgrades.md#v040) before updating an existing stack._
 
-**📖 [Documentation](https://aws-samples.github.io/amazon-transcribe-live-meeting-assistant/)** · **🎬 [LMA in Action](https://aws-samples.github.io/amazon-transcribe-live-meeting-assistant/lma-in-action/)**, an illustrated tour · **[Demo videos](./docs/demo-videos.md)** · [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/aws-samples/amazon-transcribe-live-meeting-assistant)
+**📖 [Documentation](https://aws-samples.github.io/amazon-transcribe-live-meeting-assistant/)** · **🎬 [LMA in Action](https://aws-samples.github.io/amazon-transcribe-live-meeting-assistant/lma-in-action.html)**, an illustrated tour · **[Demo videos](./docs/demo-videos.md)** · [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/aws-samples/amazon-transcribe-live-meeting-assistant)
 
 ## See it in action
 

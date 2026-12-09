@@ -183,8 +183,12 @@ def test_the_snapshot_holds_the_counts_of_every_part(tmp_path: Path) -> None:
 def test_the_written_snapshot_names_no_identifier_from_the_raw_reports(tmp_path: Path) -> None:
     snapshot, forbidden = build(tmp_path)
     target = cs.write(snapshot, forbidden, tmp_path / "out", allow_failures=True)
-    assert sorted(p.name for p in target.iterdir()) == ["summary.json", "summary.md"]
-    for name in ("summary.md", "summary.json"):
+    assert sorted(p.name for p in target.iterdir()) == [
+        "continuum.md",
+        "summary.json",
+        "summary.md",
+    ]
+    for name in ("summary.md", "summary.json", "continuum.md"):
         text = (target / name).read_text()
         for secret in (
             ALERT,
@@ -404,11 +408,37 @@ def committed_snapshots() -> list[Path]:
 
 
 def check_snapshot_folder(folder: Path) -> None:
-    """What every committed snapshot must satisfy."""
-    assert sorted(p.name for p in folder.iterdir()) == ["summary.json", "summary.md"]
-    for name in ("summary.md", "summary.json"):
-        cs.assert_public_safe((folder / name).read_text(encoding="utf-8"))
+    """What every committed snapshot must satisfy.
+
+    A snapshot written before the Continuum record existed has no ``continuum`` key
+    and no continuum.md; one written since has both, and continuum.md is exactly
+    what the record renders to.
+    """
     snapshot = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
+    files = ["summary.json", "summary.md"]
+    if "continuum" in snapshot:
+        files = ["continuum.md", *files]
+        assert (folder / "continuum.md").read_text(encoding="utf-8") == cs.continuum_markdown(
+            snapshot["continuum"]
+        )
+        assert set(snapshot["continuum"]) <= {
+            "ran",
+            "reason",
+            "measured",
+            "jobStatus",
+            "taskHoursUsed",
+            "taskHourCap",
+            "endedByCap",
+            "reported",
+            "falsePositives",
+            "byRiskLevel",
+            "byValidation",
+            "fixed",
+            "accepted",
+        }
+    assert sorted(p.name for p in folder.iterdir()) == files
+    for name in files:
+        cs.assert_public_safe((folder / name).read_text(encoding="utf-8"))
     assert snapshot["version"] == folder.name
     assert set(snapshot["parts"]) == set(cs.PARTS)
     for target in snapshot["parts"]["zap"].get("targets") or []:

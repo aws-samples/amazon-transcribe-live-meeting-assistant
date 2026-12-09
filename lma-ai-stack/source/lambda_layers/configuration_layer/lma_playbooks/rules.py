@@ -80,6 +80,7 @@ MIN_ITEMS_PER_10_MIN, MAX_ITEMS_PER_10_MIN = 1, 20
 #: The live guidance checks a playbook may turn on, with the label the pages
 #: show. The names are the guidance types live guidance publishes
 #: (docs/live-guidance.md); the digest is made only on request and is not one.
+#: ``next_best_question`` runs only where a playbook names it.
 GUIDANCE_CHECKS: Dict[str, str] = {
     "ask_question": "Questions to ask",
     "uncovered_topic": "Topics not yet covered",
@@ -88,6 +89,7 @@ GUIDANCE_CHECKS: Dict[str, str] = {
     "action_missing_owner": "Actions without an owner",
     "action_missing_due_date": "Actions without a due date",
     "time_check": "Time checks",
+    "next_best_question": "Next best question",
     "fact_check": "Fact checks",
     "lookup": "Lookups",
 }

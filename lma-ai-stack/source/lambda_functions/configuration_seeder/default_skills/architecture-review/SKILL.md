@@ -28,6 +28,7 @@ playbook:
       - risk_probe
       - clarify
       - fact_check
+      - next_best_question
       - ask_question
       - action_missing_owner
     assertiveness: balanced

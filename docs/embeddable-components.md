@@ -40,11 +40,13 @@ The embed page is a chrome-free (no navigation sidebar, top bar, or breadcrumbs)
 - Your LMA CloudFront endpoint URL (found in CloudFormation Outputs as `CloudFrontEndpoint`)
 - Your application's origin listed in the stack parameter `AllowedEmbedOrigins` (see
   [Allowing your application to frame LMA](#allowing-your-application-to-frame-lma)). Without it the
-  browser refuses to show LMA in an iframe on any origin but LMA's own.
+  browser refuses to show LMA in an iframe on any origin but LMA's own, and the embed exchanges no
+  `postMessage` messages with your page.
 - One of the following authentication approaches configured:
   - **Cognito login** (default) — users log in via LMA's Cognito User Pool
   - **Cognito Identity Federation** — users authenticate via your IdP, federated through Cognito
-  - **Token passing via postMessage** — your app obtains tokens and passes them to the iframe
+  - **Token passing via postMessage** — in addition to the sign-in inside the iframe, your app passes the
+    signed-in user's Cognito tokens to the iframe, which checks them before it shows the component
 
 ## Allowing your application to frame LMA
 
@@ -80,6 +82,12 @@ and no longer sends `X-Frame-Options`, which cannot name a list of origins (a br
 headers described above. The new headers apply once the stack update finishes; a page a browser has
 already loaded keeps the headers it was loaded with until it is reloaded.
 
+The same list decides which origins the embeddable components exchange `postMessage` messages with:
+LMA's own origin and the origins in `AllowedEmbedOrigins`, nothing else (see
+[What the embedding page must do](#what-the-embedding-page-must-do)). The web UI is built with the list,
+so a stack update that changes the parameter builds and publishes the web UI again; an embed already
+open in a browser keeps the list it was loaded with until it is reloaded.
+
 To try the hosted [demo pages](#interactive-demo-page) against your stack, add the docs site's origin,
 `https://aws-samples.github.io`, to `AllowedEmbedOrigins`.
 
@@ -105,15 +113,19 @@ To try the hosted [demo pages](#interactive-demo-page) against your stack, add t
    `AllowedEmbedOrigins` says: inside your iframe, `self` is still LMA's origin, and the allowlist in
    that header governs LMA's page and the frames LMA itself embeds, not the pages that embed LMA.
 
-2. **Pass `allowedOrigins`.** The embed addresses every `postMessage` event it sends (`LMA_AUTH_READY`,
-   `LMA_EMBED_LOADED`, `LMA_MEETING_STARTED` and the rest) to the first origin in the `allowedOrigins`
-   query parameter, and accepts messages (`LMA_AUTH` tokens, `LMA_START_MEETING`, `LMA_CREATE_VP` and
-   the rest) only from the origins in it. When the parameter is absent, both are LMA's own origin.
-   So a page on another origin that sends the embed messages, uses `authMode=token`, or listens for
-   its events must pass its own origin there. Use the exact origin of the embedding page, for example
+2. **Pass `allowedOrigins`.** The embed exchanges `postMessage` messages only with LMA's own origin
+   and the origins in `AllowedEmbedOrigins`; the `allowedOrigins` query parameter chooses among those.
+   The embed addresses every event it sends (`LMA_AUTH_READY`, `LMA_EMBED_LOADED`,
+   `LMA_MEETING_STARTED` and the rest) to the first origin in `allowedOrigins` that the deployment
+   lists, and accepts messages (`LMA_AUTH` tokens, `LMA_START_MEETING`, `LMA_CREATE_VP` and the rest)
+   only from the origins in `allowedOrigins` that it lists. An origin in `allowedOrigins` that
+   `AllowedEmbedOrigins` does not list is ignored. When the parameter is absent, or lists no origin the
+   deployment lists, both are LMA's own origin. So a page on another origin that sends the embed
+   messages, uses `authMode=token`, or listens for its events must be listed in `AllowedEmbedOrigins`
+   and pass its own origin in `allowedOrigins`. Use the exact origin of the embedding page, for example
    `allowedOrigins=https://crm.example.com` (URL-encode it if you build the URL by hand).
-   `allowedOrigins` is compared exactly and takes no wildcards, even where `AllowedEmbedOrigins`
-   uses a `*.` entry: list each embedding page's origin.
+   `allowedOrigins` is compared exactly and takes no wildcards; a page whose origin a `*.` entry of
+   `AllowedEmbedOrigins` covers passes its own exact origin.
 
 3. **Address messages to LMA's origin and check `event.origin`**, as in
    [Security Best Practices](#security-best-practices).
@@ -140,9 +152,9 @@ Intelligent Tracking Prevention. That has these consequences:
 Federated sign-in through a hosted sign-in page (see
 [Option 2](#option-2-cognito-identity-federation)) sends the browser to the identity provider's pages,
 and most identity providers do not allow their sign-in pages to be shown inside an iframe. For an
-embedded component, either let the user complete federated sign-in in a top-level window, or use token
-passing (`authMode=token`, [Option 3](#option-3-token-passing-via-postmessage)), where your application
-signs the user in and the iframe needs no stored session.
+embedded component, let the user complete federated sign-in in a top-level window. Token passing
+(`authMode=token`, [Option 3](#option-3-token-passing-via-postmessage)) does not replace the sign-in
+inside the iframe: the embed still runs as the user signed in to it.
 
 These notes describe how browsers treat storage in cross-origin iframes in general. Test sign-in in the
 browsers your users have, with your origin listed in `AllowedEmbedOrigins`.
@@ -307,7 +319,7 @@ Show the VNC live view and transcript for a virtual participant session:
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `authMode` | string | `cognito` | Authentication mode: `cognito` (standard login) or `token` (postMessage token passing) |
-| `allowedOrigins` | string | (LMA's own origin) | Comma-separated origins of the embedding page. Events are sent to the first; messages from the parent (tokens, meeting and Virtual Participant control) are accepted only from the listed origins. A page on another origin must pass its own origin here to send messages or receive events; see [What the embedding page must do](#what-the-embedding-page-must-do) |
+| `allowedOrigins` | string | (LMA's own origin) | Comma-separated origins of the embedding page, each of which must be listed in the stack parameter `AllowedEmbedOrigins`; origins it does not list are ignored. Events are sent to the first remaining origin; messages from the parent (tokens, meeting and Virtual Participant control) are accepted only from the remaining origins. A page on another origin must be listed in `AllowedEmbedOrigins` and pass its own origin here to send messages or receive events; see [What the embedding page must do](#what-the-embedding-page-must-do) |
 
 ## Authentication Options
 
@@ -346,11 +358,18 @@ If your application uses its own Identity Provider (IdP), you can configure Cogn
 **Best for**: Enterprise SSO, organizations with existing IdP infrastructure.
 
 Most identity providers' sign-in pages cannot be shown inside an iframe, so with an embedded component
-users complete this sign-in in a top-level window, or your application uses token passing (Option 3).
+users complete this sign-in in a top-level window.
 
 ### Option 3: Token Passing via postMessage
 
-For maximum control, your application can obtain Cognito tokens directly (by calling the Cognito API) and pass them to the iframe via the `postMessage` Web API. This avoids showing any login UI in the iframe.
+With `authMode=token` the embed is shown only after the embedding page has passed, with the `postMessage` Web API, a current sign-in to LMA of the user signed in to the embed. The embed still runs as that signed-in user (see [Signing in inside an iframe](#signing-in-inside-an-iframe)); token passing adds the check that the embedding page holds that user's sign-in.
+
+The embed checks the tokens before it shows anything:
+
+- The access token must be one Amazon Cognito accepts (the embed calls Cognito's `GetUser` with it, which checks its signature, expiry and revocation), issued by this deployment's user pool to the web UI's app client (`CognitoUserPoolClientId`), for the user signed in to the embed.
+- The ID token must name the same user, user pool and app client.
+
+Tokens that do not pass are refused with `LMA_AUTH_ERROR`, and the embed shows an authentication error. The page sending them must be on an origin listed in `AllowedEmbedOrigins` and named in `allowedOrigins` (see [What the embedding page must do](#what-the-embedding-page-must-do)).
 
 ```html
 <iframe
@@ -390,31 +409,33 @@ window.addEventListener('message', (event) => {
 
 **Obtaining Cognito Tokens from Your Backend:**
 
+The tokens must come from the web UI's app client, the stack output `CognitoUserPoolClientId`, which
+allows the Secure Remote Password (SRP) sign-in flow and refresh tokens only; tokens from another app
+client are refused. For example, with the [`pycognito`](https://pypi.org/project/pycognito/) package:
+
 ```python
-# Python example using boto3
-import boto3
+from pycognito import Cognito
 
-client = boto3.client('cognito-idp', region_name='us-east-1')
-
-# Authenticate a user and get tokens
-response = client.initiate_auth(
-    ClientId='YOUR_LMA_COGNITO_CLIENT_ID',
-    AuthFlow='USER_PASSWORD_AUTH',  # or USER_SRP_AUTH
-    AuthParameters={
-        'USERNAME': 'user@example.com',
-        'PASSWORD': 'user-password'  # pragma: allowlist secret
-    }
+user = Cognito(
+    'YOUR_LMA_USER_POOL_ID',
+    'YOUR_LMA_COGNITO_CLIENT_ID',  # the CognitoUserPoolClientId stack output
+    username='user@example.com',
+    user_pool_region='us-east-1',
 )
+user.authenticate(password='user-password')  # pragma: allowlist secret
 
 tokens = {
-    'idToken': response['AuthenticationResult']['IdToken'],
-    'accessToken': response['AuthenticationResult']['AccessToken'],
-    'refreshToken': response['AuthenticationResult']['RefreshToken']
+    'idToken': user.id_token,
+    'accessToken': user.access_token,
+    'refreshToken': user.refresh_token,
 }
 # Pass these tokens to your frontend, which sends them to the iframe via postMessage
 ```
 
-**Best for**: Custom applications, white-label solutions, cases where you control the auth flow.
+The user these tokens are for must be the user signed in inside the iframe.
+
+**Best for**: confirming that the embedding page holds the same user's LMA sign-in before the component
+is shown.
 
 ## postMessage API Reference
 
@@ -859,14 +880,15 @@ see [What the embedding page must do](#what-the-embedding-page-must-do).
 
 ### Issue: postMessage not received by iframe
 
-**Cause**: The parent page's origin is not in the iframe's `allowedOrigins` query parameter, or an
-origin mismatch or timing issue.
+**Cause**: The parent page's origin is not in the stack parameter `AllowedEmbedOrigins` or not in the
+iframe's `allowedOrigins` query parameter, or an origin mismatch or timing issue.
 
 **Solutions**:
-1. Add your page's exact origin to the iframe URL, for example
-   `&allowedOrigins=https://YOUR_APP_ORIGIN`. The embed accepts messages only from the origins in
-   `allowedOrigins` (LMA's own origin when it is absent) and sends its events to the first of them;
-   see [What the embedding page must do](#what-the-embedding-page-must-do).
+1. List your page's origin in `AllowedEmbedOrigins` and update the stack, and add its exact origin to
+   the iframe URL, for example `&allowedOrigins=https://YOUR_APP_ORIGIN`. The embed accepts messages
+   only from the origins in `allowedOrigins` that `AllowedEmbedOrigins` lists (LMA's own origin when
+   there are none) and sends its events to the first of them; see
+   [What the embedding page must do](#what-the-embedding-page-must-do).
 2. Wait for the `LMA_AUTH_READY` or `LMA_EMBED_LOADED` message before sending
 3. Verify the target origin matches the iframe's origin:
    ```javascript
@@ -922,6 +944,24 @@ postMessage event to the parent, just as if it had loaded normally.
 1. Check the VP status — VNC is only available during active sessions
 2. Verify the VP's `vncReady` field is `true`
 3. Ensure the VNC WebSocket endpoint is accessible from the user's browser
+
+### Issue: VNC viewer says its address is not one this deployment serves
+
+**Cause**: The live view address on the Virtual Participant's record is not one the web UI connects to:
+`/vnc/<vpId>` for that Virtual Participant (EC2 and Fargate launch types), or a MicroVM endpoint in the
+stack's own Region (`MICROVM`). See
+[Where the viewer connects](virtual-participant.md#how-a-viewer-is-authorized).
+
+The Virtual Participant publishes an address in one of these forms when it starts, so the usual
+causes are an address that something other than this Virtual Participant wrote on the record (a
+script or tool calling `updateVirtualParticipant` with a backend role's IAM credentials, or a write
+made before the stack was updated), or a live view opened from the web UI of another deployment.
+
+**Solutions**:
+1. Open the live view from the web UI of the deployment that runs the Virtual Participant.
+2. Start a new Virtual Participant; it publishes its own address when it starts.
+3. If a script or tool of yours writes `vncEndpoint`, `vncPort` or `vncReady`, stop it doing so:
+   only the Virtual Participant should write them.
 
 ### Issue: Cross-origin errors in browser console
 

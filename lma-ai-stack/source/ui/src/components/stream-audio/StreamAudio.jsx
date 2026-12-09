@@ -36,7 +36,7 @@ import useSettingsContext from '../../contexts/settings';
 import { getTimestampStr } from '../common/utilities';
 import createUploadMeeting from '../../graphql/queries/createUploadMeeting';
 import { uploadErrorMessage, uploadLanguageLabel } from './upload-language';
-import useTranscriberSocket, { transcriberUrl } from '../../hooks/use-transcriber-socket';
+import useTranscriberSocket, { openTranscriberSocket } from '../../hooks/use-transcriber-socket';
 import { STREAM_AUDIO_CLIENT_TYPE, toStreamingFrame } from '../common/streaming-frame';
 import {
   noticeWithVideo,
@@ -76,6 +76,16 @@ const DEFAULT_BLANK_FIELD_MSG = 'This will be set back to the default value if l
 const MODE_STREAM = 'stream';
 const MODE_UPLOAD = 'upload';
 const MODE_SELECT = 'select'; // render the Tiles mode switcher
+
+/**
+ * Shown above the file picker. LMA cannot ask the people in a recording made
+ * outside it, so an upload relies on the consent obtained when it was recorded
+ * (Meeting Consent › Uploaded recordings: Allow); a deployment that refuses
+ * uploads answers the upload with why.
+ */
+export const UPLOAD_CONSENT_NOTICE =
+  'By uploading a recording, you confirm that everyone in it agreed to being recorded when it was made, ' +
+  'and that it may be transcribed and summarized.';
 
 // Upload-phase labels shown in the progress card.
 const UPLOAD_PHASE = {
@@ -395,8 +405,10 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
       logger.debug(`DEBUG - StreamAudio: no fresh session for the video connection: ${error}`);
     }
     tokens = tokens || currentSession?.tokens;
-    return new window.WebSocket(
-      transcriberUrl(settings.WSEndpoint, tokens?.accessToken?.toString() ?? '', tokens?.idToken?.toString() ?? ''),
+    return openTranscriberSocket(
+      settings.WSEndpoint,
+      tokens?.accessToken?.toString() ?? '',
+      tokens?.idToken?.toString() ?? '',
     );
   };
 
@@ -588,6 +600,7 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
           meeting: consentMeetingName,
           consentPhrase: consentSettings.consentPhrase,
           objectionPhrase: consentSettings.objectionPhrase,
+          retention: consentSettings.retentionText,
         }),
         consentSettings,
         videoOn,
@@ -948,7 +961,7 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
       setUploadProgress(100);
       setUploadPhase(UPLOAD_PHASE.DONE);
     } catch (err) {
-      console.error('Upload failed:', err);
+      logger.error('Upload failed:', err);
       setUploadError(uploadErrorMessage(err));
       setUploadPhase(UPLOAD_PHASE.ERROR);
     }
@@ -1377,6 +1390,9 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
                 }
               >
                 <SpaceBetween direction="vertical" size="m">
+                  <Alert type="info" data-testid="upload-consent-notice">
+                    {UPLOAD_CONSENT_NOTICE}
+                  </Alert>
                   <FormField
                     label="Audio or video file"
                     description={

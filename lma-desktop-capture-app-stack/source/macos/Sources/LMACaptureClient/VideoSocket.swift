@@ -1,7 +1,7 @@
 import Foundation
 
 /// Second WebSocket, dedicated to the optional desktop-video stream:
-///   1. connect wss://.../api/v1/ws  (same endpoint + query-param auth as the
+///   1. connect wss://.../api/v1/ws  (same endpoint + authentication as the
 ///      audio socket — see the AUTH NOTE in TranscriberSocket.swift)
 ///   2. send one JSON text frame { callEvent: "START_VIDEO", callId, ... }
 ///   3. stream fragmented-MP4 segments as binary frames
@@ -96,26 +96,41 @@ final class VideoSocket: NSObject, URLSessionWebSocketDelegate, URLSessionTaskDe
         super.init()
     }
 
+    /// The connections the current connect may make (TranscriberAuth.connectPlan),
+    /// which one is in progress, and whether it opened. Touched from the caller,
+    /// `reconnectQueue` and the URLSession delegate queue, one at a time: the next
+    /// connection starts only after the previous one completed.
+    private var attemptPlan: [TokenTransport] = []
+    private var attemptIndex = 0
+    private var openedThisAttempt = false
+
     func connect() {
-        guard var comps = URLComponents(string: config.endpoint) else {
+        // Same authentication as the audio socket: the subprotocols, or the
+        // query string only for a transcriber whose capabilities say it does
+        // not read them (TranscriberAuth.tokenProtocolSupport, whose answer the
+        // audio socket has usually just fetched).
+        let endpoint = config.endpoint
+        Task { [weak self] in
+            let support = await TranscriberAuth.tokenProtocolSupport(endpoint: endpoint)
+            guard let self = self, !self.intentionalClose else { return }
+            self.attemptPlan = TranscriberAuth.connectPlan(support: support)
+            self.attemptIndex = 0
+            self.openConnection()
+        }
+    }
+
+    private func openConnection() {
+        openedThisAttempt = false
+        guard let req = TranscriberAuth.upgradeRequest(
+            endpoint: config.endpoint, transport: attemptPlan[attemptIndex],
+            accessToken: config.accessToken, idToken: config.idToken,
+            extraQuery: [URLQueryItem(name: "refresh_token", value: "")],
+            extraHeaders: ["refresh_token": ""]) else {
             FileHandle.standardError.write("Bad endpoint URL: \(config.endpoint)\n".data(using: .utf8)!)
             return
         }
-        var items = comps.queryItems ?? []
-        items.append(URLQueryItem(name: "authorization", value: "Bearer \(config.accessToken)"))
-        if !config.idToken.isEmpty {
-            items.append(URLQueryItem(name: "id_token", value: config.idToken))
-        }
-        items.append(URLQueryItem(name: "refresh_token", value: ""))
-        comps.queryItems = items
-        guard let url = comps.url else { return }
-        var req = URLRequest(url: url)
-        req.setValue("Bearer \(config.accessToken)", forHTTPHeaderField: "authorization")
-        if !config.idToken.isEmpty {
-            req.setValue(config.idToken, forHTTPHeaderField: "id_token")
-        }
-        req.setValue("", forHTTPHeaderField: "refresh_token")
 
+        session?.finishTasksAndInvalidate()
         session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
         task = session.webSocketTask(with: req)
         task.resume()
@@ -141,7 +156,7 @@ final class VideoSocket: NSObject, URLSessionWebSocketDelegate, URLSessionTaskDe
                 return
             }
             self.task.send(.data(data)) { err in
-                if let err = err { FileHandle.standardError.write("video send error: \(err)\n".data(using: .utf8)!) }
+                if let err = err { FileHandle.standardError.write("video send error: \(TranscriberAuth.redactingTokens("\(err)"))\n".data(using: .utf8)!) }
             }
         }
     }
@@ -211,9 +226,12 @@ final class VideoSocket: NSObject, URLSessionWebSocketDelegate, URLSessionTaskDe
     private func sendJSON(_ obj: [String: Any], label: String) {
         guard let json = try? JSONSerialization.data(withJSONObject: obj),
               let str = String(data: json, encoding: .utf8) else { return }
+        // connect() creates the first socket only once the capability check
+        // has answered, so a video stopped before then has no socket to send on.
+        guard let task = task else { return }
         task.send(.string(str)) { err in
             if let err = err {
-                FileHandle.standardError.write("\(label) send error: \(err)\n".data(using: .utf8)!)
+                FileHandle.standardError.write("\(label) send error: \(TranscriberAuth.redactingTokens("\(err)"))\n".data(using: .utf8)!)
             } else {
                 print("→ sent \(label)")
             }
@@ -221,14 +239,20 @@ final class VideoSocket: NSObject, URLSessionWebSocketDelegate, URLSessionTaskDe
     }
 
     private func receiveLoop() {
-        task.receive { [weak self] result in
+        let current: URLSessionWebSocketTask = task
+        current.receive { [weak self] result in
             guard let self = self else { return }
             switch result {
             case .failure(let err):
                 if self.intentionalClose { return }
+                // A connection that never opened is handled where it completes
+                // (didCompleteWithError); reconnecting from here as well would
+                // open a second one.
+                guard current === self.task, self.openedThisAttempt else { return }
                 // A server close can surface here before the close delegate.
                 if self.handleServerClose(self.task.closeCode.rawValue, self.task.closeReason) { return }
-                FileHandle.standardError.write("video WS receive/closed: \(err)\n".data(using: .utf8)!)
+                FileHandle.standardError.write(
+                    "video WS receive/closed: \(TranscriberAuth.redactingTokens("\(err)"))\n".data(using: .utf8)!)
                 self.scheduleReconnect("receive error")
             case .success:
                 self.receiveLoop()
@@ -243,6 +267,7 @@ final class VideoSocket: NSObject, URLSessionWebSocketDelegate, URLSessionTaskDe
         queue.async {
             self.isOpen = true
         }
+        openedThisAttempt = true
         everOpened = true
         reconnectAttempt = 0
         handshakeFailures = 0
@@ -276,6 +301,8 @@ final class VideoSocket: NSObject, URLSessionWebSocketDelegate, URLSessionTaskDe
                     didCompleteWithError error: Error?) {
         queue.async { self.isOpen = false }
         guard !intentionalClose else { return }
+        // A connection refused before it opened is not retried in the other
+        // form: it counts as a failure, below, like any other.
         if !everOpened {
             handshakeFailures += 1
             if handshakeFailures >= maxHandshakeFailures {

@@ -35,9 +35,15 @@ import { meterTranscribeRequest, pcmSeconds } from './metering.js';
 import { RosterTimeline } from './roster-timeline.js';
 import { PartialNameHold } from './partial-name-hold.js';
 import { SpeakerFusion } from './speaker-fusion.js';
+import { CaptionNaming } from './caption-naming.js';
 import { recordedAudio } from './recorded-audio.js';
 import { noteParticipantSeen } from './consent-roster.js';
-import { noteSpokenUtterance, singleSpeakerLine, type UtteranceLine } from './spoken-replies.js';
+import {
+    noteSpokenUtterance,
+    singleSpeakerLine,
+    spokenReplyAttribution,
+    type UtteranceLine,
+} from './spoken-replies.js';
 import type { HeardResult, ListenerEngines, ListeningSession } from './consent-listener.js';
 import { agentSpeakingDetector } from './agent-speaking-detector.js';
 import { configuredWakePhrases, foldWakeSpellings, isStopTalkingRequest } from './stop-request.js';
@@ -300,6 +306,10 @@ export class TranscriptionService {
     // ids are renumbered by every session, so a new one starts a new vote.
     private speakerFusion = new SpeakerFusion();
     private speakerFusionSession: string | undefined;
+    // The same session's evidence from the platform's captions (caption-naming.ts).
+    private captionNaming = new CaptionNaming();
+    // Whether voice separation is on for this meeting, once transcription has read it.
+    private voiceSeparation = false;
     // The name each open live row shows, held against flicker (partial-name-hold.ts).
     private partialNames = new PartialNameHold();
     private isTranscribing = false;
@@ -524,6 +534,7 @@ export class TranscriptionService {
         // segment builder to recover turns from the per-item speaker labels,
         // which this path has always requested and never read.
         kinesisStreamManager.setDiarization(switches.diarizeVirtualParticipant);
+        this.voiceSeparation = switches.diarizeVirtualParticipant === true;
         // Transcribe rows are named from the same roster timeline as the
         // engine's, by each word's span on the meeting timeline.
         kinesisStreamManager.setRosterLookup((start, end) => this.rosterNameFor(start, end));
@@ -535,6 +546,9 @@ export class TranscriptionService {
         // And their voice labels' evidence from what the platform actually
         // showed, exactly as the engine's rows count it.
         kinesisStreamManager.setRosterCoverage((start, end) => this.rosterCoverageFor(start, end));
+        // And who the platform had shown without a change until a run's end,
+        // for a short run its proven label does not name (speaker-fusion.ts).
+        kinesisStreamManager.setRosterSteadySpeaker((end) => this.rosterTimeline.steadySpeaker(end, rosterLagSeconds()));
         if (switches.diarizeVirtualParticipant) {
             log.info('[DIARIZATION] VP voice separation is on for this meeting');
         }
@@ -1089,8 +1103,9 @@ export class TranscriptionService {
             this.speakerFusion = new SpeakerFusion();
             this.speakerFusionSession = segment.session;
             this.partialNames = new PartialNameHold();
+            this.captionNaming = new CaptionNaming();
         }
-        const fused = this.speakerFusion.attribute({
+        const byVoiceAndPage = this.speakerFusion.attribute({
             label: segment.speaker,
             pageName: this.rosterTimeline.speakerFor(segment.startSec, segment.endSec, lag),
             coverage: segment.isPartial
@@ -1098,7 +1113,24 @@ export class TranscriptionService {
                 : this.rosterTimeline.coverage(segment.startSec, segment.endSec, lag),
             isPartial: segment.isPartial,
             rowId: segment.segmentId,
+            startSec: segment.startSec,
+            endSec: segment.endSec,
+            steadyPage: segment.isPartial ? undefined : this.rosterTimeline.steadySpeaker(segment.endSec, lag),
         });
+        // A voice the platform's captions name wins over the page's name
+        // (caption-naming.ts); a partial adds no evidence.
+        const fused = segment.isPartial
+            ? this.captionNaming.namePartial(segment.speaker, byVoiceAndPage)
+            : this.captionNaming.nameFinal(
+                  {
+                      label: segment.speaker,
+                      text: segment.text,
+                      startSec: segment.startSec,
+                      endSec: segment.endSec,
+                      rowId: segment.segmentId,
+                  },
+                  byVoiceAndPage,
+              );
         let attribution = fused;
         if (segment.isPartial) {
             attribution = this.partialNames.hold(segment.segmentId, fused);
@@ -1115,19 +1147,22 @@ export class TranscriptionService {
         const speaker = attribution.speaker;
         if (!segment.isPartial) {
             // A spoken consent reply or objection, attributed to the attendee
-            // the row is named after (without the voice id, which is no name).
-            // An objection stops capture at once; this row, the objection's own
-            // words said while capture was on, still closes the row its
-            // partials opened. The row is the reply's own line of the
-            // transcript, named as it is stored, so a reply read from it is
-            // linked to the row's speaker.
-            noteSpokenUtterance({
-                speaker: attribution.name,
-                text: segment.text,
-                line: singleSpeakerLine([
-                    { segmentId: meetingSegmentId(segment.segmentId), channel: REMOTE_CHANNEL, speaker: speaker ?? '' },
-                ]),
-            });
+            // the row is named after (without the voice id, which is no name),
+            // exactly as the Amazon Transcribe path attributes one
+            // (spokenReplySpeaker). An objection stops capture at once; this
+            // row, the objection's own words said while capture was on, still
+            // closes the row its partials opened. The row is the reply's own
+            // line of the transcript, named as it is stored, so a reply read
+            // from it is linked to the row's speaker.
+            // Where the platform held one participant steadily over the row,
+            // the reply is theirs, as the fusion names the row.
+            const line = { segmentId: meetingSegmentId(segment.segmentId), channel: REMOTE_CHANNEL, speaker: speaker ?? '' };
+            const held = this.speakerFusion.heldSteadily(
+                segment.startSec,
+                this.rosterTimeline.steadySpeaker(segment.endSec, lag),
+                [segment.speaker],
+            );
+            noteSpokenUtterance({ ...spokenReplyAttribution([line], null, held), text: segment.text });
         }
         this.trackSegmentSend(sendAsrTranscriptSegment({
             channel: REMOTE_CHANNEL,
@@ -1529,9 +1564,16 @@ export class TranscriptionService {
 
     /**
      * One final participant result of the live Amazon Transcribe stream, for
-     * the consent flow, with the lines it is written as. A result split
-     * between speakers is linked to none of them (singleSpeakerLine), and the
-     * consent flow links one only when its speaker is the reply's.
+     * the consent flow, with the lines it is written as. Where the platform
+     * held one participant steadily over it (SpeakerFusion.heldSteadily), the
+     * reply is theirs, as its rows are. Otherwise it is
+     * attributed as its lines are named, so the consent record and the
+     * transcript name the same person (spokenReplyAttribution): written as one
+     * speaker's lines, it is theirs and linked to its line; written under
+     * several names, it is the one the platform showed for most of the result
+     * if a row is named after them, unlinked, and otherwise nobody's. A
+     * result that could not be built into lines writes no row, and is the
+     * platform's majority name's, unlinked.
      */
     private noteSpokenResult(
         result: any,
@@ -1545,11 +1587,11 @@ export class TranscriptionService {
         }
         const start = sessionOffsetSeconds + (result.StartTime ?? 0);
         const end = sessionOffsetSeconds + (result.EndTime ?? result.StartTime ?? 0);
-        noteSpokenUtterance({
-            speaker: this.rosterNameFor(start, end) ?? fallbackSpeaker,
-            text,
-            line: singleSpeakerLine(lines),
-        });
+        // Before anybody is shown, the participant last reported, as rows are named then.
+        const shownMost = this.rosterNameFor(start, end) ?? fallbackSpeaker;
+        const labels = (result.Alternatives?.[0]?.Items ?? []).map((item: any) => item?.Speaker);
+        const held = kinesisStreamManager.pageHeldSteadily(start, end, labels);
+        noteSpokenUtterance({ ...spokenReplyAttribution(lines, shownMost, held), text });
     }
 
     // ─── Listening for spoken consent replies ────────────────────────────────
@@ -1790,6 +1832,16 @@ export class TranscriptionService {
     }
 
     /**
+     * The platform showed the VP itself as speaking, on a join that does not
+     * report that through speakerChange (the Zoom Meeting SDK filters its own
+     * name out). Nothing else follows from it: no participant was shown then,
+     * which is all the steady-page check needs (RosterTimeline.steadySpeaker).
+     */
+    noteOwnIdentityShown(): void {
+        this.rosterTimeline.record(this.rosterClockSeconds(), 'none');
+    }
+
+    /**
      * The platform shows `speaker` as the active speaker. `platformId` is the
      * platform's own id for them, from the same report, on the joins whose
      * platform gives one (Teams through Azure Communication Services, the Zoom
@@ -1982,6 +2034,24 @@ export class TranscriptionService {
      */
     rosterCoverageFor(startSec: number, endSec: number): Map<string, number> {
         return this.rosterTimeline.coverage(startSec, endSec, rosterLagSeconds());
+    }
+
+    /** Whether voice separation is on for this meeting; false until transcription has started. */
+    get voiceSeparationOn(): boolean {
+        return this.isTranscribing && this.voiceSeparation;
+    }
+
+    /**
+     * The clock caption lines are stamped on (caption-runtime.ts): the one each
+     * change of active speaker is recorded on, which is the one rows are timed on.
+     */
+    captionClockSeconds(): number {
+        return this.rosterClockSeconds();
+    }
+
+    /** Every participant name the platform has shown as speaking, for spelling caption names the same way. */
+    knownParticipantNames(): string[] {
+        return this.rosterTimeline.knownNames();
     }
 
     /** Whether transcription has started, whether or not the meeting is paused from chat. */

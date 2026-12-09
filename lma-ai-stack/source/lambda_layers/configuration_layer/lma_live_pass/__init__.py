@@ -199,8 +199,23 @@ class LivePass:
         sets: List[str] = []
         removes = ["QueuedAt"]
         if ran:
-            sets += ["ReadSeen = :read", "RunAt = :now"]
-            values.update({":read": {"N": repr(seen)}, ":now": {"N": str(now)}})
+            # RunsCounted lets the processor's gate tell a meeting's first runs
+            # from the rest (a playbook meeting's whiteboards wait less for those).
+            # It is best-effort: it counts only when the gate row was read, so it
+            # can lag RunCount, which keeps the shorter wait for a run or two more.
+            sets += [
+                "ReadSeen = :read",
+                "RunAt = :now",
+                "RunsCounted = if_not_exists(RunsCounted, :zero) + :one",
+            ]
+            values.update(
+                {
+                    ":read": {"N": repr(seen)},
+                    ":now": {"N": str(now)},
+                    ":zero": {"N": "0"},
+                    ":one": {"N": "1"},
+                }
+            )
             removes.append("FollowUpAt")
         else:
             sets.append("ReadSeen = :read")

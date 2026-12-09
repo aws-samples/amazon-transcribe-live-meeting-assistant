@@ -148,13 +148,26 @@ def world(monkeypatch):
             return Response()
 
         metered = []
+        # Who each record names (its requested_by), in the same order.
+        metered_for = []
+
+        def record(*args, **kw):
+            metered.append(args)
+            metered_for.append(kw.get("requested_by"))
+
         monkeypatch.setattr(index, "dynamodb", dynamo)
         monkeypatch.setattr(index, "bedrock", bedrock)
         monkeypatch.setattr(index.requests, "post", post)
-        monkeypatch.setattr(index.METERING, "record", lambda *args, **kw: metered.append(args))
+        monkeypatch.setattr(index.METERING, "record", record)
         monkeypatch.setattr(index.boto3, "Session", lambda: _FakeSession())
         monkeypatch.setattr(index, "SigV4Auth", lambda *a, **k: _NoAuth())
-        state.update(dynamo=dynamo, bedrock=bedrock, posted=posted, metered=metered)
+        state.update(
+            dynamo=dynamo,
+            bedrock=bedrock,
+            posted=posted,
+            metered=metered,
+            metered_for=metered_for,
+        )
         return state
 
     return setup
@@ -248,6 +261,24 @@ def test_a_user_without_access_is_refused_before_any_model_call(world):
     assert state["bedrock"].calls == 0
 
 
+def test_refusal_is_the_same_for_missing_and_foreign_meeting(world):
+    """A caller who may not change a meeting cannot tell from the answer whether it exists."""
+    stranger = {"username": "stranger@example.com", "groups": []}
+    world()
+    foreign = press(stranger)
+    state = world(meeting={})
+    missing = press(stranger)
+    assert missing == foreign == {"Success": False, "Message": "not permitted", "Derived": False}
+    assert state["bedrock"].calls == 0
+
+
+def test_a_missing_meeting_is_named_to_an_admin_and_the_backend(world):
+    world(meeting={})
+    admin = press({"username": "x@example.com", "groups": ["Admin"]})
+    assert admin == {"Success": False, "Message": "no such meeting", "Derived": False}
+    assert automatic()["Message"] == "no such meeting"
+
+
 def test_an_admin_and_a_shared_user_may_derive(world):
     world(meeting=meeting_row(SharedWith="a@example.com, b@example.com"))
     assert press({"username": "b@example.com", "groups": []})["Success"] is True
@@ -336,7 +367,8 @@ def test_only_the_backend_can_ask_for_the_automatic_pass(world):
         },
         None,
     )
-    assert state["dynamo"].updates == []
+    # No claim on the meeting record; the press is counted against the caller's day.
+    assert [u["Key"]["PK"]["S"] for u in state["dynamo"].updates] == [f"usr#{OWNER}"]
     assert state["posted"][0]["variables"]["input"]["OnlyIfUnset"] is False
 
 
@@ -350,3 +382,38 @@ def test_the_write_selects_every_field_the_subscription_does():
         if line.strip() and line.strip()[0].isupper()
     }
     assert sorted(field for field in selected if field not in index._CALL_FIELDS) == []
+
+
+# ── the daily request limit and who pressed the button ──────────────────────
+
+
+def _counts(dynamo):
+    return [u for u in dynamo.updates if u["Key"]["PK"]["S"].startswith("usr#")]
+
+
+def test_a_press_is_counted_against_the_callers_day_and_named_on_its_record(world):
+    state = world()
+    assert press()["Derived"] is True
+    (count,) = _counts(state["dynamo"])
+    assert count["Key"]["SK"]["S"].startswith("assistant-requests#")
+    assert state["metered_for"] == [OWNER]
+
+
+def test_a_press_over_the_daily_limit_is_refused_before_the_model_is_called(world):
+    state = world(claim_taken=True)  # every conditional update is refused
+    result = press()
+    assert result["Success"] is False and "00:00 UTC" in result["Message"]
+    assert state["bedrock"].calls == 0 and state["metered"] == []
+
+
+def test_the_automatic_pass_is_not_counted_and_names_nobody(world):
+    state = world()
+    automatic()
+    assert _counts(state["dynamo"]) == []
+    assert state["metered_for"] == [None]
+
+
+def test_a_press_with_nothing_said_yet_is_not_counted(world):
+    state = world(segments=[])
+    press()
+    assert _counts(state["dynamo"]) == []

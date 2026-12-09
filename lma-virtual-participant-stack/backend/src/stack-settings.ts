@@ -13,8 +13,10 @@
  * default (the Amazon Transcribe and Meeting Recording sections, which the
  * WebSocket transcriber reads too), and the Virtual Participant's own voice
  * assistant and its activation mode, avatar and Teams meeting-end detection,
- * and the display name it joins meetings under (the Virtual Participant
- * section; the display name was a parameter of this nested stack only). The parameter is now each setting's
+ * and the display name it joins meetings under and the introduction message it
+ * posts (the Virtual Participant section; those two were parameters of this
+ * nested stack only, and an empty introduction message keeps the parameter's,
+ * see BLANK_KEEPS_TASK_VALUE). The parameter is now each setting's
  * default: the configuration seeder writes its value into the configuration's
  * baseline, and an administrator's change wins over it. The meeting retention
  * its usage records are written with (the Retention section) is applied too;
@@ -92,6 +94,7 @@ export const VIRTUAL_PARTICIPANT_SETTINGS: readonly SettingTarget[] = [
     { section: 'transcription', setting: 'customVocabularyName', envVar: 'CUSTOM_VOCABULARY_NAME', type: 'string' },
     { section: 'recording', setting: 'recordAudio', envVar: 'ENABLE_AUDIO_RECORDING', type: 'boolean' },
     { section: 'virtual_participant', setting: 'displayName', envVar: 'LMA_IDENTITY', type: 'string' },
+    { section: 'virtual_participant', setting: 'introMessage', envVar: 'INTRO_MESSAGE', type: 'string' },
     { section: 'virtual_participant', setting: 'voiceAssistantProvider', envVar: 'VOICE_ASSISTANT_PROVIDER', type: 'string' },
     { section: 'virtual_participant', setting: 'voiceAssistantActivationMode', envVar: 'VOICE_ASSISTANT_ACTIVATION_MODE', type: 'string' },
     { section: 'virtual_participant', setting: 'voiceAssistantWakePhrases', envVar: 'VOICE_ASSISTANT_WAKE_PHRASES', type: 'string' },
@@ -104,8 +107,19 @@ export const VIRTUAL_PARTICIPANT_SETTINGS: readonly SettingTarget[] = [
     { section: 'virtual_participant', setting: 'captureMeetingChat', envVar: 'CAPTURE_MEETING_CHAT', type: 'boolean' },
     { section: 'virtual_participant', setting: 'captureChatAttachments', envVar: 'CAPTURE_CHAT_ATTACHMENTS', type: 'boolean' },
     { section: 'virtual_participant', setting: 'chatAttachmentSummaries', envVar: 'CHAT_ATTACHMENT_SUMMARIES', type: 'boolean' },
+    { section: 'virtual_participant', setting: 'captionSpeakerNames', envVar: 'CAPTION_SPEAKER_NAMES', type: 'boolean' },
     { section: 'meeting_assist', setting: 'inMeetingRequesters', envVar: 'IN_MEETING_REQUESTERS', type: 'string' },
 ];
+
+/**
+ * The variables a blank setting leaves alone: the setting's shipped default is
+ * empty, which means "not set here", so the task's own value stands. For the
+ * introduction message that is the `IntroMessage` stack parameter, and when
+ * the task has none, DEFAULT_INTRO_MESSAGE in details.ts. So the message posted
+ * is the Configuration page's when it has one, else the parameter's, else the
+ * built-in default.
+ */
+export const BLANK_KEEPS_TASK_VALUE: ReadonlySet<string> = new Set(['INTRO_MESSAGE']);
 
 /**
  * The settings whose stack parameter is their upper limit as well as their
@@ -211,7 +225,7 @@ export const applySections = (sections: Sections, env: Record<string, string | u
             continue;
         }
         const configured = value(target);
-        if (configured !== undefined) {
+        if (configured !== undefined && !(BLANK_KEEPS_TASK_VALUE.has(target.envVar) && configured.trim() === '')) {
             env[target.envVar] = configured;
             applied.push(target.envVar);
         }

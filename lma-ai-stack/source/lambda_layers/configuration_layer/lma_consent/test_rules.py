@@ -57,7 +57,7 @@ def test_notify_is_captured_until_somebody_objects() -> None:
 
 
 def test_each_participant_needs_every_listed_participant() -> None:
-    meeting = record("opt_in", "each_participant")
+    meeting = record("opt_in", "each_participant", NoticePostedAt=NOW)
     assert rules.evaluate(meeting)[:2] == ("pending", False)
     meeting["Participants"] = ["Ana Silva", "Bo Chen"]
     meeting["Events"].append(reply("ana silva", "consent"))
@@ -72,6 +72,7 @@ def test_a_participant_who_joins_later_withholds_capture_again() -> None:
     meeting = record(
         "opt_in",
         "each_participant",
+        NoticePostedAt=NOW,
         Participants=["Ana"],
         Events=[reply("Ana", "consent")],
     )
@@ -81,7 +82,7 @@ def test_a_participant_who_joins_later_withholds_capture_again() -> None:
 
 
 def test_an_objection_outweighs_the_owners_attestation() -> None:
-    meeting = record("opt_in", "owner_attests")
+    meeting = record("opt_in", "owner_attests", NoticePostedAt=NOW)
     assert rules.evaluate(meeting)[:2] == ("pending", False)
     meeting["Attestation"] = {"AttestedBy": "owner", "Method": "verbal"}
     assert rules.evaluate(meeting)[:2] == ("granted", True)
@@ -103,6 +104,7 @@ def test_the_latest_reply_of_a_participant_counts() -> None:
     meeting = record(
         "opt_in",
         "each_participant",
+        NoticePostedAt=NOW,
         Participants=["Ana"],
         Events=[reply("Ana", "objection"), reply("Ana", "consent")],
     )
@@ -134,7 +136,7 @@ def test_an_unknown_mode_is_never_captured() -> None:
 
 
 def test_a_change_of_status_is_logged_once() -> None:
-    meeting = record("opt_in", "owner_attests")
+    meeting = record("opt_in", "owner_attests", NoticePostedAt=NOW)
     rules.apply_evaluation(meeting, NOW)
     rules.apply_evaluation(meeting, NOW)
     assert [entry["Status"] for entry in meeting["StatusHistory"]] == ["pending"]
@@ -319,9 +321,24 @@ def _full_record():
                 "EvidenceId": "0123456789abcdef",
                 "S3Key": "k" * 256,
                 "Note": text,
+                "EventId": "0123456789abcdef",
+                "OwnNames": [long_name] * 3,
+                # The message as read, each field at the longest the resolver keeps.
+                "ChatMessage": {
+                    "Sender": long_name,
+                    "Text": text,
+                    "ReceivedAt": NOW,
+                    "MessageId": "m" * 200,
+                    "PlatformTime": "t" * 64,
+                    "SnippetSource": "page",
+                    "SnippetSha256": "a" * 64,
+                    "SnippetLength": 16000,
+                    "Snippet": "h" * 1500,
+                },
                 "Verification": {
-                    "Verdict": "inconclusive",
-                    "Summary": "s" * 500,
+                    "Verdict": "not_visible",
+                    "Explanation": "e" * rules.MAX_EXPLANATION_LENGTH,
+                    "Details": {"ModelId": "m" * 64, "Confidence": 0.5, "Summary": "s" * 500},
                     "Replies": [{"Name": long_name, "Text": text, "Decision": "consent"}] * 100,
                     "MissingParticipants": names,
                 },
@@ -343,6 +360,39 @@ def test_a_record_at_every_cap_is_brought_within_the_budget() -> None:
     assert rules.record_size(record) <= rules.MAX_RECORD_BYTES
     assert rules.evaluate(record) == before
     assert len(record["Participants"]) == rules.MAX_PARTICIPANTS
+
+
+def test_a_record_at_every_cap_keeps_each_reply_message_s_hash_and_length() -> None:
+    record = _full_record()
+    rules.fit_to_budget(record)
+    for entry in record["Evidence"]:
+        message = entry["ChatMessage"]
+        assert "Snippet" not in message
+        assert message["SnippetSha256"] == "a" * 64
+        assert message["SnippetLength"] == 16000
+        assert message["Sender"] == "N" * rules.MAX_NAME_LENGTH
+        assert message["MessageId"] == "m" * 200
+        assert message["ReceivedAt"] == NOW
+
+
+def test_a_record_with_room_keeps_each_reply_message_s_snippet() -> None:
+    meeting = record("opt_in", "each_participant", NoticeText="n" * 2000, Events=[])
+    meeting["Evidence"] = [
+        {
+            "EvidenceId": f"e{n}",
+            "Note": "w" * 500,
+            "ChatMessage": {
+                "Sender": "Bo",
+                "Text": "I agree",
+                "SnippetSha256": "a" * 64,
+                "SnippetLength": 1500,
+                "Snippet": "h" * 1500,
+            },
+        }
+        for n in range(5)
+    ]
+    rules.fit_to_budget(meeting, limit=rules.record_size(meeting) - 1000)
+    assert all(e["ChatMessage"]["Snippet"] == "h" * 1500 for e in meeting["Evidence"])
 
 
 def test_shrinking_keeps_an_objection_and_its_words_when_it_can() -> None:
@@ -534,6 +584,35 @@ def test_removing_platform_ids_keeps_each_link_s_basis_and_time() -> None:
     assert rules.without_platform_ids(None) == ({}, False)
 
 
+def test_removing_message_elements_keeps_each_message_s_hash_and_words() -> None:
+    meeting = record("notify")
+    message = {
+        "Sender": "Bo",
+        "Text": "I agree",
+        "ReceivedAt": NOW,
+        "MessageId": "m-7",
+        "PlatformTime": "4:17 AM",
+        "SnippetSource": "page",
+        "SnippetSha256": "a" * 64,
+        "SnippetLength": 900,
+        "Snippet": "<div>Bo I agree</div>",
+    }
+    meeting["Evidence"] = [
+        {"EvidenceId": "e1", "ChatMessage": message},
+        {"EvidenceId": "e2", "Kind": "screenshot"},
+    ]
+    stripped, changed = rules.without_message_elements(meeting)
+    assert changed
+    assert stripped["Evidence"][0]["ChatMessage"] == {
+        key: value for key, value in message.items() if key not in ("Snippet", "MessageId")
+    }
+    assert stripped["Evidence"][1] == meeting["Evidence"][1]
+    # The record read is not changed in place.
+    assert meeting["Evidence"][0]["ChatMessage"]["Snippet"]
+    assert rules.without_message_elements(stripped) == (stripped, False)
+    assert rules.without_message_elements(None) == ({}, False)
+
+
 def test_a_platform_link_is_kept_when_the_record_is_shrunk() -> None:
     meeting = record("notify", NoticeText="n" * 2000)
     meeting["Events"] = []
@@ -580,6 +659,10 @@ def test_a_record_at_every_cap_with_every_reply_linked_is_brought_within_the_bud
     assert rules.evaluate(full) == before
     kept = [e for e in full["Events"] if e.get("SpeakerLink")]
     assert kept and full["Events"][-1].get("SpeakerLink", {}).get("Basis") == "same_segment"
+    # Each typed reply's message still matches the element it was read from.
+    for entry in full["Evidence"]:
+        assert entry["ChatMessage"]["SnippetSha256"] == "a" * 64
+        assert entry["ChatMessage"]["SnippetLength"] == 16000
 
 
 def test_a_record_with_room_keeps_each_latest_reply_s_link() -> None:
@@ -625,7 +708,7 @@ def advance_consent(name):
 
 
 def test_a_consent_given_in_advance_counts_for_an_attendee_with_no_other_reply() -> None:
-    meeting = record("opt_in", "each_participant", Participants=["Bo"])
+    meeting = record("opt_in", "each_participant", Participants=["Bo"], NoticePostedAt=NOW)
     meeting["Events"] = [advance_consent("Bo")]
     assert rules.evaluate(meeting)[:2] == ("granted", True)
 
@@ -659,3 +742,76 @@ def test_a_consent_given_in_advance_is_one_given_outside_the_chat() -> None:
         "opt_in", "each_participant", Participants=["Bo"], Events=[advance_consent("Bo")]
     )
     assert rules.consented_outside_chat(meeting) == ["Bo"]
+
+
+# ── the notice, in opt-in ──────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "rule, met",
+    [
+        ("each_participant", {"Participants": ["Ana", "Bo"]}),
+        ("owner_attests", {"Attestation": {"AttestedBy": "owner", "Method": "verbal"}}),
+    ],
+)
+def test_opt_in_is_granted_only_once_the_notice_is_recorded_as_posted(rule, met) -> None:
+    events = [reply("Ana", "consent", source="voice"), advance_consent("Bo")]
+    meeting = record("opt_in", rule, Events=events, **met)
+    status, allowed, reason = rules.evaluate(meeting)
+    assert (status, allowed) == ("pending", False)
+    assert "notice has not been recorded as posted" in reason
+    assert rules.capture_allowed(meeting, "opt_in") is False
+    meeting["NoticePostedAt"] = NOW
+    assert rules.evaluate(meeting)[:2] == ("granted", True)
+    assert rules.capture_allowed(meeting, "opt_in") is True
+
+
+def test_consent_given_in_advance_by_everyone_present_waits_for_the_notice() -> None:
+    meeting = record(
+        "opt_in",
+        "each_participant",
+        Participants=["Ana", "Bo"],
+        Events=[advance_consent("Ana"), advance_consent("Bo")],
+    )
+    rules.apply_evaluation(meeting, NOW)
+    assert (meeting["Status"], meeting["CaptureAllowed"]) == ("pending", False)
+    meeting["NoticePostedAt"] = NOW
+    rules.apply_evaluation(meeting, "2026-11-02T10:01:00+00:00")
+    assert [entry["Status"] for entry in meeting["StatusHistory"]] == ["pending", "granted"]
+
+
+def test_an_opt_in_meeting_waiting_for_its_rule_gives_the_rule_as_its_reason() -> None:
+    # The notice is the last thing an opt-in meeting waits for: while its rule
+    # is not met yet, the reason says what the rule still needs.
+    meeting = record("opt_in", "each_participant", Participants=["Ana", "Bo"])
+    assert "2 participants have not consented" in rules.evaluate(meeting)[2]
+    assert "waiting for the meeting owner" in rules.evaluate(record("opt_in", "owner_attests"))[2]
+
+
+def test_an_objection_decides_an_opt_in_meeting_whether_or_not_the_notice_was_posted() -> None:
+    meeting = record("opt_in", "each_participant", Participants=["Ana"])
+    meeting["Events"].append(reply("Ana", "objection"))
+    assert rules.evaluate(meeting)[:2] == ("objected", False)
+
+
+@pytest.mark.parametrize(
+    "value, source, expected",
+    [
+        (["captions", "listening"], "voice", ["listening", "captions"]),
+        (["captions", "captions", 7, "other"], "voice", ["captions"]),
+        (["listening"], "chat", []),
+        ("listening", "voice", []),
+        (None, "voice", []),
+    ],
+)
+def test_a_spoken_reply_keeps_only_the_known_signals_once_in_order(value, source, expected) -> None:
+    assert rules.reply_signals(value, source) == expected
+
+
+def test_signals_are_merged_in_order() -> None:
+    assert rules.merged_signals(["captions"], ["listening", "nope"]) == ["listening", "captions"]
+    assert rules.merged_signals(None, []) == []
+
+
+def test_reading_replies_from_captions_is_on_by_default() -> None:
+    assert rules.DEFAULT_SETTINGS["readCaptionReplies"] is True

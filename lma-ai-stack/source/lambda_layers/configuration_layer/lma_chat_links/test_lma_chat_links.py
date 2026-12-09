@@ -89,3 +89,74 @@ def test_links_and_pictures_are_taken_out_of_a_models_text(text, expected) -> No
 
 def test_stripping_anything_but_text_gives_empty_text() -> None:
     assert links.strip_links(None) == ""
+
+
+def _line(text, start, speaker="Ana (chat)"):
+    return {"Transcript": text, "StartTime": start, "Speaker": speaker}
+
+
+def test_the_kept_links_are_each_address_once_where_it_was_first_shared() -> None:
+    kept = links.kept_links(
+        [
+            _line("see https://example.com/a and www.example.org", 12.5),
+            _line("again https://example.com/a", 20, "Ben (chat)"),
+            _line("no link here", 25),
+            _line("https://example.net", "31.0", ""),
+        ]
+    )
+    assert kept == [
+        {"Url": "https://example.com/a", "StartTime": 12.5, "SharedBy": "Ana (chat)"},
+        {"Url": "https://www.example.org", "StartTime": 12.5, "SharedBy": "Ana (chat)"},
+        {"Url": "https://example.net", "StartTime": 31.0, "SharedBy": None},
+    ]
+
+
+def test_links_kept_before_come_first_and_are_not_repeated() -> None:
+    before = [{"Url": "https://example.com/a", "StartTime": 3, "SharedBy": "Ana (chat)"}]
+    kept = links.kept_links(
+        [_line("https://example.com/a https://example.com/b", 40, "Ben (chat)")], before
+    )
+    assert [(k["Url"], k["StartTime"], k["SharedBy"]) for k in kept] == [
+        ("https://example.com/a", 3.0, "Ana (chat)"),
+        ("https://example.com/b", 40.0, "Ben (chat)"),
+    ]
+
+
+def test_the_kept_links_stop_at_their_limit() -> None:
+    url = "https://example.com/" + "a" * 1000
+    rows = [_line(f"{url}{n}", n) for n in range(100)]
+    kept = links.kept_links(rows)
+    assert (
+        sum(links.kept_link_size(k["Url"], k["SharedBy"]) for k in kept)
+        <= links.MAX_KEPT_LINK_CHARS
+    )
+    assert 0 < len(kept) < 100
+    assert [k["StartTime"] for k in kept] == [float(n) for n in range(len(kept))]
+
+
+def test_the_kept_links_limit_counts_each_entry_s_sender_and_fields() -> None:
+    """Many short links from a long name stay within the limit as stored."""
+    name = "N" * 500
+    rows = [_line(f"https://e.co/{n}", n, name) for n in range(5000)]
+    kept = links.kept_links(rows)
+    assert all(len(k["SharedBy"]) == links.MAX_SHARED_BY_CHARS for k in kept)
+    stored = sum(len(k["Url"]) + len(k["SharedBy"]) + links.KEPT_LINK_OVERHEAD for k in kept)
+    assert stored <= links.MAX_KEPT_LINK_CHARS
+    assert 0 < len(kept) < 5000
+
+
+def test_the_kept_links_are_read_back_as_readers_give_them() -> None:
+    stored = [
+        {"Url": "https://example.com/a", "StartTime": "12.5", "SharedBy": "Ana (chat)"},
+        {"Url": "https://example.com/a", "StartTime": 20},
+        {"Url": "javascript:alert(1)", "StartTime": 1},
+        {"Url": "not a link"},
+        "https://example.com/c",
+        {"Url": "https://example.com/b", "SharedBy": ""},
+    ]
+    assert links.links_kept(stored) == [
+        {"url": "https://example.com/a", "startTime": 12.5, "sharedBy": "Ana (chat)"},
+        {"url": "https://example.com/b", "startTime": 0.0, "sharedBy": None},
+    ]
+    assert links.links_kept(None) == []
+    assert links.links_kept("https://example.com") == []

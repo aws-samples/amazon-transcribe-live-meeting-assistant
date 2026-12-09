@@ -939,7 +939,7 @@ export default class Webex {
             // Read from here on with its address reduced to "LMA".
             message = route.text;
             // A consent reply, or "LMA start" while consent is withheld.
-            if (await meetingConsent.handleChat(sender, message)) return;
+            if (await meetingConsent.handleChat(sender, message, undefined, { id: messageId ?? null })) return;
             // Checked ahead of pause/resume so an assistant-mode toggle lands
             // whether or not transcription is paused; the two vocabularies are
             // disjoint. `freshToggle` drops the observer's duplicate add event:
@@ -1210,11 +1210,16 @@ export default class Webex {
         const enterprise = frameElement && frameElement.source === 'enterprise';
         attachMeetingConsent(page, {
             send: (messages) => this.sendMessages(frame, messages, enterprise),
-            panels: toolbarPanels(frame, {
-                listVisible: ['[data-test="participant-name"]', '.participants-list-item'],
-                open: ['button[data-test="participants-toggle-button"]', 'button[aria-label^="Participants" i]', 'button[aria-label*="Show participants" i]'],
-                close: ['button[data-test="participants-toggle-button"]', 'button[aria-label*="Hide participants" i]'],
-            }),
+            // The chat toggle has no reliable open state to read, so the chat is
+            // not reopened here; the reply is looked for in the meeting's frame.
+            panels: {
+                ...toolbarPanels(frame, {
+                    listVisible: ['[data-test="participant-name"]', '.participants-list-item'],
+                    open: ['button[data-test="participants-toggle-button"]', 'button[aria-label^="Participants" i]', 'button[aria-label*="Show participants" i]'],
+                    close: ['button[data-test="participants-toggle-button"]', 'button[aria-label*="Hide participants" i]'],
+                }),
+                chatRoot: frame,
+            },
             leave: (objector) => {
                 details.start = false;
                 this.requestEnd({ reason: 'consent-objection', trigger: 'consent-objection', requestedBy: objector });

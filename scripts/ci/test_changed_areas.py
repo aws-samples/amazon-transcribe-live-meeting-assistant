@@ -323,8 +323,8 @@ def test_docs_only_is_decided_by_the_primary_area() -> None:
         "docs/CLAUDE.md",
         "docs-site/AGENTS.md",
         "lma-ai-stack/source/ui/CLAUDE.md",
-        ".claude/skills/pr-review.md",
-        ".claude/skills/pr-review-ci.md",
+        ".claude/skills/pr-review/SKILL.md",
+        ".claude/skills/pr-review-ci/SKILL.md",
         ".claude/skills/x/README.md",
         ".claude/skills/x/SKILL.md",
         ".claude/settings.json",
@@ -400,10 +400,22 @@ def test_docs_only_refuses_an_instruction_path_whatever_its_rule() -> None:
         ),
         # The Participant chat buttons, held to the shipped prompts.
         ("lma-chat-button-config-stack/source/lambda_functions/ChatButtonConfig.json", "ui"),
+        # The page's chat size limits, held to sendChatMessage's Lambda's.
+        ("lma-ai-stack/source/lambda_functions/strands_chat_interface/lambda_function.py", "ui"),
         # The UI's whiteboard templates and diagram types, held to the rules.
         ("lma-ai-stack/source/lambda_layers/configuration_layer/lma_whiteboards/rules.py", "ui"),
         # The VP's inference catalogue copy, compared with the layer's.
         ("lma-virtual-participant-stack/backend/src/bedrock-inference-catalog.json", "ai_stack"),
+        # The VP static tests hold every written-out default voice assistant model to
+        # the shipped one.
+        (
+            "lma-ai-stack/source/lambda_functions/configuration_seeder/defaults/NovaSonicConfig.json",
+            "vp_template",
+        ),
+        (
+            "lma-nova-sonic-config-stack/source/lambda_functions/nova_sonic_config_upload.py",
+            "vp_template",
+        ),
         # The VP unit tests read these.
         ("docs/virtual-participant.md", "vp"),
         (
@@ -412,6 +424,10 @@ def test_docs_only_refuses_an_instruction_path_whatever_its_rule() -> None:
         ),
         # The meeting archive's tests validate the export against its schema.
         ("docs/schemas/meeting-export-v1.schema.json", "lambdas"),
+        # The upload failure reasons are held to the upload page.
+        ("docs/upload-audio.md", "lambdas"),
+        # The whiteboard rules are held to the diagrams the integration test stores.
+        ("integ-tests/test_whiteboard_diagram_subset.py", "lambdas"),
         (
             "lma-ai-stack/source/ui/src/components/virtual-participant-layout/ManualActionAlerts.jsx",
             "vp",
@@ -477,7 +493,7 @@ def test_docs_only_refuses_an_instruction_path_whatever_its_rule() -> None:
         ("docs/monitoring.md", "pr_review"),
         ("CLAUDE.md", "pr_review"),
         ("CLAUDE.md", "demo_recorder"),
-        (".claude/skills/product-demo.md", "demo_recorder"),
+        (".claude/skills/product-demo/SKILL.md", "demo_recorder"),
         ("docs/demo-videos.md", "demo_recorder"),
         # The synthetic meeting kit's tests read the schema, the channel names and
         # the transcriber's START fields, and the meeting delete's partitions.
@@ -499,10 +515,11 @@ def test_docs_only_refuses_an_instruction_path_whatever_its_rule() -> None:
         ("utilities/websocket-client/src/index.ts", "ai_stack"),
         ("utilities/load-simulator/README_x.py", "ai_stack"),
         ("CLAUDE.md", "ai_stack"),
-        (".claude/skills/integ-tests.md", "ai_stack"),
+        (".claude/skills/integ-tests/SKILL.md", "ai_stack"),
         ("integ-tests/README_cases.md", "ai_stack"),
         ("integ-tests/notes.md", "ai_stack"),
         ("scripts/pr_review/README.md", "ai_stack"),
+        (".srt/suppressions.json", "ai_stack"),
     ],
 )
 def test_a_file_another_suite_reads_runs_that_suite(path: str, reader: str) -> None:
@@ -898,6 +915,16 @@ def test_the_evidence_reader_reads_both_list_forms(tmp_path) -> None:
 def test_an_unreadable_profile_runs_the_profile_step_for_everything(tmp_path) -> None:
     assert ca.read_evidence_paths(tmp_path / "missing") is None
     assert ca.is_evidence("anything/at/all.txt", None)
+
+
+def test_the_release_script_is_linted_and_its_tests_run() -> None:
+    """scripts/release.py is ruff-clean and scripts/tests/test_release.py runs for it."""
+    assert set(ca.areas_for("scripts/release.py")) == {"release_tooling"}
+    assert {"python_lint", "demo_recorder"} <= ran(["scripts/release.py"])
+    assert "demo_recorder" in ran(["scripts/solution_profile/check.py"])
+    # The release tests read the sidebar, whose area runs every step.
+    assert "docs_site" in ca.areas_for("docs-site/astro.config.mjs") & ca.FULL_RUN_AREAS
+    assert "$(CURDIR)/scripts/release.py \\" in (REPO_ROOT / "Makefile").read_text()
 
 
 def test_the_security_tooling_is_linted_and_tested_by_the_plumbing_step() -> None:

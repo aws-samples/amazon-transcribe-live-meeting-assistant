@@ -185,6 +185,114 @@ describe('a voice the diarizer gives to two people', () => {
     });
 });
 
+describe('a short row the page held steadily on somebody else', () => {
+    /** A final row at [start, end] the page showed as `shown` from `shownSince` until its end. */
+    const steadyRow = (label: string, start: number, end: number, shown: string, shownSince: number) => ({
+        label,
+        pageName: shown,
+        coverage: [[shown, end - start]] as Array<[string, number]>,
+        startSec: start,
+        endSec: end,
+        steadyPage: { name: shown, sinceSec: shownSince },
+    });
+    /** Sam speaks [0, 30) as spk_0 in five-second rows, the page showing him from 0. */
+    const samProven = (fusion: SpeakerFusion): void => {
+        for (let t = 0; t < 30; t += 5) {
+            fusion.attribute(steadyRow('spk_0', t, t + 4.8, SAM, 0));
+        }
+        assert.equal(fusion.ownerOf('spk_0'), SAM);
+    };
+
+    // The shape of a two-person Zoom meeting on Amazon Transcribe: Ana said a
+    // short objection three times under Sam's long-proven label while the page
+    // showed her throughout, having switched to her as she spoke under her own
+    // label just before.
+    it('is named by the page when the page had shown that name since well before the row, and Sam keeps his label', () => {
+        const fusion = new SpeakerFusion();
+        samProven(fusion);
+        // The page switches to Ana as she speaks under her own label.
+        fusion.attribute(steadyRow('spk_1', 31.0, 31.8, ANA, 31.0));
+        // Sam's own short reply 1.3 s after the switch, in the page's hold: his voice names it.
+        assert.equal(fusion.attribute(steadyRow('spk_0', 32.3, 33.4, ANA, 31.0)).speaker, `${SAM} (spk_0)`);
+        // Ana's first objection, 2.5 s after the switch and 1.7 s after her
+        // own label was heard: too soon to trust the page, so the label names it.
+        assert.equal(fusion.attribute(steadyRow('spk_0', 33.5, 35.3, ANA, 31.0)).speaker, `${SAM} (spk_0)`);
+        // The next two, with the page on Ana for 9 s and 15 s and nobody else heard meanwhile.
+        for (const [start, end] of [
+            [40.1, 41.7],
+            [46.1, 47.8],
+        ]) {
+            assert.deepEqual(fusion.attribute(steadyRow('spk_0', start, end, ANA, 31.0)), {
+                speaker: ANA,
+                name: ANA,
+                source: 'page',
+            });
+        }
+        // Sam keeps his label: his next row, the page back on him, is his voice's.
+        assert.equal(fusion.ownerOf('spk_0'), SAM);
+        assert.equal(fusion.attribute(steadyRow('spk_0', 52, 60, SAM, 51.9)).speaker, `${SAM} (spk_0)`);
+    });
+
+    it('does not demote the label, however many such rows there are', () => {
+        const fusion = new SpeakerFusion();
+        samProven(fusion);
+        for (let i = 0; i < 6; i += 1) {
+            const start = 40 + i * 4;
+            assert.equal(fusion.attribute(steadyRow('spk_0', start, start + 1.6, ANA, 34)).name, ANA);
+        }
+        assert.equal(fusion.ownerOf('spk_0'), SAM);
+    });
+
+    it('is named by the voice when the page changed during the row', () => {
+        const fusion = new SpeakerFusion();
+        samProven(fusion);
+        // The page switched to Ana 0.6 s into the row.
+        assert.equal(fusion.attribute(steadyRow('spk_0', 40, 41.6, ANA, 40.6)).speaker, `${SAM} (spk_0)`);
+    });
+
+    it('is named by the voice while the page may still be holding the previous speaker', () => {
+        const fusion = new SpeakerFusion();
+        samProven(fusion);
+        // Shown as Ana for a little less than the settled lead before the row began.
+        const lead = DEFAULT_FUSION_THRESHOLDS.steadyPageLeadSeconds;
+        assert.equal(fusion.attribute(steadyRow('spk_0', 40, 41.5, ANA, 40 - lead + 0.2)).speaker, `${SAM} (spk_0)`);
+    });
+
+    it('is named by the voice when another voice was heard just before it, as a reply is', () => {
+        const fusion = new SpeakerFusion();
+        samProven(fusion);
+        for (let t = 30; t < 60; t += 5) {
+            fusion.attribute(steadyRow('spk_1', t, t + 4.8, ANA, 30));
+        }
+        // Sam replies as Ana stops; the page has shown Ana for 30 s.
+        assert.equal(fusion.attribute(steadyRow('spk_0', 60, 61.5, ANA, 30)).speaker, `${SAM} (spk_0)`);
+        // An enrolled voice heard just before counts as another voice too.
+        fusion.attribute(steadyRow('Priya Patel', 63, 66, ANA, 30));
+        assert.equal(fusion.attribute(steadyRow('spk_0', 67, 68.5, ANA, 30)).speaker, `${SAM} (spk_0)`);
+    });
+
+    it('is the same condition the consent flow names a spoken reply by', () => {
+        const fusion = new SpeakerFusion();
+        samProven(fusion);
+        fusion.attribute(steadyRow('spk_1', 31.0, 31.8, ANA, 31.0));
+        // Too soon after the switch, and Ana's own label heard just before.
+        assert.equal(fusion.heldSteadily(33.5, { name: ANA, sinceSec: 31.0 }, ['spk_0']), undefined);
+        // Held: 9.1 s on Ana, nobody else heard in the lead. Bare indices are voice ids too.
+        assert.equal(fusion.heldSteadily(40.1, { name: ANA, sinceSec: 31.0 }, ['0']), ANA);
+        // The speech's own label is not another voice; any other is.
+        fusion.attribute(steadyRow('spk_1', 44, 45, ANA, 31.0));
+        assert.equal(fusion.heldSteadily(46.1, { name: ANA, sinceSec: 31.0 }, ['spk_1']), ANA);
+        assert.equal(fusion.heldSteadily(46.1, { name: ANA, sinceSec: 31.0 }, ['spk_0']), undefined);
+        assert.equal(fusion.heldSteadily(46.1, undefined), undefined);
+    });
+
+    it('is named as before when the caller passes no row times or page report', () => {
+        const fusion = new SpeakerFusion();
+        samProven(fusion);
+        assert.equal(fusion.attribute(row('spk_0', [[ANA, 1.6]])).speaker, `${SAM} (spk_0)`);
+    });
+});
+
 describe('falling back to the page', () => {
     it('passes a row with no voice label through as the page name', () => {
         assert.deepEqual(new SpeakerFusion().attribute(row(undefined, [[SAM, 4]])), {

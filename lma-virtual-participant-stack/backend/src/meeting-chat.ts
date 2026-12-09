@@ -310,7 +310,32 @@ export function contentRedactionRequested(env: Record<string, string | undefined
     return undefined;
 }
 
-/** The link addresses worth adding: http and https only, not already in the text, each once. */
+/**
+ * A link address as a message's text may show it: without the scheme, a
+ * leading "www.", or a trailing slash, in lower case. "https://www.example.com/"
+ * and "www.example.com" are the same link written two ways.
+ */
+function shownLinkForm(address: string): string {
+    return address
+        .trim()
+        .toLowerCase()
+        .replace(/^https?:\/\//, '')
+        .replace(/^www\./, '')
+        .replace(/\/+$/, '');
+}
+
+/** Whether `text` already shows the link `href`, as a word of its own in any of the forms above. */
+function textShowsLink(text: string, href: string): boolean {
+    if (text.includes(href)) return true;
+    const wanted = shownLinkForm(href);
+    if (!wanted) return false;
+    return text
+        .split(/\s+/)
+        .map((word) => shownLinkForm(word.replace(/^[(<"'\[]+|[)>"'\],.;:!?]+$/g, '')))
+        .some((word) => word === wanted);
+}
+
+/** The link addresses worth adding: http and https only, not already shown in the text, each once. */
 export function linksToAdd(text: string, links: readonly string[] | undefined): string[] {
     const out: string[] = [];
     for (const raw of links ?? []) {
@@ -318,7 +343,7 @@ export function linksToAdd(text: string, links: readonly string[] | undefined): 
         if (typeof raw !== 'string') continue;
         const href = raw.trim();
         if (!href || href.length > MAX_LINK_LENGTH || !/^https?:\/\//i.test(href)) continue;
-        if (text.includes(href) || out.includes(href)) continue;
+        if (textShowsLink(text, href) || out.includes(href)) continue;
         out.push(href);
     }
     return out;

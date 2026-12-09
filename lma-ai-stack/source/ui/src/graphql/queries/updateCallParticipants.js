@@ -102,6 +102,7 @@ export default /* GraphQL */ `
       }
       PlaybookUpdatedAt
       Status
+      FailureReason
       UpdatedAt
       CreatedAt
       CustomerPhoneNumber

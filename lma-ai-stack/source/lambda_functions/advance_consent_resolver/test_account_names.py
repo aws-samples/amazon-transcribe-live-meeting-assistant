@@ -12,6 +12,7 @@ that applies. No AWS.
 
 from __future__ import annotations
 
+import logging
 import sys
 from pathlib import Path
 
@@ -62,6 +63,8 @@ def test_the_user_pool_name_is_given_as_the_accounts_name(aws) -> None:
         "ShortNames": [],
         "AccountName": "Ana S.",
         "UnconfirmedNames": ["Ana S."],
+        "PhoneNumbers": [],
+        "UnconfirmedPhoneNumbers": [],
         "UpdatedAt": None,
     }
 
@@ -91,3 +94,33 @@ def test_a_signed_request_with_no_person_is_refused(aws) -> None:
             },
             None,
         )
+
+
+# ── phone numbers (fictional, 555-01xx) ─────────────────────────────────────
+
+NUMBER = "12025550123"
+
+
+def test_a_person_keeps_their_phone_numbers_which_wait_for_an_admin(aws, caplog) -> None:
+    caplog.set_level(logging.DEBUG)
+    answer = update(ANA, DisplayName="Ana Silva", PhoneNumbers=["+1 (202) 555-0123"])
+    assert answer["PhoneNumbers"] == [NUMBER]
+    assert answer["UnconfirmedPhoneNumbers"] == [NUMBER]
+    mine = base.call("listMyAdvanceConsents", ANA)["Names"]
+    assert mine["PhoneNumbers"] == [NUMBER] and mine["UnconfirmedPhoneNumbers"] == [NUMBER]
+    # The numbers are never a search entry, and never logged.
+    assert not [k for k in aws["names"].items if k[0].startswith("acn#") and NUMBER in k[1]]
+    assert caplog.records and NUMBER not in caplog.text
+
+
+def test_names_saved_without_phone_numbers_keep_them(aws) -> None:
+    update(ANA, DisplayName="Ana Silva", PhoneNumbers=[f"+{NUMBER}"])
+    assert update(ANA, DisplayName="Ana S.")["PhoneNumbers"] == [NUMBER]
+    assert update(ANA, DisplayName="Ana S.", PhoneNumbers=[])["PhoneNumbers"] == []
+
+
+@pytest.mark.parametrize("typed", ["202 555 0123", "+1 202 CALL", "+123"])
+def test_a_malformed_phone_number_is_refused_and_nothing_is_kept(aws, typed) -> None:
+    with pytest.raises(index.BadRequest):
+        update(ANA, DisplayName="Ana Silva", PhoneNumbers=[typed])
+    assert aws["names"].items == {}

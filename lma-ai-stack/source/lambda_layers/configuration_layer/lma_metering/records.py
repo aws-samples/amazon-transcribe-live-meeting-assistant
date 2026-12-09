@@ -30,6 +30,12 @@ Attribute             Meaning
 ``Region``            The region the usage was billed in, when it is not the
                       deployment's own (Nova Sonic can run elsewhere).
 ``Source``            The component that wrote the record.
+``RequestedBy``       Optional: the signed-in user whose request incurred the
+                      usage -- a meeting assistant question from the meeting
+                      page or the MCP server, a summary regeneration, an
+                      on-demand agenda derivation. Absent for usage the
+                      meeting incurred on its own. The estimate totals cost
+                      by it as well as by context.
 ``RecordedAt``        ISO-8601 UTC.
 ``ExpiresAfter``      Epoch seconds; the table's TTL attribute. The same
                       retention as the meeting record, so a meeting's cost
@@ -95,6 +101,7 @@ CONTEXTS = (
     "MeetingWhiteboards",
     "SlideText",
     "ChatAttachments",
+    "VocabularySuggestions",
     "ConsentVerification",
     "Sentiment",
     "PageAutomation",
@@ -203,6 +210,7 @@ def build_item(
     expiration_days: Optional[float] = None,
     record_id: Optional[str] = None,
     now: Optional[datetime] = None,
+    requested_by: Optional[str] = None,
 ) -> Dict[str, Any]:
     """The low-level DynamoDB item for one metering record.
 
@@ -243,6 +251,8 @@ def build_item(
         }
     if region:
         item["Region"] = {"S": region}
+    if requested_by:
+        item["RequestedBy"] = {"S": str(requested_by)}
     days = expiration_days if expiration_days is not None else _env_days()
     expires = _expires_after(moment.timestamp(), days)
     if expires is not None:
@@ -292,8 +302,13 @@ class MeteringWriter:
         *,
         details: Optional[Mapping[str, Any]] = None,
         region: Optional[str] = None,
+        requested_by: Optional[str] = None,
     ) -> bool:
-        """Store one record. Returns whether it was stored; never raises."""
+        """Store one record. Returns whether it was stored; never raises.
+
+        ``requested_by`` names the signed-in user whose request incurred the
+        usage, for the estimate's per-person totals.
+        """
         if not self._table_name:
             if not self._warned_unconfigured:
                 LOGGER.info("%s is unset; metering records are not written", TABLE_ENV_VAR)
@@ -312,6 +327,7 @@ class MeteringWriter:
                 details=details,
                 region=region,
                 now=datetime.fromtimestamp(self._clock(), timezone.utc),
+                requested_by=requested_by,
             )
         except ValueError as error:
             LOGGER.info("not metering %s for %s: %s", service, context, error)

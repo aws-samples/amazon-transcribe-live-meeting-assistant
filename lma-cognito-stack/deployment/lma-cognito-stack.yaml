@@ -114,11 +114,76 @@ Parameters:
       When true (default), the Cognito user pool will be retained. When false,
       all resources deleted.
 
+  # Passed from lma-main.yaml, declared the same way there and in the AI stack
+  # (lma-ai-stack/test/test_meeting_data_point_in_time_recovery.py checks it).
+  MeetingDataPointInTimeRecoveryDays:
+    Type: Number
+    Default: 35
+    MinValue: 0
+    MaxValue: 35
+    # Listed so that only whole days are accepted; RecoveryPeriodInDays is an integer.
+    AllowedValues:
+      - 0
+      - 1
+      - 2
+      - 3
+      - 4
+      - 5
+      - 6
+      - 7
+      - 8
+      - 9
+      - 10
+      - 11
+      - 12
+      - 13
+      - 14
+      - 15
+      - 16
+      - 17
+      - 18
+      - 19
+      - 20
+      - 21
+      - 22
+      - 23
+      - 24
+      - 25
+      - 26
+      - 27
+      - 28
+      - 29
+      - 30
+      - 31
+      - 32
+      - 33
+      - 34
+      - 35
+    ConstraintDescription: A whole number of days from 0 to 35.
+    Description: >-
+      The point-in-time recovery window, in days, of the sign-in table, which holds each
+      user's last sign-in and last active times. 0 turns point-in-time recovery off on
+      it, so a deleted item cannot be restored; 1 to 35 keeps it on with that recovery
+      period.
+
+  EnableBrowserExtensionLocalSignIn:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >-
+      For browser extension development only. When true, the web app client also
+      lists http://localhost:3000/ as a sign-in callback, so that the extension's
+      side panel, run as a web page with npm start, can sign in to this stack.
+
 Conditions:
+  ShouldAllowBrowserExtensionLocalSignIn: !Equals [!Ref EnableBrowserExtensionLocalSignIn, "true"]
   ShouldAllowSignUpEmailDomain:
     !Not [!Equals [!Ref AllowedSignUpEmailDomain, ""]]
   HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, ""]]
   ShouldRetainDataOnDelete: !Equals [!Ref EnableDataRetentionOnDelete, "true"]
+  HasMeetingDataPointInTimeRecovery: !Not [!Equals [!Ref MeetingDataPointInTimeRecoveryDays, "0"]]
 
 Outputs:
   CognitoLoginUrl:
@@ -312,9 +377,14 @@ Resources:
         - email
         - phone
         - profile
-      CallbackURLs:
-        - http://localhost:3000/
-        - https://bmpfinegchjaiocjnfjfcgeohdiblomp.chromiumapp.org/
+      # The browser extension's redirect address, fixed by the key in its
+      # manifest; the local address only on a stack that enables it for
+      # extension development.
+      CallbackURLs: !If
+        - ShouldAllowBrowserExtensionLocalSignIn
+        - - https://bmpfinegchjaiocjnfjfcgeohdiblomp.chromiumapp.org/
+          - http://localhost:3000/
+        - - https://bmpfinegchjaiocjnfjfcgeohdiblomp.chromiumapp.org/
       AccessTokenValidity: 1
       ClientName: !Sub "${AWS::StackName}-Client"
       EnableTokenRevocation: true
@@ -865,8 +935,14 @@ Resources:
         - AttributeName: UserSub
           KeyType: HASH
       BillingMode: PAY_PER_REQUEST
-      PointInTimeRecoverySpecification:
-        PointInTimeRecoveryEnabled: true
+      # Personal data about each account, so the table follows the meeting data
+      # window: a deleted user's item is restorable for that many days, or not
+      # at all with 0.
+      PointInTimeRecoverySpecification: !If
+        - HasMeetingDataPointInTimeRecovery
+        - PointInTimeRecoveryEnabled: true
+          RecoveryPeriodInDays: !Ref MeetingDataPointInTimeRecoveryDays
+        - PointInTimeRecoveryEnabled: false
       SSESpecification:
         SSEEnabled: true
         SSEType: KMS

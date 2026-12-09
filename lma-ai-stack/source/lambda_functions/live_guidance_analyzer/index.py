@@ -83,6 +83,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import boto3
 import checks
+import next_question
 import pure
 from bedrock_compat import (
     PROMPT_CACHE_MESSAGES,
@@ -249,6 +250,7 @@ _CALL_FIELDS = """
       }
       MeetingPlatform
       Status
+      FailureReason
       UpdatedAt
       CreatedAt
       CustomerPhoneNumber
@@ -654,8 +656,9 @@ def write_change(call_id: str, change: pure.ChecklistChange) -> bool:
     return True
 
 
-def publish(call_id: str, candidate: pure.Candidate) -> None:
-    publish_meeting_notification(
+def publish(call_id: str, candidate: pure.Candidate) -> Optional[Dict[str, Any]]:
+    """Publish one item; the notification as stored (its NotificationId), when given."""
+    return publish_meeting_notification(
         call_id,
         category=GUIDANCE,
         type=candidate.type,
@@ -970,8 +973,7 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
     segments = pure.final_segments(
         read_segments(call_id), meeting.get("SpeakerIdentities"), meeting.get("CustomerPhoneNumber")
     )
-    # A state row from before ShownSegmentIds was recorded is read by its marker alone.
-    shown = _json_field(state, "ShownSegmentIds", []) if "ShownSegmentIds" in state else None
+    shown = _json_field(state, "ShownSegmentIds", [])
     fresh = live_pass.new_segments(segments, state.get("LastSegmentEndTime"), shown)
     if at_end:
         # Read first here: whether the pass runs depends on the checks it may ask for.
@@ -1013,6 +1015,11 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
         run_settings = research.run_settings(settings)
 
     published: Dict[str, Dict[str, Any]] = _json_field(state, "Published", {})
+    # A meeting that runs the next best question is told which of its questions
+    # were dismissed, and none is put again (next_question.py): one more read.
+    next_questions = next_question.TYPE in run_settings.run_types
+    if next_questions:
+        next_question.mark_dismissed(published, dismissed_ids(call_id))
     checklist = pure.checklist_items(meeting.get("Checklist"))
     transcript, names = pure.transcript_block(fresh)
     if not fresh:
@@ -1029,9 +1036,16 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
         transcript_from=fresh[0].start if fresh else None,
         ended=at_end,
     )
-    tool = pure.report_tool(run_settings.check_kinds)
+    tool = pure.report_tool(run_settings.check_kinds, next_questions)
     answer = call_model(call_id, model_id, system, messages, tool, RUN_MAX_TOKENS)
-    analysis = pure.parse_analysis(answer, checklist, names, settings.confidence_threshold)
+    analysis = pure.parse_analysis(
+        answer,
+        checklist,
+        names,
+        settings.confidence_threshold,
+        speakers=sorted({s.speaker for s in segments}),
+        mentions=f"{state.get('RollingSummary') or ''} {meeting.get('MeetingContext') or ''}",
+    )
     if analysis is None:
         LOGGER.warning("Live guidance answer for %s was malformed; dropped", call_id)
         release(call_id, lease, ran=True, now=now)
@@ -1071,6 +1085,14 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
         unseen = [c for c in candidates if c.dedup_key not in published]
         repeats = len(candidates) - len(unseen)
         candidates = [dataclasses.replace(c, after_meeting=True) for c in unseen]
+    # Never a question asked or dismissed before; then at most one a run, the most
+    # confident of those that may still be shown.
+    asked = [
+        c
+        for c in candidates
+        if c.type == next_question.TYPE and next_question.asked_before(c, published)
+    ]
+    candidates = next_question.one_a_run([c for c in candidates if c not in asked])
     recent = pure.recent_publishes(_json_field(state, "PublishTimes", []), now)
     # Fact checks and lookups count toward the same cap; their times are kept
     # on the research row.
@@ -1078,7 +1100,10 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
         candidates, published, recent + research.recent, settings.max_items_per_10_min
     )
     published, count = _publish_chosen(call_id, chosen, published, recent, now)
-    for key in pure.withdrawals(published, checklist):
+    for key in dict.fromkeys(
+        pure.withdrawals(published, checklist)
+        + _questions_replaced(published, chosen, analysis.answered)
+    ):
         try:
             withdraw(call_id, key, published[key])
         except NotificationError as error:
@@ -1111,6 +1136,7 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
         "Live guidance run for %s (%s): segments=%d changes=%d/%d candidates=%d published=%d "
         "dropped=%d reasons=%s below=%s reported=%s below_types=%s checks_from=%s "
         "not_offered=%d closed=%d repeats=%d threshold=%.2f "
+        "next_question asked_before=%d unnamed=%d answered=%d "
         "checks queued=%d waiting=%d dropped=%s",
         call_id,
         trigger,
@@ -1129,6 +1155,9 @@ def _analyse(  # pylint: disable=too-many-arguments,too-many-locals
         closed_by_run,
         repeats,
         settings.confidence_threshold,
+        len(asked),
+        analysis.unnamed,
+        len(analysis.answered),
         len(research.new),
         len(research.pending),
         json.dumps(checks.drop_counts(research.drops)),
@@ -1773,7 +1802,7 @@ def _publish_chosen(
     count = 0
     for candidate in chosen:
         try:
-            publish(call_id, candidate)
+            stored = publish(call_id, candidate)
         except (NotificationRateLimited, NotificationTranscriptDeleted) as error:
             LOGGER.info("Guidance publish for %s stopped: %s", call_id, error.error_type)
             break
@@ -1782,8 +1811,28 @@ def _publish_chosen(
             continue
         count += 1
         recent.append(now)
-        published = pure.remember(published, candidate, now)
+        notification_id = stored.get("NotificationId") if isinstance(stored, Mapping) else None
+        published = pure.remember(published, candidate, now, notification_id)
     return published, count
+
+
+def _questions_replaced(
+    published: Mapping[str, Mapping[str, Any]],
+    chosen: Sequence[pure.Candidate],
+    answered: Sequence[str],
+) -> List[str]:
+    """The next best question cards to withdraw: the one before a card this run
+    published, and any whose question the run says the meeting has answered."""
+    keys = next_question.answered(published, list(answered), pure.subject_slug)
+    for candidate in chosen:
+        entry = published.get(candidate.dedup_key)
+        if (
+            candidate.type == next_question.TYPE
+            and entry
+            and entry.get("hash") == candidate.content_hash()
+        ):
+            keys += next_question.superseded(published, candidate.dedup_key)
+    return [key for key in dict.fromkeys(keys) if not published[key].get("withdrawn")]
 
 
 # ── a digest ─────────────────────────────────────────────────────────────────

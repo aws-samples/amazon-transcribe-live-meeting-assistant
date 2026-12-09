@@ -1,22 +1,19 @@
 import Foundation
 
 /// Speaks the LMA WebSocket transcriber protocol:
-///   1. connect wss://.../api/v1/ws  (Cognito access token in the query string)
+///   1. connect wss://.../api/v1/ws  (Cognito tokens as WebSocket subprotocols)
 ///   2. send one JSON text frame  { ..., callEvent: "START" }
 ///   3. stream raw interleaved 16-bit LE PCM as binary frames
 ///   4. send JSON text frame { ..., callEvent: "END" } and close
 ///
-/// AUTH NOTE (learned the hard way, do NOT "fix" back to headers):
-/// The server's jwtVerifier accepts the token from EITHER the `authorization`
-/// header OR the `authorization` query param. BUT the transcriber sits behind a
-/// CloudFront distribution whose OriginRequestPolicy uses an explicit header
-/// whitelist that does NOT include `Authorization` (see
-/// lma-websocket-transcriber.yaml `CloudFrontOriginRequestPolicy`). CloudFront
-/// therefore STRIPS the Authorization header before it reaches the origin, so
-/// header auth yields a 401. QueryStringBehavior is `all`, so the query string
-/// survives. We must authenticate the browser's way: query params. The Node CLI
-/// (utilities/websocket-client) gets away with headers only because it connects
-/// straight to the origin/ALB, bypassing CloudFront.
+/// AUTH NOTE: the transcriber sits behind a CloudFront distribution whose
+/// origin request policy forwards only a fixed list of headers, which does not
+/// include `Authorization` (see lma-websocket-transcriber.yaml), so header auth
+/// through CloudFront yields a 401. The tokens are offered as WebSocket
+/// subprotocols instead, and in the query string only for a transcriber whose
+/// capabilities say it predates them; see TranscriberAuth.swift. The Node CLI
+/// (utilities/websocket-client) uses headers only because it connects straight
+/// to the origin, bypassing CloudFront.
 final class TranscriberSocket: NSObject, URLSessionWebSocketDelegate, URLSessionTaskDelegate {
     private let config: Config
     /// Source of truth for the tokens we present, and the thing that keeps them
@@ -71,6 +68,13 @@ final class TranscriberSocket: NSObject, URLSessionWebSocketDelegate, URLSession
     /// reachable: `connect()` finishes inside a Task when a refresh is needed,
     /// and a reconnect timer can fire during that window.
     private var connectInFlight = false
+    /// The connections the current connect attempt may make
+    /// (TranscriberAuth.connectPlan: one, in the form the transcriber's
+    /// capabilities call for), which one is in progress, and whether it opened.
+    /// The next connect starts a new plan.
+    private var attemptPlan: [TokenTransport] = []
+    private var attemptIndex = 0
+    private var openedThisAttempt = false
 
     // --- Reconnect buffering ------------------------------------------------
     // Briefly hold PCM produced while the socket is down so a short reconnect
@@ -144,62 +148,43 @@ final class TranscriberSocket: NSObject, URLSessionWebSocketDelegate, URLSession
     func connect() {
         // Single-flight: never let two attempts overlap (see `connectInFlight`).
         guard beginConnectAttempt() else { return }
-        // Renew FIRST when the token we are about to present is at/near expiry.
-        // Without this, a Start after the Mac woke from sleep — or after an hour
-        // idle in the menu bar — opens a socket we already know will 401, and
-        // the user watches it fail before it recovers.
-        guard let tokens = tokens, tokens.needsRefreshBeforeUse else {
-            openSocket()
-            return
-        }
+        stateLock.lock(); attemptPlan = []; attemptIndex = 0; stateLock.unlock()
+        let tokens = self.tokens
+        let endpoint = config.endpoint
         Task { [weak self] in
-            await tokens.refreshIfNeeded()
-            guard let self = self else { return }
-            guard !self.intentionalClose else { self.endConnectAttempt(); return }
+            // Renew FIRST when the token we are about to present is at/near
+            // expiry. Without this, a Start after the Mac woke from sleep — or
+            // after an hour idle in the menu bar — opens a socket we already
+            // know will 401, and the user watches it fail before it recovers.
             // Open regardless of the refresh outcome: if it failed transiently
             // the old token may still work, and if it failed for good the
             // handshake's own error path produces the right message.
-            self.openSocket()
+            if let tokens = tokens, tokens.needsRefreshBeforeUse {
+                await tokens.refreshIfNeeded()
+            }
+            // Whether this transcriber reads the tokens from subprotocols
+            // (TranscriberAuth.tokenProtocolSupport). An answer is kept for a
+            // few minutes, so a reconnect usually does not ask again.
+            let support = await TranscriberAuth.tokenProtocolSupport(endpoint: endpoint)
+            guard let self = self else { return }
+            guard !self.intentionalClose else { self.endConnectAttempt(); return }
+            self.openSocket(support: support)
         }
     }
 
-    /// The upgrade request for `endpoint`, authenticated the way the AUTH NOTE
-    /// above requires (query string, plus headers for a direct-to-origin
-    /// connection). nil for an endpoint that is not a URL. Shared with
-    /// ConsentSettingsFetcher, whose short-lived socket authenticates the same way.
-    static func authorizedRequest(endpoint: String, accessToken access: String, idToken: String) -> URLRequest? {
-        // Append auth as query params (see AUTH NOTE above) — CloudFront forwards
-        // the query string but strips the Authorization header. Mirrors the
-        // browser client's useWebSocket queryParams.
-        guard var comps = URLComponents(string: endpoint) else { return nil }
-        var items = comps.queryItems ?? []
-        items.append(URLQueryItem(name: "authorization", value: "Bearer \(access)"))
-        if !idToken.isEmpty {
-            items.append(URLQueryItem(name: "id_token", value: idToken))
-        }
-        // NOTE: `refresh_token` is deliberately NOT sent. The server only copies
-        // it into the Kinesis START/END events as `RefreshToken` and has no
-        // consumer for it, so sending the real one would persist a long-lived
-        // credential into CloudFront/ALB access logs and the event stream for no
-        // benefit. Omitting beats the old `refresh_token=""` placeholder, which
-        // claimed to carry something and carried nothing. The param is optional
-        // server-side (`refreshToken?: string` — see index.ts / eventtypes.ts).
-        comps.queryItems = items
-        guard let url = comps.url else { return nil }
-        var req = URLRequest(url: url)
-        // Also set the headers — harmless if forwarded, and lets this same client
-        // work if pointed straight at the origin/ALB (no CloudFront) in future.
-        req.setValue("Bearer \(access)", forHTTPHeaderField: "authorization")
-        if !idToken.isEmpty {
-            req.setValue(idToken, forHTTPHeaderField: "id_token")
-        }
-        return req
-    }
-
-    private func openSocket() {
+    private func openSocket(support: TokenProtocolSupport) {
         let access = accessToken
-        stateLock.lock(); presentedAccessToken = access; stateLock.unlock()
-        guard let req = Self.authorizedRequest(endpoint: config.endpoint, accessToken: access, idToken: idToken) else {
+        let id = idToken
+        stateLock.lock()
+        presentedAccessToken = access
+        // The first connection of an attempt makes its plan from what the
+        // transcriber said it supports.
+        if attemptPlan.isEmpty { attemptPlan = TranscriberAuth.connectPlan(support: support) }
+        let transport = attemptPlan[attemptIndex]
+        openedThisAttempt = false
+        stateLock.unlock()
+        guard let req = TranscriberAuth.upgradeRequest(
+            endpoint: config.endpoint, transport: transport, accessToken: access, idToken: id) else {
             fatalError("Bad endpoint URL: \(config.endpoint)")
         }
 
@@ -303,7 +288,7 @@ final class TranscriberSocket: NSObject, URLSessionWebSocketDelegate, URLSession
                 return
             }
             self.task.send(.data(data)) { err in
-                if let err = err { FileHandle.standardError.write("PCM send error: \(err)\n".data(using: .utf8)!) }
+                if let err = err { FileHandle.standardError.write("PCM send error: \(TranscriberAuth.redactingTokens("\(err)"))\n".data(using: .utf8)!) }
             }
         }
     }
@@ -367,9 +352,13 @@ final class TranscriberSocket: NSObject, URLSessionWebSocketDelegate, URLSession
     private func sendJSON(_ obj: [String: Any], label: String) {
         guard let json = try? JSONSerialization.data(withJSONObject: obj),
               let str = String(data: json, encoding: .utf8) else { return }
+        // connect() creates the first socket only once the capability check
+        // (and any token refresh) has finished, so a frame sent before then has
+        // no socket to go on.
+        guard let task = task else { return }
         task.send(.string(str)) { err in
             if let err = err {
-                FileHandle.standardError.write("\(label) send error: \(err)\n".data(using: .utf8)!)
+                FileHandle.standardError.write("\(label) send error: \(TranscriberAuth.redactingTokens("\(err)"))\n".data(using: .utf8)!)
             } else {
                 print("→ sent \(label)")
             }
@@ -377,15 +366,23 @@ final class TranscriberSocket: NSObject, URLSessionWebSocketDelegate, URLSession
     }
 
     private func receiveLoop() {
-        task.receive { [weak self] result in
+        let current: URLSessionWebSocketTask = task
+        current.receive { [weak self] result in
             guard let self = self else { return }
             switch result {
             case .failure(let err):
                 // Expected during an intentional Stop/close — stay silent (the
                 // pending receive always errors when we cancel the task).
                 if self.intentionalClose { return }
+                // A connection that never opened is handled where it completes
+                // (didCompleteWithError); reconnecting from here as well would
+                // open a second one.
+                self.stateLock.lock()
+                let opened = self.openedThisAttempt
+                self.stateLock.unlock()
+                guard current === self.task, opened else { return }
                 // Redacted: this error embeds the request URL, which carries the
-                // access token in its query string.
+                // tokens in the query string form.
                 FileHandle.standardError.write(
                     "WS receive/closed: \(Self.redactingTokens("\(err)"))\n".data(using: .utf8)!)
                 self.scheduleReconnect("receive error")
@@ -416,6 +413,10 @@ final class TranscriberSocket: NSObject, URLSessionWebSocketDelegate, URLSession
         // This connection has had no START yet: consent frames wait for the one
         // sendStart() is about to send (see sendConsentFrame).
         queue.sync { startSent = false }
+        stateLock.lock()
+        openedThisAttempt = true
+        let transport = attemptPlan.indices.contains(attemptIndex) ? attemptPlan[attemptIndex] : .queryString
+        stateLock.unlock()
         isOpen = true
         endConnectAttempt()      // this attempt resolved — a later drop may retry
         reconnectAttempt = 0     // healthy connection resets backoff
@@ -424,7 +425,7 @@ final class TranscriberSocket: NSObject, URLSessionWebSocketDelegate, URLSession
         handshakeFailures = 0
         refreshAttemptedThisCycle = false
         stateLock.unlock()
-        print("✓ WebSocket open → \(config.endpoint)")
+        print("✓ WebSocket open → \(config.endpoint) (tokens \(transport.logDescription))")
         onStateChange?(true)
         sendStart()              // fresh START every (re)connect; server has no resume
         flushPending()           // replay audio buffered during the outage
@@ -445,6 +446,9 @@ final class TranscriberSocket: NSObject, URLSessionWebSocketDelegate, URLSession
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     didCompleteWithError error: Error?) {
         isOpen = false
+        // A connection refused before it opened is not retried in the other
+        // form: it fails like any other, below, and the next connect asks the
+        // transcriber's capabilities again only once its answer has expired.
         endConnectAttempt()      // this attempt resolved (in failure)
         onStateChange?(false)
         guard !intentionalClose else { return }
@@ -526,6 +530,9 @@ final class TranscriberSocket: NSObject, URLSessionWebSocketDelegate, URLSession
         scheduleReconnect("task error")
     }
 
+    /// Strip tokens out of text destined for a log (TranscriberAuth.redactingTokens).
+    static func redactingTokens(_ text: String) -> String { TranscriberAuth.redactingTokens(text) }
+
     /// Does this failure look like the SERVER rejecting our token, rather than the
     /// network being unavailable? Pure + static so `--selftest` can pin it.
     ///
@@ -536,26 +543,6 @@ final class TranscriberSocket: NSObject, URLSessionWebSocketDelegate, URLSession
     /// Everything else (offline, DNS, timeout, TLS, 5xx) is transient. Getting
     /// this wrong in the permissive direction would spend refreshes on outages;
     /// in the strict direction it would leave expired tokens unrefreshed.
-    /// Strip JWT-shaped substrings out of text destined for a log.
-    ///
-    /// URLSession's error descriptions embed the failing URL
-    /// (`NSErrorFailingURLStringKey`), and ours carries the access token in the
-    /// query string (see the AUTH NOTE) — so printing one verbatim writes a LIVE
-    /// credential to stdout/stderr, where it can be captured by a launcher,
-    /// pasted into a bug report, or shipped to a log collector. Redacting only
-    /// the token keeps the rest of the diagnostic (host, path, error code)
-    /// intact, and catches the percent-encoded `Bearer%20eyJ…` form too.
-    ///
-    /// Cognito access/id tokens are always JWTs, hence matching on that shape.
-    static func redactingTokens(_ text: String) -> String {
-        // header.payload.signature — base64url segments, header always "eyJ…".
-        let pattern = "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"
-        guard let re = try? NSRegularExpression(pattern: pattern) else { return text }
-        return re.stringByReplacingMatches(
-            in: text, range: NSRange(text.startIndex..., in: text),
-            withTemplate: "<redacted-jwt>")
-    }
-
     static func isAuthFailure(status: Int?, error: Error?) -> Bool {
         if let status = status { return status == 401 || status == 403 }
         guard let error = error else { return false }

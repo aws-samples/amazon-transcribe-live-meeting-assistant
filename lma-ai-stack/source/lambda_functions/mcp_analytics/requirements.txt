@@ -1,3 +1,5 @@
-boto3>=1.44.9
+boto3>=1.44.17
 botocore>=1.43.98
+# The OAuth endpoint verifies the propagated access token (gateway_identity.py).
+pyjwt[crypto]>=2.10.1
 requests>=2.34.2

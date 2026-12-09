@@ -23,11 +23,16 @@ export interface ConsentEvent {
     Decision?: string | null;
     Source?: string | null;
     Text?: string | null;
+    OccurredAt?: string | null;
+    /** What heard a reply said aloud. Not selected in the VP's answers (an older API has no such field). */
+    Signals?: string[] | null;
 }
 
 export interface ConsentEvidenceEntry {
     EvidenceId?: string | null;
     S3Key?: string | null;
+    /** The event the image was taken for, when it named one that is on the record. */
+    EventId?: string | null;
 }
 
 export interface ConsentRecord {
@@ -72,6 +77,13 @@ export interface StartConsentInput {
 /** Where a reply was read: typed in the meeting chat, or said aloud and heard. */
 export type ReplySource = 'chat' | 'voice';
 
+/**
+ * What heard a reply said aloud: `listening`, the VP's own speech recognition
+ * (its listening session while consent is awaited, the transcription once the
+ * meeting is captured); `captions`, the meeting platform's live captions.
+ */
+export type ReplySignal = 'listening' | 'captions';
+
 export interface RecordEventInput {
     ParticipantName: string;
     Decision: 'consent' | 'objection';
@@ -91,16 +103,55 @@ export interface RecordEventInput {
      * API that has none.
      */
     SpeakerLink?: SpeakerLinkInput;
+    /** For a reply said aloud: the signals that heard it. */
+    Signals?: ReplySignal[];
+    /**
+     * Adds `Signals` to this spoken reply already on the record (same
+     * participant and decision) instead of recording another. Sent when the
+     * second signal hears a reply the first one already recorded.
+     */
+    ConfirmsEventId?: string;
+    /**
+     * With ConfirmsEventId: the listening session named a different speaker
+     * than the captions; ParticipantName is the one the captions name.
+     */
+    ListeningSpeakerDiffered?: boolean;
 }
 
 export type SpeakerLinkInput =
     | { Basis?: 'same_segment'; SegmentId: string; Channel: string; Speaker: string }
     | { Basis: 'platform_identity'; PlatformParticipantId: string; Channel: string; Speaker: string };
 
+/**
+ * A typed reply's message as the VP read it, stored with the chat screenshot
+ * taken for it: who sent it and what it said, the platform's id and time for
+ * it where it gives them, when the VP read it, and the page element it was
+ * found in (or an SDK's message) as a SHA-256 and a bounded snippet.
+ */
+export interface ChatMessageEvidence {
+    Sender: string;
+    Text: string;
+    MessageId?: string;
+    PlatformTime?: string;
+    ReceivedAt: string;
+    /** "page" (the message's element), "sdk" (the SDK's message) or "none". */
+    SnippetSource: 'page' | 'sdk' | 'none';
+    SnippetSha256?: string;
+    Snippet?: string;
+    /** The length of what was hashed, of which Snippet is the start. */
+    SnippetLength?: number;
+}
+
 export interface AddEvidenceInput {
     S3Key: string;
     CapturedAt: string;
     Note?: string;
+    /** The event on the record the image was taken for (the resolver drops one it does not hold). */
+    EventId?: string;
+    /** The names this VP is shown under in the meeting; a message under one is LMA's own. */
+    OwnNames?: string[];
+    /** For a typed reply's chat screenshot: the message it was taken for. */
+    ChatMessage?: ChatMessageEvidence;
 }
 
 /** What the flow needs from the API; a test supplies its own. */
@@ -113,6 +164,11 @@ export interface ConsentApi {
     addEvidence(input: AddEvidenceInput): Promise<ConsentRecord | null>;
     /** Asks for the vision-model check of one image; see docs/meeting-consent.md. */
     verifyEvidence(evidenceId: string): Promise<void>;
+    /**
+     * The sentences a notice's {retention} is filled with (getMeetingConsentDefaults'
+     * RetentionText), or empty when the API gives none.
+     */
+    retentionText?(): Promise<string>;
 }
 
 /** A GraphQL error the resolver answered with: the request was understood and refused. */
@@ -153,7 +209,7 @@ export const CONSENT_RECORD_FIELDS = `
     Participants ParticipantsSeen
     Events { EventId ParticipantName Decision Source Text OccurredAt RecordedAt RecordedBy }
     Attestation { AttestedBy Method Statement AttestedAt RecordedBy }
-    Evidence { EvidenceId Kind S3Key CapturedAt AddedAt Note }
+    Evidence { EvidenceId Kind S3Key CapturedAt AddedAt Note EventId }
     StatusHistory { Status CaptureAllowed At Reason }
     StartedAt StartedBy UpdatedAt Version`;
 
@@ -209,6 +265,16 @@ export function createConsentApi(callId: string, send: GraphqlSender, options: C
     };
     return {
         start: (input) => mutate('startMeetingConsent', 'StartMeetingConsentInput', { ...input }),
+        retentionText: async () => {
+            try {
+                const data = await send('query Retention { getMeetingConsentDefaults { RetentionText } }', {});
+                const text = (data.getMeetingConsentDefaults as { RetentionText?: unknown } | null | undefined)?.RetentionText;
+                return typeof text === 'string' ? text : '';
+            } catch (error) {
+                log.warn(`could not read the retention sentences; {retention} is left empty: ${String(error)}`);
+                return '';
+            }
+        },
         get: async () => {
             const query = `query Consent($CallId: ID!) { getMeetingConsent(CallId: $CallId) {
                 CallId CaptureAllowed Consent { ${CONSENT_RECORD_FIELDS} }
@@ -239,6 +305,30 @@ export function createConsentApi(callId: string, send: GraphqlSender, options: C
         },
         recordEvent: async (input) => {
             const event = { ...input, Source: input.Source ?? 'chat' };
+            if (event.ConfirmsEventId) {
+                // Only adds what heard a reply already recorded: an API that
+                // does not take it is left as it is, never sent a second reply.
+                try {
+                    return await mutate('recordMeetingConsentEvent', 'RecordMeetingConsentEventInput', event);
+                } catch (error) {
+                    if (error instanceof ConsentApiError && /ConfirmsEventId|Signals|ListeningSpeakerDiffered/.test(error.message)) {
+                        log.warn('[consent] the consent API does not take reply signals; the reply stays as recorded');
+                        return null;
+                    }
+                    throw error;
+                }
+            }
+            if (event.Signals) {
+                try {
+                    return await mutate('recordMeetingConsentEvent', 'RecordMeetingConsentEventInput', event);
+                } catch (error) {
+                    // An API from before reply signals refuses the field; the
+                    // reply matters more than what heard it.
+                    if (!(error instanceof ConsentApiError) || !/Signals/.test(error.message)) throw error;
+                    log.warn('[consent] the consent API does not take reply signals; the reply is recorded without them');
+                    delete event.Signals;
+                }
+            }
             try {
                 return await mutate('recordMeetingConsentEvent', 'RecordMeetingConsentEventInput', event);
             } catch (error) {
@@ -253,8 +343,19 @@ export function createConsentApi(callId: string, send: GraphqlSender, options: C
                 return mutate('recordMeetingConsentEvent', 'RecordMeetingConsentEventInput', withoutLink);
             }
         },
-        addEvidence: (input) =>
-            mutate('addMeetingConsentEvidence', 'AddMeetingConsentEvidenceInput', { ...input, Kind: 'screenshot' }),
+        addEvidence: async (input) => {
+            try {
+                return await mutate('addMeetingConsentEvidence', 'AddMeetingConsentEvidenceInput', { ...input, Kind: 'screenshot' });
+            } catch (error) {
+                // An API from before message evidence refuses the field; the
+                // screenshot matters more than the message beside it.
+                if (!input.ChatMessage || !(error instanceof ConsentApiError) || !/ChatMessage/.test(error.message)) throw error;
+                // Also an API that refused the message's own fields: the reason is logged as given.
+                log.warn(`[consent] the consent API refused the message evidence (${error.message.slice(0, 200)}); the screenshot is stored without it`);
+                const { ChatMessage: _unused, ...withoutMessage } = input;
+                return mutate('addMeetingConsentEvidence', 'AddMeetingConsentEvidenceInput', { ...withoutMessage, Kind: 'screenshot' });
+            }
+        },
         verifyEvidence: async (evidenceId) => {
             const query = `mutation Verify($input: VerifyMeetingConsentEvidenceInput!) {
                 verifyMeetingConsentEvidence(input: $input) { CallId } }`;

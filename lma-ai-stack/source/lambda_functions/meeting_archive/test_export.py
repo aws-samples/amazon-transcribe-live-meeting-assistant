@@ -446,6 +446,7 @@ CONSENT_RECORD = {
                 {
                     "M": {
                         "EvidenceId": s("ev1"),
+                        "EventId": s("e1"),
                         "S3Key": s(f"lma-consent-evidence/{POSIX}/evidence-1.jpg"),
                     }
                 }
@@ -465,7 +466,8 @@ def test_the_export_s_consent_is_the_record_as_get_meeting_consent_gives_it(fake
     document = export_of(fakes, meeting=meeting)
     valid(document)
     stored = index.read_meeting(CALL)["Consent"]
-    # What getMeetingConsent answers with, minus its signed links, as the MCP tool reads it.
+    # What getMeetingConsent answers with, minus its signed links, as the MCP tool reads it,
+    # without the evidence entries the tool adds and the export leaves out.
     answer = meeting_consent_output(
         CALL, {"CallId": CALL, "CaptureAllowed": True, "Consent": stored}
     )
@@ -490,6 +492,7 @@ def test_the_export_s_consent_is_the_record_as_get_meeting_consent_gives_it(fake
                 "matchBasis": None,
                 "matchedNameSource": None,
                 "givenInAdvance": None,
+                "evidenceIds": ["ev1"],
             },
             {
                 "participantName": "Priya Shah",
@@ -502,6 +505,7 @@ def test_the_export_s_consent_is_the_record_as_get_meeting_consent_gives_it(fake
                 "matchBasis": None,
                 "matchedNameSource": None,
                 "givenInAdvance": None,
+                "evidenceIds": [],
             },
             {
                 "participantName": "owner@example.com",
@@ -514,6 +518,7 @@ def test_the_export_s_consent_is_the_record_as_get_meeting_consent_gives_it(fake
                 "matchBasis": None,
                 "matchedNameSource": None,
                 "givenInAdvance": None,
+                "evidenceIds": [],
             },
         ],
         "attestation": {
@@ -953,6 +958,110 @@ def test_a_meeting_whose_transcript_was_deleted_matches_the_schema_without_it(fa
     assert document["whiteboards"] == []
 
 
+def _kept_links():
+    return {
+        "L": [
+            {
+                "M": {
+                    "Url": s("https://docs.example.com/spec"),
+                    "StartTime": n(12),
+                    "SharedBy": s("Priya Shah"),
+                }
+            },
+            {"M": {"Url": s("https://example.com/b"), "StartTime": n(20.5)}},
+        ]
+    }
+
+
+def test_a_deletion_that_recorded_everything_reads_as_before(fakes) -> None:
+    document = export_of(
+        fakes,
+        meeting=full_meeting(
+            TranscriptDeletedAt=s("2026-11-04T00:00:00Z"),
+            TranscriptDeletionScope=s("everything"),
+            ChatLinks=_kept_links(),
+        ),
+    )
+    valid(document)
+    assert document["meeting"]["transcriptDeletionScope"] == "everything"
+    assert "links" not in document and "participants" not in document
+    assert document["whiteboards"] == []
+
+
+def test_a_deletion_before_scopes_were_recorded_reads_as_everything(fakes) -> None:
+    document = export_of(fakes, meeting=full_meeting(TranscriptDeletedAt=s("2026-11-04T00:00:00Z")))
+    assert document["meeting"]["transcriptDeletionScope"] == "everything"
+    assert "transcriptDeletionScope" not in export_of(fakes)["meeting"]
+
+
+def test_a_transcript_deleted_alone_keeps_the_whiteboards_and_links_in_the_export(fakes) -> None:
+    document = export_of(
+        fakes,
+        meeting=full_meeting(
+            TranscriptDeletedAt=s("2026-11-04T00:00:00Z"),
+            TranscriptDeletionScope=s("raw_content"),
+            ChatLinks=_kept_links(),
+        ),
+    )
+    valid(document)
+    assert document["meeting"]["transcriptRetained"] is False
+    assert document["meeting"]["transcriptDeletionScope"] == "raw_content"
+    # The transcript and the participants drawn from it are gone.
+    assert "transcript" not in document and "participants" not in document
+    assert document["checklist"][0]["evidence"][0]["quote"] is None
+    # The links, as the deletion kept them, with no participant to name.
+    assert document["links"] == [
+        {"url": "https://docs.example.com/spec", "startTime": 12.0, "sharedBy": None},
+        {"url": "https://example.com/b", "startTime": 20.5, "sharedBy": None},
+    ]
+    # The whiteboards, as they are now.
+    assert [board["title"] for board in document["whiteboards"]] == ["Plan"]
+
+
+def test_a_transcript_deleted_alone_gives_no_links_when_the_chat_is_not_asked_for(fakes) -> None:
+    document = export_of(
+        fakes,
+        meeting=full_meeting(
+            TranscriptDeletedAt=s("2026-11-04T00:00:00Z"),
+            TranscriptDeletionScope=s("raw_content"),
+            ChatLinks=_kept_links(),
+        ),
+        include=["summary", "whiteboards"],
+    )
+    assert "links" not in document
+    assert len(document["whiteboards"]) == 1
+
+
+def test_a_transcript_deleted_alone_with_no_links_kept_gives_an_empty_list(fakes) -> None:
+    document = export_of(
+        fakes,
+        meeting=full_meeting(
+            TranscriptDeletedAt=s("2026-11-04T00:00:00Z"),
+            TranscriptDeletionScope=s("raw_content"),
+        ),
+    )
+    valid(document)
+    assert document["links"] == []
+
+
+def test_the_everything_archive_of_a_transcript_deleted_alone_holds_its_whiteboards(
+    fakes,
+) -> None:
+    meeting = full_meeting(
+        TranscriptDeletedAt=s("2026-11-04T00:00:00Z"), TranscriptDeletionScope=s("raw_content")
+    )
+    _dynamo, s3, lam = fakes(meeting=meeting, parts=full_partitions())
+    prepare(OWNER)
+    index.handler(json.loads(lam.invocations[0]["Payload"]), Context())
+    archive = next(v for k, v in s3.stored.items() if k.endswith(".zip"))
+    with zipfile.ZipFile(io.BytesIO(archive)) as opened:
+        names = opened.namelist()
+        assert "whiteboards/1-Plan.md" in names
+        assert not [name for name in names if name.startswith("transcript/")]
+        details = json.loads(opened.read("meeting.json"))
+        assert details["TranscriptDeletionScope"] == "raw_content"
+
+
 def test_a_meeting_with_nothing_but_its_record_matches_the_schema(fakes) -> None:
     bare = meeting_item(CallSummaryText={"NULL": True}, Consent={"NULL": True})
     document = export_of(fakes, meeting=bare, parts={})
@@ -1006,6 +1115,146 @@ def test_an_empty_or_absent_include_gives_every_part(value) -> None:
 def test_section_labels_read_as_headings() -> None:
     assert export.section_label("ACTION ITEMS") == "Action items"
     assert export.section_label("Summary") == "Summary"
+
+
+# ── decisions and risks, from the summary ───────────────────────────────────
+
+FULL_RECORD_SUMMARY = json.dumps(
+    {
+        "SUMMARY": "The plan was agreed.",
+        "ACTION ITEMS": "- **Send the plan** - Owner: Priya Shah. Due: no due date. Time: [00:09]",
+        "DECISIONS": (
+            "- **Ship in March** - Decided by: Priya Shah, Sam Lee. Applies: from 1 March. "
+            "Time: [00:04]\n"
+            "  A note under the entry.\n"
+            "- **Keep SSO in scope** - Decided by: not stated. Applies: not stated. Time: [00:10]"
+        ),
+        "RISKS AND CONSTRAINTS": (
+            "- **The vendor contract ends in June** - Raised by: Sam Lee. Time: [1:00:00]"
+        ),
+        "CHAT HIGHLIGHTS": "- **Spec shared** - Sender: Priya Shah. Time: [00:12]",
+    }
+)
+
+
+def full_record_export(fakes, include=None, **extra):
+    meeting = full_meeting(CallSummaryText=s(FULL_RECORD_SUMMARY), **extra)
+    return export_of(fakes, meeting=meeting, include=include)
+
+
+def test_the_summary_s_decisions_and_risks_are_exported_as_data(fakes) -> None:
+    document = full_record_export(fakes)
+    valid(document)
+    assert document["decisions"] == [
+        {
+            "text": "Ship in March",
+            "decidedBy": "Priya Shah, Sam Lee",
+            "applies": "from 1 March",
+            "segmentId": "s2",
+            "startTime": 4.0,
+            "endTime": 6.0,
+        },
+        {
+            "text": "Keep SSO in scope",
+            "decidedBy": None,
+            "applies": None,
+            "segmentId": "s4",
+            "startTime": 10.0,
+            "endTime": 11.0,
+        },
+    ]
+    # A time past the transcript names no segment; its own time is kept.
+    assert document["risks"] == [
+        {
+            "text": "The vendor contract ends in June",
+            "raisedBy": "Sam Lee",
+            "segmentId": None,
+            "startTime": 3600.0,
+            "endTime": None,
+        }
+    ]
+    # The action items, links and key frames a full-record meeting needs are all there.
+    assert document["actionItems"] and document["links"] and document["keyframes"]
+
+
+def test_a_listed_entry_names_a_segment_only_when_its_time_falls_inside_one() -> None:
+    times = {"a": (2.0, 4.0), "b": (8.0, 9.5)}
+    sections = [
+        (
+            "DECISIONS",
+            "\n".join(
+                f"- **D{n}** - Decided by: Bo. Applies: now. Time: [00:{second:02d}]"
+                for n, second in enumerate((1, 3, 6, 9, 30))
+            ),
+        )
+    ]
+    entries = export.listed_entries(sections, times)["decisions"]
+    placed = [(e["startTime"], e["segmentId"], e["endTime"]) for e in entries]
+    # Before the first segment, in a gap and after the last, none is named.
+    assert placed == [
+        (1.0, None, None),
+        (3.0, "a", 4.0),
+        (6.0, None, None),
+        (9.0, "b", 9.5),
+        (30.0, None, None),
+    ]
+    assert all(e["endTime"] is None or e["endTime"] >= e["startTime"] for e in entries)
+
+
+def test_decisions_and_risks_are_absent_without_their_sections_and_empty_when_none(
+    fakes,
+) -> None:
+    document = export_of(fakes)
+    assert "decisions" not in document and "risks" not in document
+    none = json.dumps(
+        {
+            "DECISIONS": "No decisions were made in this meeting.",
+            "Risks and constraints": "No risks or constraints were raised.",
+        }
+    )
+    document = export_of(fakes, meeting=full_meeting(CallSummaryText=s(none)))
+    valid(document)
+    assert document["decisions"] == [] and document["risks"] == []
+
+
+def test_decisions_and_risks_come_with_the_summary_and_read_the_segments_for_it(fakes) -> None:
+    document = full_record_export(fakes, include=["summary"])
+    valid(document)
+    assert document["decisions"][0]["segmentId"] == "s2"
+    assert "decisions" not in full_record_export(fakes, include=["actionItems"])
+
+
+def test_after_the_transcript_is_deleted_decisions_keep_their_time_alone(fakes) -> None:
+    document = full_record_export(fakes, TranscriptDeletedAt=s("2026-11-04T00:00:00Z"))
+    valid(document)
+    first = document["decisions"][0]
+    assert (first["startTime"], first["endTime"], first["segmentId"]) == (4.0, None, None)
+
+
+@pytest.mark.parametrize(
+    "line, expected",
+    [
+        # Not in the asked-for shape: the text is kept, the parts are null.
+        (
+            "* Move the launch to April",
+            {"text": "Move the launch to April", "decidedBy": None, "applies": None},
+        ),
+        (
+            "- Move the launch - Decided by: Bo. Time: 12:30",
+            {"text": "Move the launch", "decidedBy": "Bo", "applies": None},
+        ),
+    ],
+)
+def test_a_decision_in_another_shape_keeps_its_text(line, expected) -> None:
+    entry = export.parse_entry("decisions", line)
+    start = entry.pop("startTime")
+    assert entry == expected
+    assert start == (750.0 if "12:30" in line else None)
+
+
+@pytest.mark.parametrize("line", ["No decisions were made in this meeting.", "  - nested", "-"])
+def test_a_line_that_is_not_a_top_level_bullet_is_no_entry(line) -> None:
+    assert export.parse_entry("decisions", line) is None
 
 
 # ── the MCP server's request ────────────────────────────────────────────────
@@ -1067,6 +1316,41 @@ def test_a_large_export_is_answered_with_a_link_for_ten_minutes(fakes, monkeypat
     assert key.endswith("-export.json")
     valid(json.loads(s3.stored[key]))
     assert answer["sizeBytes"] == len(s3.stored[key])
+
+
+def _meanwhile(monkeypatch, change) -> None:
+    """Run ``change`` once the large export has been encoded, before it is written."""
+    original = index.export_text
+
+    def encoded(document):
+        text = original(document)
+        change()
+        return text
+
+    monkeypatch.setattr(index, "export_text", encoded)
+
+
+def test_a_large_export_whose_meeting_is_deleted_meanwhile_is_removed(fakes, monkeypatch) -> None:
+    dynamo, s3, _ = fakes(meeting=full_meeting(), parts=full_partitions())
+    monkeypatch.setattr(index, "EXPORT_INLINE_BYTES", 1000)
+    _meanwhile(monkeypatch, lambda: setattr(dynamo, "meeting", None))
+    with pytest.raises(RuntimeError, match="do not have access"):
+        mcp(mcp_identity("friend@example.com"))
+    assert s3.stored == {}
+
+
+def test_a_large_export_whose_transcript_is_deleted_meanwhile_is_removed(
+    fakes, monkeypatch
+) -> None:
+    dynamo, s3, _ = fakes(meeting=full_meeting(), parts=full_partitions())
+    monkeypatch.setattr(index, "EXPORT_INLINE_BYTES", 1000)
+    _meanwhile(
+        monkeypatch,
+        lambda: dynamo.meeting.update(TranscriptDeletedAt=s("2026-11-03T15:00:00.000Z")),
+    )
+    with pytest.raises(RuntimeError, match="transcript was deleted while the export"):
+        mcp(mcp_identity("friend@example.com"))
+    assert s3.stored == {}
 
 
 def test_the_size_is_measured_as_the_mcp_server_encodes_it(fakes) -> None:
@@ -1137,3 +1421,11 @@ def test_the_everything_archive_holds_the_export_and_lists_it(fakes) -> None:
     ]
     assert whiteboard_reads
     assert all(q["ExpressionAttributeValues"][":prefix"]["S"] == "b#" for q in whiteboard_reads)
+
+
+def test_a_file_the_chat_section_lists_is_exported_as_its_name() -> None:
+    body = "**Files shared**\n- [00:20] Alice: [deck\\_v2.pdf](attachment:0000020000-aa): Q3 plan"
+    part = export.summary_part({}, [("CHAT, LINKS & FILES", body)], {})
+    markdown = part["sections"][0]["markdown"]
+    assert "attachment:" not in markdown
+    assert markdown == "**Files shared**\n- [00:20] Alice: deck\\_v2.pdf: Q3 plan"

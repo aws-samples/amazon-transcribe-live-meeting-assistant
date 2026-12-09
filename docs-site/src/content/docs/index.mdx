@@ -5,13 +5,16 @@ template: splash
 hero:
   tagline: Real-time meeting transcription, AI-powered meeting assistance, and virtual meeting participation — built on Amazon Transcribe, Amazon Bedrock, and the Strands Agents SDK. Deploy in minutes with CloudFormation.
   actions:
-    - text: Get Started
-      link: ./prerequisites-and-deployment/
+    - text: See LMA in Action
+      link: /amazon-transcribe-live-meeting-assistant/lma-in-action.html
       icon: right-arrow
       variant: primary
+    - text: Get Started
+      link: ./prerequisites-and-deployment/
+      icon: rocket
+      variant: secondary
     - text: Quick Start
       link: ./quick-start-guide/
-      icon: rocket
       variant: minimal
     - text: GitHub
       link: https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant
@@ -22,6 +25,19 @@ hero:
 import { Card, CardGrid, LinkCard } from "@astrojs/starlight/components";
 
 ## See it in action
+
+<a class="lma-tour" href="/amazon-transcribe-live-meeting-assistant/lma-in-action.html">
+  <span class="lma-tour-text">
+    <strong>LMA in Action: the illustrated tour →</strong>
+    <span>One page, with screenshots, showing what LMA does during and after a meeting and what sets it apart from a note taker.</span>
+  </span>
+  <img
+    src="/amazon-transcribe-live-meeting-assistant/images/lma-in-action/live-panel-whiteboards.png"
+    alt="An LMA meeting page during a live customer meeting: the Live panel with guidance, a fact check and the assistant's answer, beside the playbook's whiteboards"
+  />
+</a>
+
+Prefer video? Watch the five-minute overview:
 
 <video
   controls

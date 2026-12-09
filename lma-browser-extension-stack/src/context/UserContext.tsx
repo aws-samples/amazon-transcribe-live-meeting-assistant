@@ -6,6 +6,16 @@
 /* eslint-disable @typescript-eslint/no-empty-function */
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useSettings } from './SettingsContext';
+import {
+  CODE_VERIFIER_STORAGE_KEY,
+  LOCAL_REDIRECT_URI,
+  authorizeUrl,
+  codeChallengeFor,
+  createCodeVerifier,
+  extensionRedirectUri,
+  revokeRequestBody,
+  tokenRequestBody,
+} from '../lib/oauth';
 
 type User = {
   id_token?: string,
@@ -17,7 +27,7 @@ const initialUserContext = {
   user: {} as User,
   login: () => { },
   logout: () => { },
-  exchangeCodeForToken: async (codeOrToken: string, grantType: string) => { return true; },
+  exchangeCodeForToken: async (codeOrToken: string, grantType: string, codeVerifier?: string) => { return true; },
   loggedIn: false,
   checkTokenExpired: async (user: User) => { return true; }
 };
@@ -99,18 +109,23 @@ function UserProvider({ children }: any) {
 
   }, []);
 
-  const exchangeCodeForToken = useCallback(async (codeOrToken: string, grantType: string) => {
+  // An authorization code is redeemed with the code verifier of the sign-in
+  // that asked for it: passed in by the extension's sign-in, or kept in
+  // sessionStorage across the redirect when the panel runs as a web page.
+  const exchangeCodeForToken = useCallback(async (codeOrToken: string, grantType: string, codeVerifier?: string) => {
     const tokenEndpoint = `${settings.cognitoDomain}/oauth2/token`
-    const params = new URLSearchParams();
-
-    params.append('grant_type', grantType);
-    params.append((grantType === 'authorization_code' ? 'code' : 'refresh_token'), codeOrToken);
-    params.append('client_id', `${settings.clientId}`);
-
-    if (chrome.runtime) {
-      params.append('redirect_uri', `https://${chrome.runtime.id}.chromiumapp.org/`);
+    const redirectUri = chrome.runtime ? extensionRedirectUri(chrome.runtime.id) : LOCAL_REDIRECT_URI;
+    let params: URLSearchParams;
+    if (grantType === 'authorization_code') {
+      const verifier = codeVerifier ?? sessionStorage.getItem(CODE_VERIFIER_STORAGE_KEY);
+      sessionStorage.removeItem(CODE_VERIFIER_STORAGE_KEY);
+      if (!verifier) {
+        console.error('error exchanging code for token: this sign-in has no code verifier');
+        return false;
+      }
+      params = tokenRequestBody({ type: 'authorization_code', code: codeOrToken, codeVerifier: verifier }, `${settings.clientId}`, redirectUri);
     } else {
-      params.append('redirect_uri', `http://localhost:3000/`);
+      params = tokenRequestBody({ type: 'refresh_token', refreshToken: codeOrToken }, `${settings.clientId}`, redirectUri);
     }
 
     try {
@@ -124,7 +139,13 @@ function UserProvider({ children }: any) {
       if (!response.ok) {
         throw new Error(`HTTP ERROR! status: ${response.status}`);
       }
-      const data = await response.json();
+      const received = await response.json();
+      // A refresh_token grant returns new access and ID tokens but not the
+      // refresh token, so it is kept from the request; without it the next
+      // expiry could not be refreshed and Log out would have nothing to revoke.
+      const data = grantType === 'refresh_token' && !received.refresh_token
+        ? { ...received, refresh_token: codeOrToken }
+        : received;
       if (chrome.storage) {
         chrome.storage.local.set({ authTokens: data });
       } else {
@@ -139,13 +160,15 @@ function UserProvider({ children }: any) {
       return false;
     }
     return false;
-  }, [user, setUser, loggedIn, setLoggedIn]);
+  }, [settings]);
 
   const login = useCallback(async () => {
     console.log("start auth flow");
 
+    const codeVerifier = createCodeVerifier();
+    const codeChallenge = await codeChallengeFor(codeVerifier);
     if (chrome.identity) {
-      const cognitoUrl = `${settings.cognitoDomain}/login?response_type=code&client_id=${settings.clientId}&redirect_uri=https://${chrome.runtime.id}.chromiumapp.org/&scope=email+openid+profile`;
+      const cognitoUrl = authorizeUrl(settings.cognitoDomain, `${settings.clientId}`, extensionRedirectUri(chrome.runtime.id), codeChallenge);
       const redirectURL = await chrome.identity.launchWebAuthFlow({
         url: cognitoUrl,
         interactive: true
@@ -153,22 +176,38 @@ function UserProvider({ children }: any) {
       if (redirectURL) {
         const url = new URL(redirectURL);
         const authorizationCode = url.searchParams.get("code");
-        if (authorizationCode) exchangeCodeForToken(authorizationCode, 'authorization_code');
+        if (authorizationCode) exchangeCodeForToken(authorizationCode, 'authorization_code', codeVerifier);
         else console.error("No authorization code in redirect url.");
       } else {
         console.error("Error with login.");
       }
     } else {
-      const cognitoUrl = `${settings.cognitoDomain}/login?response_type=code&client_id=${settings.clientId}&redirect_uri=http://localhost:3000/&scope=email+openid+profile`;
-      window.location.href = cognitoUrl;
+      sessionStorage.setItem(CODE_VERIFIER_STORAGE_KEY, codeVerifier);
+      window.location.href = authorizeUrl(settings.cognitoDomain, `${settings.clientId}`, LOCAL_REDIRECT_URI, codeChallenge);
     }
-  }, [exchangeCodeForToken]);
+  }, [settings, exchangeCodeForToken]);
 
+  // Signing out removes the stored tokens wherever they are kept: in the
+  // extension's storage (chrome.storage.local) or, with the panel run as a web
+  // page, in localStorage. The refresh token is then revoked, so a copy of it
+  // can no longer get new tokens; that is best effort, since the stored tokens
+  // are already gone.
   const logout = useCallback(() => {
+    const refreshToken = user.refresh_token;
+    if (typeof chrome !== 'undefined' && chrome.storage) {
+      chrome.storage.local.remove('authTokens');
+    }
     localStorage.removeItem('authTokens');
     setUser({});
     setLoggedIn(false);
-  }, [user, loggedIn]);
+    if (refreshToken && settings.cognitoDomain && settings.clientId) {
+      fetch(`${settings.cognitoDomain}/oauth2/revoke`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: revokeRequestBody(refreshToken, `${settings.clientId}`),
+      }).catch((error) => console.error('error revoking the refresh token', error));
+    }
+  }, [user, settings]);
 
   return (
     <UserContext.Provider value={{ user, login, logout, exchangeCodeForToken, loggedIn, checkTokenExpired }}>

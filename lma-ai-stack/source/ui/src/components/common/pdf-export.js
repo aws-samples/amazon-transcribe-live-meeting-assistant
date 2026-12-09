@@ -127,6 +127,11 @@ const fontStyle = (bold, italic) => {
  * - { kind: 'quote', runs } -- indented, with a bar.
  * - { kind: 'rule' }, { kind: 'spacer', height }
  * - { kind: 'pageBreak', orientation? } -- the next block starts a new page.
+ * - { kind: 'pageBreak', orientation, stayIfFree } -- a soft turn to
+ *   `orientation`: the next block stays on the current page, of the other
+ *   orientation, while at least `stayIfFree` (0 to 1) of it is free and the
+ *   page was not run onto from the one before; otherwise it starts a new page
+ *   of `orientation`. Nothing on a page of that orientation already.
  * - { kind: 'toc', entries: [{ text, anchor }] } -- a contents list whose page
  *   numbers are written once the document is laid out, each a link to its page.
  *
@@ -177,10 +182,14 @@ export const buildPdf = async (
   // A new page; with `replaceBlank`, one that takes the place of the current
   // page when nothing has been placed on it yet (a turn to landscape at the
   // top of a page leaves no blank page behind).
-  const newPage = (wanted = orientation, { replaceBlank = false } = {}) => {
+  // `continued` marks a page started because what was being written ran off
+  // the one before (a soft pageBreak reads it).
+  let continuedPage = false;
+  const newPage = (wanted = orientation, { replaceBlank = false, continued = false } = {}) => {
     const blank = replaceBlank && y === MARGIN ? doc.getCurrentPageInfo().pageNumber : null;
     doc.addPage(format, wanted);
     if (blank) doc.deletePage(blank);
+    continuedPage = continued;
     pageOrientation = wanted;
     pageWidth = doc.internal.pageSize.getWidth();
     pageHeight = doc.internal.pageSize.getHeight();
@@ -190,7 +199,7 @@ export const buildPdf = async (
   };
 
   const room = (height) => {
-    if (y + height > bottom && y > MARGIN) newPage(pageOrientation);
+    if (y + height > bottom && y > MARGIN) newPage(pageOrientation, { continued: true });
   };
 
   // Runs as lines no wider than `width`: each line a list of pieces
@@ -474,7 +483,7 @@ export const buildPdf = async (
       while (done < total) {
         let fits = Math.floor((bottom - y - 2 * CELL_PAD) / lineHeight);
         if (fits < Math.min(total - done, 2) && y > MARGIN + headerHeight) {
-          newPage(pageOrientation);
+          newPage(pageOrientation, { continued: true });
           drawHeader();
           fits = Math.floor((bottom - y - 2 * CELL_PAD) / lineHeight);
         }
@@ -652,6 +661,16 @@ export const buildPdf = async (
       y += 12;
     } else if (block.kind === 'spacer') {
       y = Math.min(bottom, y + (block.height || 12));
+    } else if (block.kind === 'pageBreak' && block.stayIfFree !== undefined) {
+      // A soft turn: nothing on a page of the orientation wanted; otherwise the
+      // page is kept while at least `stayIfFree` of it is free and it was not
+      // run onto from the page before, and a new page is started below what
+      // is on it (never one left empty) when not.
+      const wanted = block.orientation || orientation;
+      const free = (bottom - y) / (bottom - MARGIN);
+      if (wanted !== pageOrientation && (continuedPage || free < block.stayIfFree)) {
+        newPage(wanted, { replaceBlank: true });
+      }
     } else if (block.kind === 'pageBreak') {
       const wanted = block.orientation || orientation;
       if (y > MARGIN || wanted !== pageOrientation) newPage(wanted);

@@ -9,9 +9,17 @@ import useWebSocket, { ReadyState } from 'react-use-websocket';
 import { useSettings } from './SettingsContext';
 import { useUserContext } from './UserContext';
 import { WebSocketHook } from 'react-use-websocket/dist/lib/types';
-import { applyMuteAndPause, formatTimestamp, MeetingMetadata, MetadataForTab, mergeMetadataForTab, platformFromBaseUrl, ReportSource, UNKNOWN_PLATFORM } from '../lib/capture';
+import {
+  CAPTURE_KEEP_ALIVE_MS, CAPTURE_LEASE_MS, applyMuteAndPause, formatTimestamp, MeetingMetadata, MetadataForTab,
+  mergeMetadataForTab, newCaptureId, platformFromBaseUrl, ReportSource, UNKNOWN_PLATFORM,
+} from '../lib/capture';
 import { refusalMessage, reopenMeeting } from '../lib/continue-meeting';
-import { CONSENT_MODE_OPT_IN, OBJECTION_NOT_SENT, captureStopped, consentPayload, emptyStep, parseServerFrame, transcriberUrl, withoutConsent } from '../lib/consent';
+import { CONSENT_MODE_OPT_IN, OBJECTION_NOT_SENT, captureStopped, consentPayload, emptyStep, parseServerFrame, withoutConsent } from '../lib/consent';
+import {
+  TranscriberConnection,
+  openTranscriberSocket,
+  prepareTranscriberConnection,
+} from '../lib/transcriber-connection';
 import { VIDEO_OFF, VideoState, createPanelVideo } from '../lib/panel-video';
 
 // A control frame of the WebSocket streaming API (docs/websocket-streaming-api.md).
@@ -32,9 +40,25 @@ type Call = {
   consent?: Record<string, unknown>,
 }
 
+// The capture this panel started: from Start until it stops. `id` is sent to
+// the recorder with StartTranscription and comes back on everything the
+// recorder sends for it (public/content_scripts/recorder/recorder.js).
+type Capture = {
+  id: string,
+  // The tab whose recorder runs it, once the recorder has been asked.
+  tabId?: number,
+  // The recorder reported that its audio runs, and START was sent.
+  started: boolean,
+};
+
 const initialIntegration = {
   currentCall: {} as Call,
+  // Capture is running: the recorder in the captured tab reported that its
+  // audio runs, and START was sent.
   isTranscribing: false,
+  // Start was confirmed and the capture is not running yet: the browser is
+  // asking which tab to share, or the recorder is setting up. Stop ends it.
+  isStarting: false,
   muted: false,
   setMuted: (muteValue: boolean) => { },
   paused: false,
@@ -48,6 +72,8 @@ const initialIntegration = {
   // transcriber's. Empty otherwise.
   startError: "",
   setStartError: (message: string) => { },
+  // Ends the capture, starting or running: the recorder, the screen video and
+  // the connection, with END once START has been sent.
   stopTranscription: () => { },
   metadata: { userName: "", meetingTopic: "" } as MeetingMetadata,
   platform: "n/a",
@@ -76,6 +102,7 @@ function IntegrationProvider({ children }: any) {
   const [platform, setPlatform] = useState("n/a");
   const [activeSpeaker, setActiveSpeaker] = useState("n/a");
   const [isTranscribing, setIsTranscribing] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
   const [shouldConnect, setShouldConnect] = useState(false);
   const [muted, setMuted] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -84,6 +111,20 @@ function IntegrationProvider({ children }: any) {
   // Set when the transcriber has ended the meeting (its consent, or an
   // objection reported here): stopping then sends no END.
   const skipEndRef = useRef(false);
+
+  // The capture this panel runs, or null. A ref, not state, so that a second
+  // Start, a Stop or a message from the recorder sees it at once, whatever
+  // has rendered since: there is never more than one, and only its own
+  // recorder's messages are taken.
+  const captureRef = useRef<Capture | null>(null);
+  // The frame START sent for it, which SPEAKER_CHANGE and END repeat.
+  const callRef = useRef<Call>({} as Call);
+  // The capture whose screen video messages are taken: kept after a Stop, so
+  // that the recorder's last chunk and VideoStopped still reach the video
+  // connection, and replaced only by the next capture.
+  const videoCaptureIdRef = useRef<string | undefined>(undefined);
+  // When CaptureKeepAlive was last sent.
+  const keepAliveSentRef = useRef(0);
 
   // Screen video of the meeting tab (lib/panel-video.ts): asked for at
   // startTranscription, started once START is sent and consent allows capture.
@@ -96,12 +137,16 @@ function IntegrationProvider({ children }: any) {
   const panelVideoRef = useRef<ReturnType<typeof createPanelVideo> | null>(null);
   if (panelVideoRef.current === null) {
     panelVideoRef.current = createPanelVideo({
-      openSocket: async () => new WebSocket(transcriberUrl(settings.wssEndpoint as string, userRef.current)),
+      // The tokens as subprotocols, or in the query string for a transcriber
+      // that answered that it does not read them (lib/transcriber-connection.ts).
+      openSocket: async () => openTranscriberSocket(settings.wssEndpoint as string, userRef.current),
       // To the recorder in the captured tab only, as StartTranscription is
       // sent: every open tab has a recorder.
       sendToRecorder: (message) => {
         const tabId = capturedTabRef.current;
-        if (tabId !== undefined && chrome.tabs) chrome.tabs.sendMessage(tabId, message).catch(() => undefined);
+        if (tabId !== undefined && chrome.tabs) {
+          chrome.tabs.sendMessage(tabId, { ...message, captureId: videoCaptureIdRef.current }).catch(() => undefined);
+        }
       },
       onState: (state) => setVideoState(state),
       log: (message) => console.log(`LMA video: ${message}`),
@@ -113,18 +158,39 @@ function IntegrationProvider({ children }: any) {
   const continueMeetingRef = useRef<string | undefined>(undefined);
   // Whether this capture's START has been sent: the tab's audio is held back
   // until it has, since the transcriber drops audio that arrives before START
-  // (the tab starts sending once it reports its sampling rate, and a continued
-  // meeting is reopened between the two).
+  // (a continued meeting is reopened between the recorder's report that its
+  // audio runs and START).
   const startSentRef = useRef(false);
 
-  const { sendMessage, readyState, getWebSocket } = useWebSocket(settings.wssEndpoint as string, {
-    queryParams: {
-      authorization: `Bearer ${user.access_token}`,
-      id_token: `${user.id_token}`,
-      refresh_token: `${user.refresh_token}`
+  // The audio connection's tokens (lib/transcriber-connection.ts): offered as
+  // subprotocols, or in the query string only for a transcriber that answered
+  // that it does not read them, and read through userRef when each connection
+  // is made, so that a token refresh does not reopen the connection
+  // mid-meeting.
+  const connectionRef = useRef<TranscriberConnection | null>(null);
+  const wssEndpoint = settings.wssEndpoint as string;
+  const getSocketUrl = useCallback(async () => {
+    const connection = await prepareTranscriberConnection(wssEndpoint, userRef.current);
+    connectionRef.current = connection;
+    return connection.url;
+  }, [wssEndpoint]);
+
+  // The connection a Stop closed: its own close event does not stop a capture
+  // started after it.
+  const closingSocketRef = useRef<unknown>(null);
+  // stopTranscription, for the socket's handlers, which are given to
+  // react-use-websocket before it is defined.
+  const stopRef = useRef<() => void>(() => undefined);
+  const closedByStop = (event: any) => event?.target !== undefined && event.target === closingSocketRef.current;
+
+  const { sendMessage, readyState, getWebSocket } = useWebSocket(getSocketUrl, {
+    // Read by react-use-websocket when it creates each socket, right after
+    // getSocketUrl resolves.
+    get protocols() {
+      return connectionRef.current?.protocols;
     },
-    onOpen: (event) => {
-      console.log(event);
+    onOpen: () => {
+      console.log('Transcriber connection open');
     },
     onMessage: (event) => {
       // A START refused for the meeting it names, or capture the transcriber
@@ -140,15 +206,23 @@ function IntegrationProvider({ children }: any) {
         if (frame.status === "granted" && frame.captureAllowed !== false) panelVideoRef.current?.granted();
       }
     },
+    // The events are not logged whole: their socket's URL can carry the tokens.
     onClose: (event) => {
-      console.log(event);
-      stopTranscription();
+      console.log(`Transcriber connection closed (${event.code})`);
+      if (!closedByStop(event)) stopRef.current();
     },
     onError: (event) => {
-      console.log(event);
-      stopTranscription();
+      console.log('Transcriber connection error');
+      if (!closedByStop(event)) stopRef.current();
     },
+    // Any close stops the capture, a connection that never opened included:
+    // it is not retried with the tokens anywhere else.
+    shouldReconnect: () => false,
   }, shouldConnect);
+  // Read by stopTranscription, which may run from a handler registered before
+  // the last render.
+  const readyStateRef = useRef(readyState);
+  readyStateRef.current = readyState;
 
   const connectionStatus = {
     [ReadyState.CONNECTING]: 'Connecting',
@@ -265,12 +339,71 @@ function IntegrationProvider({ children }: any) {
     }
   }, []);
 
+  // Renews the capture's lease with the recorder (lib/capture.ts CAPTURE_LEASE_MS).
+  const keepAlive = useCallback((force = false) => {
+    const capture = captureRef.current;
+    if (!capture || capture.tabId === undefined || !chrome.tabs) return;
+    const now = Date.now();
+    if (!force && now - keepAliveSentRef.current < CAPTURE_KEEP_ALIVE_MS) return;
+    keepAliveSentRef.current = now;
+    chrome.tabs.sendMessage(capture.tabId, { action: "CaptureKeepAlive", captureId: capture.id })
+      .catch(() => undefined);
+  }, []);
+
+  // Ends this panel's capture, whether it is starting or running: the recorder
+  // is told to stop that capture (all of it, its screen video included), END is
+  // sent once START has been, and the connection is closed. Read from refs only,
+  // so a call from any handler, however old, ends the capture there is.
+  const stopTranscription = useCallback(() => {
+    const capture = captureRef.current;
+    if (!capture) return;
+    captureRef.current = null;
+    continueMeetingRef.current = undefined;
+    const stop = { action: "StopTranscription", captureId: capture.id };
+    if (chrome.runtime) {
+      chrome.runtime.sendMessage(stop);
+    }
+    if (capture.tabId !== undefined && chrome.tabs) {
+      // Also to the captured tab directly, which reaches its recorder even
+      // where the broadcast above does not.
+      chrome.tabs.sendMessage(capture.tabId, stop).catch(() => undefined);
+    }
+    if (startSentRef.current && readyStateRef.current === ReadyState.OPEN && !skipEndRef.current) {
+      sendMessage(JSON.stringify(withoutConsent({ ...callRef.current, callEvent: 'END' })));
+    }
+    startSentRef.current = false;
+    closingSocketRef.current = getWebSocket();
+    (closingSocketRef.current as WebSocket | null)?.close?.();
+    setShouldConnect(false);
+    setIsTranscribing(false);
+    setIsStarting(false);
+    panelVideoRef.current?.end();
+    setPaused(false);
+    if (capture.started) sendStopMessage();
+  }, [getWebSocket, sendMessage, sendStopMessage]);
+  stopRef.current = stopTranscription;
+
   const startTranscription = useCallback(async (user: any, userName: string, meetingTopic: string, continueMeeting?: string, consent?: Record<string, unknown>, video?: boolean) => {
+    // One capture at a time: a second Start (a double click, or Start again
+    // while the browser asks which tab to share) starts nothing.
+    if (captureRef.current) {
+      console.log("A capture is already starting or running; Start ignored");
+      return;
+    }
+    const capture: Capture = { id: newCaptureId(), started: false };
+    captureRef.current = capture;
+    setIsStarting(true);
     wantVideoRef.current = video === true;
     if (await checkTokenExpired(user)) {
+      if (captureRef.current === capture) {
+        captureRef.current = null;
+        setIsStarting(false);
+      }
       login();
       return;
     }
+    // Stopped while the tokens were being refreshed.
+    if (captureRef.current !== capture) return;
     setStartError("");
     // Continuing a meeting: reopened once the tab's capture has started, just
     // before START (the SamplingRate message below), so a capture that never
@@ -294,39 +427,32 @@ function IntegrationProvider({ children }: any) {
       consent: consent ?? consentPayload(null, emptyStep(), { lmaUser: userName, meetingName: meetingTopic, noticeText: '' }),
     }
 
+    callRef.current = callMetadata;
     setCurrentCall(callMetadata);
 
     try {
       if (chrome.runtime) {
         const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-        if (tab.id) {
-          capturedTabRef.current = tab.id;
-          const response = await chrome.tabs.sendMessage(tab.id, { action: "StartTranscription", video: wantVideoRef.current });
-          // We send a message here, but not actually start the stream until we receive a new message with the sample rate.
+        if (captureRef.current !== capture) return;
+        if (!tab || !tab.id) {
+          // No tab to capture: nothing was started.
+          stopRef.current();
+          return;
         }
+        capturedTabRef.current = tab.id;
+        capture.tabId = tab.id;
+        videoCaptureIdRef.current = capture.id;
+        await chrome.tabs.sendMessage(tab.id, {
+          action: "StartTranscription", video: wantVideoRef.current, captureId: capture.id, leaseMs: CAPTURE_LEASE_MS,
+        });
+        // The capture starts once the recorder reports that its audio runs (SamplingRate).
       }
     } catch (exception) {
+      // No recorder in this tab answered: nothing was started, so nothing is left open.
+      stopRef.current();
       alert("If you recently installed or update LMA, please refresh the browser's page and try again.");
     }
-  }, [setShouldConnect, setCurrentCall]);
-
-  const stopTranscription = useCallback(() => {
-    if (isTranscribing) {
-      if (chrome.runtime) {
-        chrome.runtime.sendMessage({ action: "StopTranscription" });
-      }
-      if (readyState === ReadyState.OPEN && !skipEndRef.current) {
-        currentCall.callEvent = 'END';
-        sendMessage(JSON.stringify(withoutConsent(currentCall)));
-        getWebSocket()?.close();
-      }
-      setShouldConnect(false);
-      setIsTranscribing(false);
-      panelVideoRef.current?.end();
-      setPaused(false);
-      sendStopMessage();
-    }
-  }, [readyState, shouldConnect, isTranscribing, paused, setIsTranscribing, getWebSocket, sendMessage, setPaused, sendStopMessage, sendRecordingMessage]);
+  }, [checkTokenExpired, login]);
 
   const reportObjection = useCallback((participantName: string) => {
     if (readyState === ReadyState.OPEN) {
@@ -350,9 +476,17 @@ function IntegrationProvider({ children }: any) {
 
   useEffect(() => {
     if (chrome.runtime) {
+      // Whether a recorder's message is for this panel's capture: its id, from
+      // the tab it was started in. Any other capture's audio (one a closed
+      // panel left running, or another window's) is not this meeting's.
+      const ofCapture = (request: any, sender: any) => {
+        const capture = captureRef.current;
+        return capture !== null && request.captureId === capture.id
+          && (!sender?.tab || sender.tab.id === capture.tabId);
+      };
       const handleRuntimeMessage = async (request: any, sender: any, sendResponse: any) => {
         if (request.action === "TranscriptionStopped") {
-          stopTranscription();
+          if (ofCapture(request, sender)) stopTranscription();
         } else if (request.action === "UpdateMetadata") {
           // Scoped to the reporting tab, so one meeting's topic is not carried
           // into the next. Messages from the panel itself have no `sender.tab`.
@@ -361,40 +495,55 @@ function IntegrationProvider({ children }: any) {
             sender && sender.tab ? { tabId: sender.tab.id, url: sender.tab.url } : {},
           );
         } else if (request.action === "SamplingRate") {
-          // This event should only bubble up once at the start of recording in the injected code
+          // Once per capture: the recorder's audio runs.
+          const capture = captureRef.current;
+          if (!ofCapture(request, sender) || capture === null || capture.started) return;
+          capture.started = true;
+          const call = callRef.current;
           const continueMeeting = continueMeetingRef.current;
           continueMeetingRef.current = undefined;
           if (continueMeeting !== undefined) {
             const result = await reopenMeeting(settings.graphqlEndpoint, user.id_token, continueMeeting);
+            if (captureRef.current !== capture) return;
             if (result.error !== undefined) {
               setStartError(result.error);
-              chrome.runtime.sendMessage({ action: "StopTranscription" });
-              setShouldConnect(false);
+              // Nothing was sent or posted for this capture.
+              capture.started = false;
+              stopTranscription();
               return;
             }
-            currentCall.callId = result.session.callId;
-            currentCall.sessionNumber = result.session.sessionNumber;
+            call.callId = result.session.callId;
+            call.sessionNumber = result.session.sessionNumber;
           }
-          currentCall.samplingRate = request.samplingRate;
-          currentCall.callEvent = 'START';
-          sendMessage(JSON.stringify(currentCall));
+          call.samplingRate = request.samplingRate;
+          call.callEvent = 'START';
+          sendMessage(JSON.stringify(call));
           startSentRef.current = true;
+          setCurrentCall({ ...call });
+          setIsStarting(false);
           setIsTranscribing(true);
-          panelVideo.begin(currentCall.callId, wantVideoRef.current, (currentCall.consent as { mode?: string } | undefined)?.mode === CONSENT_MODE_OPT_IN);
+          panelVideo.begin(call.callId, wantVideoRef.current, (call.consent as { mode?: string } | undefined)?.mode === CONSENT_MODE_OPT_IN);
           sendRecordingMessage();
         } else if (request.action === "AudioData") {
-          if (readyState === ReadyState.OPEN && startSentRef.current) {
+          if (ofCapture(request, sender) && readyState === ReadyState.OPEN && startSentRef.current) {
+            keepAlive();
             const audioData = await dataUrlToBytes(request.audio, muted, paused);
             sendMessage(audioData);
           }
         } else if (request.action === "ActiveSpeakerChange") {
-          currentCall.callEvent = 'SPEAKER_CHANGE';
-          currentCall.activeSpeaker = request.active_speaker;
           setActiveSpeaker(request.active_speaker);
-          sendMessage(JSON.stringify(withoutConsent(currentCall)));
+          // Sent only for a capture whose START has been: the readers report
+          // from every meeting tab, captured or not.
+          if (startSentRef.current) {
+            const call = callRef.current;
+            call.callEvent = 'SPEAKER_CHANGE';
+            call.activeSpeaker = request.active_speaker;
+            sendMessage(JSON.stringify(withoutConsent(call)));
+          }
         } else if (["VideoStarted", "VideoChunk", "VideoStopped", "VideoUnavailable"].includes(request.action)) {
-          // Only from the recorder in the tab being captured.
-          if (sender && sender.tab && sender.tab.id === capturedTabRef.current) {
+          // Only from the recorder in the tab being captured, for this capture.
+          if (sender && sender.tab && sender.tab.id === capturedTabRef.current
+            && request.captureId === videoCaptureIdRef.current) {
             panelVideo.onRecorderMessage(request);
           }
         } else if (request.action === "MuteChange") {
@@ -407,10 +556,38 @@ function IntegrationProvider({ children }: any) {
     }
     // `metadata` is deliberately absent: the handler no longer reads it, and
     // including it re-registered the listener on every reader report.
-  }, [currentCall, readyState, muted, paused, activeSpeaker, isTranscribing, setMuted,
+  }, [readyState, muted, paused, setMuted, keepAlive, stopTranscription,
     setActiveSpeaker, sendMessage, setPlatform, setIsTranscribing, sendRecordingMessage, updateMetadata,
     settings, user
   ]);
+
+  // The capture's lease with the recorder is renewed while it is starting or
+  // running, on a timer as well as with its audio, since there is no audio
+  // while the browser asks which tab to share.
+  useEffect(() => {
+    if (!isStarting && !isTranscribing) return undefined;
+    keepAlive(true);
+    const timer = setInterval(() => keepAlive(true), CAPTURE_KEEP_ALIVE_MS);
+    return () => clearInterval(timer);
+  }, [isStarting, isTranscribing, keepAlive]);
+
+  // Closing or reloading the side panel ends its capture here, END included;
+  // a recorder this does not reach stops when its lease runs out.
+  useEffect(() => {
+    const onPageHide = () => stopRef.current();
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      stopRef.current();
+    };
+  }, []);
+
+  // Signing out ends the capture: the panel no longer shows it, and nothing
+  // else would stop it.
+  const signedIn = Boolean(user?.access_token);
+  useEffect(() => {
+    if (!signedIn) stopRef.current();
+  }, [signedIn]);
 
   // Follow the user to another meeting tab. Needed because reports from tabs the
   // panel is not showing are ignored, which would otherwise leave the panel
@@ -429,7 +606,7 @@ function IntegrationProvider({ children }: any) {
 
   return (
     <IntegrationContext.Provider value={{
-      currentCall, isTranscribing, muted, setMuted, paused, setPaused,
+      currentCall, isTranscribing, isStarting, muted, setMuted, paused, setPaused,
       fetchMetadata, startTranscription, stopTranscription, metadata, platform,
       activeSpeaker, sendRecordingMessage, startError, setStartError,
       consentFrame, postInMeetingChat, reportObjection,

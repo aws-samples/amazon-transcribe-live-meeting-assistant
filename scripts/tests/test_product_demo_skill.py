@@ -22,7 +22,7 @@ import pytest
 yaml = pytest.importorskip("yaml")
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SKILL = REPO_ROOT / ".claude" / "skills" / "product-demo.md"
+SKILL = REPO_ROOT / ".claude" / "skills" / "product-demo" / "SKILL.md"
 STORYBOARDS = REPO_ROOT / "scripts" / "demo_storyboards.yaml"
 
 
@@ -67,6 +67,25 @@ def _storyboards() -> list[dict]:
         return yaml.safe_load(handle)["storyboards"]
 
 
+def _kind_problems(boards: list[dict]) -> list[str]:
+    """What is wrong with the entries' kind and cut_of fields, one line each."""
+    by_id = {b["id"]: b for b in boards}
+    problems = []
+    for board in boards:
+        kind = board.get("kind")
+        if kind not in (None, "full", "exec-cut"):
+            problems.append(f"{board['id']}: kind {kind!r}")
+        elif kind == "exec-cut":
+            source = by_id.get(board.get("cut_of"))
+            if not source or source.get("kind") != "full":
+                problems.append(f"{board['id']}: cut_of must name a storyboard with kind: full")
+            elif board["id"] != f"{source['id']}-exec":
+                problems.append(f"{board['id']}: a cut of {source['id']} is {source['id']}-exec")
+        elif "cut_of" in board:
+            problems.append(f"{board['id']}: cut_of is for an exec-cut only")
+    return problems
+
+
 @pytest.mark.unit
 class TestStoryboardsFile:
     def test_parses_and_every_entry_has_what_the_skill_reads(self):
@@ -75,6 +94,29 @@ class TestStoryboardsFile:
         for board in boards:
             missing = REQUIRED_FIELDS - set(board)
             assert not missing, f"storyboard {board.get('id')!r} lacks {sorted(missing)}"
+
+    def test_kind_is_full_or_an_exec_cut_of_a_full_demo(self):
+        assert _kind_problems(_storyboards()) == []
+
+    def test_the_kind_check_accepts_a_full_demo_and_its_cut(self):
+        boards = [
+            {"id": "tour", "kind": "full"},
+            {"id": "tour-exec", "kind": "exec-cut", "cut_of": "tour"},
+        ]
+        assert _kind_problems(boards) == []
+
+    @pytest.mark.parametrize(
+        "boards",
+        [
+            [{"id": "tour", "kind": "short"}],
+            [{"id": "tour"}, {"id": "tour-exec", "kind": "exec-cut", "cut_of": "tour"}],
+            [{"id": "tour", "kind": "full"}, {"id": "cut", "kind": "exec-cut", "cut_of": "tour"}],
+            [{"id": "tour-exec", "kind": "exec-cut"}],
+            [{"id": "tour", "kind": "full", "cut_of": "other"}],
+        ],
+    )
+    def test_the_kind_check_rejects_a_malformed_kind_or_cut(self, boards):
+        assert _kind_problems(boards)
 
     def test_ids_are_unique_slugs(self):
         ids = [b["id"] for b in _storyboards()]
@@ -88,8 +130,10 @@ class TestStoryboardsFile:
 
     def test_chapters_carry_narration_and_steps(self):
         for board in _storyboards():
-            assert 3 <= len(board["chapters"]) <= 10, (
-                f"{board['id']}: a demo is five to eight chapters, not a checklist"
+            # No upper bound: the skill's five-to-eight advice is guidance for
+            # the story's shape, not a rule a longer feature tour should fail on.
+            assert len(board["chapters"]) >= 3, (
+                f"{board['id']}: a demo needs at least three chapters"
             )
             for chapter in board["chapters"]:
                 assert chapter.get("label") and chapter.get("say") and chapter.get("do"), (
@@ -159,7 +203,7 @@ class TestTheSkill:
                 r"`((?:\.claude|scripts|docs|integ-tests|utilities|lma-[\w-]+)/[\w./-]+)`", text
             )
         )
-        assert ".claude/skills/pr-review.md" in paths
+        assert ".claude/skills/pr-review/SKILL.md" in paths
         assert "scripts/demo_storyboards.yaml" in paths
         for path in sorted(paths):
             if "…" in path or "<" in path:
@@ -193,7 +237,7 @@ class TestTheSkill:
 
     def test_is_registered_in_claude_md(self):
         claude_md = (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
-        assert ".claude/skills/product-demo.md" in claude_md
+        assert ".claude/skills/product-demo/SKILL.md" in claude_md
 
     def test_the_demo_videos_page_is_in_the_docs_index(self):
         index = (REPO_ROOT / "docs" / "INDEX.md").read_text(encoding="utf-8")

@@ -12,7 +12,10 @@ the ``summary_profiles`` section. Each entry holds:
 * ``label`` and ``description`` -- what people choosing it see;
 * ``prompts`` -- "N#Title" prompts, in the form of the Transcript Summary ones;
 * ``structuredActionItems`` -- whether the summariser makes one more model call
-  for the meeting's action items as data (:func:`validate_action_items`).
+  for the meeting's action items as data (:func:`validate_action_items`);
+* ``actionItemsInstructions`` -- text added to that call's instructions
+  (:func:`action_items_prompt`), so a rule the profile's sections follow, such
+  as leaving out sensitive personal information, holds for the list too.
 
 Who uses this module: the summariser picks the prompts, the meeting
 preparation resolver checks a profile name before storing it, and the MCP
@@ -170,6 +173,24 @@ ACTION_ITEMS_PROMPT = (
 )
 
 
+#: The most of a profile's ``actionItemsInstructions`` added to the call.
+MAX_ACTION_ITEMS_INSTRUCTIONS = 2000
+
+
+def action_items_prompt(entry: Optional[Mapping[str, Any]] = None) -> str:
+    """ACTION_ITEMS_PROMPT with the profile's ``actionItemsInstructions`` added.
+
+    The instructions are added after the whole prompt, the transcript
+    included, as a paragraph of their own; a profile without them (or with only
+    whitespace) gets ACTION_ITEMS_PROMPT unchanged. They cannot change the
+    answer's shape: the list is still checked by :func:`validate_action_items`.
+    """
+    extra = (entry or {}).get("actionItemsInstructions")
+    if not isinstance(extra, str) or not extra.strip():
+        return ACTION_ITEMS_PROMPT
+    return f"{ACTION_ITEMS_PROMPT}\n\n{extra.strip()[:MAX_ACTION_ITEMS_INSTRUCTIONS]}"
+
+
 def _number(value: Any) -> Optional[float]:
     if isinstance(value, bool):
         return None
@@ -223,11 +244,80 @@ def parse_action_items(answer: Any) -> List[Any]:
     raise MalformedActionItems("the answer is not a JSON array")
 
 
+#: Owners that name no one person: indefinite pronouns, the people in the room
+#: as a whole, and placeholders. Compared with the whole owner, case-folded.
+NOT_A_PERSON = frozenset(
+    {
+        "all",
+        "all of us",
+        "anybody",
+        "anyone",
+        "each of us",
+        "everybody",
+        "everyone",
+        "everyone else",
+        "i",
+        "me",
+        "n/a",
+        "no one",
+        "nobody",
+        "none",
+        "somebody",
+        "someone",
+        "tbd",
+        "them",
+        "they",
+        "unassigned",
+        "unknown",
+        "us",
+        "we",
+        "whoever",
+        "you",
+    }
+)
+
+#: The last word of an owner that names a group rather than a person
+#: ("the team", "the IT team", "Legal department"). Only the last word is
+#: compared, on purpose, so that a doubtful owner is kept rather than dropped:
+#: "Team Alpha" and "the IT team lead" pass. Words that are also common
+#: surnames ("Board") are left out; a speaker's own name is kept whatever it is.
+GROUP_WORDS = frozenset(
+    {
+        "committee",
+        "crew",
+        "department",
+        "dept",
+        "folks",
+        "group",
+        "office",
+        "people",
+        "squad",
+        "staff",
+        "team",
+        "teams",
+    }
+)
+
+
+def _names_no_person(owner: str) -> bool:
+    """Whether an owner is an indefinite word, a placeholder or a group."""
+    words = re.findall(r"[\w/']+", owner.casefold())
+    if not words:
+        return True
+    return " ".join(words) in NOT_A_PERSON or words[-1] in GROUP_WORDS
+
+
 def _owner_named(owner: str, names: Sequence[str], transcript: str) -> bool:
-    """Whether an owner appears as said: among the speakers, or in the transcript text."""
+    """Whether an owner is one person, as said: a speaker's name, or a name in the
+    transcript text that is not an indefinite word or a group.
+
+    A speaker's exact name is kept whatever it is.
+    """
     folded = owner.casefold()
     if any(folded == str(name).casefold() for name in names if name):
         return True
+    if _names_no_person(owner):
+        return False
     return bool(re.search(r"(?<!\w)" + re.escape(folded) + r"(?!\w)", transcript.casefold()))
 
 
@@ -263,7 +353,9 @@ def validate_action_items(
     check out is set to null rather than kept:
 
     * ``owner`` must be a speaker's name or appear in the transcript -- a name
-      as said, never one the model supplied;
+      as said, never one the model supplied -- and, unless it is a speaker's
+      name, not an indefinite word ("someone", "we"), a placeholder ("TBD") or
+      a group ("the team", "the IT team");
     * ``dueDate`` must be a real date written YYYY-MM-DD;
     * ``startTime`` must fall within the meeting, and ``segmentId`` is the
       segment at that time, found here, not taken from the model.

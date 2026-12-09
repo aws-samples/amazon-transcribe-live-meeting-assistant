@@ -36,6 +36,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import transcriber_auth
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MATRIX_PATH = REPO_ROOT / "lma-ai-stack" / "source" / "appsync" / "role-matrix.json"
 SCHEMA_PATH = REPO_ROOT / "lma-ai-stack" / "source" / "appsync" / "schema.graphql"
@@ -251,19 +253,29 @@ class Deployment:
 ROLE_ACCOUNTS: tuple[tuple[str, str], ...] = (("admin", "Admin"), ("user", "User"), ("participant", "Participant"))
 
 
+#: The username prefix of the live access tests' accounts, which their next run
+#: deletes once they are two hours old (security_access_probe.sweep_stale_accounts).
+USER_PREFIX = "integ-rbac-"
+
+
 def create_role_users(
-    deployment: Deployment, stamp: str, accounts: tuple[tuple[str, str], ...] = ROLE_ACCOUNTS
+    deployment: Deployment,
+    stamp: str,
+    accounts: tuple[tuple[str, str], ...] = ROLE_ACCOUNTS,
+    prefix: str = USER_PREFIX,
 ) -> list[RoleUser]:
     """A confirmed user with a permanent password for each (label, role); the caller deletes them.
 
     The label names the account in its username, so a run may make several
-    accounts of one role (test_security_access.py makes three Users).
+    accounts of one role (test_security_access.py makes three Users). A caller
+    whose accounts must outlive the live access tests' two-hour sweep passes its
+    own ``prefix``.
     """
     cognito = deployment.session.client("cognito-idp")
     made: list[RoleUser] = []
     try:
         for label, role in accounts:
-            username = f"integ-rbac-{label}-{stamp}@{deployment.email_domain}"
+            username = f"{prefix}{label}-{stamp}@{deployment.email_domain}"
             cognito.admin_create_user(
                 UserPoolId=deployment.pool_id,
                 Username=username,
@@ -326,11 +338,12 @@ def transcriber_status(deployment: Deployment, user: RoleUser) -> int:
     """The HTTP status of a WebSocket upgrade with the user's access token: 101 when accepted."""
     import websockets  # pylint: disable=import-outside-toplevel
 
-    url = f"{deployment.outputs['LMAWebsocketEndpoint']}?authorization=Bearer%20{user.tokens['access']}"
+    endpoint = deployment.outputs["LMAWebsocketEndpoint"]
+    tokens = {"access": user.tokens["access"]}
 
     async def attempt() -> int:
         try:
-            async with websockets.connect(url, open_timeout=25):
+            async with transcriber_auth.connect(endpoint, tokens, open_timeout=25):
                 return 101
         except websockets.exceptions.InvalidStatus as error:
             return error.response.status_code

@@ -350,9 +350,93 @@ about the function changes.
 
 - **VPC** with public and private subnets across 2 Availability Zones for high availability
 - **NAT gateway** for outbound internet access from private subnets
-- **Application Load Balancer** for the WebSocket server endpoint
+- **Application Load Balancer** for the WebSocket server endpoint, in the public
+  subnets. Its only caller is the WebSocket CloudFront distribution: its
+  security group admits the CloudFront origin-facing managed prefix list
+  (`com.amazonaws.global.cloudfront.origin-facing`), and its listener forwards
+  only requests that carry the distribution's origin header. The Virtual
+  Participant live view's load balancer (EC2 and Fargate launch types) is set
+  up the same way.
 - **Security groups** for network-level access control between components
 - **Optional**: Use an existing VPC and subnets instead of the auto-created network infrastructure
+
+### VPC Block Public Access
+
+[VPC Block Public Access](https://docs.aws.amazon.com/vpc/latest/userguide/security-vpc-bpa.html)
+(BPA) is an account-level, per-Region setting that drops traffic between
+internet gateways and every VPC and subnet that is not excluded from it. In
+*ingress-only* mode (`block-ingress`) it drops inbound internet traffic; in
+*bidirectional* mode (`block-bidirectional`) it also drops outbound traffic,
+including traffic through NAT gateways. Some organizations turn it on for
+every account.
+
+LMA's capture path enters the VPC from the internet. The Chrome extension, the
+Desktop Capture App and the Stream Audio page connect to the WebSocket
+CloudFront distribution, which calls the transcriber's internet-facing
+Application Load Balancer in the public subnets. With the `FARGATE` and `EC2`
+Virtual Participant launch types, the live view takes the same route to a load
+balancer of its own; the default `MICROVM` launch type has no such load
+balancer. Under BPA that hop is
+dropped, so the web UI (served from Amazon S3) works but capture never starts:
+the WebSocket handshake waits about 20 seconds and CloudFront answers
+`502 Bad Gateway`, while every stack is complete, the ECS service is running
+and the load balancer's targets are healthy.
+
+**When LMA creates the VPC** (`UseExistingVPC` is `false`), the VPC stack
+excludes its two public subnets from BPA in `allow-bidirectional` mode
+(`CreateVpcBlockPublicAccessExclusions`, default `true`). The public subnets
+hold only the NAT gateways, the transcriber's load balancer and, with the
+`FARGATE` or `EC2` launch type, the live view's load balancer. The
+private subnets, where the transcriber and Virtual Participant tasks run, and
+the VPC as a whole are not excluded and stay under the account's BPA mode. AWS
+allows exclusions to be created while BPA is off, so an account that turns BPA
+on later keeps working. Set the parameter to `false` if:
+
+- an AWS Organizations declarative policy for BPA does not allow exclusions in
+  the account. Creating the exclusions is then expected to fail and roll the
+  deployment back, though this has not been tested. Capture cannot work there
+  while BPA blocks ingress until the organization's administrator allows
+  exclusions for these subnets;
+- you prefer to create and manage the exclusions yourself.
+
+Each exclusion counts against the account's quota of VPC BPA exclusions per
+Region (50 by default), so every LMA stack that creates its VPC uses two.
+
+**When you bring your own VPC** (`UseExistingVPC` is `true`), LMA does not
+change your subnets' BPA posture, and the parameter has no effect. If BPA is on,
+exclude the two public subnets you passed as `PublicSubnet1` and
+`PublicSubnet2`, and no others:
+
+```bash
+aws ec2 describe-vpc-block-public-access-options --region <region>
+aws ec2 create-vpc-block-public-access-exclusion --region <region> \
+  --subnet-id <public-subnet-id> --internet-gateway-exclusion-mode allow-bidirectional
+aws ec2 describe-vpc-block-public-access-exclusions --region <region>
+```
+
+Repeat the second command for the other public subnet, and wait until both
+exclusions are `create-complete` (a few minutes). In bidirectional mode, the
+subnets holding the NAT gateways your private subnets use need an exclusion
+too, as AWS describes NAT gateway traffic as blocked otherwise; with LMA's own
+VPC those are the same two public subnets.
+
+**Why not CloudFront VPC origins.** A
+[VPC origin](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html)
+would let CloudFront reach an internal load balancer in a private subnet, but
+the BPA documentation
+([AWS service impact and support](https://docs.aws.amazon.com/vpc/latest/userguide/security-vpc-bpa-basics.html#security-vpc-bpa-service-support))
+lists CloudFront VPC origins among the traffic BPA blocks,
+and CloudFront requires the VPC to have an internet gateway for them. A VPC
+origin would therefore still need an exclusion, and would add a stack-update
+replacement of the load balancer, without removing the need for one.
+
+**Updating a stack that already runs.** The update creates the two exclusions
+in the stack's VPC and changes the transcriber load balancer's security group
+in place; the load balancer, the WebSocket endpoint and the clients'
+configuration are unchanged. If you worked around BPA by creating exclusions
+for these subnets by hand, delete them before the update, or set
+`CreateVpcBlockPublicAccessExclusions` to `false` to keep yours; whether AWS
+accepts a second exclusion for the same subnet has not been verified.
 
 ## WAF (Web Application Firewall)
 
@@ -402,6 +486,19 @@ The MCP API Gateway includes the following security controls regardless of WAF e
 
 - Configurable **price class**: PriceClass_100 (North America and Europe), PriceClass_200 (adds Asia, Africa, Middle East), or PriceClass_All (all edge locations)
 - Optional **geographic restrictions** via ISO 3166-1 alpha-2 country codes to limit access by region
+- **Origin access control** for the web UI's S3 bucket: the distribution signs
+  its requests to the bucket with a CloudFront origin access control
+  (`WebAppOriginAccessControl` in `lma-main.yaml`), and the bucket policy
+  (`WebAppBucketPolicy` in `lma-ai-stack/deployment/lma-ai-stack.yaml`) allows
+  the CloudFront service principal, for distributions in the stack's account,
+  to read objects and list the bucket. Listing lets S3 answer 404 for a file
+  that does not exist; the distribution answers both 403 and 404 with the web
+  UI's `index.html`, which routes the request in the browser. The bucket is
+  otherwise private, with every public access block setting on, and refuses
+  requests that do not use TLS. The bucket policy also keeps a grant to the
+  origin access identity (OAI) the distribution used in releases up to 0.4.1,
+  so that the UI is served throughout an update from one of them; that
+  identity and its grant are removed in a later release.
 
 ### Response headers
 
@@ -446,8 +543,10 @@ to match its subdomains; prefer exact hosts where other sites are served under
 the same domain). The directive then becomes `frame-ancestors 'self'`
 followed by those origins, and `X-Frame-Options` is not sent, because it cannot
 name a list of origins and a browser that understands `frame-ancestors` ignores
-it. The parameter is limited to 600 characters, which keeps the whole policy
-within CloudFront's limit on the header's length.
+it. The parameter is limited to 560 characters, which keeps the whole policy
+within CloudFront's limit on the header's length. The web UI is built with the
+same list: besides the web UI's own origin, they are the only origins its
+embeddable components exchange `postMessage` messages with.
 
 `Permissions-Policy` is the same whatever `AllowedEmbedOrigins` says. Its
 allowlist names the origins of the web UI's page and of the frames the web UI
@@ -495,11 +594,11 @@ parameters set the retention periods; each is described in the
 
 | Parameter | Default | What it sets |
 |-----------|---------|--------------|
-| `MeetingRecordExpirationInDays` | 90 | The DynamoDB time to live of meeting records (with their summaries and consent records), usage records and Virtual Participant records. An Admin can shorten it, and not lengthen it, for meeting and usage records on the Configuration page ([Retention](configuration-guide.md#retention-settings-the-stack-limits)) |
-| `TranscriptionExpirationInDays` | 90 | The DynamoDB time to live of transcript segments and key-frame items, shortened the same way, and the S3 lifecycle rules on transcript and summary files, key-frame images and consent evidence images |
+| `MeetingRecordExpirationInDays` | 90 | The DynamoDB time to live of meeting records (with their summaries and consent records), usage records and Virtual Participant records. Consent evidence images are deleted with their meeting record, and the backstop lifecycle rule on them is this value rounded up to whole days plus 14. An Admin can shorten it, and not lengthen it, for meeting and usage records on the Configuration page ([Retention](configuration-guide.md#retention-settings-the-stack-limits)) |
+| `TranscriptionExpirationInDays` | 90 | The DynamoDB time to live of transcript segments and key-frame items, shortened the same way, and the S3 lifecycle rules on transcript and summary files and key-frame images |
 | `AudioRecordingExpirationInDays` | 90 | The S3 lifecycle rules on audio and video recordings. **Retention › Delete the recordings after the summary** deletes a meeting's recordings sooner ([Transcript and Recording Deletion After the Summary](transcript-deletion.md)) |
 | `CloudWatchLogsExpirationInDays` | 90 | The retention of the stack's CloudWatch log groups |
-| `MeetingDataPointInTimeRecoveryDays` | 35 | The point-in-time recovery window of the DynamoDB tables that hold meeting content; 0 turns it off. See [Point-in-time recovery of the DynamoDB tables](privacy-and-data-handling.md#point-in-time-recovery-of-the-dynamodb-tables) |
+| `MeetingDataPointInTimeRecoveryDays` | 35 | The point-in-time recovery window of the DynamoDB tables that hold meeting content or personal data about accounts; 0 turns it off. See [Point-in-time recovery of the DynamoDB tables](privacy-and-data-handling.md#point-in-time-recovery-of-the-dynamodb-tables) |
 | `VPSchedulerStateMachineLogsExpirationInDays` | 7 | The retention of the scheduled Virtual Participant state machine's log group |
 | `EnableDataRetentionOnDelete` | `true` | Whether the DynamoDB tables, S3 buckets and KMS key are kept when the stack is deleted; see [Cleanup](cleanup.md#retained-resources) |
 

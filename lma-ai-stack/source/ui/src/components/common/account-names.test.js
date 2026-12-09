@@ -5,7 +5,41 @@
  */
 import { describe, it, expect } from 'vitest';
 
-import { namesInput, namesProblem, namesSummary, parseShortNames, shortNamesText } from './account-names';
+import {
+  namesInput,
+  namesProblem,
+  namesSummary,
+  parsePhoneNumbers,
+  parseShortNames,
+  phoneNumbersProblem,
+  phoneNumbersText,
+  samePhoneNumbers,
+  shortNamesText,
+} from './account-names';
+
+describe('phone numbers', () => {
+  it('are typed separated by commas and shown with a +', () => {
+    expect(parsePhoneNumbers(' +1 202 555 0123 ,, +44 20 7946 0018 ')).toEqual(['+1 202 555 0123', '+44 20 7946 0018']);
+    expect(phoneNumbersText(['12025550123'])).toBe('+12025550123');
+  });
+
+  it('refuses what the server refuses', () => {
+    expect(phoneNumbersProblem(['+1 (202) 555-0123', '0044 20 7946 0018'])).toBe('');
+    expect(phoneNumbersProblem(['202 555 0123'])).toMatch(/country code, starting with \+/);
+    expect(phoneNumbersProblem(['+1 202 CALL'])).toMatch(/only digits/);
+    expect(phoneNumbersProblem(['+12345'])).toMatch(/7 to 15 digits/);
+    expect(phoneNumbersProblem(['+0 202 555 0123'])).toMatch(/does not start with 0/);
+    expect(phoneNumbersProblem(['+12025550101', '+12025550102', '+12025550103', '+12025550104'])).toMatch(/At most 3/);
+    // The same number written twice is one number.
+    expect(phoneNumbersProblem(['+12025550101', '+1 202 555 0101', '+12025550102', '+12025550103'])).toBe('');
+  });
+
+  it('are unchanged when each typed number is a kept one', () => {
+    expect(samePhoneNumbers(['12025550123'], ['+1 202 555 0123'])).toBe(true);
+    expect(samePhoneNumbers(['12025550123'], [])).toBe(false);
+    expect(samePhoneNumbers([], [])).toBe(true);
+  });
+});
 
 describe('short names', () => {
   it('are typed separated by commas and each kept once, ignoring case and spacing', () => {

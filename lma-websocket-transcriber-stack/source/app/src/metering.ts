@@ -88,7 +88,12 @@ export const setMeteringRetentionDays = (days: number | undefined): void => {
     configuredRetentionDays = days;
 };
 
-const expirationDays = (): number | undefined => {
+/**
+ * Days a meeting record started now is kept: the Retention section's value
+ * read at this meeting's start, or the stack parameter. Also the expiry of the
+ * file name a START claims (calleventdata/storage-name.ts).
+ */
+export const expirationDays = (): number | undefined => {
     if (configuredRetentionDays !== undefined) {
         return configuredRetentionDays > 0 ? configuredRetentionDays : undefined;
     }

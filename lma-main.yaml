@@ -375,6 +375,18 @@ Parameters:
       Cognito.
     AllowedPattern: '^(|([\w-]+\.)+[\w-]{2,6}(, *([\w-]+\.)+[\w-]{2,6})*)$'
 
+  EnableBrowserExtensionLocalSignIn:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >-
+      For browser extension development only. When true, the web UI's Cognito app
+      client also accepts http://localhost:3000/ as a sign-in callback, so that the
+      extension's side panel, run as a web page with npm start, can sign in to this
+      stack. Leave false on every other stack.
+
   CloudFrontPriceClass:
     Type: String
     Default: PriceClass_100
@@ -408,15 +420,44 @@ Parameters:
     MaxLength: 560
     Description: >-
       Comma separated list of https:// origins (no spaces, no paths) whose pages may show the web UI
-      and its embeddable components in an iframe, for example
-      https://crm.example.com,https://portal.example.org:8443. A host that starts with *. matches
-      every subdomain of the rest of the host. Leave empty to allow only the web UI's own origin to
-      frame its pages. See docs/embeddable-components.md.
+      and its embeddable components in an iframe and exchange postMessage messages with those
+      components, for example https://crm.example.com,https://portal.example.org:8443. A host that
+      starts with *. matches every subdomain of the rest of the host. Leave empty to allow only the
+      web UI's own origin to frame its pages and message its components. See
+      docs/embeddable-components.md.
     AllowedPattern: '^$|^https://(\*\.[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)(:[0-9]{1,5})?(,https://(\*\.[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)(:[0-9]{1,5})?)*$'
     ConstraintDescription: >-
       Empty, or a comma separated list (no spaces) of lowercase https://host or https://host:port
       origins, where the host may start with *. followed by at least two labels; no paths,
       trailing slashes or other schemes
+
+  WebAppCustomDomainName:
+    Type: String
+    Default: ""
+    Description: >-
+      (Optional) Domain name to serve the web UI from, for example lma.example.com, as an
+      alternate domain name of the web app's CloudFront distribution. The URLs the stack emits
+      (the web UI URL, download links, the welcome email and the MCP OAuth callback) use it.
+      Requires WebAppCustomDomainCertificateArn. After deploying, create a DNS record for the
+      name that points at the WebAppCloudFrontDomainName output. Leave empty to serve the web UI from
+      the distribution's own cloudfront.net domain. See docs/custom-domain.md.
+    AllowedPattern: '^(|([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63})$'
+    ConstraintDescription: >-
+      Empty, or a fully qualified domain name such as lma.example.com, without a scheme,
+      path, trailing dot or wildcard
+
+  WebAppCustomDomainCertificateArn:
+    Type: String
+    Default: ""
+    Description: >-
+      (Optional) ARN of an AWS Certificate Manager certificate that covers
+      WebAppCustomDomainName. It must be in us-east-1, the only Region CloudFront takes viewer
+      certificates from, whichever Region the stack is in. Required when
+      WebAppCustomDomainName is set, and must be empty when it is not.
+    AllowedPattern: '^(|arn:aws[a-zA-Z-]*:acm:us-east-1:[0-9]{12}:certificate/[a-zA-Z0-9-]+)$'
+    ConstraintDescription: >-
+      Empty, or the ARN of an ACM certificate in us-east-1
+      (arn:aws:acm:us-east-1:<account>:certificate/<id>)
 
   ZoomMeetingSdkClientId:
     Type: String
@@ -548,6 +589,8 @@ Parameters:
       - team-hosted-external
       - customer-account
       - minimised-content
+      - engagement-full-record
+      - engagement-full-record-transcript-deleted
       - none
     Description: >-
       The configuration preset the deployment's default configuration is built
@@ -574,7 +617,17 @@ Parameters:
       and the summary and
       the meeting assistant are told to leave out health information and other
       sensitive personal information; EnableVideoRecording false is the
-      deployment-wide limit on video; see docs/privacy-and-data-handling.md). Each
+      deployment-wide limit on video; see docs/privacy-and-data-handling.md) or
+      engagement-full-record (the full record of meetings with external
+      participants: consent as in team-hosted-external, audio, video and the
+      meeting chat are recorded, nothing is deleted when the summary is
+      written, and new meetings use the engagement-full-record summary profile;
+      keep EnableVideoRecording true and set the three retention-day parameters,
+      90 days recommended; see docs/hosting-models.md) or
+      engagement-full-record-transcript-deleted (as engagement-full-record,
+      except that the transcript is deleted 15 minutes after the summary while
+      the whiteboards, the shared files and the chat links are kept, and the
+      consent texts state the retention with the {retention} placeholder). Each
       preset is also offered on the Configuration page as a
       read-only Managed profile. none is accepted as standard, for stacks deployed
       with it. CustomConfigPath is applied over this when provided.
@@ -653,7 +706,9 @@ Parameters:
       content: the meetings table (meeting records, transcripts, summaries, consent records,
       notifications, whiteboards and chat attachment items), the Virtual Participant table
       and its task registry,
-      the troubleshooting jobs table and the voice enrollment table. 1 to 35 keeps
+      the troubleshooting jobs table and the voice enrollment table; and of the tables
+      that hold personal data about accounts: the sign-in table (each user's last sign-in
+      and last active times) and the MCP API key table. 1 to 35 keeps
       point-in-time recovery on with that recovery period, so an item deleted from these
       tables can be restored for that many days. 0 turns point-in-time recovery off on them,
       so a deletion is final and no restorable copy is kept; it also means the tables
@@ -799,6 +854,21 @@ Parameters:
       ID of the private subnet in Availability Zone 2. Required if UseExistingVPC is
       true. DO NOT CHANGE VALUE WHEN UPDATING AN EXISTING STACK.
     AllowedPattern: "^(|subnet-[a-zA-Z0-9-]+)$"
+
+  CreateVpcBlockPublicAccessExclusions:
+    Type: String
+    Default: "true"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >-
+      When the stack creates its own VPC, exclude that VPC's two public subnets from VPC
+      Block Public Access (BPA), so that the Chrome extension, the Desktop Capture App,
+      Stream Audio and (with the FARGATE or EC2 launch type) the Virtual Participant live view
+      work in an account or Region where BPA is turned on. The private subnets and the VPC itself stay under the account's BPA
+      mode. Set false if an AWS Organizations policy does not allow exclusions, or to manage
+      exclusions yourself. Has no effect when UseExistingVPC is true: exclude your own public
+      subnets instead. See docs/infrastructure-and-security.md#vpc-block-public-access.
 
   PermissionsBoundaryArn:
     Type: String
@@ -996,6 +1066,7 @@ Metadata:
         Parameters:
           - AdminEmail
           - AllowedSignUpEmailDomain
+          - EnableBrowserExtensionLocalSignIn
       - Label:
           default: Virtual Participant Startup Optimization
         Parameters:
@@ -1080,6 +1151,8 @@ Metadata:
           - CloudFrontPriceClass
           - CloudFrontAllowedGeos
           - AllowedEmbedOrigins
+          - WebAppCustomDomainName
+          - WebAppCustomDomainCertificateArn
       - Label:
           default: Configuration
         Parameters:
@@ -1110,6 +1183,7 @@ Metadata:
           - PublicSubnet2
           - PrivateSubnet1
           - PrivateSubnet2
+          - CreateVpcBlockPublicAccessExclusions
       - Label:
           default: Operational Monitoring
         Parameters:
@@ -1136,6 +1210,8 @@ Metadata:
         default: Admin Email Address
       AllowedSignUpEmailDomain:
         default: Authorized Account Email Domain(s)
+      EnableBrowserExtensionLocalSignIn:
+        default: Allow Browser Extension Local Development Sign-in
       MeetingAssistService:
         default: Meeting Assist Service
       TavilyApiKey:
@@ -1214,6 +1290,10 @@ Metadata:
         default: CloudFront Allowed Geographies
       AllowedEmbedOrigins:
         default: Origins Allowed to Embed the Web UI
+      WebAppCustomDomainName:
+        default: Web UI Custom Domain Name (optional)
+      WebAppCustomDomainCertificateArn:
+        default: Web UI Custom Domain ACM Certificate ARN, in us-east-1 (optional)
       MeetingRecordExpirationInDays:
         default: Meeting Record Expiration In Days
       TranscriptionExpirationInDays:
@@ -1246,6 +1326,8 @@ Metadata:
         default: Existing Private Subnet 1
       PrivateSubnet2:
         default: Existing Private Subnet 2
+      CreateVpcBlockPublicAccessExclusions:
+        default: Exclude the Public Subnets from VPC Block Public Access
       VPLaunchType:
         default: VP Launch Type (LAMBDA MICROVM, FARGATE or EC2)
       VPInstanceType:
@@ -1274,6 +1356,21 @@ Metadata:
         default: Transcribe Concurrent Stream Alarm Threshold
 
 Rules:
+  # The web app distribution needs a certificate for an alternate domain name,
+  # and a certificate without a name would be attached to nothing.
+  WebAppCustomDomainNeedsCertificate:
+    RuleCondition: !Not [!Equals [!Ref WebAppCustomDomainName, ""]]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref WebAppCustomDomainCertificateArn, ""]]
+        AssertDescription:
+          WebAppCustomDomainCertificateArn is required when WebAppCustomDomainName is set
+  WebAppCustomDomainCertificateNeedsName:
+    RuleCondition: !Not [!Equals [!Ref WebAppCustomDomainCertificateArn, ""]]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref WebAppCustomDomainName, ""]]
+        AssertDescription:
+          WebAppCustomDomainName is required when WebAppCustomDomainCertificateArn is set
+
   # check required parameters
   StrandsBedrockKBUseExisting:
     RuleCondition:
@@ -2020,8 +2117,16 @@ Resources:
       InlineCode: |
         import cfnresponse
         import json
+        import math
         import boto3
         from botocore.config import Config
+        # Days past a meeting record's retention before the ConsentEvidenceRetention
+        # lifecycle rule expires its images: DynamoDB removes an expired item
+        # within a few days of its ExpiresAfter, and the images go with it.
+        EVIDENCE_BACKSTOP_MARGIN_DAYS = 14
+        def evidence_backstop_days(meeting_record_days):
+          # A lifecycle rule takes whole days; the record's retention may be a part of one.
+          return math.ceil(float(meeting_record_days)) + EVIDENCE_BACKSTOP_MARGIN_DAYS
         def is_model_available(modelId):
           try:
               client = boto3.client('bedrock-runtime', config=Config(retries={'max_attempts': 50, 'mode': 'adaptive'}))
@@ -2051,7 +2156,13 @@ Resources:
               # Validate Bedrock model access
               failedModels = []
               requiredmodels = event['ResourceProperties'].get('BedrockModelIds', [])
-              if modelValidation == "true":
+              # An update that changes only MeetingRecordExpirationInDays (the
+              # evidence backstop below) does not check the models again.
+              old = event.get('OldResourceProperties') or {}
+              modelsChanged = event['RequestType'] != "Update" or any(
+                old.get(name) != event['ResourceProperties'].get(name)
+                for name in ('ModelValidation', 'BedrockModelIds'))
+              if modelValidation == "true" and modelsChanged:
                 for modelId in requiredmodels: 
                   if not is_model_available(modelId):
                     failedModels.append(modelId)
@@ -2060,7 +2171,11 @@ Resources:
                   reason = f"Model(s) '{failedModels}' not available or not enabled. Check that Amazon Bedrock is available in your region, and that required models ('{requiredmodels}') are activated in your Amazon Bedrock account"
             else:
               print(f"Request type is {event['RequestType']} - skipping")
-            cfnresponse.send(event, context, status, {}, reason=reason)
+            data = {}
+            if event['RequestType'] != "Delete":
+              data["ConsentEvidenceBackstopDays"] = str(evidence_backstop_days(
+                event['ResourceProperties'].get('MeetingRecordExpirationInDays', '90')))
+            cfnresponse.send(event, context, status, data, reason=reason)
       LoggingConfig:
         LogGroup:
           Ref: ValidateParametersFunctionLogGroup
@@ -2079,6 +2194,10 @@ Resources:
     Properties:
       ServiceToken: !GetAtt ValidateParametersFunction.Arn
       ModelValidation: !Ref ModelValidation
+      # Returned rounded up to whole days, plus a margin, as
+      # ConsentEvidenceBackstopDays: the RecordingsBucket's
+      # ConsentEvidenceRetention rule.
+      MeetingRecordExpirationInDays: !Ref MeetingRecordExpirationInDays
       # The shipped defaults of the Amazon Bedrock Models section that every
       # deployment calls (setting_defaults.json, held equal to these by
       # test_model_validation.py), and the knowledge base embedding model. The
@@ -2563,6 +2682,18 @@ Resources:
             Prefix: ""
             AbortIncompleteMultipartUpload:
               DaysAfterInitiation: 7
+          # The bucket is versioned, so the expiry above turns a log file's
+          # current version into a noncurrent one behind a delete marker. The
+          # noncurrent version is removed one day later, and the delete marker
+          # once no version is left behind it, so a log file is deleted after
+          # 180 days plus at most about a day, as the recordings bucket's
+          # files are after their retention periods. Nothing in LMA reads an
+          # earlier version of a log file.
+          - Id: ExpireNoncurrentVersions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 1
+            ExpiredObjectDeleteMarker: true
 
   LoggingBucketPolicy:
     Type: AWS::S3::BucketPolicy
@@ -2658,14 +2789,19 @@ Resources:
             Status: Enabled
             Prefix: "lma-chat-attachments/"
             ExpirationInDays: !Ref TranscriptionExpirationInDays
-          # Consent evidence images (docs/meeting-consent.md), kept for as many
-          # days as the key frames. The transcript's retention rather than the
-          # meeting record's because a lifecycle rule takes whole days, which the
-          # key-frame rule above already requires of this parameter.
+          # Consent evidence images (docs/meeting-consent.md) are kept exactly
+          # as long as their meeting record: deleting a meeting deletes them,
+          # and the meeting controls function deletes them, every version, when
+          # the record's time to live removes it. This rule is only a backstop
+          # for an image whose removal could not be processed, so it never
+          # expires one before its record: MeetingRecordExpirationInDays
+          # rounded up to whole days, plus 14 days for DynamoDB to remove the
+          # expired record (ValidateParameters computes it, since a lifecycle
+          # rule takes whole days and the parameter may be a part of one).
           - Id: ConsentEvidenceRetention
             Status: Enabled
             Prefix: "lma-consent-evidence/"
-            ExpirationInDays: !Ref TranscriptionExpirationInDays
+            ExpirationInDays: !GetAtt ValidateParameters.ConsentEvidenceBackstopDays
           - Id: PendingUploadCleanup
             Status: Enabled
             Prefix: "lma-uploads-pending/"
@@ -2680,6 +2816,14 @@ Resources:
             ExpirationInDays: 1
             AbortIncompleteMultipartUpload:
               DaysAfterInitiation: 1
+          # Files people attach to their meeting assistant conversation
+          # (docs/meeting-assistant.md), kept for that conversation only: the
+          # meeting assistant stops reading one 24 hours after it was attached,
+          # and this rule deletes it a day after it was written.
+          - Id: AssistantAttachmentCleanup
+            Status: Enabled
+            Prefix: "lma-assistant-attachments/"
+            ExpirationInDays: 1
           # The bucket is versioned, so an expiry above or a deletion by LMA
           # turns the current version into a noncurrent one (or adds a delete
           # marker). Noncurrent versions of every object are removed one day
@@ -2696,6 +2840,8 @@ Resources:
             ExpiredObjectDeleteMarker: true
       CorsConfiguration:
         CorsRules:
+          # Also serves the meeting assistant's attached files, PUT from the
+          # browser to lma-assistant-attachments/ (docs/meeting-assistant.md).
           - Id: LmaUploadsPendingPutFromBrowser
             AllowedMethods:
               - PUT
@@ -3030,16 +3176,36 @@ Resources:
           - ""
         AdminEmail: !Ref AdminEmail
         AllowedSignUpEmailDomain: !Ref AllowedSignUpEmailDomain
+        EnableBrowserExtensionLocalSignIn: !Ref EnableBrowserExtensionLocalSignIn
         LMASettingsParameterName: !Ref LMASettingsParameter
         CloudWatchLogsExpirationInDays: !Ref CloudWatchLogsExpirationInDays
         CustomerManagedEncryptionKeyArn: !GetAtt CustomerManagedEncryptionKey.Arn
         EnableDataRetentionOnDelete: !Ref EnableDataRetentionOnDelete
+        MeetingDataPointInTimeRecoveryDays: !Ref MeetingDataPointInTimeRecoveryDays
         # The cognito stack defines PermissionsBoundaryArn and attaches it to all
         # three of its roles; without this line those properties always resolved
         # to AWS::NoValue.
         PermissionsBoundaryArn: !Ref PermissionsBoundaryArn
         LMAVersion: "<VERSION_TOKEN>"
         BuildDateTime: "<BUILD_DATE_TIME_TOKEN>"
+
+  # The origin access control the web app distribution in AISTACK reads its S3
+  # bucket with. Declared here and passed in because the AI stack's template is
+  # at its resource budget (lma-ai-stack/test/test_resource_budget.py).
+  WebAppOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        # CloudFront is global, so the name must be unique across every Region
+        # of the account; the stack's id is, and fits the 64-character limit
+        # whatever the stack is called.
+        Name: !Sub
+          - "lma-web-app-${StackUuid}"
+          - StackUuid: !Select [2, !Split ["/", !Ref AWS::StackId]]
+        Description: !Sub "LMA web app bucket origin for stack ${AWS::StackName}"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
 
   AISTACK:
     Type: AWS::CloudFormation::Stack
@@ -3067,6 +3233,8 @@ Resources:
         CloudFrontPriceClass: !Ref CloudFrontPriceClass
         CloudFrontAllowedGeos: !Ref CloudFrontAllowedGeos
         AllowedEmbedOrigins: !Ref AllowedEmbedOrigins
+        WebAppCustomDomainName: !Ref WebAppCustomDomainName
+        WebAppCustomDomainCertificateArn: !Ref WebAppCustomDomainCertificateArn
         IsLambdaAgentAssistEnabled: "true"
         AgentAssistExistingLambdaFunctionArn: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:STRANDS-${AWS::StackName}-MeetingAssist"
         # Named rather than read from MEETINGASSISTSETUP's output, because that
@@ -3130,6 +3298,7 @@ Resources:
         UpdateLMASettingsFunctionArn: !GetAtt UpdateLMASettingsFunction.Arn
         CustomerManagedEncryptionKeyArn: !GetAtt CustomerManagedEncryptionKey.Arn
         LoggingBucketName: !Ref LoggingBucket
+        WebAppOriginAccessControlId: !GetAtt WebAppOriginAccessControl.Id
         EnableDataRetentionOnDelete: !Ref EnableDataRetentionOnDelete
         VPC: !If
           - ShouldCreateVPC
@@ -3279,6 +3448,7 @@ Resources:
         LMAStackName: !Ref "AWS::StackName"
         CustomerManagedEncryptionKeyArn: !GetAtt CustomerManagedEncryptionKey.Arn
         CloudWatchLogsExpirationInDays: !Ref CloudWatchLogsExpirationInDays
+        CreateBlockPublicAccessExclusions: !Ref CreateVpcBlockPublicAccessExclusions
 
   # On-demand streaming ASR + speaker diarization on AWS Lambda MicroVMs, used by
   # the WebSocket transcriber and the Virtual Participant for each meeting source
@@ -3331,6 +3501,8 @@ Resources:
           - ""
         AudioFilePrefix: "lma-audio-recordings/"
         UserPoolId: !GetAtt COGNITOSTACK.Outputs.UserPoolId
+        # The app client whose access tokens the transcriber admits.
+        UserPoolClientIds: !GetAtt COGNITOSTACK.Outputs.CognitoClientId
         CallDataStreamName: !Ref CallDataStream
         CallDataStreamArn: !GetAtt CallDataStream.Arn
         CloudFrontPriceClass: !Ref CloudFrontPriceClass
@@ -4585,6 +4757,13 @@ Outputs:
     Description: LMA User Interface URL
     Value: !GetAtt AISTACK.Outputs.CloudfrontEndpoint
 
+  WebAppCloudFrontDomainName:
+    Description: >-
+      Domain name of the web UI's CloudFront distribution. With
+      WebAppCustomDomainName set, this is the target of the DNS record (an alias,
+      or a CNAME) for the custom domain.
+    Value: !GetAtt AISTACK.Outputs.CloudFrontDomainName
+
   MeetingEventBusName:
     Condition: ShouldEnableMeetingEvents
     Description: >-
@@ -4776,8 +4955,9 @@ Outputs:
   MCPServerEndpoint:
     Condition: ShouldEnableMCP
     Description: >-
-      MCP Server endpoint for external applications to connect and access LMA meeting data.
-      Use this URL with Amazon Quick Suite, Claude Desktop, or custom MCP clients.
+      MCP Server OAuth endpoint (BedrockAgentCore Gateway) for MCP clients that sign
+      users in with OAuth, such as Amazon Quick Suite. It serves the seven original
+      tools for the signed-in user; MCPServerApiKeyEndpoint serves every tool.
     Value: !GetAtt AISTACK.Outputs.MCPServerEndpoint
 
   MCPServerClientId:

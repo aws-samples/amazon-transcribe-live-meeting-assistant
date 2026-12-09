@@ -75,6 +75,18 @@ export const isRequestTimeout = (error) =>
   (error?.errors || []).some((e) => /timeout/i.test(e?.errorType || '') || /timed out/i.test(e?.message || ''));
 
 /**
+ * Whether a getCall that failed failed only because the meeting cannot be read
+ * by this user. For a User, a meeting that no longer exists (deleted, say, by
+ * its owner or a script a moment before) answers this way, exactly as one
+ * that is not theirs does, so it is nothing to report: the meeting is simply
+ * not shown. Any other failure is.
+ */
+export const isCallUnavailable = (reason) => {
+  const errors = Array.isArray(reason?.errors) ? reason.errors : [];
+  return errors.length > 0 && errors.every((error) => error?.errorType === 'AuthorizationError');
+};
+
+/**
  * The meetings of a listCallsDateRange page, each with the list row's key as
  * ListPK/ListSK (the delete and share payloads name it).
  *
@@ -125,11 +137,13 @@ export const mergeCallUpdate = (existing, call) => ({
   // any other update leaves them out.
   TranscriptDeletionScheduledFor: call.TranscriptDeletionScheduledFor || existing?.TranscriptDeletionScheduledFor,
   TranscriptDeletedAt: call.TranscriptDeletedAt || existing?.TranscriptDeletedAt,
+  TranscriptDeletionScope: call.TranscriptDeletionScope || existing?.TranscriptDeletionScope,
   TranscriptSegmentsDeleted: call.TranscriptSegmentsDeleted ?? existing?.TranscriptSegmentsDeleted,
   TranscriptFilesDeleted: call.TranscriptFilesDeleted ?? existing?.TranscriptFilesDeleted,
   RecordingDeletionScheduledFor: call.RecordingDeletionScheduledFor || existing?.RecordingDeletionScheduledFor,
   RecordingsDeletedAt: call.RecordingsDeletedAt || existing?.RecordingsDeletedAt,
   RecordingFilesDeleted: call.RecordingFilesDeleted ?? existing?.RecordingFilesDeleted,
+  RecordingDeletionTrigger: call.RecordingDeletionTrigger || existing?.RecordingDeletionTrigger,
   ExpiresAfter: call.ExpiresAfter ?? existing?.ExpiresAfter,
   // Recorded when the meeting starts and selected only by getCall.
   CaptureSource: call.CaptureSource || existing?.CaptureSource,
@@ -145,6 +159,10 @@ export const mergeCallUpdate = (existing, call) => ({
   // onUpdateCall); the pipeline's other updates leave it out. Every write is
   // the whole value, a resume included, so it is never cleared to empty.
   TranscriptionPause: call.TranscriptionPause || existing?.TranscriptionPause,
+  // Selected by getCall, onUpdateCall and the pipeline's writes, but written
+  // only with the END of an uploaded meeting that could not be transcribed, and
+  // never cleared, so an update without it keeps the stored reason.
+  FailureReason: call.FailureReason || existing?.FailureReason,
   // Selected by getCall and by the writes the meeting page and the Lambdas
   // make, but not by the Kinesis pipeline's updates or the list query, so an
   // update without it keeps the value. Every write of it is true or false.
@@ -340,9 +358,13 @@ const useCallsGraphQlApi = ({ initialDateRange } = {}) => {
     const getCallPromises = callIds.map((callId) => client.graphql({ query: getCall, variables: { callId } }));
     const getCallResolutions = await Promise.allSettled(getCallPromises);
     const getCallRejected = getCallResolutions.filter((r) => r.status === 'rejected');
-    if (getCallRejected.length) {
+    const getCallFailed = getCallRejected.filter((r) => !isCallUnavailable(r.reason));
+    if (getCallRejected.length > getCallFailed.length) {
+      logger.debug('meetings that cannot be read now are not shown', getCallRejected.length - getCallFailed.length);
+    }
+    if (getCallFailed.length) {
       setErrorMessage('failed to get call details - please try again later');
-      logger.error('get call promises rejected', getCallRejected);
+      logger.error('get call promises rejected', getCallFailed);
     }
     return getCallResolutions.filter((r) => r.status === 'fulfilled').map((r) => r.value?.data?.getCall);
   };

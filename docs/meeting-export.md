@@ -21,6 +21,7 @@ export** is that record. It is one JSON document that holds:
 - the key frames, as alt text;
 - the summary, section by section;
 - the action items, with their owners and due dates;
+- the decisions and risks the summary lists;
 - the guidance given during the meeting;
 - the whiteboards, as they are now.
 
@@ -50,7 +51,7 @@ name the parts you want.
 |---|---|
 | `transcript` | Speech in `transcript`, `participants`, and, with `keyframes`, the text read from the shared screen as `screen` entries. |
 | `chat` | Chat messages in `transcript`, `participants`, and `links`. |
-| `summary` | `summary`. |
+| `summary` | `summary`, and the `decisions` and `risks` its sections list. |
 | `checklist` | `checklist`. |
 | `consent` | `consent`. |
 | `actionItems` | `actionItems`. |
@@ -68,8 +69,8 @@ a link to the JSON document, signed for ten minutes. The size is measured as the
 MCP server encodes its answer, which is larger than the document on its own.
 
 - The document is written under the recordings bucket's `lma-meeting-archives/`
-  prefix, which its lifecycle rule empties after a day. Deleting the meeting
-  deletes it too.
+  prefix, which its lifecycle rule empties after a day. Deleting the meeting,
+  or its transcript under the Retention settings, deletes it too.
 - The caller's access to the meeting is checked before anything is read or
   written.
 - The link works for anyone who holds it until it expires, so do not share it.
@@ -109,6 +110,8 @@ The meeting page always offers its download as a link of this kind.
   "keyframes": [{"keyframeId": "...", "startTime": 900.0, "altText": "..."}],
   "summary": {"profile": "discovery-session", "source": "generated", "sections": [{"key": "DECISIONS", "label": "Decisions", "markdown": "..."}]},
   "actionItems": [{"text": "...", "owner": null, "dueDate": null, "dueText": null, "startTime": 1832.5, "endTime": 1838.0, "segmentId": "..."}],
+  "decisions": [{"text": "...", "decidedBy": "Priya Shah", "applies": null, "startTime": 754.0, "endTime": 759.5, "segmentId": "..."}],
+  "risks": [{"text": "...", "raisedBy": null, "startTime": 2010.0, "endTime": 2014.0, "segmentId": "..."}],
   "guidance": [{"type": "ask_question", "title": "...", "body": "...", "refs": ["..."], "createdAt": "..."}]
 }
 ```
@@ -138,8 +141,12 @@ optional, so a document validates with or without it.
   `default`. The profile that wrote the stored summary is `summary.profile`,
   which can differ: a regeneration can choose another profile for one run.
 - When the transcript was deleted under the
-  [Retention settings](transcript-deletion.md), `transcriptRetained` is false
-  and `transcriptDeletedAt` says when.
+  [Retention settings](transcript-deletion.md), `transcriptRetained` is false,
+  `transcriptDeletedAt` says when, and `transcriptDeletionScope` says what the
+  deletion removed: `everything`, the transcript and everything drawn from it,
+  or `raw_content`, the transcript itself. Added within version 1: an export of
+  a meeting deleted by an earlier version gives `everything`, which is what it
+  removed.
 
 ### `participants`
 
@@ -196,7 +203,9 @@ Transcript entries are in time order. `kind` is one of:
 The meeting assistant's own answers are not in the export.
 
 `links` lists each address typed in the chat once, with the time it was first
-shared and who shared it.
+shared and who shared it. After the transcript was deleted with
+`raw_content`, the links are the ones the deletion kept on the meeting record,
+and `sharedBy` is null, because no participant is listed for it to name.
 
 `keyframes` lists the key frames of shared content. Each has an `altText`: its
 title, the start of its text, or the time it was shown. Frames of the camera
@@ -224,7 +233,8 @@ tool, which is built by the same code:
   `matchBasis` says how the attendee was matched to the participant list
   (`display_name`), `matchedNameSource` which of the listed person's names it
   was (`list`, the list entry's name; `display_name` or `short_name`, a name
-  their LMA account goes by; see
+  their LMA account goes by; `phone_number`, the phone label the platform showed
+  for one of their account's phone numbers, which is not exported; see
   [The match is by display name](meeting-consent.md#the-match-is-by-display-name)),
   and `givenInAdvance` gives the consent's `scope`, `grantedAt`, `validUntil`,
   `noticeHash`, `noticeVersion` and `withdrawn`, never the person's address.
@@ -245,6 +255,12 @@ tool, which is built by the same code:
   `speakerId`. Every event has `speakerLinkBasis`, `speakerLinkedAt`,
   `matchBasis`, `matchedNameSource` and `givenInAdvance` (the schema requires them), null when they
   do not apply;
+  `evidenceIds` lists the ids of the consent evidence images taken for the
+  event, such as the chat screenshot taken when a typed objection was read
+  (empty when none was, and for every event recorded before evidence images
+  named their event). The images themselves, their keys and the reply's words
+  are not in the export. Added within version 1, so an older export may not
+  have it;
 - `hasEvidence` says whether evidence images exist.
 
 The evidence images themselves are only in the Everything archive, for the
@@ -291,18 +307,54 @@ times. Guidance items refer to segments by id in `refs`.
 For a summary from a profile without structured action items, the list is
 empty.
 
+### `decisions` and `risks`
+
+`decisions` and `risks` list the entries of the summary's **DECISIONS** and
+**RISKS AND CONSTRAINTS** sections, which the shipped `discovery-session` and
+`engagement-full-record` [summary profiles](transcript-summarization.md#the-shipped-profiles)
+write (a section of either name, whatever its case, in a profile of your own
+counts too, as do **KEY DECISIONS** and **RISKS**). They are read from the
+section as it is stored, without another model call, so they say what the
+summary says:
+
+- `text` is the entry's bold lead, or the bullet up to its first labelled part.
+- `decidedBy` and `applies` (for a decision) and `raisedBy` (for a risk) are the
+  parts the section writes as `Decided by:`, `Applies:` and `Raised by:`, as
+  written; null when the section says *not stated*, or the entry has no such
+  part. Unlike an action item's owner, they are not checked against the
+  meeting's speakers.
+- `startTime` is the entry's `Time:` mark, in seconds; `segmentId` and
+  `endTime` are those of the transcript segment that time falls in, while the
+  transcript is kept. They are null when the time is not inside a transcript
+  segment (between two segments, or before the first or after the last); the
+  `startTime` is still given.
+
+Each top-level bullet of the section is one entry; an indented line under it
+is not. A bullet in another shape keeps its text, with null parts. A key is
+left out when the summary has no such section, and is an empty list when the
+section lists none (*No decisions were made in this meeting.*). Added within
+version 1, so an export made by an earlier version does not have them.
+
 ## Retention
 
 When the transcript was deleted under the Retention settings:
 
-- `transcript`, `links` and `participants` are left out;
-- `meeting.transcriptRetained` is false;
-- checklist evidence has no quotes, and neither it nor the action items have an
-  `endTime`.
+- `transcript` and `participants` are left out;
+- `meeting.transcriptRetained` is false, and `meeting.transcriptDeletionScope`
+  says what the deletion removed;
+- checklist evidence has no quotes, and neither it nor the action items, the
+  decisions or the risks have an `endTime`; the decisions and risks have no
+  `segmentId` either.
 
-The guidance and the whiteboards are deleted with the transcript, so `guidance` and
-`whiteboards` are then empty. The
-summary and the action items are kept, as the meeting keeps them.
+The guidance is deleted with the transcript, so `guidance` is then empty. The
+rest depends on **Retention › What the transcript deletion removes**:
+
+| | `everything` | `raw_content` |
+|---|---|---|
+| `links` | Left out | The links the deletion kept, each with a null `sharedBy` |
+| `whiteboards` | Empty: deleted with the transcript | The whiteboards as they are now |
+
+The summary and the action items are kept, as the meeting keeps them.
 
 ## Related
 

@@ -13,20 +13,31 @@ meeting platform:
    two-voice conversation into its microphone;
 3. the guest sends a chat message with a marker in it;
 4. the meeting's transcript gets speech segments, and the chat message on the
-   MEETING_CHAT channel.
+   MEETING_CHAT channel;
+5. the Virtual Participant turned Google Meet's live captions on, which it does
+   to name voices from them (docs/virtual-participant.md#naming-voices-from-the-meetings-captions),
+   as its log says. Skipped, with a note, where the deployment has
+   **Name voices from the meeting's captions** off. How many voices the captions
+   named is printed, not asserted: the scripted guest is one participant whose
+   two voices the captions name alike, and how many rows match in a short
+   conversation is not something to hold a test to.
 
 It needs a meeting that admits anonymous guests without a host present: a
 Google Meet with open access, kept on a recurring calendar event so its link
 never expires. Set ``LMA_TEST_MEET_URL`` to the link; without it the test skips.
 
 Google Meet decides for itself whether to admit an anonymous guest, and it now
-and then turns one away whatever the guest does. When it turns the scripted
-guest away after its retries, the test skips (``external_meeting``) rather than
-failing the run, because that says nothing about LMA. The Virtual Participant's
-own join is LMA's code path and is asserted. Its failure is listed apart, as the
-meeting platform's likely doing, only when every attempt ended ENDED or
-COMPLETED without joining; a FAILED row or an attempt that never reached ACTIVE
-stays LMA's.
+and then turns one away, or leaves it waiting, whatever the guest does. When it
+has not let a scripted guest in after three tasks or ten minutes, whichever
+comes first, the test skips (``external_meeting``) rather than failing the run,
+because that says nothing about LMA; a guest whose wait the ten minutes cut
+short counts as not admitted. A guest that never reaches Meet's page within a
+full five-minute wait, or whose task ends on its own, fails the test: that is
+the guest tool's doing.
+The Virtual Participant's own join is LMA's code path and is asserted. Its
+failure is listed apart, as the meeting platform's likely doing, only when every
+attempt ended ENDED or COMPLETED without joining; a FAILED row or an attempt
+that never reached ACTIVE stays LMA's.
 """
 
 from __future__ import annotations
@@ -48,8 +59,6 @@ from kds_pipeline_probe import _stack_resources
 from lma_sdk import LMAClient
 
 ROOT = Path(__file__).resolve().parents[1]
-# Guest tasks to try before reporting that Meet would not admit one.
-GUEST_ATTEMPTS = 3
 # Virtual Participants to send before reporting that none could join.
 VP_ATTEMPTS = 2
 # Silence before the guest speaks: its own join, then up to two VP launches and joins.
@@ -109,6 +118,29 @@ def _event_table(session: boto3.session.Session, stack_name: str) -> str:
     )
 
 
+def _vp_log_group(session: boto3.session.Session, stack_name: str) -> str:
+    """The log group the stack's Virtual Participants write to, whichever launch type it uses."""
+    cfn = session.client("cloudformation")
+    vp_stack = next(
+        r["PhysicalResourceId"]
+        for r in _stack_resources(cfn, stack_name)
+        if r["LogicalResourceId"] == "VIRTUALPARTICIPANTSTACK"
+    )
+    resources = {r["LogicalResourceId"]: r["PhysicalResourceId"] for r in _stack_resources(cfn, vp_stack)}
+    return resources.get("VPMicrovmLogGroup") or resources["VirtualParticipantTaskDefContainerLogGroup"]
+
+
+def _caption_log_lines(session: boto3.session.Session, group: str, start_ms: int) -> List[str]:
+    """The Virtual Participants' ``[captions]`` lines since ``start_ms``; they carry counts, never caption text."""
+    logs = session.client("logs")
+    lines: List[str] = []
+    for page in logs.get_paginator("filter_log_events").paginate(
+        logGroupName=group, startTime=start_ms, filterPattern='"[captions]"'
+    ):
+        lines.extend(event["message"] for event in page.get("events", []))
+    return lines
+
+
 @pytest.mark.external_meeting
 def test_vp_transcribes_speech_and_chat_from_a_google_meet(
     client: LMAClient, stack_name: str, region: Optional[str], request: pytest.FixtureRequest
@@ -123,31 +155,34 @@ def test_vp_transcribes_speech_and_chat_from_a_google_meet(
     marker = f"integ meet marker {datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}"
     vp_id: Optional[str] = None
     guest = None
+    started_ms = int(time.time() * 1000)
     try:
         # The guest first: a Virtual Participant leaves a meeting it is alone in
-        # after about a minute. The guest's audio plays from the moment its
-        # microphone opens on the pre-join screen, so its conversation starts
-        # after a lead-in long enough for the VP to join too.
-        outcome = "not started"
-        for _ in range(GUEST_ATTEMPTS):
-            # A fresh task has a new address and browser fingerprint, which Meet
-            # often admits when it turned the previous one away.
-            guest = guest_tool.start_guest(
+        # after about a minute. The guest's audio plays from the moment it is
+        # in the call, so its conversation starts after a lead-in long enough
+        # for the VP to join too.
+        joined = guest_tool.join_meeting(
+            session,
+            lambda: guest_tool.start_guest(
                 session,
                 stack_name,
                 meet_url,
                 name="Integ Test Guest",
                 max_minutes=25,
                 lead_in_s=GUEST_LEAD_IN_S,
+            ),
+            # join_meeting's own attempts, task wait and budget, which
+            # test_vp_spoken_consent.py uses too.
+        )
+        guest = joined.state
+        if joined.outcome == "not_admitted":
+            pytest.skip(
+                f"Google Meet did not admit the scripted guest within "
+                f"{guest_tool.JOIN_BUDGET_S / 60:.0f} minutes ({joined.describe()})"
             )
-            outcome = guest_tool.wait_until_joined(session, guest, timeout_s=600)
-            if outcome != "gave_up":
-                break
-            guest_tool.stop_guest(session, guest, leave_first=False)
-            guest = None
-        if outcome == "gave_up":
-            pytest.skip(f"Google Meet turned the scripted guest away {GUEST_ATTEMPTS} times")
-        assert outcome == "in_call", f"the scripted guest did not join the meeting ({outcome})"
+        assert joined.outcome == "in_call", (
+            f"the scripted guest did not join the meeting ({joined.describe()})"
+        )
 
         # Meet now and then refuses a participant at its Join click, which the
         # VP reports by ending without joining. A second VP shows whether that
@@ -245,6 +280,19 @@ def test_vp_transcribes_speech_and_chat_from_a_google_meet(
             if messages:
                 break
         assert messages, "the guest's chat message did not reach the transcript"
+
+        # The captions were turned on when the VP was admitted, long before now.
+        group = _vp_log_group(session, stack_name)
+        caption_lines = _caption_log_lines(session, group, started_ms)
+        if any("caption speaker names are off in the configuration" in line for line in caption_lines):
+            print("caption check skipped: Name voices from the meeting's captions is off on this deployment")
+        else:
+            assert any("google-meet captions are on" in line for line in caption_lines), (
+                "the Virtual Participant did not turn Google Meet's captions on; its [captions] lines: "
+                + (" | ".join(line.strip()[-160:] for line in caption_lines[-5:]) or "none")
+            )
+            named = [line for line in caption_lines if "is named from the captions" in line]
+            print(f"voices named from the captions: {len(named)}")
     finally:
         if guest is not None:
             try:

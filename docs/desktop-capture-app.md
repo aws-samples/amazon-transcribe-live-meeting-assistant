@@ -37,10 +37,26 @@ https://github.com/user-attachments/assets/9b323496-4eb9-4f22-aa45-0f2f05afaa2e
   browser options use; the server is unchanged. From there it flows through the
   identical pipeline (real-time transcription, Meeting Assistant, summaries,
   knowledge base).
+- The app sends your sign-in tokens to the transcriber as WebSocket
+  subprotocols, so the connection URL carries none
+  ([WebSocket Streaming API, section 4](websocket-streaming-api.md#4-authentication)).
+  Before it connects, the app reads the transcriber's capabilities document
+  (`/api/v1/capabilities`, which needs no token), and puts the tokens in the
+  query string only when that answers `401`, as a transcriber from before the
+  subprotocol option does. The answer is kept for five minutes. A connection
+  that fails is retried with the subprotocols, never with the tokens in the URL.
+  The app never writes a token to its log.
 - **macOS** captures system audio via **ScreenCaptureKit** (loopback) and the
   mic via **AVAudioEngine**. **Windows** captures system audio via **WASAPI
   loopback** and the mic via **WASAPI capture**. On both, the two mono sources
-  are interleaved into 2-channel 16-bit PCM.
+  are interleaved into 2-channel 16-bit PCM, held in step so that a sample of
+  meeting audio is sent with the mic sample captured at the same moment.
+  A source can stop delivering audio altogether: Windows loopback capture sends
+  nothing while no sound is playing on the playback device. Once one source has
+  been silent for more than about 300 ms while the other delivers, its channel is
+  sent as silence, so your microphone keeps streaming when nobody else is
+  talking, and the two channels are back in step as soon as the silent source
+  delivers again. Each channel buffers at most 5 seconds of audio.
 
 > On **Windows**, system-audio (loopback) capture is built into the OS and needs
 > **no special permission** — there is no equivalent of the macOS Screen
@@ -143,6 +159,73 @@ stops capture.
 > announced by a new `START_VIDEO` message. Clients that don't send it, and
 > servers that predate it, behave exactly as before — audio streaming is
 > untouched.
+
+## Optional: stop recording automatically after silence
+
+If a meeting ends and nobody presses **Stop**, the app keeps streaming silence:
+the meeting stays "in progress" in LMA with the wrong end time, the silence is
+transcribed and billed, and anything said at the desk later lands in that
+meeting's transcript. **Settings (⚙) → Auto-stop → Stop recording after a period
+of silence** ends such a recording for you. It is **off by default**; when you
+turn it on, choose **5, 10, 15 or 30 minutes** (10 is preselected).
+
+- **What counts as silence.** Neither channel, the meeting (system) audio nor
+  your microphone, has any sound for the whole period. A single second of sound
+  on either channel starts the period again. A muted channel counts as silent.
+  Each channel is judged on what its source captured. A source that delivers
+  nothing counts as silent: Windows, for example, delivers no system audio at
+  all once nothing is playing, as after the meeting app ends the call. Only a
+  second in which neither the microphone nor the system audio delivered
+  anything is left out, and the timer waits for audio to arrive again.
+- **Paused time does not count.** While the recording is paused the timer is
+  held at zero, and resuming starts a full period.
+- **A warning first.** One minute before the recording would stop, the app shows
+  a notification (macOS: a user notification with a **Keep recording** button;
+  Windows: a tray notification, which keeps recording when you click it) and a
+  countdown with a **Keep recording** button in the control panel. Keep recording
+  restarts the full period; so does any sound.
+- **The normal stop.** When the period runs out, the app stops exactly as if you
+  had pressed **Stop**: it sends the end-of-meeting message and closes the audio
+  and video streams, so LMA finalizes the meeting as usual. The panel, the log and
+  the "Recording stopped" notification say *"Stopped automatically after 10
+  minutes of silence."*
+
+The setting is saved with the app's other settings and takes effect on the next
+recording.
+
+**The silence threshold** is an RMS level of **0.01** (about -40 dBFS) on each
+channel, measured over the same one-second window the level meters show. On the
+panel's meters that is 3% of the bar, which looks empty, and the CLI's text meter
+shows nothing until about 0.033. Speech, whether from your microphone or played by
+the meeting app, is typically -30 to -15 dBFS over a second (0.03 to 0.18), so even
+quiet talk resets the timer. The comfort noise that Zoom, Teams and Meet play while
+nobody talks, and a quiet room heard through a laptop microphone, are typically
+-60 to -50 dBFS (0.001 to 0.003), and a fan or air conditioning picked up with
+automatic gain is around -45 dBFS; all of those count as silence. These are typical
+levels rather than measurements of every setup. In a room louder than the
+threshold the timer never runs out, which is the same as leaving the setting off.
+
+For headless/CLI use, pass `--auto-stop-silence <minutes>` (or set
+`LMA_AUTO_STOP_SILENCE`); `0` or `off` turns it off. The CLI prints the warning,
+accepts `k` to keep recording when it has a terminal, and on timeout stops as
+Ctrl-C does and exits 0. The same value given when launching the menu-bar or tray
+app replaces the Settings choice for that run only, and the Settings window says
+so. That is also the quick way to try the feature: a value of `1` stops after one
+minute of silence, with the warning after 30 seconds.
+
+The value reaches only a copy of the app started with it, so make sure no copy is
+still running first. Otherwise the running copy keeps its Settings choice and no
+"This run was started with --auto-stop-silence" line appears. On macOS, choose
+**Quit** from the menu-bar icon, check that
+`pgrep -fl LMACaptureClient` prints nothing (if it does, run
+`pkill -f 'LMACaptureClient-<stack>.app/Contents/MacOS/LMACaptureClient'`), then
+run `open /Applications/LMACaptureClient-<stack>.app --args --auto-stop-silence 1 --gui`.
+Keep `--gui` last, and launch through `open` as shown rather than the binary itself,
+so the privacy permissions apply. `ps -axww -o pid=,args= | grep '[L]MACaptureClient'`
+shows the arguments the running copy received. On Windows, quit the tray app
+(including any copy in the hidden icons) and run
+`& "$env:LOCALAPPDATA\Programs\LMA Capture Client (<Stack>)\LMACaptureClient.exe" --auto-stop-silence 1 --gui`
+in PowerShell.
 
 ## Recording consent
 
@@ -554,7 +637,10 @@ can't accidentally end up with two.
 > streams to stdout with a live VU meter (`--cli` forces it). `--selftest`
 > validates the login crypto offline, and `--capture-test <seconds> <out.wav>`
 > records the exact streamed stereo PCM with no server — useful for confirming
-> **ch0/Left = system, ch1/Right = mic** by measuring per-channel RMS.
+> **ch0/Left = system, ch1/Right = mic** by measuring per-channel RMS. The
+> once-a-second meter line notes how much silence was padded into a channel
+> whose source delivered no audio in time (for example, system audio while
+> nothing is playing).
 
 ## Continue an existing meeting
 
@@ -902,8 +988,9 @@ and `main`, builds that client on a GitHub-hosted runner (`windows-latest` for
 Windows, with `build-windows.ps1 -SelfContained`; `macos-latest` for macOS, with
 `make-app.sh`) and runs its `--selftest`; a failing self-test fails the job. The
 `--selftest` checks are offline: the SRP sign-in arithmetic against known
-answers, token refresh scheduling and failure classification, meeting ids, the
-meeting consent step and continuing a meeting. They do not capture audio or
+answers, token refresh scheduling and failure classification, how the tokens
+are offered to the transcriber (and when the query string is used instead), log
+redaction, meeting ids, the meeting consent step and continuing a meeting. They do not capture audio or
 screen, and the runners grant no microphone or screen recording permission, so
 capture still needs a person on a real machine.
 

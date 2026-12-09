@@ -150,9 +150,14 @@ def test_guest_state_names_its_log_stream_after_the_task():
 def test_the_start_command_passes_its_options_to_start_guest(monkeypatch, tmp_path):
     seen = {}
 
-    def fake_start(session, stack, meet_url, name, audio, max_minutes, lead_in_s):
+    def fake_start(session, stack, meet_url, name, audio, max_minutes, lead_in_s, start_audio):
         seen.update(
-            stack=stack, meet_url=meet_url, name=name, max_minutes=max_minutes, lead_in_s=lead_in_s
+            stack=stack,
+            meet_url=meet_url,
+            name=name,
+            max_minutes=max_minutes,
+            lead_in_s=lead_in_s,
+            start_audio=start_audio,
         )
         return mg.GuestState(
             stack=stack,
@@ -182,5 +187,228 @@ def test_the_start_command_passes_its_options_to_start_guest(monkeypatch, tmp_pa
         "name": "Conference Room 4",
         "max_minutes": 8,
         "lead_in_s": 5.0,
+        "start_audio": "on-join",
     }
     assert state.exists()
+
+
+def test_start_audio_defaults_to_on_join_and_rejects_other_modes():
+    assert mg.START_AUDIO_MODES[0] == "on-join"
+    with pytest.raises(ValueError):
+        mg.start_guest(None, "LMA", "https://meet.google.com/abc-defg-hij", start_audio="later")
+
+
+def test_the_shipped_guest_plays_on_join_unless_told_to_wait():
+    script = mg.GUEST_SCRIPT.read_text(encoding="utf-8")
+    assert "process.env.START_AUDIO || 'on-join'" in script
+    # In-page media only: Chrome's fake capture device would also replace a screen share.
+    assert "--use-fake-device-for-media-stream" not in script
+    assert "context.addInitScript" in script and "context.route(" in script
+
+
+def test_command_lines_for_every_guest_command():
+    assert mg.command_line("chat", "hello all") == "chat hello all"
+    assert mg.command_line("present") == "present"
+    assert mg.command_line("present", "Plan: a, b") == "present Plan: a, b"
+    assert mg.command_line("playat", epoch_ms=1767225600000) == "playat 1767225600000"
+    for cmd in ("unpresent", "probe", "tiles", "shot", "leave"):
+        assert mg.command_line(cmd) == cmd
+    with pytest.raises(ValueError):
+        mg.command_line("playat")
+    with pytest.raises(ValueError):
+        mg.command_line("dance")
+
+
+def test_playback_reports_read_the_guest_log():
+    messages = [
+        "10:00:01 [guest] MIC unmuted",
+        '10:00:02 [guest] PLAY scheduled {"delay":19.5,"seconds":120.2,"ctxState":"running"}',
+        "10:00:03 [guest] PLAY scheduled not-json",
+    ]
+    assert mg.playback_reports(messages) == [
+        {"delay": 19.5, "seconds": 120.2, "ctxState": "running"}
+    ]
+
+
+@pytest.mark.parametrize(
+    "argv, line",
+    [
+        (["present"], "present"),
+        (["present", "Plan: a, b"], "present Plan: a, b"),
+        (["unpresent"], "unpresent"),
+        (["tiles"], "tiles"),
+        (["playat", "1767225600000"], "playat 1767225600000"),
+        (["chat", "hi"], "chat hi"),
+    ],
+)
+def test_cli_commands_write_their_line(monkeypatch, tmp_path, argv, line):
+    state = tmp_path / "guest.json"
+    mg.save_state(
+        state,
+        mg.GuestState(
+            stack="LMA",
+            region="us-west-2",
+            cluster_arn="arn:cluster",
+            task_arn="arn:aws:ecs:us-west-2:111122223333:task/cluster/abc",
+            bucket="recordings",
+            prefix="meeting-guest/x",
+            log_group="/vp/fargate",
+        ),
+    )
+    sent = []
+
+    def fake_send(session, guest, text):
+        sent.append(text)
+        guest.commands = [*guest.commands, text]
+        return guest
+
+    monkeypatch.setattr(mg, "send_command", fake_send)
+    assert mg.main(["--state", str(state), *argv]) == 0
+    assert sent == [line]
+    assert mg.load_state(state).commands == [line]
+
+
+class _Guests:
+    """Fake guest tasks for join_meeting: each wait returns the next outcome after
+    the time given with it; the logs say whether a guest reached Meet's page."""
+
+    def __init__(self, monkeypatch, outcomes, logs=None):
+        self.now = 0.0
+        self.outcomes = list(outcomes)
+        self.logs = logs or {}
+        self.started: list = []
+        self.stopped: list = []
+        self.waits: list = []
+        monkeypatch.setattr(
+            mg,
+            "guest_log",
+            lambda _s, state: self.logs.get(state.task_arn, ["[guest] join clicked"]),
+        )
+
+    def clock(self) -> float:
+        return self.now
+
+    def start(self):
+        self.now += 5
+        state = mg.GuestState(
+            "LMA", "us-west-2", "c", f"arn:task/{len(self.started)}", "b", "p", "g"
+        )
+        self.started.append(state)
+        return state
+
+    def wait(self, _session, _state, timeout_s):
+        self.waits.append(timeout_s)
+        outcome, took = self.outcomes.pop(0)
+        self.now += min(took, timeout_s)
+        return outcome
+
+    def stop(self, _session, state, leave_first=True):
+        assert leave_first is False
+        self.stopped.append(state.task_arn)
+
+    def join(self):
+        return mg.join_meeting(
+            None,
+            self.start,
+            attempts=3,
+            budget_s=600,
+            task_wait_s=300,
+            clock=self.clock,
+            wait=self.wait,
+            stop=self.stop,
+        )
+
+
+def test_join_meeting_returns_the_guest_that_got_in_and_stops_the_ones_turned_away(monkeypatch):
+    guests = _Guests(monkeypatch, [("gave_up", 120), ("in_call", 60)])
+    result = guests.join()
+    assert result.outcome == "in_call"
+    assert result.state is guests.started[1]
+    assert guests.stopped == ["arn:task/0"]
+    assert result.tries == ["turned away", "in the call"]
+
+
+def test_join_meeting_waits_no_longer_than_the_task_wait_or_the_budget_left(monkeypatch):
+    guests = _Guests(monkeypatch, [("timeout", 1e9)] * 3)
+    result = guests.join()
+    assert result.outcome == "not_admitted"
+    assert result.state is None
+    # Each task takes 5 s to start: 300 s for the first, then what is left of 600.
+    assert guests.waits == [300, 290]
+    assert guests.stopped == ["arn:task/0", "arn:task/1"]
+    assert guests.now <= 600
+    assert "not admitted in 300s" in result.describe()
+
+
+def test_no_further_guest_is_started_with_too_little_of_the_budget_left(monkeypatch):
+    guests = _Guests(monkeypatch, [("gave_up", 250), ("gave_up", 250), ("in_call", 1)])
+    result = guests.join()
+    # 510 s gone after two guests: 90 s left is less than a task needs.
+    assert result.outcome == "not_admitted"
+    assert len(guests.started) == 2
+
+
+def test_join_meeting_gives_up_after_its_attempts_when_meet_turns_every_guest_away(monkeypatch):
+    guests = _Guests(monkeypatch, [("gave_up", 30)] * 3)
+    result = guests.join()
+    assert result.outcome == "not_admitted"
+    assert result.tries == ["turned away"] * 3
+    assert len(guests.stopped) == 3
+
+
+def test_a_guest_that_never_reached_meet_fails_rather_than_counting_as_a_refusal(monkeypatch):
+    guests = _Guests(
+        monkeypatch,
+        [("timeout", 1e9)],
+        logs={"arn:task/0": ["[guest] warm-up failed (continuing): x"]},
+    )
+    result = guests.join()
+    assert result.outcome == "no_join_attempt"
+    assert len(guests.started) == 1 and guests.stopped == ["arn:task/0"]
+
+
+def test_a_guest_whose_wait_the_budget_cut_short_counts_as_not_admitted(monkeypatch):
+    # Two refusals use 470 s; the third task gets 125 s and never reaches Meet.
+    guests = _Guests(
+        monkeypatch,
+        [("gave_up", 230), ("gave_up", 230), ("timeout", 1e9)],
+        logs={"arn:task/2": ["[guest] warm-up failed (continuing): x"]},
+    )
+    result = guests.join()
+    assert result.outcome == "not_admitted"
+    assert guests.waits[-1] < 300
+    assert result.tries[-1].endswith("(the budget's last)")
+    assert guests.stopped == ["arn:task/0", "arn:task/1", "arn:task/2"]
+
+
+def test_a_guest_task_that_ended_on_its_own_is_not_retried(monkeypatch):
+    guests = _Guests(monkeypatch, [("stopped", 40)])
+    result = guests.join()
+    assert result.outcome == "stopped"
+    assert result.tries == ["ended without joining (stopped)"]
+    assert len(guests.started) == 1 and guests.stopped == ["arn:task/0"]
+
+
+def test_a_guest_whose_wait_raises_is_stopped_before_the_error_goes_on(monkeypatch):
+    guests = _Guests(monkeypatch, [])
+    with pytest.raises(IndexError):
+        guests.join()
+    assert guests.stopped == ["arn:task/0"]
+
+
+def test_a_guest_whose_log_cannot_be_read_after_a_time_out_is_stopped(monkeypatch):
+    guests = _Guests(monkeypatch, [("timeout", 1e9)])
+
+    def unreadable(_session, _state):
+        raise RuntimeError("throttled")
+
+    monkeypatch.setattr(mg, "guest_log", unreadable)
+    with pytest.raises(RuntimeError):
+        guests.join()
+    assert guests.stopped == ["arn:task/0"]
+
+
+def test_every_line_read_as_reaching_meet_is_one_the_guest_script_logs():
+    script = (ROOT / "scripts" / "meeting_guest" / "guest.mjs").read_text(encoding="utf-8")
+    for mark in mg.REACHED_MEET:
+        assert f"'{mark}'" in script, mark

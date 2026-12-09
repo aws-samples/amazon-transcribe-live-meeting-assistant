@@ -101,6 +101,12 @@ START_CONSENT = (
     "mutation Start($input: StartMeetingConsentInput!) { startMeetingConsent(input: $input) "
     "{ Consent { %s } } }" % CONSENT_FIELDS
 )
+# Recorded as a Virtual Participant records its notice: an opt-in meeting is
+# granted only once its notice is recorded as posted.
+RECORD_NOTICE = (
+    "mutation Notice($input: RecordMeetingConsentNoticeInput!) "
+    "{ recordMeetingConsentNotice(input: $input) { Consent { %s } } }" % CONSENT_FIELDS
+)
 LIST_PRESENT = (
     "mutation P($input: SetMeetingConsentParticipantsInput!) "
     "{ setMeetingConsentParticipants(input: $input) { Consent { %s } } }" % CONSENT_FIELDS
@@ -353,6 +359,7 @@ def test_an_admin_withdrawal_reaches_a_meeting_that_counted_the_consent(deployme
         "giveAdvanceConsent",
     )["ConsentId"]
     backend(START_CONSENT, {"input": {"CallId": call_id, "Mode": "opt_in", "Rule": "each_participant"}})
+    backend(RECORD_NOTICE, {"input": {"CallId": call_id, "Channel": "chat"}})
     record = backend(LIST_PRESENT, {"input": {"CallId": call_id, "Participants": ["Integ Ana"]}})
     counted = record["setMeetingConsentParticipants"]["Consent"]
     assert counted["CaptureAllowed"] is True, counted

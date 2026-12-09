@@ -49,6 +49,14 @@ Chrome shows the LMA version the extension was built from, such as `0.4.1` or `0
 
 Chrome compares the manifest `version` numerically, so a release sorts above every pre-release build of the same `X.Y.Z`, and every build sorts below any build of a later version. Other forms of the LMA version are rejected when the stack is published.
 
+### How the extension signs in to LMA
+
+**Login** opens the stack's Cognito sign-in page through Chrome's `chrome.identity` API, which returns to the extension at its own `https://<extension id>.chromiumapp.org/` address; the key in the extension's manifest fixes that id, so the address is the same for every installation, and it is the address the stack's web app client lists. The sign-in uses the OAuth 2.0 authorization code grant with PKCE (RFC 7636, method `S256`): each sign-in makes a new random code verifier, sends its SHA-256 challenge with the sign-in request, and sends the verifier itself when it redeems the code for tokens, so a code is redeemed only by the sign-in that asked for it. An extension installed from an earlier release keeps signing in as before; download the extension again after a stack update to get this one.
+
+### How the extension signs in to the transcriber
+
+The extension's connections to the WebSocket transcriber (the audio, the screen video, and the request for the meeting consent settings) carry your sign-in tokens as WebSocket subprotocols, so the connection URL carries none; see [Passing Tokens to the Server](websocket-streaming-api.md#passing-tokens-to-the-server). The extension is installed separately from the stack and can be newer than its transcriber, so before it connects it reads the transcriber's capabilities document (`/api/v1/capabilities`, which needs no token; see [Passing Tokens to the Server](websocket-streaming-api.md#passing-tokens-to-the-server)). Only when that answers `401`, as a transcriber that predates the subprotocol form does, does the extension put the tokens in the query string, which every transcriber accepts. The answer is kept for five minutes. A connection that fails, for whatever reason, is not retried with the tokens in the URL.
+
 ## How to use
 
 Once you have the extension installed, login with your LMA credentials.
@@ -61,6 +69,11 @@ Navigate to your meeting platform's page. If you already have it loaded, please 
   
 Select the `Start Listening` button.  
 Choose `Allow` on the popup asking you to share the browser tab.
+Until the tab is shared, the panel shows *Starting…* with a **Cancel** button.
+
+The extension runs one capture at a time. **Stop Listening**, closing the side
+panel, and **Log out** each end the capture and the meeting's stream. A capture
+whose side panel was closed while it ran stops on its own within 30 seconds.
   
    <p align="center"><img src="../images/readme-browser-extension-listening.png" alt="Browser Extension Listening" width="350"/></p>
 
@@ -242,8 +255,8 @@ If that happens:
 
 Three layers cover the extension:
 
-- **Unit tests** (`npm test` in `lma-browser-extension-stack`) for the panel's
-  own logic.
+- **Unit tests** (`npm test` in `lma-browser-extension-stack`, vitest) for the
+  panel's own logic and for the source layout the build relies on.
 - **A browser smoke test** (`make test-browser-extension-e2e`, after `npm run
   build`), run by CI on every pull request that changes the extension. It loads
   the build into headless Chromium with Playwright and checks that the service
@@ -260,3 +273,45 @@ Three layers cover the extension:
 What none of them does is capture a real meeting platform's tab: the live test
 plays a recording into a local page, and the share prompt is accepted by a
 Chromium switch rather than by a person.
+
+## Building the extension from source
+
+The stack builds the extension for you (see [Download and unzip the
+extension](#download-and-unzip-the-extension)). To build it yourself, for
+example to test a change:
+
+```bash
+cd lma-browser-extension-stack
+npm install
+npm run build      # tsc, then vite build into build/
+```
+
+Only the side panel (`index.html` and `src/`) is bundled, by Vite, into
+`build/index.html` and `build/assets/`. Everything else the manifest names, such
+as the service worker, the content scripts and the recorder page, is copied from
+`public/` to `build/` unchanged. A local build carries the placeholder
+`public/lma_config.json`; the stack's build overwrites it with the stack's own
+before zipping `build/`. To try a local build against a deployed stack, copy the
+`lma_config.json` from the extension that stack serves into `build/`, then
+choose **Load unpacked** on `chrome://extensions` (or `edge://extensions`) and
+select the `build` folder.
+
+The manifest's version fields hold placeholders until the publish step fills
+them in, so Chrome refuses to load an unpacked source build unless you replace
+`<CHROME_VERSION_TOKEN>` in `build/manifest.json` with a dotted version such as
+`0.0.1` first.
+
+### Running the side panel as a web page
+
+For work on the side panel itself, `npm start` serves it as a web page at
+`http://localhost:3000/`, where the extension APIs are absent. There it signs in
+through the stack's Cognito sign-in page with a full-page redirect back to
+`http://localhost:3000/`, using PKCE as the extension does. The stack's web app
+client accepts that address only on a stack deployed with the parameter
+`EnableBrowserExtensionLocalSignIn` set to `true`; it defaults to `false`, and a
+stack updated from an earlier release stops accepting the address until the
+parameter is set. Set it only on a development stack. Put the stack's
+`lma_config.json` in `public/` (and leave it out of commits) to point the page at
+that stack. Neither the web UI's own local development server (see
+[Local UI Development](developer-guide.md#local-ui-development)) nor the Desktop
+Capture Apps use this address, since they sign in without a redirect.

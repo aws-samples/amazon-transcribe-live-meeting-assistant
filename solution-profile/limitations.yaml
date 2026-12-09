@@ -72,10 +72,12 @@ limitations:
       anonymous light-meetings client, so elsewhere typed consent and chat questions
       cannot be attributed and per-participant consent is given aloud. Teams has been
       seen to turn the chat off for the guest shortly after admission, which removes
-      chat commands and typed replies for that meeting.
+      chat commands and typed replies for that meeting; an opt-in meeting whose
+      consent notice cannot be posted stays withheld.
     evidence:
       - docs/meeting-consent.md#what-each-platform-supports
       - docs/meeting-consent.md#when-teams-turns-the-chat-off
+      - docs/meeting-consent.md#when-the-notice-cannot-be-posted
     impact: medium
     detect_with: [question:meeting-platforms, question:consent-policy]
     mitigations: [capability:vp-microsoft-teams]
@@ -100,11 +102,14 @@ limitations:
     description: >-
       The Virtual Participant joins Meet as a guest without an account. Meetings
       organised from personal accounts, or whose Workspace refuses outside guests,
-      may refuse it, and Meet's reasons for refusing are not documented. Speaker
-      names from Meet's tiles and chat senders for consent are not yet confirmed in a
-      live meeting.
+      may refuse it, and Meet's reasons for refusing are not documented. Chat
+      senders for consent are confirmed in a live meeting; speaker names from
+      Meet's tiles, which name the person behind a spoken consent reply, are not
+      yet. Meet's live captions are a second source of names for voices and spoken
+      replies.
     evidence:
       - docs/virtual-participant.md#google-meet
+      - docs/virtual-participant.md#naming-voices-from-the-meetings-captions
     impact: medium
     detect_with: [question:meeting-platforms, question:bot-policy]
     mitigations: [capability:browser-extension]
@@ -158,16 +163,19 @@ limitations:
     mitigations: [capability:virtual-participant, capability:desktop-capture-app]
 
   - id: upload-audio-limits
-    title: Uploaded recordings use Amazon Transcribe batch, up to 5 GB, without a consent flow
+    title: Uploaded recordings use Amazon Transcribe batch, up to 5 GB, on the uploader's word for consent
     description: >-
       An uploaded file of at most 5 GB is transcribed by Amazon Transcribe batch, not
       by the on-demand engine, in the configured language. Uploads run no consent
-      flow, because the recording already exists.
+      flow with the people recorded, because the recording already exists: the
+      uploader confirms that everyone in it agreed, and a deployment can refuse
+      uploads altogether with the Uploaded recordings setting.
     evidence:
       - docs/upload-audio.md#limits--best-practices
       - docs/meeting-consent.md#flows-by-capture-method
+      - docs/meeting-consent.md#uploaded-recordings
     impact: low
-    detect_with: [question:recorded-meetings]
+    detect_with: [question:recorded-meetings, question:consent-policy]
     mitigations: [none]
 
   # ---------------------------------------------------------------- continuing a meeting
@@ -259,10 +267,13 @@ limitations:
 
   # ---------------------------------------------------------------- assistant
   - id: nova-sonic-concurrent-streams
-    title: Amazon Nova Sonic allows 20 concurrent streams per account and Region, not raisable
+    title: Amazon Nova Sonic allows 20 concurrent streams per account, Region and model by default
     description: >-
-      Every Virtual Participant voice assistant in an account and Region shares
-      Bedrock's quota of 20 concurrent Nova Sonic streams, which cannot be raised. An
+      Every Virtual Participant voice assistant on the same model in an account and
+      Region shares Bedrock's default quota of 20 concurrent Nova Sonic streams. For
+      Nova 2 Sonic it cannot be raised through Service Quotas; for Nova 2.5 Sonic, the
+      default model, the model card says a higher limit is requested through the AWS
+      account team. An
       always-listening assistant holds one stream for the whole meeting and a
       translator two or three while people speak, so about twenty listening
       assistants or six to ten translators can run at once; beyond that the voice
@@ -315,6 +326,23 @@ limitations:
     impact: medium
     detect_with: [question:transcript-visibility, question:hosting-model]
     mitigations: [capability:in-meeting-requests]
+
+  - id: assistant-request-limits
+    title: Each person's assistant, summary and agenda requests are limited per day, and each question in size
+    description: >-
+      Each signed-in User and Participant may start at most 200 meeting assistant
+      questions, summary regenerations and agenda derivations a UTC day, counted
+      together across meetings and the MCP server; Admins have no limit by default.
+      Requests made in the meeting with the wake phrase, the end-of-meeting summary,
+      live guidance and whiteboard updates are not counted. A chat question holds at
+      most 16,000 characters and a history of at most 20 earlier messages (64,000
+      characters in all).
+    evidence:
+      - docs/meeting-assistant.md#daily-request-limit
+      - docs/meeting-assistant.md#chat-interface
+    impact: low
+    detect_with: [question:assistant-behaviour, question:meeting-volume-and-length]
+    mitigations: [extension:configuration-settings]
 
   - id: skill-limits
     title: Size limits on assistant skills
@@ -371,9 +399,12 @@ limitations:
     description: >-
       Replies are matched to participants by the name the platform shows, which a
       guest types and anyone can change, and spoken replies are attributed by the
-      speaking indicator. A consent given in advance counts in a meeting only through
-      an exact display-name match to one person on the participant list. The record is
-      evidence of what was posted and replied, not a legal determination of consent.
+      speaking indicator or, on Google Meet and Teams, the name on the live caption
+      line. A consent given in advance counts in a meeting only through an exact
+      display-name match to one person on the participant list, or for someone who
+      joins by phone, through the digits a masked caller label shows matching a
+      confirmed phone number. The record is evidence of what was posted and
+      replied, not a legal determination of consent.
     evidence:
       - docs/meeting-consent.md#limitations
     impact: medium
@@ -388,7 +419,8 @@ limitations:
       are accepted or refused as the deployment's setting for clients without a
       consent step says. Stream Audio/Video, the Chrome extension and the Desktop
       Capture App cannot collect each participant's own consent, so an opt-in meeting from them is granted
-      on the LMA user's attestation alone, and under the consent-required preset
+      on the LMA user's attestation, once the notice the user confirmed is recorded, with no participant's
+      own reply, and under the consent-required preset
       they cannot start a meeting.
     evidence:
       - docs/meeting-consent.md#flows-by-capture-method
@@ -401,10 +433,12 @@ limitations:
   - id: transcript-deletion-deployment-wide
     title: Deleting the transcript or recordings after the summary is deployment-wide
     description: >-
-      Deleting transcripts, or recordings, once they are summarized applies to every
-      meeting in the deployment; there is no per-meeting choice. Some copies, such as
-      the indexed summary, a download archive already prepared, and Bedrock
-      invocation logs if the account enables them, follow their own lifetimes.
+      Deleting transcripts, or recordings, once they are summarized, and the choice
+      of what the transcript deletion removes, apply to every meeting in the
+      deployment; there is no per-meeting choice. Some copies, such as the indexed
+      summary, a download archive already prepared when only the recordings are
+      deleted, and Bedrock invocation logs if the account enables them, follow their
+      own lifetimes.
     evidence:
       - docs/transcript-deletion.md#limitations
       - docs/privacy-and-data-handling.md#copies-that-follow-their-own-lifetime

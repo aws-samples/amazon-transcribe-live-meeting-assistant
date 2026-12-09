@@ -268,6 +268,15 @@ public static class SelfTest
         Console.WriteLine("\nContinue an existing meeting:");
         foreach (var (caseName, caseGot, caseWant) in MeetingReopen.SelfTestCases()) Check(caseName, caseGot, caseWant);
 
+        Console.WriteLine("\nAuto-stop after silence:");
+        foreach (var (caseName, caseGot, caseWant) in SilenceAutoStop.SelfTestCases()) Check(caseName, caseGot, caseWant);
+
+        Console.WriteLine("\nTokens offered to the transcriber (subprotocols, query string fallback):");
+        foreach (var (caseName, caseGot, caseWant) in TranscriberAuthSelfTest.SelfTestCases()) Check(caseName, caseGot, caseWant);
+
+        Console.WriteLine("\nStereo mixer (idle channel, stalls, buffer cap):");
+        foreach (var (caseName, caseGot, caseWant) in StereoMixerSelfTest.SelfTestCases()) Check(caseName, caseGot, caseWant);
+
         Console.WriteLine(failures == 0 ? "\nAll self-tests PASSED" : $"\n{failures} self-test(s) FAILED");
         return failures == 0 ? 0 : 1;
     }

@@ -14,6 +14,7 @@ import PriceTable from './PriceTable';
 import ToolSelectionField from './ToolSelectionField';
 import PlaybookSelectField from './PlaybookSelectField';
 import SectionNotice from './section-notices';
+import VocabularySuggestions from './VocabularySuggestions';
 import { formatPath } from './schema-validation';
 
 export const sectionElementId = (name) => `configuration-section-${name}`;
@@ -92,6 +93,8 @@ const ConfigurationSection = ({
             {/* A section can name a control of its own; the prices are a table. */}
             {schema.widget === 'priceTable' ? <PriceTable schema={schema} /> : <SchemaNode schema={schema} path={[]} />}
           </SectionProvider>
+          {/* Acts on Amazon Transcribe, not on this profile, so it is outside the form. */}
+          {name === 'transcription' && <VocabularySuggestions />}
         </SpaceBetween>
       </ExpandableSection>
     </div>

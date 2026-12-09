@@ -17,6 +17,7 @@ title: "Troubleshooting"
   - [Update Fails Because a Log Group Already Exists](#update-fails-because-a-log-group-already-exists)
   - [Meeting Stuck In Progress](#meeting-stuck-in-progress)
   - [No Transcription Appearing](#no-transcription-appearing)
+  - [Capture Never Starts (CloudFront 502 on the WebSocket Endpoint)](#capture-never-starts-cloudfront-502-on-the-websocket-endpoint)
   - [Discarded Transcript Records](#discarded-transcript-records)
   - [Meeting Assistant Not Responding](#meeting-assistant-not-responding)
   - [VP Fails to Join Meeting](#vp-fails-to-join-meeting)
@@ -168,9 +169,11 @@ Navigate to the specific failed nested stack and check its Events tab for the ro
 
 ### Update Rolls Back With "MicroVM terminated before it started"
 
-An update can fail in the ASR MicroVM nested stack (`ASRMICROVMSTACK`) while it builds the ASR MicroVM image, with the image reporting that the MicroVM terminated before it started, and the whole update then rolls back. The image build's snapshot step can run out of time while the speech model loads; it is not caused by your parameters and usually succeeds on the next attempt (tracked in [#1119](https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant/issues/1119)).
+An update that publishes a new ASR MicroVM image can fail in the ASR MicroVM nested stack (`ASRMICROVMSTACK`) while the image is built or validated, with the image reporting that the MicroVM terminated before it started, and the whole update then rolls back. A new stack's create fails the same way and rolls back. In the failures recorded so far, the MicroVMs loaded the speech model and reported ready, and the snapshot of one of them was then never validated: the MicroVM restored from it logged nothing more, which points at the restore of the snapshot rather than at the image's own code. It is not caused by your parameters, and the next attempt usually succeeds (tracked in [#1119](https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant/issues/1119)). The image now allows the model load 30 minutes rather than 15 before the snapshot, and the image's log says, for each build, whether the restored MicroVM ran and whether the validation request reached it; see the image build entries under [Troubleshooting in On-demand ASR](microvm-asr.md#troubleshooting).
 
-Wait until the stack is back in `UPDATE_ROLLBACK_COMPLETE`, then run the same update again (`lma-cli deploy ... --wait`, or **Update** in the CloudFormation console with the same template and parameters).
+An update publishes a new image only when it changes the files the image is built from or the model bundle, so most updates do not reach this step.
+
+Wait until the stack is back in `UPDATE_ROLLBACK_COMPLETE`, then run the same update again (`lma-cli deploy ... --wait`, or **Update** in the CloudFormation console with the same template and parameters). For a new stack, wait for `ROLLBACK_COMPLETE`, delete the stack, and create it again with the same parameters.
 
 ### Update Fails Because a Log Group Already Exists
 
@@ -242,6 +245,34 @@ sourcing DynamoDB table.
 1. Check the WebSocket Fargate task logs for errors.
 2. Verify that audio is being streamed from the client.
 3. Check Amazon Transcribe service limits to ensure you have not exceeded the concurrent stream quota.
+
+### Capture Never Starts (CloudFront 502 on the WebSocket Endpoint)
+
+The Chrome extension and the Desktop Capture App sign in and show that capture
+is starting, but streaming never begins; Stream Audio does the same, and, with
+the `FARGATE` or `EC2` launch type, the Virtual Participant live view does not
+load. The rest of the web UI works. A
+WebSocket handshake to the stack's `WebSocketEndpoint` waits about 20 seconds
+and then returns `502 Bad Gateway` with `X-Cache: Error from cloudfront`, even
+though every stack is complete and the transcriber's load balancer targets are
+healthy.
+
+Check whether VPC Block Public Access is on in the stack's Region:
+
+```bash
+aws ec2 describe-vpc-block-public-access-options --region <region>
+aws ec2 describe-vpc-block-public-access-exclusions --region <region>
+```
+
+An `InternetGatewayBlockMode` of `block-ingress` or `block-bidirectional`, with
+no exclusion for the stack's public subnets in state `create-complete` or
+`update-complete`, explains it: CloudFront's calls to the load balancer are
+dropped before they reach it. A stack that creates its own VPC excludes its
+public subnets when `CreateVpcBlockPublicAccessExclusions` is `true` (the
+default); update the stack to this release, or set the parameter back to
+`true`. With your own VPC, exclude your public subnets yourself. Exclusions take
+a few minutes to become active. See
+[VPC Block Public Access](infrastructure-and-security.md#vpc-block-public-access).
 
 ### Discarded Transcript Records
 

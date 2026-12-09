@@ -169,13 +169,27 @@ class FakeConfigurationTable:
 
 
 class FakeS3Client:
-    """Records the objects the knowledge-base export would have written."""
+    """Records the objects the knowledge-base export would have written.
+
+    ``IfNoneMatch="*"`` is refused with PreconditionFailed when the key exists,
+    as S3 refuses it.
+    """
 
     def __init__(self):
         self.objects = {}
 
-    def put_object(self, Bucket, Key, Body):  # noqa: N803 - boto3 kwarg names
+    def put_object(self, Bucket, Key, Body, IfNoneMatch=None):  # noqa: N803 - boto3 kwarg names
+        if IfNoneMatch == "*" and Key in self.objects:
+            raise ClientError(
+                {"Error": {"Code": "PreconditionFailed", "Message": "At least one failed"}},
+                "PutObject",
+            )
         self.objects[Key] = {"Bucket": Bucket, "Body": Body}
+
+    def get_object(self, Bucket, Key):  # noqa: N803 - boto3 kwarg names
+        if Key not in self.objects:
+            raise ClientError({"Error": {"Code": "NoSuchKey", "Message": "absent"}}, "GetObject")
+        return {"Body": io.BytesIO(self.objects[Key]["Body"].encode("utf-8"))}
 
 
 def ddb_item(**pairs):
@@ -1191,6 +1205,32 @@ def test_each_summary_section_records_its_token_usage_against_the_meeting(monkey
             "outputTokens": {"N": "80"},
             "requests": {"N": "1"},
         }
+        assert "RequestedBy" not in item
+
+
+def test_a_regenerations_records_name_who_started_it_and_the_next_run_does_not(
+    monkeypatch,
+) -> None:
+    response = {
+        "output": {"message": {"content": [{"text": "a summary"}]}},
+        "usage": {"inputTokens": 10, "outputTokens": 2},
+    }
+    install(
+        monkeypatch,
+        bedrock=FakeBedrock(response=response),
+        templates=ddb_item(**{"1#Summary": "p {transcript}"}),
+        custom=ddb_item(),
+    )
+    metering = FakeMeteringTable()
+    monkeypatch.setattr(
+        index, "METERING", index.MeteringWriter("calls", source="test", client=metering)
+    )
+    index.handler({"CallId": CALL_ID, "RequestedBy": "ann@example.com"}, None)
+    index.handler({"CallId": CALL_ID}, None)
+    assert [item.get("RequestedBy") for item in metering.items] == [
+        {"S": "ann@example.com"},
+        None,
+    ]
 
 
 # --------------------------------------------------------------------------
@@ -1457,6 +1497,74 @@ def test_without_a_transcript_knowledge_base_only_the_transcript_file_is_written
         f"{index.S3_PREFIX}{SAFE_CALL_ID}-TRANSCRIPT.txt",
         f"{index.S3_PREFIX}{SAFE_CALL_ID}-TRANSCRIPT.txt.metadata.json",
     ]
+
+
+# A second meeting whose id makes the same file name as CALL_ID's.
+SAME_NAME_CALL_ID = CALL_ID.replace("-", "_")
+
+
+def _stored_documents(s3):
+    return {key: value["Body"] for key, value in s3.objects.items()}
+
+
+def test_summary_writer_keeps_documents_of_another_meeting(monkeypatch):
+    _, s3 = install(monkeypatch)
+    monkeypatch.setattr(index, "TRANSCRIPT_KB_ID", "KB12345678")
+    index.write_to_s3(CALL_ID, METADATA, TRANSCRIPT, '{"SUMMARY": "x"}')
+    before = _stored_documents(s3)
+    other = {**METADATA, "CallId": SAME_NAME_CALL_ID, "Owner": "someone@example.com"}
+    index.write_to_s3(SAME_NAME_CALL_ID, other, "Eve: other words", '{"SUMMARY": "y"}')
+    assert _stored_documents(s3) == before
+    metadata = json.loads(before[f"{index.S3_PREFIX}{SAFE_CALL_ID}-TRANSCRIPT.txt.metadata.json"])
+    assert metadata["metadataAttributes"]["CallId"] == CALL_ID
+
+
+def test_summary_writer_replaces_its_own_documents(monkeypatch):
+    _, s3 = install(monkeypatch)
+    monkeypatch.setattr(index, "TRANSCRIPT_KB_ID", "KB12345678")
+    index.write_to_s3(CALL_ID, METADATA, TRANSCRIPT, '{"SUMMARY": "x"}')
+    index.write_to_s3(CALL_ID, METADATA, "Bob: a new transcript", '{"SUMMARY": "z"}')
+    stored = _stored_documents(s3)
+    assert stored[f"{index.S3_PREFIX}{SAFE_CALL_ID}-TRANSCRIPT.txt"] == "Bob: a new transcript"
+    assert '"z"' in stored[f"{index.S3_PREFIX}{SAFE_CALL_ID}-SUMMARY.txt"]
+
+
+def test_summary_writer_keeps_a_document_whose_metadata_cannot_be_read(monkeypatch):
+    _, s3 = install(monkeypatch)
+    key = f"{index.S3_PREFIX}{SAFE_CALL_ID}-TRANSCRIPT.txt"
+    s3.objects[key] = {"Bucket": "b", "Body": "kept"}
+    s3.objects[f"{key}.metadata.json"] = {"Bucket": "b", "Body": "not json"}
+    index.write_to_s3(CALL_ID, METADATA, TRANSCRIPT, '{"SUMMARY": "x"}')
+    assert s3.objects[key]["Body"] == "kept"
+    assert s3.objects[f"{key}.metadata.json"]["Body"] == "not json"
+
+
+def test_a_documents_metadata_is_created_only_where_there_is_none(monkeypatch):
+    calls = []
+    _, s3 = install(monkeypatch)
+    monkeypatch.setattr(index, "TRANSCRIPT_KB_ID", "")
+    original = s3.put_object
+
+    def put_object(**kwargs):
+        calls.append((kwargs["Key"], kwargs.get("IfNoneMatch")))
+        return original(**kwargs)
+
+    s3.put_object = put_object
+    index.write_to_s3(CALL_ID, METADATA, TRANSCRIPT, '{"SUMMARY": "x"}')
+    key = f"{index.S3_PREFIX}{SAFE_CALL_ID}-TRANSCRIPT.txt"
+    # The metadata names the meeting before its document is written.
+    assert calls == [(f"{key}.metadata.json", "*"), (key, None)]
+
+
+def test_an_s3_error_other_than_an_existing_metadata_file_is_raised(monkeypatch):
+    _, s3 = install(monkeypatch)
+
+    def put_object(**_kwargs):
+        raise ClientError({"Error": {"Code": "AccessDenied", "Message": "no"}}, "PutObject")
+
+    s3.put_object = put_object
+    with pytest.raises(ClientError):
+        index.write_to_s3(CALL_ID, METADATA, TRANSCRIPT, '{"SUMMARY": "x"}')
 
 
 # --------------------------------------------------------------------------
@@ -2437,3 +2545,229 @@ def test_a_callers_own_prompt_is_answered_even_without_a_transcript(
         "summary": "an answer"
     }
     assert len(bedrock.requests) == 1
+
+
+# ── the files shared in the chat ─────────────────────────────────────────────
+
+CHAT_FILES = [
+    {
+        "attachmentId": "0000020000-aa",
+        "fileName": "deck.pdf",
+        "title": "Q3 launch plan",
+        "stored": True,
+        "sender": "Alice",
+        "time": 20.0,
+    },
+    {
+        "attachmentId": "0000065000-bb",
+        "fileName": "big.zip",
+        "title": "",
+        "stored": False,
+        "sender": "Bob",
+        "time": 65.0,
+    },
+]
+
+
+def test_the_files_shared_are_listed_by_code_each_opening_its_attachment() -> None:
+    assert index.files_list(CHAT_FILES) == (
+        "- [00:20] Alice: [deck.pdf](attachment:0000020000-aa): Q3 launch plan\n"
+        "- [01:05] Bob: big.zip (not stored)"
+    )
+
+
+def test_a_file_name_or_title_cannot_make_a_link_or_carry_an_address() -> None:
+    listed = index.files_list(
+        [
+            {
+                "attachmentId": "0000001000-aa",
+                "fileName": "[x](https://evil.example)",
+                "title": "see https://evil.example/y and [z](javascript:alert)",
+                "stored": True,
+                "sender": "A",
+                "time": 1,
+            }
+        ]
+    )
+    assert listed.startswith(
+        "- [00:01] A: [\\[x\\]\\(https://evil.example\\)](attachment:0000001000-aa): "
+    )
+    title = listed.split("): ", 1)[1].rsplit(": ", 1)[-1]
+    assert "evil.example/y" not in title and "javascript" not in title
+
+
+def test_an_entry_with_an_unexpected_id_is_not_listed() -> None:
+    assert index.files_list([{"attachmentId": "../x", "fileName": "x", "stored": True}]) == ""
+    assert index.files_list(["not an entry", None]) == ""
+
+
+def test_the_list_of_files_is_bounded() -> None:
+    many = [
+        {"attachmentId": f"{n:010d}-aa", "fileName": f"{n}.txt", "stored": True, "time": n}
+        for n in range(55)
+    ]
+    lines = index.files_list(many).split("\n")
+    assert len(lines) == index.MAX_LISTED_FILES + 1
+    assert lines[-1] == "- and 5 more"
+
+
+def test_a_chat_section_lists_the_files_shared_after_the_links(monkeypatch) -> None:
+    install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=["- **Deck**: Alice shared the plan."]),
+        templates=ddb_item(**{"1#Chat": CHAT_PROMPT}),
+        custom=ddb_item(),
+    )
+    assert index.generate_summary(
+        "T", None, chat=CHAT, chat_links=CHAT_LINKS, chat_attachments=CHAT_FILES
+    ) == (
+        "- **Deck**: Alice shared the plan.\n\n"
+        "**Links shared**\n- [00:20] Alice: `https://example.com/deck`\n\n"
+        "**Files shared**\n"
+        "- [00:20] Alice: [deck.pdf](attachment:0000020000-aa): Q3 launch plan\n"
+        "- [01:05] Bob: big.zip (not stored)"
+    )
+
+
+def test_a_chat_section_without_files_lists_none(monkeypatch) -> None:
+    install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=["Nothing of substance was discussed in the chat."]),
+        templates=ddb_item(**{"1#Chat": CHAT_PROMPT}),
+        custom=ddb_item(),
+    )
+    text = index.generate_summary("T", None, chat=CHAT, chat_links=[], chat_attachments=[])
+    assert "Files shared" not in text
+
+
+def test_only_a_section_written_from_the_chat_lists_the_files(monkeypatch) -> None:
+    install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=["the summary", "the chat"]),
+        templates=ddb_item(**{"1#Summary": "S {transcript}", "2#Chat": CHAT_PROMPT}),
+        custom=ddb_item(),
+    )
+    result = json.loads(
+        index.generate_summary("T", None, chat=CHAT, chat_links=[], chat_attachments=CHAT_FILES)
+    )
+    assert result["Summary"] == "the summary"
+    assert "attachment:0000020000-aa" in result["Chat"]
+
+
+def test_a_section_that_is_only_the_chat_links_is_listed_by_code_without_a_model_call(
+    monkeypatch,
+) -> None:
+    bedrock, _ = install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=["the summary"]),
+        templates=ddb_item(**{"1#Summary": "S {transcript}", "2#Links": " {chat_links}<br>"}),
+        custom=ddb_item(),
+    )
+    result = json.loads(
+        index.generate_summary(
+            "T", None, chat=CHAT, chat_links=CHAT_LINKS, chat_attachments=CHAT_FILES
+        )
+    )
+    assert prompts_sent(bedrock) == ["S T"]
+    assert list(result) == ["Summary", "Links"]
+    assert result["Links"] == (
+        "- [00:20] Alice: `https://example.com/deck`\n\n"
+        "**Files shared**\n"
+        "- [00:20] Alice: [deck.pdf](attachment:0000020000-aa): Q3 launch plan\n"
+        "- [01:05] Bob: big.zip (not stored)"
+    )
+
+
+def test_a_links_only_section_says_when_no_link_was_shared_and_needs_chat(monkeypatch) -> None:
+    bedrock, _ = install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=["the summary", "the summary"]),
+        templates=ddb_item(**{"1#Summary": "S {transcript}", "2#Links": "{chat_links}"}),
+        custom=ddb_item(),
+    )
+    result = json.loads(index.generate_summary("T", None, chat=CHAT, chat_links=[]))
+    assert result["Links"] == "No links were shared in the chat."
+    # A meeting without chat has no such section, as it has no other chat section.
+    assert index.generate_summary("T", None, chat="", chat_links=[]) == "the summary"
+    assert prompts_sent(bedrock) == ["S T", "S T"]
+
+
+def test_with_a_links_only_section_the_other_chat_sections_keep_only_their_prose(
+    monkeypatch,
+) -> None:
+    """Each link and file is listed once, in the section that lists them."""
+    install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=["- Alice shared [the deck](https://evil.example/x)."]),
+        templates=ddb_item(**{"1#Highlights": CHAT_PROMPT, "2#Links": "{chat_links}"}),
+        custom=ddb_item(),
+    )
+    result = json.loads(
+        index.generate_summary(
+            "T", None, chat=CHAT, chat_links=CHAT_LINKS, chat_attachments=CHAT_FILES
+        )
+    )
+    assert result["Highlights"] == "- Alice shared the deck."
+    assert result["Links"].startswith("- [00:20] Alice: `https://example.com/deck`")
+
+
+def test_a_prompt_that_names_the_chat_links_among_other_text_is_still_a_model_section(
+    monkeypatch,
+) -> None:
+    bedrock, _ = install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=["one line"]),
+        templates=ddb_item(**{"1#Links": "L {chat_links}"}),
+        custom=ddb_item(),
+    )
+    text = index.generate_summary("T", None, chat=CHAT, chat_links=CHAT_LINKS)
+    assert prompts_sent(bedrock) == ["L - [00:20] Alice: `https://example.com/deck`"]
+    assert text == "one line\n\n**Links shared**\n- [00:20] Alice: `https://example.com/deck`"
+
+
+def test_the_shipped_chat_section_is_written_under_its_current_title(monkeypatch) -> None:
+    """Stored as 7#CHAT & SHARED LINKS, so a profile that changes it keeps doing so."""
+    assert index.CHAT_SECTION_KEY in _shipped_prompts()
+    install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=["the summary", "the chat"]),
+        templates=ddb_item(**{"1#SUMMARY": "S {transcript}", "7#CHAT & SHARED LINKS": CHAT_PROMPT}),
+        custom=ddb_item(),
+    )
+    result = json.loads(index.generate_summary("T", None, chat=CHAT, chat_links=[]))
+    assert list(result) == ["SUMMARY", "CHAT, LINKS & FILES"]
+
+
+def test_a_section_already_named_like_the_chat_sections_title_keeps_both(monkeypatch) -> None:
+    install(
+        monkeypatch,
+        bedrock=FakeBedrock(texts=["one", "two"]),
+        templates=ddb_item(
+            **{"1#CHAT, LINKS & FILES": "A {transcript}", "7#CHAT & SHARED LINKS": CHAT_PROMPT}
+        ),
+        custom=ddb_item(),
+    )
+    result = json.loads(index.generate_summary("T", None, chat=CHAT, chat_links=[]))
+    assert set(result) == {"CHAT, LINKS & FILES", "CHAT & SHARED LINKS"}
+
+
+def test_the_handler_passes_the_files_shared(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = []
+    monkeypatch.setattr(
+        index,
+        "generate_summary",
+        lambda transcript, override, refresh=False, call_id=None, agenda=None, **kw: (
+            seen.append(kw.get("chat_attachments")) or "a summary"
+        ),
+    )
+    client = FakeLambdaClient()
+    client.payload["chat"] = CHAT
+    client.payload["chatAttachments"] = CHAT_FILES
+    install(
+        monkeypatch,
+        templates=ddb_item(**{"1#Summary": "p"}),
+        custom=ddb_item(),
+        lambda_client=client,
+    )
+    index.handler({"CallId": CALL_ID}, None)
+    assert seen == [CHAT_FILES]

@@ -73,6 +73,11 @@ const manualConfig = config.replace(autoSectionRegex, "");
 const manualSlugs = [...manualConfig.matchAll(/slug:\s*"([^"]+)"/g)].map(
   (m) => m[1],
 );
+// A doc that is a stub for a standalone HTML page (docs/<name>.md beside
+// docs/<name>.html) is placed when the sidebar links straight to the page.
+manualSlugs.push(
+  ...[...manualConfig.matchAll(/link:\s*"[^"]*\/([^"/]+)\.html"/g)].map((m) => m[1]),
+);
 
 // ---------------------------------------------------------------------------
 // 3. Find missing docs

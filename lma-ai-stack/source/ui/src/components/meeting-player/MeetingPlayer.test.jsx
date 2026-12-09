@@ -12,14 +12,14 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import React, { createRef } from 'react';
-import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 import { installMediaElementStub, loadMedia } from './media-element-stub';
 import { createPlaybackStore } from './playback-store';
 
 // eslint-disable-next-line import/first
-import MeetingPlayer from './MeetingPlayer';
+import MeetingPlayer, { EARLY_RETRY_DELAYS_MS } from './MeetingPlayer';
 // eslint-disable-next-line import/first
 import { meetingRecordingLinks } from '../common/recording-links';
 
@@ -226,6 +226,198 @@ describe('MeetingPlayer', () => {
     loadMedia(media, 3600);
     expect(media.currentTime).toBe(1800);
     expect(screen.queryByText('The recording could not be loaded.')).toBeNull();
+  });
+
+  describe('a recording that cannot be read yet', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const fail = (media) => fireEvent(media, new Event('error'));
+    const wait = (ms) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+
+    it('tries again after a short wait, with a fresh link each time, and plays once it loads', async () => {
+      const { media, sign } = await renderPlayer();
+      vi.useFakeTimers();
+      sign.mockResolvedValueOnce('https://signed.example/second').mockResolvedValueOnce('https://signed.example/third');
+      fail(media);
+      expect(screen.getByTestId('meeting-player-waiting')).toBeTruthy();
+      await wait(EARLY_RETRY_DELAYS_MS[0] - 1);
+      expect(sign).toHaveBeenCalledTimes(1);
+      await wait(1);
+      expect(sign).toHaveBeenCalledTimes(2);
+      expect(sign).toHaveBeenLastCalledWith('https://bucket.s3.us-east-1.amazonaws.com/v.mp4', { fresh: true });
+      expect(media.getAttribute('src')).toBe('https://signed.example/second');
+      fail(media);
+      await wait(EARLY_RETRY_DELAYS_MS[1]);
+      expect(sign).toHaveBeenCalledTimes(3);
+      expect(media.getAttribute('src')).toBe('https://signed.example/third');
+      loadMedia(media, 600);
+      expect(screen.queryByTestId('meeting-player-waiting')).toBeNull();
+      expect(screen.queryByText('The recording could not be loaded.')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+      expect(media.paused).toBe(false);
+    });
+
+    it('reloads the element when the fresh link is the same as the last one', async () => {
+      const { media, sign } = await renderPlayer();
+      vi.useFakeTimers();
+      const load = vi.spyOn(media, 'load');
+      fail(media);
+      await wait(EARLY_RETRY_DELAYS_MS[0]);
+      expect(sign).toHaveBeenCalledTimes(2);
+      expect(load).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives up once the waits are used up, after a bounded number of tries', async () => {
+      const { media, sign } = await renderPlayer();
+      vi.useFakeTimers();
+      sign.mockImplementation(async () => `https://signed.example/${sign.mock.calls.length}`);
+      await EARLY_RETRY_DELAYS_MS.reduce(async (previous, delay) => {
+        await previous;
+        fail(media);
+        expect(screen.queryByText('The recording could not be loaded.')).toBeNull();
+        await wait(delay);
+      }, Promise.resolve());
+      expect(sign).toHaveBeenCalledTimes(EARLY_RETRY_DELAYS_MS.length + 1);
+      fail(media);
+      expect(screen.getByText('The recording could not be loaded.')).toBeTruthy();
+      await wait(60 * 1000);
+      expect(sign).toHaveBeenCalledTimes(EARLY_RETRY_DELAYS_MS.length + 1);
+      // The waits add up to about a minute and a half.
+      const total = EARLY_RETRY_DELAYS_MS.reduce((sum, delay) => sum + delay, 0);
+      expect(total).toBeGreaterThanOrEqual(60 * 1000);
+      expect(total).toBeLessThanOrEqual(120 * 1000);
+    });
+
+    it('says at once that a recording the browser cannot decode could not be loaded', async () => {
+      const { media, sign } = await renderPlayer();
+      vi.useFakeTimers();
+      Object.defineProperty(media, 'error', { configurable: true, value: { code: 3 } });
+      fail(media);
+      expect(screen.getByText('The recording could not be loaded.')).toBeTruthy();
+      await wait(EARLY_RETRY_DELAYS_MS[0]);
+      expect(sign).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a failed fresh link for an earlier recording from failing the next one', async () => {
+      const { media, sign, rerender } = await renderPlayer();
+      vi.useFakeTimers();
+      let reject;
+      sign.mockImplementationOnce(
+        () =>
+          new Promise((resolveLink, rejectLink) => {
+            reject = rejectLink;
+          }),
+      );
+      fail(media);
+      await wait(EARLY_RETRY_DELAYS_MS[0]);
+      expect(sign).toHaveBeenCalledTimes(2);
+      rerender(
+        <MeetingPlayer
+          kind="video"
+          url="https://bucket.s3.us-east-1.amazonaws.com/other.mp4"
+          chapters={CHAPTERS}
+          sign={sign}
+        />,
+      );
+      await act(async () => {
+        reject(new Error('expired'));
+      });
+      expect(screen.queryByText('The recording could not be loaded.')).toBeNull();
+    });
+
+    it('does not try again once the player has moved to another recording', async () => {
+      const { media, sign, rerender } = await renderPlayer();
+      vi.useFakeTimers();
+      fail(media);
+      rerender(
+        <MeetingPlayer
+          kind="video"
+          url="https://bucket.s3.us-east-1.amazonaws.com/other.mp4"
+          chapters={CHAPTERS}
+          sign={sign}
+        />,
+      );
+      await wait(EARLY_RETRY_DELAYS_MS[0]);
+      expect(sign.mock.calls.map(([url]) => url)).toEqual([
+        'https://bucket.s3.us-east-1.amazonaws.com/v.mp4',
+        'https://bucket.s3.us-east-1.amazonaws.com/other.mp4',
+      ]);
+    });
+
+    it('fails at once on a second error within a minute of signing, once the recording has loaded', async () => {
+      const { media, sign } = await renderPlayer();
+      loadMedia(media, 600);
+      sign.mockResolvedValueOnce('https://signed.example/renewed');
+      fail(media);
+      await waitFor(() => expect(media.getAttribute('src')).toBe('https://signed.example/renewed'));
+      fail(media);
+      expect(screen.getByText('The recording could not be loaded.')).toBeTruthy();
+      expect(sign).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('a video the browser cannot decode, with an audio recording beside it', () => {
+    const undecodable = (media) => {
+      Object.defineProperty(media, 'error', { configurable: true, value: { code: 3 } });
+      fireEvent(media, new Event('error'));
+    };
+
+    it('tells the page, rather than failing, when the video cannot be decoded before it loads', async () => {
+      const onUndecodable = vi.fn();
+      const { media, sign } = await renderPlayer({ alternative: 'audio', onUndecodable });
+      undecodable(media);
+      expect(onUndecodable).toHaveBeenCalledWith(null);
+      expect(screen.queryByText('The recording could not be loaded.')).toBeNull();
+      expect(sign).toHaveBeenCalledTimes(1);
+    });
+
+    it('passes on a seek asked for before the video loaded', async () => {
+      const onUndecodable = vi.fn();
+      const { media, controllerRef } = await renderPlayer({ alternative: 'audio', onUndecodable });
+      act(() => controllerRef.current.seek(42, { play: true }));
+      undecodable(media);
+      expect(onUndecodable).toHaveBeenCalledWith({ seconds: 42, playing: true });
+    });
+
+    it('tells the page where it was playing when the video stops decoding part of the way through', async () => {
+      const onUndecodable = vi.fn();
+      const { media, sign } = await renderPlayer({ alternative: 'audio', onUndecodable });
+      loadMedia(media, 600);
+      act(() => {
+        media.play();
+        // eslint-disable-next-line no-param-reassign
+        media.currentTime = 33;
+      });
+      undecodable(media);
+      expect(onUndecodable).toHaveBeenCalledWith({ seconds: 33, playing: true });
+      expect(screen.queryByText('The recording could not be loaded.')).toBeNull();
+      // A fresh link would not decode any better: none is asked for.
+      expect(sign).toHaveBeenCalledTimes(1);
+    });
+
+    it('says the recording could not be loaded when there is no audio recording to play', async () => {
+      const onUndecodable = vi.fn();
+      const { media } = await renderPlayer({ onUndecodable });
+      undecodable(media);
+      expect(onUndecodable).not.toHaveBeenCalled();
+      expect(screen.getByText('The recording could not be loaded.')).toBeTruthy();
+    });
+
+    it('keeps signing a fresh link for an error that is not a decoding one', async () => {
+      const onUndecodable = vi.fn();
+      const { media, sign } = await renderPlayer({ alternative: 'audio', onUndecodable });
+      loadMedia(media, 600);
+      sign.mockResolvedValueOnce('https://signed.example/renewed');
+      Object.defineProperty(media, 'error', { configurable: true, value: { code: 2 } });
+      fireEvent(media, new Event('error'));
+      await waitFor(() => expect(media.getAttribute('src')).toBe('https://signed.example/renewed'));
+      expect(onUndecodable).not.toHaveBeenCalled();
+    });
   });
 
   it('says so when the recording cannot be loaded', async () => {

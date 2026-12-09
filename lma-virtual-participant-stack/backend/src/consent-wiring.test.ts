@@ -77,12 +77,12 @@ test('while capture is withheld the runtime listens for spoken replies with the 
 
 test('Google Meet reads consent replies under the chat sender, as Zoom and Chime do', () => {
     const meet = source('google-meet.ts');
-    assert.match(meet, /await meetingConsent\.handleChat\(sender, message\)/);
+    assert.match(meet, /await meetingConsent\.handleChat\(sender, message, undefined, \{ id: /);
     assert.doesNotMatch(meet, /sendersHidden: true/);
     // So does the Teams browser join on the light-meetings client, from the
     // message heading; elsewhere on that join senders count as hidden.
     const teams = source('teams.ts');
-    assert.match(teams, /await meetingConsent\.handleChat\(sender, message\)/);
+    assert.match(teams, /await meetingConsent\.handleChat\(sender, message, undefined, \{ id: /);
     assert.match(teams, /sendersHidden: !lightMeetings,/);
     assert.doesNotMatch(teams, /sendersHidden: true/);
 });

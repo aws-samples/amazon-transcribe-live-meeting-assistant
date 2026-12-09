@@ -11,10 +11,13 @@ every MicroVM created from the image:
     Returning 200 is the instant Lambda takes the Firecracker snapshot. So this
     only returns 200 once the ASR server is listening AND the warm-up has run
     through it, which puts the model weights and the ONNX arenas in the snapshot.
-    503 asks Lambda to retry. Each request is answered within about ten seconds:
-    loading the model can take minutes, so the hook does not hold a request
-    open for it. The warm-up runs in the background once the server listens,
-    and a later request is answered 200 when it has finished.
+    503 asks Lambda to retry. Lambda stops waiting for an answer to a hook
+    request after about ten seconds and asks again about ten seconds later, so
+    each request is answered within about two seconds: loading the model can
+    take minutes, and the hook does not hold a request open for it. The warm-up
+    runs in the background once the server listens, and a later request is
+    answered 200 when it has finished. Once /ready has answered 200 it answers
+    200 at once to every later request, without probing the server again.
 
     The warm-up has two parts. First the server decodes about 20 s of audio on
     every model it holds, handed straight to the offline model rather than
@@ -25,9 +28,20 @@ every MicroVM created from the image:
 
 ``/validate``
     Lambda samples which snapshot pages the workload touches here and prefetches
-    them on later launches, so this replays the same warm-up from the snapshot. A
-    failure is logged but still reported 200: a missed prefetch costs startup
-    latency, whereas failing validate fails the whole image build.
+    them on later launches, so this replays the same warm-up from the snapshot.
+    The replay runs once, in the background, however many times Lambda asks: a
+    request waits up to about seven seconds for it and is then answered 200,
+    whether it has finished or not, so the answer arrives before Lambda stops
+    waiting for it. A request that arrives after the replay started waits for
+    the same replay rather than starting another. A failure is logged but still
+    reported 200: a missed prefetch costs startup latency, whereas failing
+    validate fails the whole image build.
+
+    Every /validate request is logged when it arrives, and a background thread
+    logs ``resumed after about <n>s paused`` when the MicroVM starts running
+    again after a snapshot or a suspend. Together they show, for an image build
+    that fails during validation, whether the MicroVM restored from the
+    snapshot ran at all and whether the validation request reached it.
 
 The runtime hooks are no-ops: an ASR MicroVM needs no per-launch configuration
 (every session negotiates its own config over the WebSocket), so nothing has to
@@ -65,8 +79,20 @@ def speaker_labels_baked() -> bool:
 
 
 # How long one /ready request waits for the ASR server to start listening
-# before answering 503 for Lambda to ask again.
-BOOT_TIMEOUT_S = float(os.environ.get("ASR_READY_REQUEST_WAIT_S", "10"))
+# before answering 503 for Lambda to ask again. Lambda's hook caller stops
+# waiting for an answer after about ten seconds (build logs show the answer to
+# a request held for ten seconds failing with a broken pipe), so a request is
+# answered well inside that.
+BOOT_TIMEOUT_S = float(os.environ.get("ASR_READY_REQUEST_WAIT_S", "2"))
+LISTENER_POLL_S = 0.25
+# How long one /validate request waits for the validation replay before it is
+# answered 200 anyway. The replay usually takes 2-6 s; from a cold snapshot it
+# has taken 21 s, longer than Lambda waits for an answer.
+VALIDATE_REQUEST_WAIT_S = float(os.environ.get("ASR_VALIDATE_REQUEST_WAIT_S", "7"))
+VALIDATE_POLL_S = 0.1
+# A gap this much longer than the watcher's one-second tick means the MicroVM
+# was paused: the snapshot was restored, or the MicroVM suspended and resumed.
+RESUME_GAP_S = 5.0
 EXERCISE_TIMEOUT_S = float(os.environ.get("ASR_EXERCISE_TIMEOUT_S", "180"))
 WARM_TONE_MS = int(os.environ.get("ASR_WARM_TONE_MS", "2000"))
 SAMPLE_RATE = 16000
@@ -79,12 +105,12 @@ BYTES_PER_SAMPLE = 2
 # 64-slot queue. Dropped audio corrupts the warm transcript and under-samples the
 # pages /validate exists to make Lambda prefetch, so the exercise sends at the rate
 # a real client would. The decode runs in the background, not on a /ready request,
-# so pacing only lengthens the warm-up (~7s); the image's 900s
-# ReadyTimeoutInSeconds covers the whole series of /ready retries around it.
+# so pacing only lengthens the warm-up (~7s); the image's ReadyTimeoutInSeconds
+# covers the whole series of /ready retries around it.
 WARM_PACING_S = float(os.environ.get("ASR_WARM_PACING_S", str(CHUNK_MS / 1000)))
 # How long to wait for the server's warm-up decode. A cold full-precision model has
 # taken 44 s for 20 s of audio on a fresh MicroVM; this leaves room for that and
-# for the exercise inside the 900 s ReadyTimeout and ValidateTimeout.
+# for the exercise inside the image's ReadyTimeoutInSeconds.
 WARM_DECODE_TIMEOUT_S = float(os.environ.get("ASR_WARM_DECODE_TIMEOUT_S", "600"))
 # Must match asr_server.ws_server.WARM_CONTROL_ENV (not imported: that module loads
 # the inference stack, which the hook server does not need).
@@ -278,15 +304,25 @@ class HookState:
     spawned: bool = False
     warm: bool = False
     warm_decoded: bool = False
+    validation_started: bool = False
+    validation_finished: bool = False
     validated: bool = False
+    validate_requests: int = 0
     terminated: bool = False
     hooks_seen: list[str] = field(default_factory=list)
 
 
 class Hooks:
-    def __init__(self, deps: HookDeps, *, boot_timeout_s: float = BOOT_TIMEOUT_S) -> None:
+    def __init__(
+        self,
+        deps: HookDeps,
+        *,
+        boot_timeout_s: float = BOOT_TIMEOUT_S,
+        validate_wait_s: float = VALIDATE_REQUEST_WAIT_S,
+    ) -> None:
         self._deps = deps
         self._boot_timeout_s = boot_timeout_s
+        self._validate_wait_s = validate_wait_s
         self._asr: subprocess.Popen | None = None
         self.state = HookState()
         # The hook server answers each request on its own thread, and Lambda
@@ -294,13 +330,21 @@ class Hooks:
         # that arrives while one runs is answered 503 and starts nothing.
         self._warmup = threading.Lock()
         self._warming = False
+        # Lambda asks /validate again when an answer is late, so the replay is
+        # started by the first request only and every request waits for it.
+        self._validation = threading.Lock()
 
     def on_ready(self) -> int:
+        self.state.hooks_seen.append("ready")
+        # Readiness only moves forward: once warm, every request is answered 200
+        # at once, without spawning or probing anything.
+        if self.state.warm:
+            self._deps.log("ready warm=True")
+            return 200
         with self._warmup:
             return self._ready()
 
     def _ready(self) -> int:
-        self.state.hooks_seen.append("ready")
         if not self.state.spawned:
             self._deps.log("starting the ASR server")
             self._asr = self._deps.spawn_asr()
@@ -328,22 +372,39 @@ class Hooks:
             self._warming = False
 
     def on_validate(self) -> int:
-        with self._warmup:
-            return self._validate()
-
-    def _validate(self) -> int:
         self.state.hooks_seen.append("validate")
-        if not self._deps.asr_listening():
-            self._deps.log("ASR server is not listening; cannot sample snapshot pages")
-            return 503
-        decoded = self._deps.warm_decode()
-        exercised = self._deps.exercise()
-        self.state.validated = decoded and exercised
-        self._deps.log(
-            f"validate workloadExercised={self.state.validated} "
-            f"(warm-up decode={decoded}, exercise={exercised})"
-        )
+        with self._validation:
+            self.state.validate_requests += 1
+            request = self.state.validate_requests
+            self._deps.log(f"validate requested (request {request})")
+            if not self.state.validation_started:
+                if not self._deps.asr_listening():
+                    self._deps.log("ASR server is not listening; cannot sample snapshot pages")
+                    return 503
+                self.state.validation_started = True
+                self._deps.run_in_background(self._replay_for_validation)
+        deadline = self._deps.now() + self._validate_wait_s
+        while not self.state.validation_finished and self._deps.now() < deadline:
+            self._deps.sleep(VALIDATE_POLL_S)
+        if not self.state.validation_finished:
+            self._deps.log(
+                f"validate request {request}: answering 200 while the replay is still running "
+                f"(waited {self._validate_wait_s:.0f}s)"
+            )
         return 200
+
+    def _replay_for_validation(self) -> None:
+        decoded = exercised = False
+        try:
+            decoded = self._deps.warm_decode()
+            exercised = self._deps.exercise()
+        finally:
+            self.state.validated = decoded and exercised
+            self.state.validation_finished = True
+            self._deps.log(
+                f"validate workloadExercised={self.state.validated} "
+                f"(warm-up decode={decoded}, exercise={exercised})"
+            )
 
     def on_run(self) -> int:
         self.state.hooks_seen.append("run")
@@ -388,7 +449,7 @@ class Hooks:
             if self._asr is not None and self._asr.poll() is not None:
                 self._deps.log(f"ASR server exited with code {self._asr.returncode}")
                 return False
-            self._deps.sleep(1.0)
+            self._deps.sleep(LISTENER_POLL_S)
         return False
 
 
@@ -413,11 +474,20 @@ def make_handler(hooks: Hooks) -> type[BaseHTTPRequestHandler]:
 
         def _respond(self, status: int, body: dict) -> None:
             payload = json.dumps(body).encode()
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
+            # One request per connection, so no handler thread is left waiting
+            # on an idle connection when the snapshot is taken.
+            self.close_connection = True
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(payload)
+            except (BrokenPipeError, ConnectionResetError):
+                # Lambda stopped waiting for this answer; it asks again.
+                hook = sanitize_for_log(self.path or "")
+                log(f"{hook}: the caller left before the {status} answer was sent")
 
         def _handle(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
@@ -446,7 +516,43 @@ def make_handler(hooks: Hooks) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
+def watch_for_pauses(
+    *,
+    wall: Callable[[], float] = time.time,
+    monotonic: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+    log: Callable[[str], None] = log,
+    tick_s: float = 1.0,
+    gap_s: float = RESUME_GAP_S,
+    ticks: int | None = None,
+) -> None:
+    """Log when the MicroVM runs again after being paused.
+
+    Ticks once a second; a tick that took more than ``gap_s`` longer than that,
+    by the wall clock or the monotonic clock, means the MicroVM was not running
+    in between: the snapshot was restored (the image build's validation and
+    every launch), or the MicroVM was suspended and resumed. Without this line,
+    a MicroVM restored from the snapshot logs nothing until a request reaches it.
+
+    Measured on a live image build: the restored guest's wall clock has moved on
+    by the time the watcher next ticks, and the line was logged 28 s and 39 s
+    after the two builds' snapshots, two to three seconds before Lambda's first
+    request reached the hook.
+    """
+    last_wall, last_monotonic = wall(), monotonic()
+    count = 0
+    while ticks is None or count < ticks:
+        count += 1
+        sleep(tick_s)
+        now_wall, now_monotonic = wall(), monotonic()
+        paused = max(now_wall - last_wall, now_monotonic - last_monotonic) - tick_s
+        if paused > gap_s:
+            log(f"resumed after about {paused:.0f}s paused (snapshot restore or resume)")
+        last_wall, last_monotonic = now_wall, now_monotonic
+
+
 def main() -> None:
+    threading.Thread(target=watch_for_pauses, name="pause-watch", daemon=True).start()
     channel = WarmDecodeChannel()
     hooks = Hooks(
         HookDeps(

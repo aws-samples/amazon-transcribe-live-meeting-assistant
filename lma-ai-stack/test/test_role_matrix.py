@@ -176,6 +176,37 @@ def test_a_participant_is_refused_every_field_but_those_the_matrix_lists() -> No
     assert admitted == listed
 
 
+#: The operations that act on a meeting's chat attachments or the archive that
+#: carries them: storing one, and preparing or reading an archive of them.
+ATTACHMENT_WRITES_AND_ARCHIVES = (
+    "Mutation.addChatAttachment",
+    "Mutation.createAssistantAttachmentUpload",
+    "Query.getAssistantAttachment",
+    "Mutation.prepareMeetingArchive",
+    "Query.getMeetingArchive",
+)
+
+
+def test_a_participant_reads_chat_attachments_and_is_admitted_to_no_other_attachment_operation() -> None:
+    """getChatAttachments, the read and the download links, admits a Participant; nothing
+    that stores an attachment or archives a meeting's attachments does."""
+    assert "Participant" in (FIELDS["Query.getChatAttachments"]["groups"] or ())
+    assert "Participant" in MATRIX_ROLES["Query.getChatAttachments"]
+    attachment_fields = [op for op in FIELDS if "attachment" in op.lower()]
+    assert sorted(attachment_fields) == [
+        "Mutation.addChatAttachment",
+        "Mutation.createAssistantAttachmentUpload",
+        "Query.getAssistantAttachment",
+        "Query.getChatAttachments",
+    ], (
+        "a new chat attachment operation: decide whether a Participant may call it, and "
+        "list it here or in ATTACHMENT_WRITES_AND_ARCHIVES"
+    )
+    for operation in ATTACHMENT_WRITES_AND_ARCHIVES:
+        assert "Participant" not in (FIELDS[operation]["groups"] or ()), operation
+        assert "Participant" not in MATRIX_ROLES[operation], operation
+
+
 # ── the Cognito stack ───────────────────────────────────────────────────────
 
 COGNITO_RESOURCES = load_template(COGNITO)["Resources"]

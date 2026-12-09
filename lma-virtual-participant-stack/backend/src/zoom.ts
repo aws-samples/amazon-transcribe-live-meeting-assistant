@@ -19,7 +19,9 @@ import { voiceAssistant } from './voice-assistant.js';
 import { applyAssistantChatCommand, parseAssistantChatCommand } from './assistant-toggles.js';
 import { chatHelpMessages } from './chat-help.js';
 import { attachMeetingConsent, meetingConsent } from './consent-runtime.js';
-import { toolbarPanels } from './consent-evidence.js';
+import { anyVisible, captureMeetingPanels, clickFirstVisible } from './consent-evidence.js';
+import { AsyncLock } from './teams-chat-pane.js';
+import { readZoomParticipantsInPage, ZOOM_PARTICIPANTS_SELECTORS, ZoomParticipantsPane } from './zoom-participants-pane.js';
 import { parseChatQuestion, startChatAnswer } from './chat-ask.js';
 import { LATE_ATTACHMENT_WINDOW_MS, noteSentChat } from './meeting-chat.js';
 import { meetingChat } from './meeting-chat-runtime.js';
@@ -651,12 +653,20 @@ export default class Zoom {
         return this.chatInputVisible(page);
     }
 
+    /**
+     * Held by each post and each set of consent evidence screenshots, so they
+     * never act on the chat at the same time, and so the participants pane is
+     * never opened for the participant list while either is in progress
+     * (ZoomParticipantsPane.readRoster skips its turn then).
+     */
+    private readonly chatLock = new AsyncLock();
+
     /** Posts chat messages; true when every one was entered and sent. Never throws. */
     private async sendMessages(page: Page, messages: string[]): Promise<boolean> {
         // So the meeting chat capture knows these when it reads them back.
         noteSentChat(messages);
         try {
-            return await this.sendMessagesNow(page, messages);
+            return await this.chatLock.run(() => this.sendMessagesNow(page, messages));
         } catch (e) {
             log.warn('sendMessages failed (non-fatal — VP remains in meeting):', e);
             return false;
@@ -2036,7 +2046,7 @@ export default class Zoom {
             // Read with its address reduced to "LMA".
             const body = route.text;
             // A consent reply, or "LMA start" while consent is withheld.
-            if (await meetingConsent.handleChat(sender, body)) return;
+            if (await meetingConsent.handleChat(sender, body, undefined, { id: messageId ?? null, platformTime: time ?? null })) return;
             // Checked ahead of pause/resume so an assistant-mode toggle lands
             // whether or not transcription is paused; the two vocabularies are
             // disjoint. Parsed from the body rather than the raw row, so the
@@ -2143,8 +2153,8 @@ export default class Zoom {
         let chatPollInFlight = false;
         let listMissingLogged = false;
         let readerLogged = false;
-        // Set while the consent flow shows the participants pane (below).
-        let chatKeeperPaused = false;
+        // True while the consent flow shows the participants pane (below).
+        let pauseChatKeeper: () => boolean = () => false;
         log.info('Listening for message changes (polling the chat list).');
         const chatPoll = setInterval(async () => {
             if (page.isClosed()) {
@@ -2160,7 +2170,7 @@ export default class Zoom {
                         closeButton: ZOOM_CHAT_SELECTORS.closeButton,
                     })
                     .catch((): ZoomChatPanelState => 'unknown');
-                if (!chatKeeperPaused && panelKeeper.shouldReopen(panel, Date.now())) {
+                if (!pauseChatKeeper() && panelKeeper.shouldReopen(panel, Date.now())) {
                     log.info('[zoom-chat] the chat panel is closed; reopening it to keep reading the chat');
                     let opened = false;
                     try {
@@ -2221,33 +2231,60 @@ export default class Zoom {
         }, ZOOM_CHAT_POLL_MS);
 
         // The meeting consent flow, when the meeting runs one (meeting-consent.ts).
-        // The participants pane opens beside the chat; it is closed again
-        // after the screenshot, and the chat reopened if Zoom closed it.
-        // The chat panel keeper above stands aside while the participants pane
-        // is shown for the consent evidence, so it does not swap the pane out
-        // before its screenshot; restore() reopens the chat itself.
-        const participantPanels = toolbarPanels(page, {
-            listVisible: ['.participants-section-container', '.participants-ul'],
-            open: ['button[aria-label^="open the participants list pane" i]', 'button[aria-label*="participants" i][aria-label^="open" i]'],
-            close: ['button[aria-label^="close the participants list pane" i]', 'button[aria-label*="participants" i][aria-label^="close" i]'],
-            reopenChat: () => this.openChatPanel(page),
-        });
+        // The participants pane opens beside the chat. It is opened, read and
+        // closed again for the participant list (at most once a minute, never
+        // while a post or a screenshot holds chatLock), and opened, shot and
+        // closed again for the consent evidence; each time, the chat is
+        // checked afterwards and reopened if it has gone
+        // (zoom-participants-pane.ts). The chat panel keeper above stands
+        // aside while the pane is shown, so it does not swap the pane out.
+        // Set once the meeting has ended, so the pane is not opened after it.
+        let meetingOver = false;
+        const participantsPane = new ZoomParticipantsPane(
+            {
+                listVisible: () => anyVisible(page, [...ZOOM_PARTICIPANTS_SELECTORS.list]),
+                clickOpen: () => clickFirstVisible(page, [...ZOOM_PARTICIPANTS_SELECTORS.open]),
+                clickClose: () => clickFirstVisible(page, [...ZOOM_PARTICIPANTS_SELECTORS.close]),
+                read: () => page.evaluate(readZoomParticipantsInPage, ZOOM_PARTICIPANTS_SELECTORS).catch(() => null),
+                chatVisible: () => this.chatInputVisible(page),
+                openChat: () => this.openChatPanel(page).catch(() => false),
+                active: () => !page.isClosed() && !meetingOver,
+                ownNames: () => [details.scribeIdentity, details.lmaIdentity, details.scribeName],
+            },
+            this.chatLock,
+            log,
+        );
+        pauseChatKeeper = () => participantsPane.paneOpen;
+        let participantsOpened = { state: 'no-button' as 'open' | 'no-list' | 'no-button', openedHere: false };
+        let chatBeforeParticipants = false;
+        const evidencePanels = {
+            // A no-op when the chat is open (openChatPanel never clicks then).
+            showChat: () => this.openChatPanel(page),
+            showParticipants: async () => {
+                if (page.isClosed()) return false;
+                if (participantsPane.guard.disabled) {
+                    log.info('[consent] no participant-list screenshot: the participants pane is not opened again in this meeting.');
+                    return false;
+                }
+                chatBeforeParticipants = await this.chatInputVisible(page);
+                participantsOpened = await participantsPane.openPane();
+                return participantsOpened.state === 'open';
+            },
+            restore: async () => {
+                const opened = participantsOpened;
+                participantsOpened = { state: 'no-button', openedHere: false };
+                if (opened.state === 'no-button' && !participantsPane.paneOpen) {
+                    await this.openChatPanel(page);
+                    return;
+                }
+                await participantsPane.closePane(opened.openedHere, chatBeforeParticipants);
+            },
+        };
         attachMeetingConsent(page, {
             send: (messages) => this.sendMessages(page, messages),
-            panels: {
-                ...participantPanels,
-                showParticipants: async () => {
-                    chatKeeperPaused = true;
-                    return (await participantPanels.showParticipants?.()) ?? false;
-                },
-                restore: async () => {
-                    try {
-                        await participantPanels.restore?.();
-                    } finally {
-                        chatKeeperPaused = false;
-                    }
-                },
-            },
+            // Taken while no post is being typed, and a post waits for them.
+            screenshots: (focus) => this.chatLock.run(() => captureMeetingPanels(page, evidencePanels, focus)),
+            readRoster: () => participantsPane.readRoster(),
             leave: (objector) => {
                 details.start = false;
                 this.requestEnd({ reason: 'consent-objection', trigger: 'consent-objection', requestedBy: objector });
@@ -2308,6 +2345,7 @@ export default class Zoom {
             log.info('Meeting timed out.');
             exitInfo = { reason: 'meeting-timeout', trigger: 'meetingTimeout' };
         } finally {
+            meetingOver = true;
             details.start = false;
             clearInterval(chatPoll);
             this.stopOverlayDismisser();

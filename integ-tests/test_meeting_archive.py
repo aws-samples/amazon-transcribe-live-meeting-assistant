@@ -10,7 +10,11 @@ recordings bucket -- asks for its archive through AppSync
 downloads the archive through the signed link it returns, and checks its files
 and README.md. It builds an EVERYTHING archive and, for another synthetic
 meeting, a KEY_FRAMES archive, which holds the key frame and README.md only.
-Everything it wrote, and the archives, are deleted afterwards.
+Two more tests check what removes an archive at once: deleting the meeting's
+transcript as a Retention schedule does (the transcript deletion function,
+invoked directly) empties its archive folder, every version; and a build whose
+meeting no longer exists removes its status object. Everything it wrote, and
+the archives, are deleted afterwards.
 
 Opt-in: ``LMA_TEST_MEETING_ARCHIVE=1``. Needs an assumed role (CI's, or a
 developer's SSO role), which AppSync treats as the backend: an IAM user is
@@ -203,3 +207,118 @@ def test_everything_archive_holds_the_meeting_files_and_lists_them(client, meeti
     # The backend is neither the owner nor an Admin.
     assert not [n for n in names if n.startswith("consent/")]
     assert "Consent record and evidence" in readme
+
+
+# --- deletions that reach the archives ----------------------------------------------
+
+
+def _ai_function(stack, logical_id: str) -> str:
+    """The physical name of one of the AI nested stack's functions."""
+    from ws_stream_probe import _stack_resources
+
+    cfn = stack.session.client("cloudformation")
+    ai_stack = next(
+        r["PhysicalResourceId"]
+        for r in _stack_resources(cfn, stack.name)
+        if r["LogicalResourceId"] == "AISTACK"
+    )
+    return next(
+        r["PhysicalResourceId"]
+        for r in _stack_resources(cfn, ai_stack)
+        if r["LogicalResourceId"] == logical_id
+    )
+
+
+def _invoke(stack, function: str, payload: dict):
+    from botocore.exceptions import ClientError
+
+    try:
+        response = stack.session.client("lambda").invoke(
+            FunctionName=function,
+            InvocationType="RequestResponse",
+            Payload=json.dumps(payload).encode("utf-8"),
+        )
+    except ClientError as error:
+        if error.response.get("Error", {}).get("Code") == "AccessDeniedException":
+            pytest.skip(f"the test's role may not invoke {function}")
+        raise
+    body = json.loads(response["Payload"].read() or b"null")
+    assert not response.get("FunctionError"), f"{function} failed: {body}"
+    return body
+
+
+def _versions_under(stack, prefix: str) -> list[str]:
+    """Every version and delete marker under ``prefix``, as "key@version"."""
+    s3 = stack.session.client("s3")
+    found = []
+    for page in s3.get_paginator("list_object_versions").paginate(
+        Bucket=stack.recordings_bucket, Prefix=prefix
+    ):
+        for entry in page.get("Versions", []) + page.get("DeleteMarkers", []):
+            found.append(f"{entry['Key']}@{entry['VersionId']}")
+    return found
+
+
+def test_deleting_the_transcript_deletes_the_meeting_s_archives(client, stack, meeting):
+    """Retention's transcript deletion removes every version in the meeting's archive folder.
+
+    The deletion is invoked as its schedule invokes it, which deletes whatever
+    the Retention setting says now, so no deployment setting is changed.
+    """
+    if "TranscriptDeletionFunction" not in stack.ai_resources:
+        pytest.skip("the deployed stack has no transcript deletion function")
+    _build(client, meeting, "KEY_FRAMES")
+    folder = f"lma-meeting-archives/{_posix(meeting)}/"
+    assert _versions_under(stack, folder), "the archive was not written where it is expected"
+    outcome = _invoke(
+        stack,
+        _ai_function(stack, "TranscriptDeletionFunction"),
+        {"CallId": meeting, "Trigger": "scheduled"},
+    )
+    assert outcome.get("action") == "deleted", outcome
+    left = _versions_under(stack, folder)
+    assert left == [], f"{len(left)} archive version(s) kept, e.g. {left[:2]}"
+
+
+def test_a_build_whose_meeting_no_longer_exists_leaves_nothing_behind(stack):
+    """A build that finds its meeting deleted removes its status object, every version.
+
+    The meeting record is never written: a status object asked for it is put
+    in place, and the build is invoked as the function invokes itself.
+    """
+    call_id = f"LMA integ archive gone {uuid.uuid4().hex[:8]}"
+    archive_id = uuid.uuid4().hex
+    folder = f"lma-meeting-archives/{_posix(call_id)}/{archive_id}/"
+    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    status = {
+        "CallId": call_id,
+        "ArchiveId": archive_id,
+        "Contents": "KEY_FRAMES",
+        "Status": "PREPARING",
+        "FileName": "gone-key-frames.zip",
+        "RequestedBy": "backend",
+        "IncludeConsent": False,
+        "CreatedAt": now,
+        "UpdatedAt": now,
+    }
+    s3 = stack.session.client("s3")
+    s3.put_object(
+        Bucket=stack.recordings_bucket,
+        Key=f"{folder}status.json",
+        Body=json.dumps(status).encode("utf-8"),
+        ContentType="application/json",
+    )
+    try:
+        outcome = _invoke(
+            stack,
+            _ai_function(stack, "MeetingArchiveFunction"),
+            {"Trigger": "build", "CallId": call_id, "ArchiveId": archive_id},
+        )
+        assert outcome == {"ok": False, "removed": "the meeting was deleted"}, outcome
+        left = _versions_under(stack, folder)
+        assert left == [], f"{len(left)} version(s) kept, e.g. {left[:2]}"
+    finally:
+        for entry in _versions_under(stack, folder):
+            key, _, version = entry.rpartition("@")
+            with contextlib.suppress(Exception):
+                s3.delete_object(Bucket=stack.recordings_bucket, Key=key, VersionId=version)

@@ -15,12 +15,19 @@ Who may do what:
 =============================== ==================================================
 ``getMeetingConsent``           The ``getCall`` rule: an Admin, the meeting's owner,
                                 somebody it is shared with, or a backend role.
-``getMeetingConsentDefaults``   Any signed-in user. Only the deployment's mode and
-                                rule and whether a meeting may choose a less
-                                strict one, which the Create Virtual Participant
-                                form reads to show which choices apply.
+``getMeetingConsentDefaults``   Any signed-in user, or a backend role. Only the
+                                deployment's mode and rule, whether a meeting may
+                                choose a less strict one, which the Create Virtual
+                                Participant form reads to show which choices
+                                apply, and the retention sentences
+                                (``RetentionText``) a capture client fills a
+                                notice's ``{retention}`` with.
 ``startMeetingConsent``         The owner, an Admin or a backend role.
-``recordMeetingConsentNotice``  The owner, an Admin or a backend role.
+``recordMeetingConsentNotice``  A backend role only: the Virtual Participant, once
+                                it has posted the notice in the meeting, and the
+                                transcriber, for the streaming client whose capture
+                                session is starting. Recorded at the time of the
+                                request.
 ``setMeetingConsentParticipants`` The owner, an Admin or a backend role.
 ``recordMeetingConsentEvent``   A backend role, for a reply read from the chat or
                                 the speech. A signed-in user with access to the
@@ -76,12 +83,15 @@ from botocore.exceptions import BotoCoreError, ClientError
 # pylint: disable=import-error
 from lma_config import (  # configuration layer
     MEETING_CONSENT,
+    RETENTION,
+    VIRTUAL_PARTICIPANT,
     ConfigurationError,
     ConfigurationStore,
     ConfigurationTableNotConfigured,
     offered_settings,
 )
 from lma_consent import account_names, advance  # configuration layer
+from lma_consent import retention as retention_rules  # configuration layer
 from lma_consent import rules as consent  # configuration layer
 
 # pylint: enable=import-error
@@ -112,6 +122,19 @@ BACKEND_ATTRIBUTION = "LMA"
 WRITE_ATTEMPTS = 5
 EVIDENCE_KINDS = ("screenshot", "invitation")
 MAX_KEY_LENGTH = 256
+MAX_EVENT_ID_LENGTH = 64
+#: The names the capture client that took an image is shown under, kept on it.
+MAX_OWN_NAMES = 3
+# A typed reply's message evidence (ChatMessage), as the Virtual Participant sends it.
+MESSAGE_SNIPPET_SOURCES = ("page", "sdk", "none")
+MAX_MESSAGE_ID_LENGTH = 200
+MAX_PLATFORM_TIME_LENGTH = 64
+MAX_SNIPPET_LENGTH = 1500
+MAX_HASHED_LENGTH = 16000
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+#: How far after an image's capture time a reply still counts as on the record
+#: when it was taken: the client's clock and the backend's differ a little.
+CAPTURE_SLACK_SECONDS = 5
 
 DYNAMODB = boto3.client("dynamodb", config=CLIENT_CONFIG)
 # The verifier makes one model call; wait for it a little longer than AppSync
@@ -225,6 +248,40 @@ def consent_settings() -> Dict[str, Any]:
     return consent.effective_settings(offered_settings(MEETING_CONSENT.name, values))
 
 
+def chat_attachments_captured() -> bool:
+    """Virtual Participant › Capture chat attachments: whether shared files are kept at all.
+
+    Not known (the section cannot be read) reads as off, so the consent texts
+    never promise files that may not be captured.
+    """
+    try:
+        store = _STORE if _STORE is not None else ConfigurationStore()
+        values = store.get_section(VIRTUAL_PARTICIPANT.name).values
+    except (ConfigurationTableNotConfigured, ClientError, BotoCoreError, ConfigurationError):
+        return False
+    return values.get("captureChatAttachments") is True
+
+
+def retention_text() -> str:
+    """The sentences a consent text's ``{retention}`` is filled with (lma_consent.retention).
+
+    From the Retention section and the stack's retention periods. Empty when the
+    section cannot be read: the placeholder is then removed rather than a
+    meeting's consent refused over it.
+    """
+    global _STORE  # pylint: disable=global-statement
+    try:
+        if _STORE is None:
+            _STORE = ConfigurationStore()
+        values = _STORE.get_section(RETENTION.name).values
+    except ConfigurationTableNotConfigured:
+        values = {}
+    except (ClientError, BotoCoreError, ConfigurationError):
+        LOGGER.warning("could not read the retention settings; {retention} is left empty")
+        return ""
+    return retention_rules.retention_text_from(values, shared_files=chat_attachments_captured())
+
+
 def with_video_sentence(notice: str, settings: Mapping[str, Any], includes_video: bool) -> str:
     """The notice, ending with the Meeting Consent video sentence when the meeting's video is recorded.
 
@@ -247,6 +304,7 @@ def with_video_sentence(notice: str, settings: Mapping[str, Any], includes_video
 def settings_out(settings: Mapping[str, Any]) -> Dict[str, Any]:
     """The ``MeetingConsentSettings`` GraphQL shape."""
     return {
+        "RetentionText": retention_text(),
         "Mode": settings["mode"],
         "Rule": settings["consentRule"],
         "NotifyNoticeText": settings["notifyNoticeText"],
@@ -261,8 +319,13 @@ def settings_out(settings: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def defaults_out(settings: Mapping[str, Any]) -> Dict[str, Any]:
-    """The ``MeetingConsentDefaults`` GraphQL shape: no notice texts or phrases."""
+    """The ``MeetingConsentDefaults`` GraphQL shape: no notice texts or phrases.
+
+    With the retention sentences, which say nothing of any one meeting, for a
+    capture client that fills a notice's ``{retention}`` itself.
+    """
     return {
+        "RetentionText": retention_text(),
         "Mode": settings["mode"],
         "Rule": settings["consentRule"],
         "AllowPerMeetingOverride": bool(settings["allowPerMeetingOverride"]),
@@ -621,6 +684,8 @@ def start_meeting_consent(caller: Mapping[str, Any], data: Mapping[str, Any]) ->
     custom_notice = consent.clip(data.get("NoticeText"), consent.MAX_NOTICE_LENGTH)
     if custom_notice and not settings["allowPerMeetingOverride"]:
         raise BadRequestError("this deployment does not allow a meeting to use its own notice")
+    # Read once, outside the write's retries.
+    retention = retention_text()
 
     def change(record, _meeting, access, now):
         if not (access["owner"] or access["admin"] or access["backend"]):
@@ -652,6 +717,7 @@ def start_meeting_consent(caller: Mapping[str, Any], data: Mapping[str, Any]) ->
                     meeting=consent.clip(data.get("MeetingName"), consent.MAX_NAME_LENGTH) or "",
                     consent_phrase=(settings["consentPhrases"] or [""])[0],
                     objection_phrase=(settings["objectionPhrases"] or [""])[0],
+                    retention=retention if retention_rules.PLACEHOLDER in template else "",
                 ),
                 settings,
                 data.get("IncludesVideo") is True,
@@ -697,14 +763,21 @@ def start_meeting_consent(caller: Mapping[str, Any], data: Mapping[str, Any]) ->
 
 
 def record_meeting_consent_notice(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict:
+    """Record that the notice was posted in the meeting, now. Backend roles only.
+
+    Opt-in capture waits for this record (lma_consent.rules), so it is written
+    only by the components that post the notice or start a capture after the
+    owner confirmed it, at the time they do so. A ``PostedAt`` in the input is
+    not used.
+    """
     call_id = data["CallId"]
+    if not caller["is_backend"]:
+        raise refuse(caller, call_id, "record a notice")
     channel = one_of(data.get("Channel"), consent.NOTICE_CHANNELS, "Channel")
 
-    def change(record, _meeting, access, now):
-        if not (access["owner"] or access["admin"] or access["backend"]):
-            raise refuse(caller, call_id, "record a notice")
+    def change(record, _meeting, _access, now):
         record = require_started(record)
-        posted_at = data.get("PostedAt") or now
+        posted_at = now
         notice = {
             "Channel": channel,
             "Text": consent.clip(data.get("Text"), consent.MAX_NOTICE_LENGTH)
@@ -943,7 +1016,8 @@ def reconcile_advance_consents(  # pylint: disable=too-many-arguments,too-many-p
     (``names_of``); a match whose listed address has a consent that covers
     this meeting now is recorded as that person's consent, with the consent's
     scope, times and text hash, the basis of the match and which of the
-    person's names matched. A consent counts only when the account that holds
+    person's names matched (for a phone label, the number that matched,
+    masked, never in full). A consent counts only when the account that holds
     the listed address now gave it (its ``Subject``). ``applied`` gets each
     consent's key, so the consent can note this meeting, for a withdrawal to
     reach it.
@@ -1037,6 +1111,12 @@ def reconcile_advance_consents(  # pylint: disable=too-many-arguments,too-many-p
                     "MatchBasis": consent.MATCH_DISPLAY_NAME,
                     "MatchedNameSource": person.get("source") or account_names.SOURCE_LIST,
                     "ListedName": consent.clip(person.get("name"), consent.MAX_NAME_LENGTH),
+                    # For a phone label: which of the person's numbers, masked.
+                    **(
+                        {"MatchedPhoneNumber": person["phone_number"]}
+                        if person.get("phone_number")
+                        else {}
+                    ),
                 },
             }
         )
@@ -1138,6 +1218,11 @@ def advance_consent_withdrawn(data: Mapping[str, Any]) -> Dict[str, Any]:
                         "Withdrawn": True,
                         "MatchBasis": pre.get("MatchBasis"),
                         "MatchedNameSource": pre.get("MatchedNameSource"),
+                        **(
+                            {"MatchedPhoneNumber": pre["MatchedPhoneNumber"]}
+                            if pre.get("MatchedPhoneNumber")
+                            else {}
+                        ),
                     },
                 }
             )
@@ -1194,6 +1279,74 @@ def reply_speaker_link(
     return link
 
 
+def confirm_reply_signals(
+    caller: Mapping[str, Any],
+    call_id: str,
+    event_id: str,
+    name: str,
+    decision: str,
+    signals: List[str],
+    differed: bool = False,
+) -> Dict:
+    """Adds ``signals`` to a spoken reply already on the record, instead of recording it again.
+
+    For a backend role whose capture client heard one reply by more than one
+    signal (its own listening and the meeting's captions, say): the reply is
+    recorded once, by whichever signal heard it first, and each later signal is
+    added to that event. Only an event of source ``voice`` with the same
+    decision is changed, and with the same participant unless ``differed``.
+
+    ``differed`` says the listening session named a different speaker for the
+    reply than the captions did. The reply is then the participant the captions
+    name: ``name`` must be that one, and the event, when it was recorded under
+    another name, is recorded under ``name`` from now on, without the speaker
+    link of the listening's attribution, and marked ``ListeningSpeakerDiffered``.
+    It is allowed only with the captions among the signals sent. Otherwise,
+    or when nothing would change, nothing is written and the record is answered
+    as it is.
+    """
+
+    def change(record, _meeting, _access, _now):
+        record = require_started(record)
+        for event in record.get("Events") or []:
+            if (
+                event.get("EventId") != event_id
+                or event.get("Source") != "voice"
+                or event.get("Decision") != decision
+            ):
+                continue
+            same = consent.normalize_name(event.get("ParticipantName")) == consent.normalize_name(
+                name
+            )
+            merged = consent.merged_signals(event.get("Signals"), signals)
+            # Only a reading by the captions names the participant a reply moves to.
+            if not same and not (differed and consent.SIGNAL_CAPTIONS in signals):
+                break
+            if (
+                merged == list(event.get("Signals") or [])
+                and same
+                and (not differed or event.get("ListeningSpeakerDiffered"))
+            ):
+                raise NothingToRecord()
+            event["Signals"] = merged
+            if differed:
+                event["ListeningSpeakerDiffered"] = True
+            if not same:
+                event["ParticipantName"] = name
+                event.pop("SpeakerLink", None)
+            return record
+        LOGGER.info(
+            "signals for %s name no matching spoken reply on its record; not added", call_id
+        )
+        raise NothingToRecord()
+
+    try:
+        return write_consent(caller, call_id, change)
+    except NothingToRecord:
+        meeting, _access = load(caller, call_id)
+        return update_out(meeting, call_id)
+
+
 def record_meeting_consent_event(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict:
     call_id = data["CallId"]
     name = required_text(data.get("ParticipantName"), "ParticipantName", consent.MAX_NAME_LENGTH)
@@ -1203,6 +1356,12 @@ def record_meeting_consent_event(caller: Mapping[str, Any], data: Mapping[str, A
     else:
         # A signed-in user's entry is always their own, made on the page.
         source = "ui"
+    # What heard a spoken reply: told by the capture client only.
+    signals = consent.reply_signals(data.get("Signals"), source) if caller["is_backend"] else []
+    confirms = consent.clip(data.get("ConfirmsEventId"), MAX_EVENT_ID_LENGTH)
+    if confirms and caller["is_backend"] and source == "voice":
+        differed = data.get("ListeningSpeakerDiffered") is True
+        return confirm_reply_signals(caller, call_id, confirms, name, decision, signals, differed)
 
     def change(record, meeting, access, now):
         record = require_started(record)
@@ -1222,6 +1381,8 @@ def record_meeting_consent_event(caller: Mapping[str, Any], data: Mapping[str, A
         link = reply_speaker_link(caller, data, name, source, now, meeting)
         if link is not None:
             event["SpeakerLink"] = link
+        if signals:
+            event["Signals"] = signals
         record["Events"] = consent.compact_events(list(record.get("Events") or []) + [event])
         return record
 
@@ -1280,26 +1441,158 @@ def add_meeting_consent_evidence(caller: Mapping[str, Any], data: Mapping[str, A
     if not key_in_folder(key, evidence_folder(call_id)):
         raise BadRequestError(f"S3Key must be under {evidence_folder(call_id)}")
     kind = one_of(data.get("Kind"), EVIDENCE_KINDS, "Kind", default="screenshot")
+    event_id = consent.clip(data.get("EventId"), MAX_EVENT_ID_LENGTH)
+    own_names = own_names_of(data.get("OwnNames"))
+    message = chat_message_of(data.get("ChatMessage"))
 
-    def change(record, _meeting, _access, now):
+    def change(record, meeting, _access, now):
         record = require_started(record)
         evidence = list(record.get("Evidence") or [])
         if len(evidence) >= consent.MAX_EVIDENCE:
             raise BadRequestError(f"a meeting keeps at most {consent.MAX_EVIDENCE} evidence images")
-        evidence.append(
-            {
-                "EvidenceId": uuid.uuid4().hex[:16],
-                "Kind": kind,
-                "S3Key": key,
-                "CapturedAt": data.get("CapturedAt") or now,
-                "AddedAt": now,
-                "Note": consent.clip(data.get("Note"), consent.MAX_TEXT_LENGTH),
-            }
-        )
+        entry = {
+            "EvidenceId": uuid.uuid4().hex[:16],
+            "Kind": kind,
+            "S3Key": key,
+            "CapturedAt": data.get("CapturedAt") or now,
+            "AddedAt": now,
+            "Note": consent.clip(data.get("Note"), consent.MAX_TEXT_LENGTH),
+        }
+        # The event the image was taken for, when it is one of this record's.
+        if event_id and any(e.get("EventId") == event_id for e in record.get("Events") or []):
+            entry["EventId"] = event_id
+        elif event_id:
+            LOGGER.info("evidence for %s names no event on its record; not linked", call_id)
+        if own_names:
+            entry["OwnNames"] = own_names
+        if message and kind == "screenshot":
+            stored = message
+            if (meeting or {}).get("TranscriptDeletedAt"):
+                # The page element and the message id go with the transcript
+                # (transcript_deletion), and the record keeps no copy of them.
+                stored = {
+                    key: value
+                    for key, value in message.items()
+                    if key not in consent.TRANSCRIPT_MESSAGE_FIELDS
+                }
+            entry["ChatMessage"] = stored
+        evidence.append(entry)
         record["Evidence"] = evidence
         return record
 
     return write_consent(caller, call_id, change)
+
+
+def chat_message_of(value: Any) -> Optional[Dict[str, Any]]:
+    """A typed reply's message evidence, each field bounded, or None when there is none.
+
+    The Virtual Participant sends it with the chat screenshot it took for the
+    reply: the message as read (sender, text, the platform's id and time for
+    it, when it was read) and the page element it was found in as a SHA-256 and
+    a bounded snippet. A malformed field is refused, as any other input is.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        raise BadRequestError("ChatMessage must be an object")
+    out: Dict[str, Any] = {
+        "Sender": required_text(value.get("Sender"), "ChatMessage.Sender", consent.MAX_NAME_LENGTH),
+        "Text": required_text(value.get("Text"), "ChatMessage.Text", consent.MAX_TEXT_LENGTH),
+    }
+    received = value.get("ReceivedAt")
+    if _instant(received) is None:
+        raise BadRequestError("ChatMessage.ReceivedAt must be an ISO 8601 time")
+    out["ReceivedAt"] = received
+    for field, limit in (
+        ("MessageId", MAX_MESSAGE_ID_LENGTH),
+        ("PlatformTime", MAX_PLATFORM_TIME_LENGTH),
+    ):
+        text = consent.clip(value.get(field), limit)
+        if isinstance(text, str) and text.strip():
+            out[field] = text.strip()
+    out["SnippetSource"] = one_of(
+        value.get("SnippetSource"),
+        MESSAGE_SNIPPET_SOURCES,
+        "ChatMessage.SnippetSource",
+        default="none",
+    )
+    digest = value.get("SnippetSha256")
+    if digest is not None:
+        if not isinstance(digest, str) or not _SHA256.match(digest):
+            raise BadRequestError("ChatMessage.SnippetSha256 must be 64 lowercase hex characters")
+        out["SnippetSha256"] = digest
+    length = value.get("SnippetLength")
+    if length is not None:
+        if (
+            not isinstance(length, int)
+            or isinstance(length, bool)
+            or not 0 <= length <= MAX_HASHED_LENGTH
+        ):
+            raise BadRequestError(
+                f"ChatMessage.SnippetLength must be a whole number from 0 to {MAX_HASHED_LENGTH}"
+            )
+        out["SnippetLength"] = length
+    snippet = value.get("Snippet")
+    if snippet is not None:
+        if not isinstance(snippet, str):
+            raise BadRequestError("ChatMessage.Snippet must be text")
+        out["Snippet"] = snippet[:MAX_SNIPPET_LENGTH]
+    if out["SnippetSource"] == "none":
+        for field in ("SnippetSha256", "SnippetLength", "Snippet"):
+            out.pop(field, None)
+    return out
+
+
+def own_names_of(value: Any) -> List[str]:
+    """The names an image's capture client is shown under, each clipped, at most three."""
+    if not isinstance(value, list):
+        return []
+    names: List[str] = []
+    for name in value:
+        text = consent.clip(name, consent.MAX_NAME_LENGTH)
+        if isinstance(text, str) and text.strip() and text.strip() not in names:
+            names.append(text.strip())
+    return names[:MAX_OWN_NAMES]
+
+
+def _instant(value: Any) -> Optional[float]:
+    """Seconds since the epoch of an ISO 8601 time, or None when it is not one."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        when = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when.timestamp()
+
+
+def events_when_captured(record: Mapping[str, Any], entry: Mapping[str, Any]) -> List[Dict]:
+    """The record's events as they stood when the image of ``entry`` was taken.
+
+    Events recorded more than a few seconds after the image's capture time are
+    left out, so an image checked later is still compared with what the record
+    held when it was taken, not with replies given since. An event with no
+    readable time is kept, and so is every event when the image has none, and
+    the event the image was taken for (its ``EventId``).
+    """
+    events = [dict(e) for e in record.get("Events") or [] if isinstance(e, Mapping)]
+    captured = _instant(entry.get("CapturedAt"))
+    if captured is None:
+        return events
+    kept = []
+    for event in events:
+        at = _instant(event.get("RecordedAt"))
+        if at is None:
+            at = _instant(event.get("OccurredAt"))
+        # The event the image was taken for is always kept: an image of a
+        # caption line is taken the moment the line is read, which can be
+        # before its reply is on the record.
+        subject = bool(entry.get("EventId")) and event.get("EventId") == entry.get("EventId")
+        if subject or at is None or at <= captured + CAPTURE_SLACK_SECONDS:
+            kept.append(event)
+    return kept
 
 
 def find_evidence(record: Mapping[str, Any], evidence_id: str) -> Dict[str, Any]:
@@ -1344,6 +1637,8 @@ def verify_meeting_consent_evidence(caller: Mapping[str, Any], data: Mapping[str
             "the image of this evidence has been deleted, so it cannot be checked"
         )
     settings = consent_settings()
+    # The image is compared with the replies on the record when it was taken.
+    then = {**record, "Events": events_when_captured(record, entry)}
     verification = run_verifier(
         {
             "CallId": call_id,
@@ -1351,12 +1646,38 @@ def verify_meeting_consent_evidence(caller: Mapping[str, Any], data: Mapping[str
             "NoticeText": record.get("NoticeText"),
             # The notices as posted, which can run longer than NoticeText.
             "LmaMessages": [n.get("Text") for n in record.get("Notices") or [] if n.get("Text")],
+            # The names the capture client that took the image is shown under:
+            # a message under one of them is LMA's own, never a reply.
+            "OwnNames": entry.get("OwnNames") or [],
             "Mode": record.get("Mode"),
             "Rule": record.get("Rule"),
             "Participants": record.get("Participants") or [],
             # Consent said aloud or entered in LMA is not in the chat, so the
             # check of a chat image does not expect it there.
-            "ConsentedOutsideChat": consent.consented_outside_chat(record),
+            "ConsentedOutsideChat": consent.consented_outside_chat(then),
+            # The event the image was taken for, when it names one.
+            "EventId": entry.get("EventId"),
+            # The typed reply it was taken for, as the VP read it from the chat:
+            # the check looks for it under that sender's name. Its words are sent
+            # on purpose, as the one reply the image is checked for.
+            "SubjectReply": (
+                {
+                    "Sender": entry["ChatMessage"].get("Sender"),
+                    "Text": entry["ChatMessage"].get("Text"),
+                }
+                if isinstance(entry.get("ChatMessage"), Mapping)
+                else None
+            ),
+            # Each reply's who, what and how, for the comparison; never its words.
+            "RecordReplies": [
+                {
+                    "EventId": e.get("EventId"),
+                    "ParticipantName": e.get("ParticipantName"),
+                    "Decision": e.get("Decision"),
+                    "Source": e.get("Source"),
+                }
+                for e in then["Events"]
+            ],
             "ConsentPhrases": settings["consentPhrases"],
             "ObjectionPhrases": settings["objectionPhrases"],
             "ModelId": settings["verifierModelId"],

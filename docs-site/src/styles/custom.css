@@ -21,3 +21,41 @@
   border: 1px solid var(--sl-color-gray-4);
   margin: 1rem 0;
 }
+
+/* Landing page: clickable preview of the LMA in Action tour */
+.sl-markdown-content a.lma-tour {
+  display: block;
+  max-width: 960px;
+  margin: 1rem auto 1.5rem;
+  border: 2px solid var(--sl-color-accent);
+  border-radius: 10px;
+  overflow: hidden;
+  text-decoration: none;
+  color: inherit;
+  transition: box-shadow 0.15s ease, transform 0.15s ease;
+}
+.sl-markdown-content a.lma-tour:hover {
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  transform: translateY(-2px);
+}
+.sl-markdown-content a.lma-tour img {
+  display: block;
+  width: 100%;
+  border: none;
+  border-radius: 0;
+  margin: 0;
+}
+.sl-markdown-content a.lma-tour .lma-tour-text {
+  display: block;
+  padding: 0.9rem 1.2rem;
+  background: var(--sl-color-accent-low);
+}
+.sl-markdown-content a.lma-tour .lma-tour-text strong {
+  display: block;
+  font-size: var(--sl-text-xl);
+  color: var(--sl-color-accent-high);
+}
+.sl-markdown-content a.lma-tour .lma-tour-text span {
+  display: block;
+  margin-top: 0.25rem;
+}

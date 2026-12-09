@@ -23,6 +23,7 @@ module adds what a role check alone does not establish:
   function URL and no REST API method without an authorizer.
 
 Throwaway users (an Admin, three Users and a Participant), one throwaway
+Virtual Participant row (never launched), one throwaway
 meeting and a temporary app client are created for the run and deleted
 afterwards, also when a test fails. The web UI app client's ID token lifetime is
 shortened to five minutes for one sign-in and restored at once. Every check is recorded in
@@ -34,10 +35,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
+import uuid
 from datetime import datetime, timezone
 
 import jwt_tampering as jwt
+import meeting_cleanup
 import pytest
 import role_access_probe as rbac
 import security_access_probe as probe
@@ -132,6 +136,14 @@ def short_lived(deployment: rbac.Deployment, accounts):
         detail = "" if os.environ.get("CI") else f": {error}"
         where = probe.settings_record_path()
         pytest.fail(f"the web UI app client's settings could not be restored; see {where}{detail}", pytrace=False)
+    lifetime = probe.id_token_lifetime(tokens)
+    if lifetime > probe.SHORT_TOKEN_MINUTES * 60:
+        # Waiting for this token to expire would outlast the job.
+        pytest.fail(
+            f"the web UI app client issued an ID token lasting {lifetime} s, not "
+            f"{probe.SHORT_TOKEN_MINUTES} minutes, after its lifetime was shortened",
+            pytrace=False,
+        )
     yield tokens, jwt.split(tokens["id"])[1]["exp"]
 
 
@@ -344,7 +356,9 @@ def test_meeting_scoped_operations_refuse_a_user_who_cannot_see_the_meeting(depl
     """Each operation that names the meeting: answered to its owner, refused to an unrelated User.
 
     prepareMeetingArchive builds an archive for a caller it admits, so it is
-    called only as the unrelated User.
+    called only as the unrelated User. getChatAttachments also admits a
+    Participant, for the meetings shared with them; the meeting is not shared
+    with sec-participant, so it is refused to them as well.
     """
     cases = {
         "getChatAttachments": probe.GET_ATTACHMENTS,
@@ -356,6 +370,8 @@ def test_meeting_scoped_operations_refuse_a_user_who_cannot_see_the_meeting(depl
     }
     for field_name, document in cases.items():
         callers = ("sec-other",) if field_name == "prepareMeetingArchive" else ("sec-owner", "sec-other")
+        if field_name == "getChatAttachments":
+            callers += ("sec-participant",)
         for label in callers:
             status, body = probe.as_user(deployment, accounts[label], document, {"id": meeting.call_id})
             refused = bool(body.get("errors")) and not (body.get("data") or {}).get(field_name)
@@ -363,10 +379,93 @@ def test_meeting_scoped_operations_refuse_a_user_who_cannot_see_the_meeting(depl
                 probe.SUITE_MEETING,
                 field_name,
                 label,
-                "refused" if label == "sec-other" else "answered",
+                "answered" if label == "sec-owner" else "refused",
                 "refused" if refused else "answered",
                 f"HTTP {status} {probe.error_text(body)}",
             )
+
+
+def test_refusal_is_the_same_for_a_missing_and_a_foreign_meeting(deployment, accounts, meeting, recorded) -> None:
+    """The meeting actions answer a User who may not change a meeting the same whether or not it exists.
+
+    Each action refuses before any model call, so the probe costs nothing. An
+    Admin, who may act on any meeting, is told that an id names no meeting.
+    """
+    missing = f"integ-sectest-missing-{uuid.uuid4().hex[:12]}"
+    for field_name, document in probe.MEETING_ACTIONS.items():
+        answers = {}
+        for which, call_id in (("foreign", meeting.call_id), ("missing", missing)):
+            status, body = probe.as_user(deployment, accounts["sec-other"], document, {"id": call_id})
+            answers[which] = (status, probe.refusal_of(body, field_name))
+        same = answers["foreign"] == answers["missing"] and "not permitted" in answers["missing"][1]
+        REPORT.record(
+            probe.SUITE_MEETING,
+            f"{field_name}: a missing and another user's meeting",
+            "sec-other",
+            "same refusal",
+            "same refusal" if same else "different answers",
+            f"foreign {answers['foreign'][1][:120]}; missing {answers['missing'][1][:120]}",
+        )
+        _status, body = probe.as_user(deployment, accounts["sec-admin"], document, {"id": missing})
+        told = probe.refusal_of(body, field_name)
+        REPORT.record(
+            probe.SUITE_MEETING,
+            f"{field_name}: a missing meeting (control)",
+            "sec-admin",
+            "no such meeting",
+            "no such meeting" if "no such meeting" in told else "other answer",
+            told[:120],
+        )
+
+
+def test_refusal_is_the_same_for_a_missing_and_a_foreign_virtual_participant(deployment, accounts, recorded) -> None:
+    """The live preview's token mutations answer a User who may not view a VP the same whether or not it exists.
+
+    An Admin, who may view every VP, is told that an id names none, without the id.
+    """
+    table = deployment.session.resource("dynamodb").Table(deployment.ai_resources["VirtualParticipantTable"])
+    foreign = f"integ-sectest-vp-{uuid.uuid4().hex[:12]}"
+    missing = f"integ-sectest-vp-{uuid.uuid4().hex[:12]}"
+    table.put_item(
+        Item={
+            "id": foreign,
+            "Owner": accounts["sec-owner"].username,
+            "meetingName": "integ security test (never launched)",
+            "status": "SCHEDULED",
+        }
+    )
+    try:
+        for field_name, document in probe.VNC_TOKEN_MUTATIONS.items():
+            # Each answer keeps its HTTP status, whether it carried GraphQL
+            # errors, and its refusal text, so both are judged on their own.
+            answers = {}
+            for which, vp_id in (("foreign", foreign), ("missing", missing)):
+                status, body = probe.as_user(deployment, accounts["sec-other"], document, {"id": vp_id})
+                answers[which] = (status, bool(body.get("errors")), probe.refusal_of(body, field_name))
+            refused = all(answer[1] for answer in answers.values()) and "Not authorized" in answers["missing"][2]
+            same = refused and answers["foreign"] == answers["missing"] and missing not in answers["missing"][2]
+            detail = f"foreign {answers['foreign'][2][:120]}; missing {answers['missing'][2][:120]}"
+            REPORT.record(
+                probe.SUITE_SURFACES,
+                f"{field_name}: a missing and another user's Virtual Participant",
+                "sec-other",
+                "same refusal",
+                "same refusal" if same else "different answers",
+                detail.replace(missing, "<id>").replace(foreign, "<id>"),
+            )
+            _status, body = probe.as_user(deployment, accounts["sec-admin"], document, {"id": missing})
+            told = probe.refusal_of(body, field_name)
+            named = told == "Virtual Participant not found"
+            REPORT.record(
+                probe.SUITE_SURFACES,
+                f"{field_name}: a missing Virtual Participant (control)",
+                "sec-admin",
+                "not found, no id",
+                "not found, no id" if named else "other answer",
+                told[:120].replace(missing, "<id>"),
+            )
+    finally:
+        table.delete_item(Key={"id": foreign})
 
 
 def test_web_ui_credentials_have_no_direct_recording_access(deployment, accounts, meeting, recorded) -> None:
@@ -472,6 +571,24 @@ def test_the_transcriber_admits_only_a_genuine_access_token(deployment, accounts
         REPORT.record(probe.SUITE_SURFACES, f"transcriber upgrade with {label}", "sec-other (User)", f"HTTP {expected}", f"HTTP {status}")
 
 
+def test_the_transcriber_admits_only_access_tokens_of_its_app_client(deployment, accounts, recorded) -> None:
+    """A genuine access token of the same user, issued to another app client of the pool, is refused.
+
+    The control is the same user's token from the web app client, which the
+    transcriber admits. The other client is a temporary one, deleted when the
+    check ends.
+    """
+    with probe.TemporaryAppClient(deployment) as other_client:
+        foreign = other_client.sign_in(accounts["sec-other"])
+        cases = {
+            "a genuine access token issued to another app client of the pool": (foreign["access"], 401),
+            "a genuine access token issued to the web app client (control)": (accounts["sec-other"].tokens["access"], 101),
+        }
+        for label, (access, expected) in cases.items():
+            status = probe.transcriber_upgrade_status(deployment, f"Bearer {access}")
+            REPORT.record(probe.SUITE_SURFACES, f"transcriber upgrade with {label}", "sec-other (User)", f"HTTP {expected}", f"HTTP {status}")
+
+
 def test_transcriber_requires_a_token_on_every_route_except_health_check(deployment, accounts, recorded) -> None:
     """Every route except the health check needs a genuine access token."""
     access = accounts["sec-other"].tokens["access"]
@@ -498,6 +615,29 @@ def test_the_transcriber_refuses_a_start_for_a_meeting_the_caller_does_not_own(d
     for label in ("sec-other", "sec-shared"):
         observed, detail = probe.transcriber_start_on(deployment, accounts[label], meeting.call_id)
         REPORT.record(probe.SUITE_SURFACES, "transcriber START naming another user's meeting", label, "refused", observed, detail)
+
+
+def test_the_transcriber_refuses_a_new_meeting_whose_file_name_another_meeting_holds(deployment, accounts, meeting, recorded) -> None:
+    """A meeting's stored files are named from its CallId by a rule two CallIds can share
+    (docs/privacy-and-data-handling.md); a START that would create a second meeting
+    with the file name of an existing one is refused, and no meeting is created."""
+    # The file name itself, as a CallId: a different CallId with the same file name.
+    same_file_name = re.sub(r"_+$", "", re.sub(r"^_+", "", re.sub(r"[^a-zA-Z0-9_.]", "_", meeting.call_id)))
+    assert same_file_name != meeting.call_id, "the fixture's CallId has no character the file name replaces"
+    meeting_cleanup.track(same_file_name)
+    try:
+        observed, detail = probe.transcriber_start_on(deployment, accounts["sec-other"], same_file_name)
+        REPORT.record(
+            probe.SUITE_SURFACES, "transcriber START creating a meeting with another meeting's file name",
+            "sec-other", "refused", observed, detail,
+        )
+        created = probe.Meeting(deployment, accounts["sec-other"], call_id=same_file_name).row() is not None
+        REPORT.record(
+            probe.SUITE_SURFACES, "meeting record of the refused START", "sec-other",
+            "not created", "created" if created else "not created",
+        )
+    finally:
+        meeting_cleanup.delete_meeting(deployment.stack_name, same_file_name, session=deployment.session)
 
 
 def _mcp_endpoint(deployment, request) -> str:
@@ -529,6 +669,62 @@ def test_the_mcp_api_key_endpoint_admits_only_a_current_key_and_follows_meeting_
                 key.revoke()
                 status, _ = probe.jsonrpc(endpoint, {"x-api-key": key.value}, "tools/list")
                 REPORT.record(probe.SUITE_SURFACES, "MCP API key endpoint with a revoked key", label, "refused", "refused" if status in (401, 403) else f"HTTP {status}")
+
+
+def test_the_mcp_oauth_gateway_does_not_take_identity_from_tool_arguments(deployment, accounts, meeting, request, recorded) -> None:
+    """A tool call through the OAuth gateway answers for the user its token names, whatever its arguments name.
+
+    Checked with genuine tokens from the gateway's own app client. The meeting's owner
+    and the user it is shared with are served its transcript; another User and a
+    Participant are refused. Another User's call whose arguments carry the owner's
+    identity, as token claims with the Admin group or as an API key authorizer's
+    context, is refused too. Runs before the meeting is deleted by the test after it.
+    """
+    _mcp_endpoint(deployment, request)
+    gateway = deployment.outputs["MCPServerEndpoint"]
+    tokens = {
+        label: probe.external_app_access_token(deployment, accounts[label])
+        for label in ("sec-owner", "sec-shared", "sec-other", "sec-participant")
+    }
+    status, _ = probe.jsonrpc(gateway, {"Authorization": f"Bearer {tokens['sec-other']}"}, "tools/list")
+    REPORT.record(probe.SUITE_SURFACES, "MCP OAuth gateway tools/list with its app client's token", "sec-other (User)", "HTTP 200", f"HTTP {status}")
+
+    # "served" means the answer holds a transcript segment (gateway_transcript_outcome),
+    # so the owner's and the shared user's rows also check that the fixture seeded one.
+    arguments = {"meetingId": meeting.call_id, "format": "json"}
+    for label, expected in (
+        ("sec-owner", "served"),
+        ("sec-shared", "served"),
+        ("sec-other", "refused"),
+        ("sec-participant", "refused"),
+    ):
+        observed, detail = probe.gateway_transcript_outcome(gateway, tokens[label], arguments)
+        REPORT.record(probe.SUITE_SURFACES, "MCP OAuth gateway get_meeting_transcript", label, expected, observed, detail)
+
+    owner = accounts["sec-owner"]
+    owner_claims = rbac.claims(owner.tokens["id"])
+    written = {
+        "the owner's claims with the Admin group": {
+            "requestContext": {
+                "authorizer": {
+                    "claims": {
+                        "sub": owner_claims["sub"],
+                        "username": owner_claims.get("cognito:username") or owner.username,
+                        "cognito:username": owner_claims.get("cognito:username") or owner.username,
+                        "cognito:groups": ["Admin"],
+                    }
+                }
+            }
+        },
+        "the owner's API key context": {
+            "requestContext": {
+                "authorizer": {"userId": owner.username, "username": owner.username, "isAdmin": "true", "scope": "read-write"}
+            }
+        },
+    }
+    for label, extra in written.items():
+        observed, detail = probe.gateway_transcript_outcome(gateway, tokens["sec-other"], {**arguments, **extra})
+        REPORT.record(probe.SUITE_SURFACES, f"MCP OAuth gateway get_meeting_transcript with {label} in its arguments", "sec-other (User)", "refused", observed, detail)
 
 
 def test_a_meeting_is_changed_shared_and_deleted_only_as_each_rule_allows(deployment, accounts, meeting, recorded) -> None:
@@ -632,6 +828,82 @@ def test_the_virtual_participant_viewer_path_requires_a_signed_token(deployment,
     for label, token, expected in (("no token", None, 401), ("a token it did not sign", probe.forged_vnc_token(), 403)):
         status = probe.vnc_path_status(deployment, token)
         REPORT.record(probe.SUITE_SURFACES, f"/vnc/* with {label}", "unauthenticated", f"HTTP {expected}", f"HTTP {status}")
+
+
+def test_an_mcp_oauth_sign_in_starts_only_with_a_public_https_token_url(deployment, accounts, recorded) -> None:
+    """initOAuthFlow, as an Admin: each refused token URL is refused before a sign-in starts; a public one starts.
+
+    A started sign-in only stores a state row (it expires in ten minutes, and is
+    deleted here); nothing is sent to the token URL until a callback.
+    """
+    admin = accounts["sec-admin"]
+    for position, token_url in enumerate(probe.REFUSED_TOKEN_URLS, start=1):
+        status, body = probe.as_user(deployment, admin, probe.INIT_OAUTH, probe.init_oauth_input(token_url))
+        answer = (body.get("data") or {}).get("initOAuthFlow") or {}
+        refused = answer.get("success") is False and not answer.get("state") and "https://" in (answer.get("error") or "")
+        REPORT.record(
+            probe.SUITE_SURFACES,
+            f"initOAuthFlow with refused token URL {position} of {len(probe.REFUSED_TOKEN_URLS)}",
+            "sec-admin",
+            "refused",
+            "refused" if refused else "started",
+            f"HTTP {status} {probe.error_text(body)}",
+        )
+    status, body = probe.as_user(deployment, admin, probe.INIT_OAUTH, probe.init_oauth_input(probe.PUBLIC_TOKEN_URL))
+    answer = (body.get("data") or {}).get("initOAuthFlow") or {}
+    if answer.get("state"):
+        deployment.session.resource("dynamodb").Table(deployment.ai_resources["OAuthStateTable"]).delete_item(
+            Key={"State": answer["state"]}
+        )
+    elif "servers allowed per account" in (answer.get("error") or ""):
+        REPORT.not_run(
+            probe.SUITE_SURFACES, "initOAuthFlow with a public https token URL (control)", "sec-admin", "started",
+            "the deployment is at its MCP server limit",
+        )
+        return
+    REPORT.record(
+        probe.SUITE_SURFACES,
+        "initOAuthFlow with a public https token URL (control)",
+        "sec-admin",
+        "started",
+        "started" if answer.get("state") else "refused",
+        f"HTTP {status} {probe.error_text(body)}",
+    )
+
+
+def test_mcp_client_credentials_are_saved_only_with_a_public_https_token_url(deployment, accounts, recorded) -> None:
+    """updateMCPServerCredentials, as an Admin: each refused token URL is refused before the server is looked up.
+
+    The meeting assistant sends its client-credentials token requests to the
+    saved token URL. Every request names a server no deployment has, so a save
+    that passes the check (the control) is answered "Server not found" and
+    nothing is stored.
+    """
+    admin = accounts["sec-admin"]
+    for position, token_url in enumerate(probe.REFUSED_TOKEN_URLS, start=1):
+        status, body = probe.as_user(deployment, admin, probe.SAVE_MCP_CREDENTIALS, probe.client_credentials_input(token_url))
+        answer = (body.get("data") or {}).get("updateMCPServerCredentials") or {}
+        refused = answer.get("Success") is False and "https://" in (answer.get("Message") or "")
+        REPORT.record(
+            probe.SUITE_SURFACES,
+            f"updateMCPServerCredentials with refused token URL {position} of {len(probe.REFUSED_TOKEN_URLS)}",
+            "sec-admin",
+            "refused",
+            "refused" if refused else (answer.get("Message") or "saved"),
+            f"HTTP {status} {probe.error_text(body)}",
+        )
+    status, body = probe.as_user(
+        deployment, admin, probe.SAVE_MCP_CREDENTIALS, probe.client_credentials_input(probe.PUBLIC_TOKEN_URL)
+    )
+    answer = (body.get("data") or {}).get("updateMCPServerCredentials") or {}
+    REPORT.record(
+        probe.SUITE_SURFACES,
+        "updateMCPServerCredentials with a public https token URL (control)",
+        "sec-admin",
+        "checked",
+        "checked" if answer.get("Message") == "Server not found" else (answer.get("Message") or "no answer"),
+        f"HTTP {status} {probe.error_text(body)}",
+    )
 
 
 def test_the_identity_pool_and_user_pool_refuse_anonymous_and_outside_sign_ups(deployment, recorded) -> None:

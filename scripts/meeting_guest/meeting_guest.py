@@ -7,10 +7,11 @@
 The guest is a one-off ECS task started from the stack's own Virtual
 Participant image (``guest.mjs`` beside this file). It joins the meeting under
 a name of your choosing, plays a synthetic conversation into its microphone,
-and then follows commands: send a chat message, present a tab of slides, take a
-screenshot, leave. It is how demo recordings get a second participant, and how
-the scheduled end-to-end test (``integ-tests/test_meet_end_to_end.py``) gets
-speech and chat into a meeting.
+and then follows commands: send a chat message, share a slide, start its audio
+at a given time, take a screenshot, leave. It is how demo recordings get a
+second participant, how ``run_takes.py`` simulates a meeting of several people,
+and how the scheduled end-to-end test (``integ-tests/test_meet_end_to_end.py``)
+gets speech and chat into a meeting. See README.md beside this file.
 
 Containment: the guest's task definition has **no task role**, so the browser in
 it holds no AWS credentials. Its audio, its commands and its screenshot move
@@ -22,7 +23,9 @@ Command line (state is kept in ``--state``, default ``.meeting-guest.json``)::
     meeting_guest.py start --stack LMA --meet-url https://meet.google.com/abc-defg-hij
     meeting_guest.py wait          # until the guest is in the call (or gave up)
     meeting_guest.py chat "LMA what was just discussed?"
-    meeting_guest.py present
+    meeting_guest.py present "Launch plan: Beta in May, General availability in June"
+    meeting_guest.py unpresent
+    meeting_guest.py playat 1767225600000   # with start --start-audio on-command
     meeting_guest.py shot screenshot.png
     meeting_guest.py leave         # leave, stop the task, delete its S3 objects
 
@@ -55,6 +58,9 @@ S3_PREFIX = "meeting-guest"
 URL_TTL_SECONDS = 4 * 3600
 IN_CALL = "IN CALL"
 GAVE_UP = "GAVE UP"
+PLAY_SCHEDULED = "PLAY scheduled "
+#: When the guest's WAV starts: as soon as it is in the call, or on a ``playat`` command.
+START_AUDIO_MODES = ("on-join", "on-command")
 
 # A short planning meeting between two voices. Speech for the transcript, and
 # introductions the speaker identification can name people from.
@@ -201,6 +207,41 @@ def log_outcome(messages: Iterable[str]) -> Optional[str]:
     return None
 
 
+def playback_reports(messages: Iterable[str]) -> list[dict[str, Any]]:
+    """What each ``PLAY scheduled {...}`` line of the guest's log says, in order.
+
+    Each holds ``delay`` (seconds until the WAV starts), ``seconds`` (its length)
+    and ``ctxState`` (the Web Audio context's state, ``running`` when it plays).
+    """
+    reports = []
+    for message in messages:
+        _, found, rest = message.partition(PLAY_SCHEDULED)
+        if not found:
+            continue
+        try:
+            report = json.loads(rest.strip())
+        except ValueError:
+            continue
+        if isinstance(report, dict):
+            reports.append(report)
+    return reports
+
+
+def command_line(cmd: str, text: str = "", epoch_ms: Optional[int] = None) -> str:
+    """The commands-file line for a CLI command."""
+    if cmd == "chat":
+        return f"chat {text}"
+    if cmd == "present":
+        return f"present {text}".strip()
+    if cmd == "playat":
+        if epoch_ms is None:
+            raise ValueError("playat needs a time")
+        return f"playat {int(epoch_ms)}"
+    if cmd in ("unpresent", "probe", "tiles", "shot", "leave"):
+        return cmd
+    raise ValueError(f"not a guest command: {cmd}")
+
+
 def synthesize_conversation(
     polly: Any,
     turns: list[tuple[str, str]] = CONVERSATION,
@@ -209,9 +250,9 @@ def synthesize_conversation(
 ) -> bytes:
     """A mono 16 kHz WAV of the turns, with pauses, from Amazon Polly.
 
-    Chrome plays the file from the moment the microphone opens, which is on
-    Meet's pre-join screen, before the guest is admitted (and before any
-    retries). ``lead_in_s`` of silence keeps the conversation for the call.
+    By default the guest plays the file as soon as it is in the call, which is
+    before a Virtual Participant sent after it has joined: ``lead_in_s`` of
+    silence keeps the conversation for when the VP is listening too.
     """
     pause = b"\x00\x00" * int(rate * 0.8)
     pcm = bytearray(b"\x00\x00" * int(rate * lead_in_s))
@@ -279,8 +320,15 @@ def start_guest(
     audio: Optional[bytes] = None,
     max_minutes: int = 90,
     lead_in_s: float = 60.0,
+    start_audio: str = "on-join",
 ) -> GuestState:
-    """Start a guest task and return its state. It joins in about a minute."""
+    """Start a guest task and return its state. It joins in about a minute.
+
+    ``start_audio`` is ``on-join`` (play the WAV once the guest is in the call
+    and unmuted) or ``on-command`` (wait for ``playat``).
+    """
+    if start_audio not in START_AUDIO_MODES:
+        raise ValueError(f"start_audio must be one of {START_AUDIO_MODES}")
     resources = resolve_vp_resources(session, stack)
     ecs = session.client("ecs")
     s3 = _s3(session)
@@ -316,6 +364,7 @@ def start_guest(
         "MEET_URL": meet_url,
         "GUEST_NAME": name,
         "MAX_MINUTES": str(max_minutes),
+        "START_AUDIO": start_audio,
         "AUDIO_URL": presign("get_object", "audio.wav"),
         "CMDS_URL": presign("get_object", "commands.txt"),
         "SHOT_URL": presign("put_object", "screenshot.png"),
@@ -430,15 +479,118 @@ def stop_guest(session: boto3.session.Session, state: GuestState, leave_first: b
         s3.delete_objects(Bucket=state.bucket, Delete={"Objects": keys})
 
 
+#: Lines guest.mjs logs once Meet has shown it the meeting page, whatever Meet
+#: then does. A guest whose log has none of them never got as far as Meet.
+REACHED_MEET = (
+    "refused on load",
+    "continued as guest",
+    "no name field",
+    "join clicked",
+    "no join button",
+    "not admitted",
+)
+
+
+@dataclass
+class JoinResult:
+    """How :func:`join_meeting` ended.
+
+    ``outcome`` is ``in_call``; ``not_admitted`` (Meet turned every guest away,
+    or did not let one in within the budget); ``stopped`` (a guest task ended
+    without joining or giving up); or ``no_join_attempt`` (a guest logged no
+    sign of reaching Meet's page within its wait). ``state`` is the guest in
+    the call, else None: every other guest has been stopped.
+    """
+
+    outcome: str
+    state: Optional[GuestState]
+    tries: list[str]
+
+    def describe(self) -> str:
+        return f"{self.outcome} after {len(self.tries)} guest(s): " + "; ".join(self.tries)
+
+
+# join_meeting's defaults, which the integration tests that join through it use
+# as they are: guest tasks to try before reporting that Meet would not admit one,
+# the most one task is waited for, and the most all of them are (three five-minute
+# waits would take 15 minutes; the budget holds them to ten). integ-tests/README.md
+# and the test_meet_end_to_end.py docstring repeat the five and ten minutes.
+JOIN_ATTEMPTS = 3
+JOIN_TASK_WAIT_S = 300.0
+JOIN_BUDGET_S = 600.0
+
+
+def join_meeting(
+    session: boto3.session.Session,
+    start: Callable[[], GuestState],
+    attempts: int = JOIN_ATTEMPTS,
+    budget_s: float = JOIN_BUDGET_S,
+    task_wait_s: float = JOIN_TASK_WAIT_S,
+    min_task_wait_s: float = 120,
+    clock: Callable[[], float] = time.monotonic,
+    wait: Callable[..., str] = wait_until_joined,
+    stop: Callable[..., None] = stop_guest,
+) -> JoinResult:
+    """Start guests until one is in the call, within ``budget_s`` in all.
+
+    Each guest gets at most ``task_wait_s`` (less if the budget has less left),
+    and no further guest is started with less than ``min_task_wait_s`` left,
+    about what a task needs to start and reach Meet's page.
+    A guest Meet turns away, or does not let in within its wait, is stopped and
+    a fresh task tried: a new address and browser fingerprint, which Meet often
+    admits when it turned the previous one away. A task's wait usually ends
+    before guest.mjs has run all its own retries, so a fresh task, not those
+    retries, is the usual second chance. A guest that ended on its own, or that
+    never reached Meet's page in a full ``task_wait_s``, is not retried, because
+    that is the guest's own failure rather than Meet's decision; one whose wait
+    the budget cut short counts as not admitted.
+    """
+    deadline = clock() + budget_s
+    tries: list[str] = []
+    for _ in range(attempts):
+        remaining = deadline - clock()
+        if remaining <= 0 or (tries and remaining < min_task_wait_s):
+            break
+        state = start()
+        waited = min(task_wait_s, max(0.0, deadline - clock()))
+        try:
+            outcome = wait(session, state, timeout_s=waited)
+            reached = outcome != "timeout" or any(
+                mark in line for line in guest_log(session, state) for mark in REACHED_MEET
+            )
+        except BaseException:
+            # The caller never sees this guest, so it cannot stop it.
+            stop(session, state, leave_first=False)
+            raise
+        if outcome == "in_call":
+            tries.append("in the call")
+            return JoinResult("in_call", state, tries)
+        if not reached and waited >= task_wait_s:
+            tries.append(f"no sign of reaching Meet's page in {waited:.0f}s")
+            stop(session, state, leave_first=False)
+            return JoinResult("no_join_attempt", None, tries)
+        tries.append(
+            {
+                "gave_up": "turned away",
+                "timeout": f"not admitted in {waited:.0f}s"
+                + ("" if waited >= task_wait_s else " (the budget's last)"),
+            }.get(outcome, f"ended without joining ({outcome})")
+        )
+        stop(session, state, leave_first=False)
+        if outcome not in ("gave_up", "timeout"):
+            return JoinResult("stopped", None, tries)
+    return JoinResult("not_admitted", None, tries)
+
+
 def _session(region: Optional[str]) -> boto3.session.Session:
     return boto3.session.Session(region_name=region) if region else boto3.session.Session()
 
 
-def _load(path: Path) -> GuestState:
+def load_state(path: Path) -> GuestState:
     return GuestState(**json.loads(path.read_text(encoding="utf-8")))
 
 
-def _save(path: Path, state: GuestState) -> None:
+def save_state(path: Path, state: GuestState) -> None:
     path.write_text(json.dumps(asdict(state), indent=2), encoding="utf-8")
 
 
@@ -461,11 +613,27 @@ def main(argv: Optional[list[str]] = None) -> int:
         default=60.0,
         help="seconds of silence before the synthesized meeting (default 60)",
     )
+    p.add_argument(
+        "--start-audio",
+        choices=START_AUDIO_MODES,
+        default="on-join",
+        help="play the WAV as soon as the guest is in the call (on-join, the default) "
+        "or when a playat command says (on-command)",
+    )
     p = sub.add_parser("wait", help="wait until the guest is in the call")
     p.add_argument("--timeout", type=float, default=600)
     p = sub.add_parser("chat", help="send a chat message")
     p.add_argument("text")
-    sub.add_parser("present", help="present a tab of slides")
+    p = sub.add_parser(
+        "present", help='share one slide ("Title: item, item"), or with no text the demo deck'
+    )
+    p.add_argument("text", nargs="?", default="")
+    sub.add_parser("unpresent", help="stop sharing")
+    p = sub.add_parser("playat", help="play the WAV from an absolute time (epoch milliseconds)")
+    p.add_argument("epoch_ms", type=int)
+    sub.add_parser(
+        "tiles", help="log the participant tiles and anything marked as a presentation (task log)"
+    )
     sub.add_parser(
         "probe", help="log the controls that could carry the participant count (task log)"
     )
@@ -478,24 +646,31 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.cmd == "start":
         audio = args.audio.read_bytes() if args.audio else None
         state = start_guest(
-            session, args.stack, args.meet_url, args.name, audio, args.max_minutes, args.lead_in
+            session,
+            args.stack,
+            args.meet_url,
+            args.name,
+            audio,
+            args.max_minutes,
+            args.lead_in,
+            start_audio=args.start_audio,
         )
-        _save(args.state, state)
+        save_state(args.state, state)
         print(f"started {state.task_id}; state in {args.state}")
         return 0
-    state = _load(args.state)
+    state = load_state(args.state)
     session = _session(args.region or state.region)
     if args.cmd == "wait":
         outcome = wait_until_joined(session, state, args.timeout)
         print(outcome)
         return 0 if outcome == "in_call" else 1
-    if args.cmd in ("chat", "present", "probe"):
-        line = f"chat {args.text}" if args.cmd == "chat" else args.cmd
-        _save(args.state, send_command(session, state, line))
+    if args.cmd in ("chat", "present", "unpresent", "playat", "probe", "tiles"):
+        line = command_line(args.cmd, getattr(args, "text", ""), getattr(args, "epoch_ms", None))
+        save_state(args.state, send_command(session, state, line))
         return 0
     if args.cmd == "shot":
         before = fetch_screenshot(session, state)
-        _save(args.state, send_command(session, state, "shot"))
+        save_state(args.state, send_command(session, state, "shot"))
         for _ in range(12):
             time.sleep(5)
             image = fetch_screenshot(session, state)

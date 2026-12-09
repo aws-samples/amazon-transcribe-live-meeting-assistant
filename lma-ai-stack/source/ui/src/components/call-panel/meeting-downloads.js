@@ -12,17 +12,17 @@
  * clipboard as Markdown. The summary's Word, PDF and web page files hold
  * thumbnails of the key frames it names. Every summary format holds every
  * section of the summary, in one reading order (downloadSummarySections).
- * Email participants… (in the Summary group) opens the dialog that makes an
- * email draft with the meeting's PDF files attached (MeetingPackModal.jsx).
  *
  * The menu (downloadMenuItems) has a group for each kind of file: Summary,
  * Transcript, Recordings (each session's audio and video), Screen share (the
  * slide deck, printed by the browser, and the key frames as a .zip),
  * Whiteboards (PDF), Chat attachments (each file, and all of them as a .zip),
  * Meeting pack… (the Summary, Slides and Whiteboards PDFs together, built in
- * the browser; meeting-pack.js), the meeting export (one structured JSON
- * record of the meeting, docs/meeting-export.md), and Everything (.zip),
- * which holds the export too.
+ * the browser; meeting-pack.js), Email participants… below it (the same
+ * dialog, MeetingPackModal.jsx, making an email draft with those PDF files
+ * attached; offered once the meeting has a summary, the draft's body), the
+ * meeting export (one structured JSON record of the meeting,
+ * docs/meeting-export.md), and Everything (.zip), which holds the export too.
  * An entry with nothing behind it is disabled with the reason. The .zip
  * archives other than the meeting pack are built on the server
  * (use-meeting-archive.js); every file is fetched through a time-limited
@@ -59,11 +59,7 @@ const FORMAT_ITEMS = [
 ];
 const COPY_ITEM = { text: 'Copy to clipboard (Markdown)', id: 'copy', iconName: 'copy' };
 
-export const SUMMARY_ACTION_ITEMS = [
-  ...FORMAT_ITEMS,
-  COPY_ITEM,
-  { text: 'Email participants…', id: 'email', iconName: 'envelope' },
-];
+export const SUMMARY_ACTION_ITEMS = [...FORMAT_ITEMS, COPY_ITEM];
 
 export const TRANSCRIPT_DOWNLOAD_ITEMS = [
   ...FORMAT_ITEMS,
@@ -98,7 +94,7 @@ export const copyText = async (text) => {
  * Runs one of SUMMARY_ACTION_ITEMS for a meeting; `consent` is its consent
  * record, when it has one, and `participants` the names the page's header
  * lists, which the downloads write with the meeting's date and duration.
- * ('email' opens a dialog, which the menu itself does.) Resolves to whether a
+ * Resolves to whether a
  * copy reached the clipboard, for 'copy', and to true otherwise.
  */
 export const runSummaryAction = async (id, item, consent = null, { participants = [] } = {}) => {
@@ -144,23 +140,54 @@ export const runTranscriptDownload = async (id, callTranscriptPerCallId, item, c
   return true;
 };
 
+const sessionOf = (value) => (Number.isInteger(value) && value >= 1 ? value : null);
+
 /**
- * A meeting's recording links, one per session: the list a meeting joined
- * again keeps (every session's file), then the current link if it is not in it.
+ * A meeting's recording links, each once, as `{ url, session }`: the list a
+ * meeting keeps (every session's file, and any further recording of a session,
+ * stored when its stream reconnected to another task), then the current link
+ * if it is not in it. `session` is the capture session stored beside the link
+ * (`sessions`, RecordingUrlSessions or VideoRecordingUrlSessions), or null when
+ * it is not known. When every link's session is known they are in session
+ * order, each session's links in the order they were stored.
  */
-export const recordingSessions = (current, earlier) => {
-  const urls = [];
-  [...(Array.isArray(earlier) ? earlier : []), current].forEach((url) => {
-    if (typeof url === 'string' && url && !urls.includes(url)) urls.push(url);
+export const recordingSessions = (current, earlier, sessions) => {
+  const listed = Array.isArray(earlier) ? earlier : [];
+  const tags = Array.isArray(sessions) && sessions.length === listed.length ? sessions : [];
+  const entries = [];
+  [...listed, current].forEach((url, i) => {
+    if (typeof url === 'string' && url && !entries.some((entry) => entry.url === url)) {
+      entries.push({ url, session: i < listed.length ? sessionOf(tags[i]) : null });
+    }
   });
-  return urls;
+  if (entries.every((entry) => entry.session !== null)) entries.sort((a, b) => a.session - b.session);
+  return entries;
+};
+
+// "Audio", or one label per link: "Audio, session 2", with ", part 2" for a
+// session's further recording ("Audio, part 2" when there is one session).
+// Links whose sessions are not all known are numbered in order, as before.
+const recordingLabels = (label, entries) => {
+  if (entries.length === 1) return [label];
+  if (entries.some((entry) => entry.session === null)) {
+    return entries.map((_entry, index) => `${label}, session ${index + 1}`);
+  }
+  const counts = new Map();
+  entries.forEach(({ session }) => counts.set(session, (counts.get(session) || 0) + 1));
+  const seen = new Map();
+  return entries.map(({ session }) => {
+    const part = (seen.get(session) || 0) + 1;
+    seen.set(session, part);
+    if (counts.size === 1) return `${label}, part ${part}`;
+    return counts.get(session) > 1 ? `${label}, session ${session}, part ${part}` : `${label}, session ${session}`;
+  });
 };
 
 const NO_ATTACHMENTS = 'No chat attachments were captured for this meeting.';
 const NO_PACK = 'This meeting has no summary, slides or whiteboards yet.';
 
-const recordingItems = (kind, label, urls) => {
-  if (!urls.length) {
+const recordingItems = (kind, label, entries) => {
+  if (!entries.length) {
     return [
       {
         id: `recording:${kind}:0`,
@@ -170,9 +197,10 @@ const recordingItems = (kind, label, urls) => {
       },
     ];
   }
-  return urls.map((_url, index) => ({
+  const labels = recordingLabels(label, entries);
+  return entries.map((_entry, index) => ({
     id: `recording:${kind}:${index}`,
-    text: urls.length > 1 ? `${label}, session ${index + 1}` : label,
+    text: labels[index],
     iconName: 'file',
   }));
 };
@@ -180,7 +208,8 @@ const recordingItems = (kind, label, urls) => {
 /**
  * The Download menu's items, as nested groups. `meeting` holds what the page
  * knows: whether there is a summary (and why not), whether the transcript can
- * be downloaded (and why not), each session's recording links, how many key
+ * be downloaded (and why not), the recording links (`audioUrls` and
+ * `videoUrls`, as recordingSessions returns them), how many key
  * frames the meeting has, its stored chat attachments, and how many
  * whiteboards it has (and why none, when its transcript was deleted).
  */
@@ -263,6 +292,13 @@ export const downloadMenuItems = ({
       iconName: 'download',
       disabled: !(hasSummary || keyframeCount || whiteboardCount),
       disabledReason: hasSummary || keyframeCount || whiteboardCount ? undefined : NO_PACK,
+    },
+    {
+      id: 'pack:email',
+      text: 'Email participants…',
+      iconName: 'envelope',
+      disabled: !hasSummary,
+      disabledReason: hasSummary ? undefined : summaryReason,
     },
     { id: 'archive:EXPORT', text: 'Meeting export (.json)', iconName: 'download' },
     { id: 'archive:EVERYTHING', text: 'Everything (.zip)', iconName: 'download' },

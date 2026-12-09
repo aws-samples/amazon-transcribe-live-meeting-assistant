@@ -326,6 +326,7 @@ MODEL_FALLBACKS = [
     ("summaryModelId", LAMBDA_FUNCTIONS / "meeting_invitation_parser", "FALLBACK_MODEL_ID"),
     ("summaryModelId", LAMBDA_FUNCTIONS / "speaker_name_resolver", "FALLBACK_MODEL_ID"),
     ("keyframeTextModelId", LAMBDA_FUNCTIONS / "keyframe_text_extractor", "FALLBACK_MODEL_ID"),
+    ("meetingAssistModelId", LAMBDA_FUNCTIONS / "vocabulary_suggestions", "FALLBACK_MODEL_ID"),
     (
         "meetingAssistModelId",
         MEETINGASSIST_SRC / "strands_meeting_assist_function.py",
@@ -843,8 +844,8 @@ def test_partition_and_endpoint_literals_do_not_increase(raw: str):
             arn_literals += 1
         if "amazonaws.com" in line and "URLSuffix" not in line:
             endpoint_literals += 1
-    assert arn_literals <= 65, (
-        f"{arn_literals} lines hardcode 'arn:aws:' (was 65). Use "
+    assert arn_literals <= 56, (
+        f"{arn_literals} lines hardcode 'arn:aws:' (was 56). Use "
         f'!Sub "arn:${{AWS::Partition}}:..." instead.'
     )
     assert endpoint_literals <= 63, (

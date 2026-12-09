@@ -151,16 +151,18 @@ def test_the_map_keeps_its_sections_whatever_it_holds() -> None:
 
 
 class _Watched(dict):
-    """A segment row that records every field read from it."""
+    """A segment row that adds every field read from it to ``read``, the test's own set."""
 
-    read: set = set()
+    def __init__(self, row, read: set) -> None:
+        super().__init__(row)
+        self.read = read
 
     def get(self, key, default=None):
-        _Watched.read.add(key)
+        self.read.add(key)
         return super().get(key, default)
 
     def __getitem__(self, key):
-        _Watched.read.add(key)
+        self.read.add(key)
         return super().__getitem__(key)
 
 
@@ -202,9 +204,9 @@ def test_speaker_ids_read_only_the_speaker_fields() -> None:
     """get_meeting_consent reads SPEAKER_FIELDS alone, and must get the export's ids."""
     from lma_speakers.participants import SPEAKER_FIELDS
 
-    _Watched.read = set()
-    full = _ids([_Watched(row) for row in _segments()])
-    assert _Watched.read <= set(SPEAKER_FIELDS), _Watched.read - set(SPEAKER_FIELDS)
+    read: set = set()
+    full = _ids([_Watched(row, read) for row in _segments()])
+    assert read and read <= set(SPEAKER_FIELDS), read - set(SPEAKER_FIELDS)
     projected = [{k: v for k, v in row.items() if k in SPEAKER_FIELDS} for row in _segments()]
     assert _ids(projected) == full
     assert full[0] is not None

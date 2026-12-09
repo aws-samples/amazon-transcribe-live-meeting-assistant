@@ -14,7 +14,7 @@ import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import ConsentPanel from './ConsentPanel';
+import ConsentPanel, { ChatMessageEvidence } from './ConsentPanel';
 
 /* eslint-disable react/prop-types */
 
@@ -67,6 +67,22 @@ describe('ConsentPanel', () => {
     expect(screen.getByText('2 participants not yet identified')).toBeInTheDocument();
     expect(screen.queryByText(/^Unidentified participant/)).not.toBeInTheDocument();
     expect(screen.getAllByText('No reply')).toHaveLength(1);
+  });
+
+  it('says an opt-in meeting stays withheld until its notice is recorded as posted', () => {
+    render(<ConsentPanel state={stateWith()} />);
+    expect(
+      screen.getByText(
+        'Not posted yet. Recording and transcription stay withheld until the notice is recorded as posted in ' +
+          'the meeting.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says only that a notify meeting's notice is not posted yet", () => {
+    const notify = { ...CONSENT, Mode: 'notify', Rule: null };
+    render(<ConsentPanel state={stateWith({ consent: notify })} />);
+    expect(screen.getByText('Not posted yet')).toBeInTheDocument();
   });
 
   it('offers attestation only where it grants the meeting', () => {
@@ -136,19 +152,63 @@ describe('ConsentPanel', () => {
         {
           ...CONSENT.Evidence[0],
           Verification: {
-            Verdict: 'objection_found',
-            Confidence: 0.9,
-            ModelId: 'amazon.nova-lite-v1:0',
-            Summary: 'Bo objects.',
+            Verdict: 'contradicts',
+            Explanation: 'The screenshot shows an objection from Bo Chen that the record does not hold.',
+            Details: { ModelId: 'amazon.nova-lite-v1:0', Confidence: 0.9, Summary: 'Bo objects.' },
           },
         },
       ],
     };
     rerender(<ConsentPanel state={{ ...state, consent: checked }} canEdit isAdmin />);
     expect(screen.getByText('Image check:')).toBeInTheDocument();
-    expect(screen.getByText('Objection found')).toBeInTheDocument();
-    expect(screen.getByText('Bo objects.')).toBeInTheDocument();
+    expect(screen.getByText('Contradicts the record')).toBeInTheDocument();
+    expect(
+      screen.getByText('The screenshot shows an objection from Bo Chen that the record does not hold.'),
+    ).toBeInTheDocument();
+    // The model, its confidence and its own summary are under the check's details.
+    fireEvent.click(screen.getByText('Check details'));
+    expect(screen.getByText('model amazon.nova-lite-v1:0, confidence 0.9')).toBeInTheDocument();
+    expect(screen.getByText("The model's summary: Bo objects.")).toBeInTheDocument();
     expect(screen.getByText('Check again')).toBeInTheDocument();
+  });
+
+  it('shows an older check by its old verdict, marked as older, with the model summary as its sentence', () => {
+    const consent = {
+      ...CONSENT,
+      Evidence: [
+        {
+          ...CONSENT.Evidence[0],
+          Verification: { Verdict: 'objection_found', Confidence: 0.9, ModelId: 'm', Summary: 'Bo objects.' },
+        },
+      ],
+    };
+    render(<ConsentPanel state={stateWith({ consent })} />);
+    expect(screen.getByText('Objection found (older check)')).toBeInTheDocument();
+    expect(screen.getByText('Bo objects.')).toBeInTheDocument();
+  });
+
+  it('links each timeline line to the screenshot taken for its event', () => {
+    const consent = {
+      ...CONSENT,
+      Events: [
+        { EventId: 'ev1', ParticipantName: 'Bo Chen', Decision: 'objection', Source: 'chat', Text: 'LMA, I object' },
+      ],
+      Evidence: [
+        {
+          EvidenceId: 'e1',
+          EventId: 'ev1',
+          Kind: 'screenshot',
+          S3Key: 'lma-consent-evidence/m/2026-11-02T10-01-00-000Z-chat-abc123.jpg',
+          SignedUrl: 'https://example.com/chat.jpg',
+          Note: 'Meeting chat when Bo Chen objected',
+        },
+      ],
+    };
+    render(<ConsentPanel state={stateWith({ consent })} />);
+    fireEvent.click(screen.getByText(/^Timeline/));
+    expect(screen.getByText(/Bo Chen objected, typed in the meeting chat: "LMA, I object"/)).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: /Open the screenshot 2026-11-02T10-01-00-000Z-chat-abc123\.jpg/ });
+    expect(link).toHaveAttribute('href', 'https://example.com/chat.jpg');
   });
 
   it('says a participant list is kept as a record, and who consented outside the chat', () => {
@@ -209,5 +269,78 @@ describe('ConsentPanel', () => {
     render(<ConsentPanel state={stateWith()} canEdit />);
     fireEvent.error(screen.getByRole('img'));
     expect(screen.getByText('Image no longer available')).toBeInTheDocument();
+  });
+});
+
+describe('ChatMessageEvidence', () => {
+  const message = {
+    Sender: 'Bo Chen',
+    Text: 'LMA, I consent',
+    MessageId: 'm-7',
+    PlatformTime: '4:17 AM',
+    ReceivedAt: '2026-12-04T04:17:11.004Z',
+    SnippetSource: 'page',
+    SnippetSha256: 'a'.repeat(64),
+    SnippetLength: 3000,
+    Snippet: '<div data-message-id="m-7"><img src=x onerror="alert(1)">Bo Chen LMA, I consent</div>',
+  };
+
+  it('shows the reply as read, with the platform time and id', () => {
+    render(<ChatMessageEvidence message={message} />);
+    expect(screen.getByText('Bo Chen')).toBeTruthy();
+    expect(screen.getByText(/shown at 4:17 AM/)).toBeTruthy();
+    expect(screen.getByText(/message id m-7/)).toBeTruthy();
+  });
+
+  it('shows the message element as text, never as markup', () => {
+    const { container } = render(<ChatMessageEvidence message={message} />);
+    fireEvent.click(screen.getByText('Message element'));
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByText(/onerror="alert\(1\)"/)).toBeTruthy();
+    expect(screen.getByText(/SHA-256 a{64}; the first \d+ shown/)).toBeTruthy();
+  });
+
+  it('says when the platform shows no time and the element was not found', () => {
+    render(<ChatMessageEvidence message={{ Sender: 'Bo', Text: 'I object', SnippetSource: 'none' }} />);
+    expect(screen.getByText(/no time shown by the platform/)).toBeTruthy();
+    expect(screen.getByText(/element was not found/)).toBeTruthy();
+  });
+
+  it('says when the element was not kept to fit the record, with its SHA-256', () => {
+    const { Snippet, ...withoutSnippet } = message;
+    render(<ChatMessageEvidence message={withoutSnippet} />);
+    expect(screen.getByText(/LMA, I consent/)).toBeTruthy();
+    expect(screen.queryByText(/element was not found/)).toBeNull();
+    expect(
+      screen.getByText(
+        `The message's element was not kept, to fit the consent record; its SHA-256 is ${'a'.repeat(
+          64,
+        )} (3000 characters).`,
+      ),
+    ).toBeTruthy();
+  });
+
+  it('says the element was removed with the transcript when the transcript was deleted', () => {
+    const { Snippet, MessageId, ...removed } = message;
+    render(<ChatMessageEvidence message={removed} transcriptDeleted />);
+    expect(
+      screen.getByText(
+        `The message's element was removed with the transcript; its SHA-256 is ${'a'.repeat(64)} (3000 characters).`,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/to fit the consent record/)).toBeNull();
+  });
+
+  it('says when the words and the rest of the message were not kept', () => {
+    const { Text, ...withoutWords } = message;
+    const { unmount } = render(<ChatMessageEvidence message={withoutWords} />);
+    expect(screen.getByText(/its words were not kept, to fit the consent record/)).toBeTruthy();
+    expect(screen.queryByText(/undefined/)).toBeNull();
+    unmount();
+    const { ReceivedAt, SnippetSource, SnippetSha256, SnippetLength } = message;
+    render(<ChatMessageEvidence message={{ ReceivedAt, SnippetSource, SnippetSha256, SnippetLength }} />);
+    expect(screen.getByText('Message as read: not kept, to fit the consent record.')).toBeTruthy();
+    expect(screen.queryByText(/no time shown by the platform/)).toBeNull();
+    expect(screen.getByText(/its SHA-256 is a{64}/)).toBeTruthy();
   });
 });

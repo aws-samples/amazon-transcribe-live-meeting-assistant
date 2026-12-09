@@ -52,6 +52,9 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 
 import boto3
+
+# The configuration layer: who made each change (see _audit).
+import lma_admin_audit  # pylint: disable=import-error
 from botocore.exceptions import BotoCoreError, ClientError
 
 logger = logging.getLogger()
@@ -116,6 +119,27 @@ def _get_caller_identity(event):
         "is_admin": ADMIN_GROUP in groups,
         "role": effective_role(groups),
     }
+
+
+def _audit(event, action, target, details=None):
+    """Log, and keep as an audit entry, a change to an account once it is made.
+
+    The changes are an Admin's, except createParticipantAccounts, which a
+    meeting's owner may also make.
+
+    lma_admin_audit (the configuration layer) names the caller as the
+    configuration store names a revision's author, and writes the entry to the
+    meetings table under ``admaudit#``, expiring with the meeting records. It
+    never raises: the change is already made.
+    """
+    return lma_admin_audit.record(
+        action,
+        target,
+        lma_admin_audit.actor_of(event),
+        details=details,
+        table=EVENT_SOURCING_TABLE,
+        expiration_days=MEETING_RECORD_EXPIRATION_DAYS,
+    )
 
 
 def _require_role(caller, roles):
@@ -235,13 +259,22 @@ def _clean_names(payload):
 
 
 def _save_names(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-    email, sub, names, updated_by, confirmed=False, account_name=None, unchanged=False
+    email,
+    sub,
+    names,
+    updated_by,
+    confirmed=False,
+    account_name=None,
+    unchanged=False,
+    phone_numbers=None,
 ):
     """Keep an account's names (a _clean_names answer) under its address.
 
     ``confirmed`` when an Admin keeps them: the names, and the user pool's
     ``name`` passed as ``account_name``, then count when attendees are matched
-    to consent given in advance (lma_consent.account_names).
+    to consent given in advance (lma_consent.account_names). ``phone_numbers``
+    replaces the account's phone numbers (confirmed with the names); None
+    keeps them as they are.
     """
     module = _names_module()
     if not EVENT_SOURCING_TABLE:
@@ -259,6 +292,7 @@ def _save_names(  # pylint: disable=too-many-arguments,too-many-positional-argum
             confirmed=confirmed,
             account_name=account_name,
             unchanged=unchanged,
+            phone_numbers=phone_numbers,
         )
     except (module.InvalidNames, module.NamesChanged) as exc:
         raise ValidationError(str(exc)) from exc
@@ -268,12 +302,14 @@ def _with_names(user, profile, sub):
     """The GraphQL `User` with the names kept for it, when they were kept for this account.
 
     ``unconfirmedNames`` are the account's names no Admin has set or
+    confirmed, and ``unconfirmedPhoneNumbers`` its phone numbers no Admin has
     confirmed. The user pool's ``name`` is answered only when it is a valid
     display name.
     """
     mine = profile if profile and profile.get("Subject") == sub else {}
     user["displayName"] = mine.get("DisplayName") or None
     user["shortNames"] = list(mine.get("ShortNames") or [])
+    user["phoneNumbers"] = list(mine.get("PhoneNumbers") or [])
     try:
         module = _names_module()
     except ValidationError:
@@ -281,6 +317,7 @@ def _with_names(user, profile, sub):
     user["accountName"] = module.pool_name(user.get("accountName")) or None
     every = module.account_names(profile, {"sub": sub, "name": user["accountName"]}) or {}
     user["unconfirmedNames"] = list(every.get("unconfirmed") or [])
+    user["unconfirmedPhoneNumbers"] = list(every.get("unconfirmed_phone_numbers") or [])
     return user
 
 
@@ -486,6 +523,12 @@ def create_user(event, args):
                 logger.exception("Rollback delete also failed for %s", email)
             raise
 
+    _audit(
+        event,
+        "user.create",
+        email,
+        {"role": role, "forMeeting": bool(meeting_ref), "namesSet": names is not None},
+    )
     resp = cognito.admin_get_user(UserPoolId=USER_POOL_ID, Username=email)
     user = _format_cognito_user(resp)
     if names is None:
@@ -511,11 +554,14 @@ def create_user(event, args):
 
 
 def set_user_account_names(event, args):
-    """An Admin sets the display name and short names of any account.
+    """An Admin sets the display name, short names and phone numbers of any account.
 
     The names are then confirmed: they count when attendees are matched to
     consent given in advance; so is the account's user pool ``name`` when no
-    display name is kept, which is when it is shown as the display name. With
+    display name is kept, which is when it is shown as the display name.
+    ``phoneNumbers`` replaces the account's phone numbers, which are confirmed
+    with the names; without it they are kept as they are, each with the
+    confirmation it had, and a ``confirmOnly`` sends them to confirm them. With
     ``confirmOnly`` (the User Management page's Confirm names), the names and
     ``accountName`` sent are the ones the Admin saw, and are confirmed only
     while they are still the ones kept; otherwise the Admin is asked to read
@@ -557,8 +603,15 @@ def set_user_account_names(event, args):
         # The user pool name is the display name shown only when there is no other.
         account_name=None if names[0] else pooled,
         unchanged=confirm_only,
+        phone_numbers=payload.get("phoneNumbers"),
     )
-    logger.info("An Admin set and confirmed the names of %s", username)
+    # The audit entry says whether the numbers were set, never what they are.
+    _audit(
+        event,
+        "user.set_names",
+        username,
+        {"confirmOnly": confirm_only, "phoneNumbersSet": payload.get("phoneNumbers") is not None},
+    )
     return _with_names(_format_cognito_user(resp), profile, sub)
 
 
@@ -600,6 +653,7 @@ def set_user_role(event, args):
             cognito.admin_remove_user_from_group(
                 UserPoolId=USER_POOL_ID, Username=username, GroupName=group
             )
+    _audit(event, "user.set_role", username, {"from": current, "to": role})
 
     resp = cognito.admin_get_user(UserPoolId=USER_POOL_ID, Username=username)
     return _format_cognito_user(resp)
@@ -643,6 +697,14 @@ def delete_user(event, args):
         cognito.admin_delete_user(UserPoolId=USER_POOL_ID, Username=username)
     except cognito.exceptions.UserNotFoundException as exc:
         raise ValidationError(f"User {username} not found") from exc
+    # An account deleted with its consent records is named by its subject only,
+    # as the erasure's own audit entry keeps no address either.
+    _audit(
+        event,
+        "user.delete",
+        sub if erase_consents else username,
+        {"role": target_role, "subject": sub, "consentRecordsDeleted": erase_consents},
+    )
 
     _delete_notification_preferences(username)
     _delete_last_sign_in(sub)
@@ -881,7 +943,8 @@ def _delete_notification_preferences(username):
 #      created; a request naming any other address is refused whole.
 #   3. Only accounts that do not exist are created, and only ever in the
 #      Participant group. An existing account is never changed.
-#   4. The answer about an account is "none" or its role, nothing else.
+#   4. The answer about an account is "none" or, to an Admin, its role; a User
+#      is told only that an account exists ("account"). Nothing else.
 #   5. A User creates at most PARTICIPANT_ACCOUNTS_PER_DAY accounts a UTC day
 #      (counted in the event-sourcing table under usr#<username>); every caller
 #      at most PARTICIPANT_ACCOUNTS_PER_REQUEST in one request.
@@ -890,10 +953,15 @@ def _delete_notification_preferences(username):
 #      UTC day, across both operations (each counted once, however often it is
 #      read), so a list cannot be rewritten again and again to look up any
 #      address in the user pool.
+#   8. Each account created is recorded (_audit, participant_account.create),
+#      naming the caller from the verified token, the meeting the request named
+#      and the new account's address; never the name the list gives it.
 # The owner is compared exactly, as the meeting preparation resolver's write
 # condition and the web UI compare it.
 
 NO_ACCOUNT = "none"
+#: What a User is told of an address that has an account: that it has one, not its role.
+HAS_ACCOUNT = "account"
 #: An address whose account could not be looked up (the user pool kept throttling).
 UNKNOWN_ACCOUNT = "unknown"
 THROTTLE_CODES = ("TooManyRequestsException", "ThrottlingException")
@@ -909,7 +977,8 @@ MAX_PARTICIPANTS = 100
 MAX_MEETING_REF_CHARS = 256
 PARTICIPANT_ACCOUNTS_PER_DAY = int(os.environ.get("PARTICIPANT_ACCOUNTS_PER_DAY", "25"))
 PARTICIPANT_ACCOUNTS_PER_REQUEST = 25
-PARTICIPANT_LOOKUPS_PER_DAY = int(os.environ.get("PARTICIPANT_LOOKUPS_PER_DAY", "1000"))
+#: Three full participant lists' worth of different addresses (MAX_PARTICIPANTS each).
+PARTICIPANT_LOOKUPS_PER_DAY = int(os.environ.get("PARTICIPANT_LOOKUPS_PER_DAY", "300"))
 LOOKUP_WORKERS = 8
 # The daily counts are kept for two days, then the table's time to live removes them.
 DAILY_COUNT_TTL_SECONDS = 2 * 86400
@@ -1136,9 +1205,20 @@ def get_meeting_participant_accounts(event, args):
     _reserve_lookups(caller, [p["email"] for p in participants], time.time())
     accounts = _accounts_of([p["email"] for p in participants])
     return [
-        {"name": p["name"], "email": p["email"], "account": accounts[p["email"]]}
+        {
+            "name": p["name"],
+            "email": p["email"],
+            "account": _answer_for(caller, accounts[p["email"]]),
+        }
         for p in participants
     ]
+
+
+def _answer_for(caller, account):
+    """An account answer as the caller may see it: the role to an Admin, presence to a User."""
+    if caller["is_admin"] or account in (NO_ACCOUNT, UNKNOWN_ACCOUNT):
+        return account
+    return HAS_ACCOUNT
 
 
 def _domain_allowed(email):
@@ -1375,18 +1455,21 @@ def _name_new_participant(email, name, created_by, confirmed=False):
     The account then goes by that name in every meeting that lists its address,
     not only this one. A name that is not a valid display name is not kept. It
     is confirmed (``confirmed``) only when an Admin creates the account; the
-    list entry's name counts in that meeting either way.
+    list entry's name counts in that meeting either way. Returns True when the
+    name was kept.
     """
     if not name or not EVENT_SOURCING_TABLE:
-        return
+        return False
     try:
         names = _clean_names({"displayName": name})
         sub = _attr(cognito.admin_get_user(UserPoolId=USER_POOL_ID, Username=email), "sub") or ""
         if names and sub:
             _save_names(email, sub, names, created_by, confirmed=confirmed)
+            return True
     except Exception:  # pylint: disable=broad-except
         # The account was created and invited; only its name is missing.
         logger.warning("Could not keep a new participant account's name", exc_info=True)
+    return False
 
 
 def create_participant_accounts(event, args):
@@ -1394,7 +1477,8 @@ def create_participant_accounts(event, args):
     caller = _get_caller_identity(event)
     payload = args.get("input") or {}
     meeting = _meeting_for_caller(caller, payload)
-    invitation = _invitation_metadata(PARTICIPANT_ROLE, _meeting_ref(payload), meeting)
+    meeting_kind, meeting_id = _meeting_ref(payload)
+    invitation = _invitation_metadata(PARTICIPANT_ROLE, (meeting_kind, meeting_id), meeting)
     listed = {p["email"].casefold(): p["email"] for p in meeting["participants"]}
     listed_names = {p["email"].casefold(): p["name"] for p in meeting["participants"]}
 
@@ -1468,11 +1552,25 @@ def create_participant_accounts(event, args):
             logger.warning("Could not create a participant account: %s", exc)
             outcome = "failed"
         if outcome == "created":
-            _name_new_participant(
+            named = _name_new_participant(
                 email,
                 listed_names.get(email.casefold()),
                 caller["username"],
                 confirmed=caller["is_admin"],
+            )
+            # One entry per account, as createUser records one; the name itself
+            # is not recorded, and a meeting id holding a URL is a digest.
+            _audit(
+                event,
+                "participant_account.create",
+                email,
+                {
+                    "role": PARTICIPANT_ROLE,
+                    "callerRole": caller["role"],
+                    "meetingKind": meeting_kind,
+                    "meeting": lma_admin_audit.reference(meeting_id),
+                    "namesSet": named,
+                },
             )
         if outcome != "created" and limited:
             _release_daily_slot(caller["username"], now)

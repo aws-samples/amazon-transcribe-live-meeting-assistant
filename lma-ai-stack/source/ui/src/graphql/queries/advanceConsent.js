@@ -39,6 +39,8 @@ const NAMES_FIELDS = `
   ShortNames
   AccountName
   UnconfirmedNames
+  PhoneNumbers
+  UnconfirmedPhoneNumbers
   UpdatedAt
 `;
 

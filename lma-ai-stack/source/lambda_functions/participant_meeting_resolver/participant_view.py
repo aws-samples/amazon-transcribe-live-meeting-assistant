@@ -68,6 +68,7 @@ MEETING_FIELDS = MEETING_SUMMARY_FIELDS + (
     "HasVideoRecording",
     "Sessions",
     "TranscriptDeletedAt",
+    "TranscriptDeletionScope",
     "RecordingsDeletedAt",
 )
 TRANSCRIPT_SEGMENT_FIELDS = (
@@ -228,7 +229,7 @@ def participant_meeting(meeting: Mapping[str, Any]) -> Dict[str, Any]:
     out["HasVideoRecording"] = any(link["kind"] == "VIDEO" for link in links)
     sessions = meeting.get("Sessions") if isinstance(meeting.get("Sessions"), list) else []
     out["Sessions"] = [_pick(s, SESSION_FIELDS) for s in sessions if isinstance(s, Mapping)]
-    for field in ("TranscriptDeletedAt", "RecordingsDeletedAt"):
+    for field in ("TranscriptDeletedAt", "TranscriptDeletionScope", "RecordingsDeletedAt"):
         if meeting.get(field):
             out[field] = meeting[field]
     return out

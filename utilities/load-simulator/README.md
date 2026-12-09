@@ -146,6 +146,11 @@ Opens real WSS connections with per-user JWTs and streams the WAV
 fixture in real-time, looping if `--duration` > clip length. This is
 the only driver that will surface the Amazon Transcribe concurrent
 streaming quota ceiling (default ~250/region, per channel).
+Each connection offers the user's tokens as WebSocket subprotocols, so
+the upgrade URL carries none, and connects again with them in the query
+string if the transcriber answers `401`, as one deployed before it read
+subprotocols does (`docs/websocket-streaming-api.md`, section 4). A
+meeting's error in the results never includes a token.
 
 ```bash
 # Start small and ramp up to find your stack's breaking point:

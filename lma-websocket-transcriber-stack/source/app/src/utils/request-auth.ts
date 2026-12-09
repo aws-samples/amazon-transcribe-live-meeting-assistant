@@ -7,6 +7,7 @@ import rateLimit from '@fastify/rate-limit';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { describeRequest } from './log-redaction';
 import { AccessTokenVerifier, jwtVerifier } from './jwt-verifier';
+import { CAPABILITIES_PATH } from './token-protocol';
 
 /** The load balancer's health check (HealthCheckPath in lma-websocket-transcriber.yaml). */
 export const HEALTH_CHECK_PATH = '/health/check';
@@ -59,18 +60,28 @@ export const isHealthCheck = (request: Pick<FastifyRequest, 'url' | 'method'>): 
     request.method === 'GET' && requestPath(request.url) === HEALTH_CHECK_PATH;
 
 /**
+ * A GET of the exact capabilities path (token-protocol.ts), which a client
+ * reads before it has decided how to send its tokens. Its answer is the same
+ * fixed document for every caller.
+ */
+export const isCapabilitiesRequest = (request: Pick<FastifyRequest, 'url' | 'method'>): boolean =>
+    request.method === 'GET' && requestPath(request.url) === CAPABILITIES_PATH;
+
+/**
  * Whether a request is answered without an access token: the load balancer's
- * health check (GET of the exact path) and CORS preflights, which carry no
- * credentials by design. Every other request, the WebSocket upgrade and any
- * other method on the health check path included, is authenticated.
+ * health check (GET of the exact path), the capabilities document (GET of the
+ * exact path) and CORS preflights, which carry no credentials by design. Every
+ * other request, the WebSocket upgrade and any other method on either path
+ * included, is authenticated.
  */
 export const isAnsweredWithoutToken = (request: Pick<FastifyRequest, 'url' | 'method'>): boolean =>
-    request.method === 'OPTIONS' || isHealthCheck(request);
+    request.method === 'OPTIONS' || isHealthCheck(request) || isCapabilitiesRequest(request);
 
 type RequestLimiter = (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
 
 /**
- * Limit, then authenticate, every HTTP request except the health check.
+ * Limit, then authenticate, every HTTP request except the health check. The
+ * capabilities document and CORS preflights are limited but not authenticated.
  *
  * The limit counts HTTP requests, WebSocket upgrade attempts among them, per
  * client address (`request.ip`, with IPv6 addresses grouped by /64; see TRUSTED_PROXY_HOPS), in a fixed one-minute

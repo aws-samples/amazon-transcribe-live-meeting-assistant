@@ -9,6 +9,11 @@ Checked statically (no AWS):
 
 - the recordings bucket expires noncurrent object versions after one day and
   removes expired delete markers, for every object in the bucket;
+- the consent evidence lifecycle rule is a backstop that never expires an image
+  before its meeting record: MeetingRecordExpirationInDays rounded up to whole
+  days plus a margin, computed by ValidateParameters (its inline code is run);
+- the meetings stream passes the meeting records DynamoDB's time to live
+  removes to the meeting controls function, which deletes their evidence;
 - the meeting controls Lambda can list and delete object versions, which
   deleting a meeting does for each of its files;
 - the Virtual Participant table has a time to live on ExpiresAfter, and
@@ -113,13 +118,189 @@ def test_the_content_retention_rules_are_unchanged(main: dict) -> None:
         "VideoRetention": {"Ref": "AudioRecordingExpirationInDays"},
         "TranscriptRetention": {"Ref": "TranscriptionExpirationInDays"},
         "VideoKeyframeRetention": {"Ref": "TranscriptionExpirationInDays"},
-        "ConsentEvidenceRetention": {"Ref": "TranscriptionExpirationInDays"},
         "ChatAttachmentRetention": {"Ref": "TranscriptionExpirationInDays"},
         "VideoChunkCleanup": 1,
         "PendingUploadCleanup": 7,
     }
     for rule_id, days in expected.items():
         assert rules[rule_id]["ExpirationInDays"] == days, rule_id
+
+
+# ── logging bucket ──────────────────────────────────────────────────────────
+
+
+def _logging_rules(main: dict) -> dict:
+    rules = main["LoggingBucket"]["Properties"]["LifecycleConfiguration"]["Rules"]
+    return {rule["Id"]: rule for rule in rules}
+
+
+def test_the_logging_bucket_expires_access_logs_after_180_days(main: dict) -> None:
+    assert main["LoggingBucket"]["Properties"]["VersioningConfiguration"]["Status"] == "Enabled"
+    rule = _logging_rules(main)["DeleteOldLogs"]
+    assert rule["Status"] == "Enabled"
+    assert rule["ExpirationInDays"] == 180
+
+
+def test_noncurrent_log_versions_and_expired_delete_markers_are_removed(main: dict) -> None:
+    rule = _logging_rules(main)["ExpireNoncurrentVersions"]
+    assert rule["Status"] == "Enabled"
+    assert rule["NoncurrentVersionExpiration"] == {"NoncurrentDays": 1}
+    assert rule["ExpiredObjectDeleteMarker"] is True
+    # S3 refuses ExpiredObjectDeleteMarker alongside an expiry of current objects.
+    assert "ExpirationInDays" not in rule and "ExpirationDate" not in rule
+    for narrowing in ("Prefix", "TagFilters", "ObjectSizeGreaterThan", "ObjectSizeLessThan"):
+        assert narrowing not in rule, narrowing
+
+
+BUCKET_TEMPLATES = (
+    MAIN,
+    AI_STACK,
+    REPO_ROOT / "lma-asr-microvm-stack" / "template.yaml",
+)
+
+
+@pytest.mark.parametrize("path", BUCKET_TEMPLATES, ids=lambda p: p.relative_to(REPO_ROOT).as_posix())
+def test_versioned_buckets_whose_objects_expire_also_expire_noncurrent_versions(path: Path) -> None:
+    """In a versioned bucket an expiry only hides the object behind a delete
+    marker; without a noncurrent rule the data itself is kept."""
+    for logical_id, resource in _resources(path).items():
+        if not isinstance(resource, dict) or resource.get("Type") != "AWS::S3::Bucket":
+            continue
+        props = resource.get("Properties") or {}
+        if (props.get("VersioningConfiguration") or {}).get("Status") != "Enabled":
+            continue
+        rules = (props.get("LifecycleConfiguration") or {}).get("Rules") or []
+        if not any("ExpirationInDays" in r or "ExpirationDate" in r for r in rules):
+            continue
+        assert any(
+            "NoncurrentVersionExpiration" in r or "NoncurrentVersionExpirationInDays" in r
+            for r in rules
+            if not set(r) & {"Prefix", "TagFilters"}
+        ), f"{logical_id} expires objects but keeps their noncurrent versions"
+
+
+def _validate_parameters_module(monkeypatch, function: str = "ValidateParametersFunction"):
+    """A main-template function's inline code, run with cfnresponse replaced."""
+    import sys
+    import types
+
+    sent = []
+    cfnresponse = types.ModuleType("cfnresponse")
+    cfnresponse.SUCCESS, cfnresponse.FAILED = "SUCCESS", "FAILED"
+    cfnresponse.send = lambda event, context, status, data, reason=None: sent.append((status, data))
+    monkeypatch.setitem(sys.modules, "cfnresponse", cfnresponse)
+    main = _resources(MAIN)
+    module = types.ModuleType("validate_parameters")
+    exec(main[function]["Properties"]["InlineCode"], module.__dict__)  # noqa: S102
+    return module, sent
+
+
+def test_the_evidence_backstop_is_computed_from_the_meeting_record_retention(main: dict) -> None:
+    rule = _recordings_rules(main)["ConsentEvidenceRetention"]
+    assert rule["Prefix"] == "lma-consent-evidence/"
+    assert rule["ExpirationInDays"] == {"Fn::GetAtt": "ValidateParameters.ConsentEvidenceBackstopDays"}
+    props = main["ValidateParameters"]["Properties"]
+    assert props["MeetingRecordExpirationInDays"] == {"Ref": "MeetingRecordExpirationInDays"}
+
+
+@pytest.mark.parametrize("days", ["0.1", "0.5", "1", "1.01", "30", "90", "90.5", "365", "3650"])
+def test_the_evidence_backstop_never_expires_images_before_their_record(monkeypatch, days: str) -> None:
+    module, _ = _validate_parameters_module(monkeypatch)
+    backstop = module.evidence_backstop_days(days)
+    # Whole days, as a lifecycle rule requires, and longer than the record is
+    # kept, with time left for DynamoDB to remove the expired record.
+    assert isinstance(backstop, int)
+    assert backstop >= float(days) + module.EVIDENCE_BACKSTOP_MARGIN_DAYS
+    # The documented margin (docs/meeting-consent.md, CHANGELOG): changing it is
+    # a reviewed edit of the docs as well.
+    assert module.EVIDENCE_BACKSTOP_MARGIN_DAYS == 14
+
+
+def _model_checks(monkeypatch, module) -> list:
+    checked = []
+    monkeypatch.setattr(module, "is_model_available", lambda model: checked.append(model) or False)
+    return checked
+
+
+def test_a_retention_only_update_does_not_check_the_models_again(monkeypatch) -> None:
+    module, sent = _validate_parameters_module(monkeypatch)
+    checked = _model_checks(monkeypatch, module)
+    models = {"ModelValidation": "true", "BedrockModelIds": ["m1"]}
+    module.handler(
+        {
+            "RequestType": "Update",
+            "ResourceProperties": {**models, "MeetingRecordExpirationInDays": "30"},
+            # As the first update after this change sends it: no backstop property yet.
+            "OldResourceProperties": dict(models),
+        },
+        None,
+    )
+    assert checked == []
+    assert sent == [("SUCCESS", {"ConsentEvidenceBackstopDays": "44"})]
+
+
+@pytest.mark.parametrize(
+    "request_type, old",
+    [
+        ("Create", None),
+        ("Update", {"ModelValidation": "false", "BedrockModelIds": ["m1"]}),
+        ("Update", {"ModelValidation": "true", "BedrockModelIds": ["m0"]}),
+    ],
+)
+def test_model_checks_run_on_create_and_when_the_models_change(monkeypatch, request_type, old) -> None:
+    module, sent = _validate_parameters_module(monkeypatch)
+    checked = _model_checks(monkeypatch, module)
+    event = {
+        "RequestType": request_type,
+        "ResourceProperties": {
+            "ModelValidation": "true",
+            "BedrockModelIds": ["m1"],
+            "MeetingRecordExpirationInDays": "30",
+        },
+    }
+    if old is not None:
+        event["OldResourceProperties"] = old
+    module.handler(event, None)
+    assert checked == ["m1"]
+    assert sent[0][0] == "FAILED"
+
+
+@pytest.mark.parametrize("request_type", ["Create", "Update"])
+def test_validate_parameters_returns_the_evidence_backstop(monkeypatch, request_type: str) -> None:
+    module, sent = _validate_parameters_module(monkeypatch)
+    event = {
+        "RequestType": request_type,
+        "ResourceProperties": {"ModelValidation": "false", "MeetingRecordExpirationInDays": "0.5"},
+    }
+    module.handler(event, None)
+    assert sent == [("SUCCESS", {"ConsentEvidenceBackstopDays": str(1 + module.EVIDENCE_BACKSTOP_MARGIN_DAYS)})]
+
+
+def test_the_stack_name_check_answers_with_no_attributes(monkeypatch) -> None:
+    """Only ValidateParameters returns the backstop; the other custom resource is as it was."""
+    module, sent = _validate_parameters_module(monkeypatch, "StacknameCheckFunction")
+    event = {"RequestType": "Create", "ResourceProperties": {"InputString": "LMA", "MaxLength": "25"}}
+    module.handler(event, None)
+    assert sent == [("SUCCESS", {})]
+
+
+def test_expired_meeting_records_reach_the_meeting_controls_function(ai_stack: dict) -> None:
+    """The meetings stream passes the REMOVE records of meeting records DynamoDB's TTL made."""
+    mapping = ai_stack["MeetingSharingEventSourceMapping"]["Properties"]
+    assert mapping["FunctionName"] == {"Fn::GetAtt": "MeetingControlsResolverFunction.Arn"}
+    patterns = [json.loads(f["Pattern"]) for f in mapping["FilterCriteria"]["Filters"]]
+    removals = [p for p in patterns if "REMOVE" in p.get("eventName", [])]
+    assert removals == [
+        {
+            "eventName": ["REMOVE"],
+            "userIdentity": {"type": ["Service"], "principalId": [{"prefix": "dynamodb."}]},
+            "dynamodb": {"Keys": {"PK": {"S": [{"prefix": "c#"}]}, "SK": {"S": [{"prefix": "c#"}]}}},
+        }
+    ]
+    # NEW_IMAGE: a REMOVE record carries the keys, which name the meeting.
+    assert ai_stack["EventSourcingTable"]["Properties"]["StreamSpecification"] == {
+        "StreamViewType": "NEW_IMAGE"
+    }
 
 
 def test_meeting_deletion_may_list_and_delete_object_versions(ai_stack: dict) -> None:
@@ -293,7 +474,7 @@ def test_appsync_gives_the_record_and_its_list_row_the_same_expiry(ai_stack: dic
     assert "error" not in result, result.get("error")
     # The template leaves trailing commas, which AppSync reads and json does not.
     evaluated = re.sub(r",(\s*[}\]])", r"\1", result["evaluationResult"])
-    record, listed = json.loads(evaluated)["transactItems"]
+    record, listed, name_row = json.loads(evaluated)["transactItems"]
     assert record["key"] == {"PK": {"S": "c#m 1"}, "SK": {"S": "c#m 1"}}
     assert listed["key"] == {
         "PK": {"S": "cls#2026-11-29#s#03"},
@@ -302,6 +483,8 @@ def test_appsync_gives_the_record_and_its_list_row_the_same_expiry(ai_stack: dic
     # The evaluator writes a number type's value unquoted.
     assert int(record["attributeValues"]["ExpiresAfter"]["N"]) == expires
     assert int(listed["attributeValues"]["ExpiresAfter"]["N"]) == expires
+    # The row that holds the meeting's file name, when it is the first to hold it.
+    assert int(name_row["update"]["expressionValues"][":expiresAfter"]["N"]) == expires
 
 
 # ── deleteCall and shareCall: the record and its own list row ───────────────

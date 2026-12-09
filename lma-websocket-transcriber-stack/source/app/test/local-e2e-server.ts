@@ -35,6 +35,7 @@ import {
     notifyAudioRecordingDone,
 } from '../src/videorecording';
 import { CallMetaData } from '../src/calleventdata/eventtypes';
+import { posixifyFilename } from '../src/utils/common';
 import { createWavHeader } from '../src/utils/wav';
 
 const PORT = parseInt(process.env['SMOKE_PORT'] ?? '8082', 10);
@@ -55,12 +56,10 @@ server.register(websocket);
 const audioSockets = new Map<WebSocket, AudioSession>();
 const videoSockets = new Map<WebSocket, VideoSession>();
 
-const posixify = (s: string) => s.replace(/[^a-zA-Z0-9_.]/g, '_');
-
 const endAudio = async (sess: AudioSession) => {
     await new Promise<void>((r) => sess.stream.end(() => r()));
     // Raw PCM -> WAV (header prepend), same as index.ts endCall.
-    const wavPath = path.resolve(TMP, `${posixify(sess.callId)}.wav`);
+    const wavPath = path.resolve(TMP, `${posixifyFilename(sess.callId)}.wav`);
     const header = createWavHeader(sess.samplingRate, sess.bytes);
     const out = fs.createWriteStream(wavPath);
     out.write(header);
@@ -93,7 +92,7 @@ server.after(() => {
             const meta = JSON.parse(Buffer.from(data as Buffer).toString('utf8')) as CallMetaData;
             server.log.info(`text frame: ${meta.callEvent} [${meta.callId}]`);
             if (meta.callEvent === 'START') {
-                const rawPath = path.resolve(TMP, `${posixify(meta.callId)}.raw`);
+                const rawPath = path.resolve(TMP, `${posixifyFilename(meta.callId)}.raw`);
                 audioSockets.set(socket as WebSocket, {
                     callId: meta.callId,
                     samplingRate: meta.samplingRate,

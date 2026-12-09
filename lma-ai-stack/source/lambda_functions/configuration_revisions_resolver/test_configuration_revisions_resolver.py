@@ -217,6 +217,8 @@ def test_the_editor_read_serves_every_section_schema_with_its_tier(store) -> Non
         "team-hosted-external",
         "customer-account",
         "minimised-content",
+        "engagement-full-record",
+        "engagement-full-record-transcript-deleted",
     ]
 
 

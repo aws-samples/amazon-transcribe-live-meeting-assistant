@@ -15,7 +15,14 @@ only:
 * ZAP: the rule tally (PASS, WARN, FAIL, IGNORE, INFO) and the alert counts by
   risk per target, and the scan mode;
 * the release version, the date, the stack's version and the commits the tests
-  ran from, where known; and what was not run or is not tested.
+  ran from, where known; and what was not run or is not tested;
+* in ``continuum.md`` beside them, the AWS Continuum penetration test
+  (``make stacktest-continuum``, run by hand once per release): the run date, the
+  job status, the task hours, findings by risk level and validation status, and
+  how many were fixed and how many accepted, read from a triaged export (``--continuum-dir``) with a maintainer's
+  ``dispositions.json``. Without an export it says the test was not run. It
+  refuses, writing nothing, while any finding that is not a false positive has no
+  disposition.
 
 It never holds an alert name, a finding's text, a check's subject or observed
 answer, a URL, a hostname, an ARN, an account id or a stack name. The fields
@@ -36,7 +43,7 @@ Usage::
     make security-results STACK=<name> REGION=<region> SNAPSHOT=1   # run everything, then this
 
 See docs/security-testing.md (Release snapshots) and
-.claude/skills/curate-security-results.md.
+.claude/skills/curate-security-results/SKILL.md.
 """
 
 from __future__ import annotations
@@ -53,6 +60,10 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SNAPSHOT_ROOT = REPO_ROOT / "security" / "test-results"
+# Bumped only when a key changes meaning or is removed. A key that is added (the
+# "continuum" record was) is optional within the same version: a reader checks for
+# it rather than for a version number, and to_markdown renders older snapshots
+# without it as they were committed.
 SCHEMA_VERSION = 1
 
 PARTS = ("srt", "static-roles", "live-rbac", "zap")
@@ -354,6 +365,334 @@ def read_zap(summary: Path, forbidden: set[str]) -> dict:
     }
 
 
+# ── the AWS Continuum penetration test ─────────────────────────────────────
+#
+# Unlike the other parts, the export of `make stacktest-continuum` carries the
+# detail of each finding (titles, descriptions, endpoints, operation names,
+# parameters, reproduction steps), so this reader is an allowlist over a fixed
+# vocabulary rather than a filter over free text: it reads only enumerated fields,
+# maps each to a value from a closed set, and publishes counts of them. Nothing
+# per finding is published, not even its kind or the pull request that addressed
+# it, since pairing those with a release would describe what the release changed.
+# Every other string in the export goes into `forbidden` all the same.
+#
+# Nothing is published before triage: a finding that is not a false positive and
+# has no entry in dispositions.json makes the curator refuse, writing nothing.
+
+CONTINUUM_TITLE = "AWS Continuum penetration test"
+CONTINUUM_DISPOSITIONS_FILE = "dispositions.json"
+CONTINUUM_RISK_LEVELS = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFORMATIONAL", "UNKNOWN")
+CONTINUUM_VALIDATION_STATUSES = (
+    "CONFIRMED",
+    "NOT_VALIDATED",
+    "VALIDATING",
+    "NOT_REPRODUCED",
+    "VALIDATION_FAILED",
+)
+CONTINUUM_JOB_STATUSES = ("IN_PROGRESS", "STOPPING", "STOPPED", "FAILED", "COMPLETED")
+CONTINUUM_DISPOSITION_KEYS = frozenset({"status", "pr", "reason"})
+CONTINUUM_REASON_MAX = 120
+#: The finding fields read; every other field's strings are forbidden in the output.
+_CONTINUUM_READ_KEYS = frozenset(
+    {"findingId", "riskLevel", "validationStatus", "confidence", "status"}
+)
+#: What the job's error message must say for the cap to be read as the cause.
+_CONTINUUM_CAP_WORDING = re.compile(r"task[\s_-]*hours?|max(?:imum)?[\s_-]*task", re.I)
+
+
+class ContinuumRefusal(ValueError):
+    """The Continuum export cannot be published yet; nothing is written."""
+
+
+def _read_json_object(path: Path, what: str) -> dict:
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"), strict=False)
+    except OSError as exc:
+        raise ContinuumRefusal(f"cannot read the {what} ({path.name})") from exc
+    except ValueError as exc:
+        raise ContinuumRefusal(f"the {what} ({path.name}) is not valid JSON") from exc
+    if not isinstance(doc, dict):
+        raise ContinuumRefusal(f"the {what} ({path.name}) must be a JSON object")
+    return doc
+
+
+def load_continuum_dispositions(path: Path) -> dict[str, dict]:
+    """Read and check dispositions.json.
+
+    A JSON object mapping a finding id to ``{"status": "fixed", "pr": 123}`` or
+    ``{"status": "accepted", "reason": "<one line, at most 120 characters>"}``. Any
+    other key, a missing field, or a field that does not belong to the status is
+    refused rather than guessed at: the counts published are read from it. The file
+    itself stays beside the export under scratch/ and is never committed.
+    """
+    doc = _read_json_object(path, "dispositions")
+    out: dict[str, dict] = {}
+    for n, (fid, entry) in enumerate(doc.items(), 1):
+        # The message names the entry by position: a finding id is the service's.
+        where = f"dispositions entry {n}"
+        if not fid.strip():
+            raise ContinuumRefusal(f"{where}: the finding id is empty")
+        if not isinstance(entry, dict):
+            raise ContinuumRefusal(f"{where}: must be an object")
+        extra = sorted(set(entry) - CONTINUUM_DISPOSITION_KEYS)
+        if extra:
+            raise ContinuumRefusal(f"{where}: unknown key(s) {', '.join(extra)}")
+        status = entry.get("status")
+        if status == "fixed":
+            pr = entry.get("pr")
+            if isinstance(pr, bool) or not isinstance(pr, int) or pr < 1:
+                raise ContinuumRefusal(f"{where}: 'fixed' needs 'pr' as a positive integer")
+            if "reason" in entry:
+                raise ContinuumRefusal(f"{where}: 'fixed' takes no 'reason'")
+            out[fid] = {"status": "fixed", "pr": pr}
+        elif status == "accepted":
+            reason = entry.get("reason")
+            if not isinstance(reason, str) or not reason.strip():
+                raise ContinuumRefusal(f"{where}: 'accepted' needs a non-empty 'reason'")
+            reason = " ".join(reason.split())
+            if len(reason) > CONTINUUM_REASON_MAX:
+                raise ContinuumRefusal(
+                    f"{where}: 'reason' is {len(reason)} characters; "
+                    f"keep it to {CONTINUUM_REASON_MAX} or fewer"
+                )
+            if "pr" in entry:
+                raise ContinuumRefusal(f"{where}: 'accepted' takes no 'pr'")
+            out[fid] = {"status": "accepted", "reason": reason}
+        else:
+            raise ContinuumRefusal(f'{where}: \'status\' must be "fixed" or "accepted"')
+    return out
+
+
+def _enum(value: object, allowed: tuple[str, ...], default: str) -> str:
+    v = str(value or "").strip().upper()
+    return v if v in allowed else default
+
+
+def _strings(value: object) -> list[str]:
+    """Every string value inside ``value`` long enough not to be an ordinary word.
+
+    Keys are field names, not content, and are left out.
+    """
+    if isinstance(value, str):
+        return [value] if len(value) >= SUBJECT_MIN else []
+    if isinstance(value, dict):
+        return [s for v in value.values() for s in _strings(v)]
+    if isinstance(value, list):
+        return [s for v in value for s in _strings(v)]
+    return []
+
+
+def _continuum_findings(list_doc: dict, detail_doc: dict | None, forbidden: set[str]) -> list[dict]:
+    """Findings reduced to the fixed vocabulary; every other field goes to ``forbidden``.
+
+    The list is the primary source. The detail export is consulted only to fill an
+    enumerated field the list lacks.
+    """
+    detail_by_id: dict[str, dict] = {}
+    for d in (detail_doc or {}).get("findings") or []:
+        if isinstance(d, dict) and d.get("findingId"):
+            detail_by_id[str(d["findingId"])] = d
+    out = []
+    for f in list_doc.get("findingsSummaries") or []:
+        if not isinstance(f, dict) or not f.get("findingId"):
+            raise ContinuumRefusal("the findings list has an entry with no findingId")
+        fid = str(f["findingId"])
+        d = detail_by_id.get(fid, {})
+        for source in (f, d):
+            for key, value in source.items():
+                if key not in _CONTINUUM_READ_KEYS:
+                    forbidden.update(_strings(value))
+        if len(fid) >= LITERAL_MIN:
+            forbidden.add(fid)
+
+        def pick(key: str, f=f, d=d):
+            return f.get(key) if f.get(key) not in (None, "") else d.get(key)
+
+        confidence = str(pick("confidence") or "").strip().upper()
+        status = str(pick("status") or "").strip().upper()
+        out.append(
+            {
+                "id": fid,
+                "false_positive": "FALSE_POSITIVE" in (confidence, status),
+                "risk_level": _enum(pick("riskLevel"), CONTINUUM_RISK_LEVELS, "UNKNOWN"),
+                "validation": _enum(
+                    pick("validationStatus"), CONTINUUM_VALIDATION_STATUSES, "NOT_VALIDATED"
+                ),
+            }
+        )
+    return out
+
+
+def _continuum_time(value: object) -> datetime | None:
+    """An export timestamp (ISO text or epoch seconds) as an aware datetime."""
+    try:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return datetime.fromtimestamp(float(value), tz=timezone.utc)
+        if isinstance(value, str) and value.strip():
+            dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except (ValueError, OverflowError, OSError):
+        pass
+    return None
+
+
+def _continuum_job(job_doc: dict | None, forbidden: set[str]) -> dict:
+    """The job fields the record may carry: a date, an enum status, the cap."""
+    job: dict = {}
+    jobs = (job_doc or {}).get("pentestJobs")
+    if isinstance(jobs, list) and jobs and isinstance(jobs[0], dict):
+        job = jobs[0]
+    for key, value in job.items():
+        if key not in ("status", "maxTaskHours", "createdAt"):
+            forbidden.update(_strings(value))
+    created = _continuum_time(job.get("createdAt"))
+    cap = job.get("maxTaskHours")
+    err = job.get("errorInformation")
+    message = err.get("message") if isinstance(err, dict) else None
+    return {
+        "measured": created.astimezone(timezone.utc).date().isoformat()
+        if created
+        else "not recorded",
+        "jobStatus": _enum(job.get("status"), CONTINUUM_JOB_STATUSES, "") or "not recorded",
+        "taskHourCap": float(cap)
+        if isinstance(cap, (int, float)) and not isinstance(cap, bool)
+        else None,
+        # Only whether the error names task hours is kept, never the message.
+        "capWording": bool(isinstance(message, str) and _CONTINUUM_CAP_WORDING.search(message)),
+    }
+
+
+def read_continuum(
+    export_dir: Path, forbidden: set[str], task_hours_used: float | None = None
+) -> dict:
+    """The public record of a triaged Continuum export (``scratch/continuum/<run id>/``).
+
+    Raises ``ContinuumRefusal`` when the export is unreadable, dispositions.json is
+    missing or malformed, names a finding the export does not have, or leaves a
+    finding that is not a false positive without a disposition. ``task_hours_used``
+    is given by the operator, because the export does not carry it.
+    """
+    list_doc = _read_json_object(export_dir / "findings-list.json", "findings list")
+    detail_path = export_dir / "findings-detail.json"
+    detail_doc = _read_json_object(detail_path, "findings detail") if detail_path.exists() else None
+    job_path = export_dir / "jobstate.json"
+    job = _continuum_job(
+        _read_json_object(job_path, "job state") if job_path.exists() else None, forbidden
+    )
+    disp_path = export_dir / CONTINUUM_DISPOSITIONS_FILE
+    if not disp_path.exists():
+        raise ContinuumRefusal(
+            f"{CONTINUUM_DISPOSITIONS_FILE} is missing from the export directory; "
+            "triage the findings and write it before publishing"
+        )
+    dispositions = load_continuum_dispositions(disp_path)
+    findings = _continuum_findings(list_doc, detail_doc, forbidden)
+    unknown = set(dispositions) - {f["id"] for f in findings}
+    if unknown:
+        raise ContinuumRefusal(
+            f"{CONTINUUM_DISPOSITIONS_FILE} names {len(unknown)} finding id(s) the export does not contain"
+        )
+    real = [f for f in findings if not f["false_positive"]]
+    untriaged = [f for f in real if f["id"] not in dispositions]
+    if untriaged:
+        raise ContinuumRefusal(
+            f"{len(untriaged)} finding(s) that are not false positives have no disposition "
+            f"in {CONTINUUM_DISPOSITIONS_FILE}"
+        )
+    by_level = {lv: 0 for lv in CONTINUUM_RISK_LEVELS}
+    by_validation = {v: 0 for v in CONTINUUM_VALIDATION_STATUSES}
+    for f in real:
+        by_level[f["risk_level"]] += 1
+        by_validation[f["validation"]] += 1
+
+    cap = job["taskHourCap"]
+    cap_reached = task_hours_used is not None and cap is not None and task_hours_used >= cap
+    fixed = sum(1 for f in real if dispositions[f["id"]]["status"] == "fixed")
+    return {
+        "ran": True,
+        "measured": job["measured"],
+        "jobStatus": job["jobStatus"],
+        "taskHoursUsed": task_hours_used,
+        "taskHourCap": cap,
+        "endedByCap": "yes"
+        if (cap_reached or job["capWording"])
+        else "not indicated by the export",
+        "reported": len(findings),
+        "falsePositives": len(findings) - len(real),
+        "byRiskLevel": by_level,
+        "byValidation": by_validation,
+        "fixed": fixed,
+        "accepted": len(real) - fixed,
+    }
+
+
+def _hours(value: float | None) -> str:
+    return "not recorded" if value is None else f"{value:g}"
+
+
+def continuum_markdown(record: dict) -> str:
+    """``continuum.md``, from the record in ``summary.json``."""
+    lines = [f"# {CONTINUUM_TITLE}", ""]
+    if not record["ran"]:
+        lines += [
+            f"Not run: {record['reason']}.",
+            "",
+            "The test is run by hand once per release (`make stacktest-continuum`); see "
+            "[Security Testing](../../../docs/security-testing.md#aws-continuum-penetration-test).",
+        ]
+        return "\n".join(lines) + "\n"
+    real = record["reported"] - record["falsePositives"]
+    lines += [
+        "An AWS Security Agent (AWS Continuum) penetration test of a disposable deployment of this "
+        "release, which probed the web UI, the GraphQL API, the transcriber and the MCP endpoints "
+        "as signed-in Admin, User and Participant accounts. This record carries counts only. "
+        "Which finding is which, its kind, title, description, endpoint and reproduction detail, "
+        "and which change addressed it, are not published.",
+        "",
+        "## Run",
+        "",
+        "| Field | Value |",
+        "|---|---|",
+        f"| Run date (UTC) | {record['measured']} |",
+        f"| Job status | {record['jobStatus']} |",
+        f"| Task hours used | {_hours(record['taskHoursUsed'])} |",
+        f"| Task-hour cap (`MAX_TASK_HOURS`) | {_hours(record['taskHourCap'])} |",
+        f"| Ended by the cap | {record['endedByCap']} |",
+        "",
+        "## Findings",
+        "",
+        f"{record['reported']} reported, {record['falsePositives']} marked false positive by the "
+        f"service. The counts below cover the {real} that are not.",
+        "",
+        "| Risk level | Count |",
+        "|---|---|",
+    ]
+    lines += [f"| {lv.capitalize()} | {n} |" for lv, n in record["byRiskLevel"].items()]
+    lines += ["", "| Validation status | Count |", "|---|---|"]
+    lines += [
+        f"| {v.replace('_', ' ').capitalize()} | {n} |" for v, n in record["byValidation"].items()
+    ]
+    lines += [
+        "",
+        "## Dispositions",
+        "",
+        f"Fixed: {record['fixed']}; accepted: {record['accepted']}. Every finding that is not a "
+        "false positive was given a disposition by the maintainers before this record was written.",
+    ]
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def _continuum_headline(record: dict) -> str:
+    if not record["ran"]:
+        return "not run"
+    real = record["reported"] - record["falsePositives"]
+    confirmed = record["byValidation"]["CONFIRMED"]
+    return (
+        f"{real} not false positive ({confirmed} confirmed): {record['fixed']} fixed, "
+        f"{record['accepted']} accepted; see continuum.md"
+    )
+
+
 # ── building and writing ───────────────────────────────────────────────────
 
 
@@ -388,11 +727,16 @@ def build(
     not_run: dict[str, str] | None = None,
     suppressions: Path | None = None,
     live_junit: Path | None = None,
+    continuum_dir: Path | None = None,
+    continuum_hours: float | None = None,
 ) -> tuple[dict, set[str]]:
     """The snapshot as a dict, and the strings from the raw reports it must not contain.
 
     ``sources`` maps each part to its raw report; a part whose report is None or
     absent is recorded as not run, with the reason from ``not_run`` if given.
+    ``continuum_dir`` is a triaged AWS Continuum export; without one the
+    Continuum record says the test was not run. Raises ``ContinuumRefusal`` when
+    the export is not ready to publish.
     """
     commits = commits or {}
     not_run = not_run or {}
@@ -413,12 +757,22 @@ def build(
         else:
             body = read_zap(path, forbidden)
         parts[part] = {"ran": True, "commit": commits.get(part) or "not recorded", **body}
+    if continuum_dir is not None:
+        continuum = read_continuum(Path(continuum_dir), forbidden, continuum_hours)
+    else:
+        continuum = {
+            "ran": False,
+            "reason": "no triaged export was given (it is run by hand, once per release)",
+        }
     snapshot = {
         "schemaVersion": SCHEMA_VERSION,
         "version": version,
         "date": date,
         "stackVersion": stack_version or "not recorded",
         "parts": parts,
+        # Snapshots written before this record existed have no "continuum" key and
+        # no continuum.md; to_markdown renders them as they were committed.
+        "continuum": continuum,
         "notExercised": list(NOT_EXERCISED),
     }
     return snapshot, forbidden
@@ -453,9 +807,17 @@ def to_markdown(snapshot: dict) -> str:  # noqa: C901 - one section per part
             )
         else:
             lines.append(f"| {PART_TITLES[part]} | not run |")
+    continuum = snapshot.get("continuum")
+    if continuum is not None:
+        measured = f"measured {continuum['measured']}" if continuum["ran"] else "not run"
+        lines.append(f"| {CONTINUUM_TITLE} | {measured} |")
     lines += ["", "## Results", "", "| Test | Result |", "|---|---|"]
     for part in PARTS:
         lines.append(f"| {PART_TITLES[part]} | {_cell(_headline(part, p[part]))} |")
+    if continuum is not None:
+        lines.append(
+            f"| [{CONTINUUM_TITLE}](./continuum.md) | {_cell(_continuum_headline(continuum))} |"
+        )
 
     srt = p["srt"]
     lines += ["", f"## {PART_TITLES['srt']}", ""]
@@ -569,6 +931,8 @@ def to_markdown(snapshot: dict) -> str:  # noqa: C901 - one section per part
     ]
     if zap["ran"] and zap["mode"] != "active":
         missing.append("- ZAP active scan: not run (the snapshot's scan is passive).")
+    if continuum is not None and not continuum["ran"]:
+        missing.append(f"- {CONTINUUM_TITLE}: {continuum['reason']}.")
     lines += missing or ["- Every part ran."]
     lines += ["", "## What these tests do not exercise", ""]
     lines += [f"- {item}" for item in snapshot["notExercised"]]
@@ -649,6 +1013,9 @@ def write(
     as_json = json.dumps(snapshot, indent=2) + "\n"
     assert_public_safe(markdown, forbidden)
     assert_public_safe(as_json, forbidden)
+    continuum_md = continuum_markdown(snapshot["continuum"]) if "continuum" in snapshot else None
+    if continuum_md is not None:
+        assert_public_safe(continuum_md, forbidden)
     target = out_root / version
     if target.exists() and not replace:
         raise FileExistsError(
@@ -657,6 +1024,8 @@ def write(
     target.mkdir(parents=True, exist_ok=True)
     (target / "summary.md").write_text(markdown, encoding="utf-8")
     (target / "summary.json").write_text(as_json, encoding="utf-8")
+    if continuum_md is not None:
+        (target / "continuum.md").write_text(continuum_md, encoding="utf-8")
     return target
 
 
@@ -671,6 +1040,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--access-report", default=str(DEFAULTS["live-rbac"]))
     parser.add_argument("--access-junit", default=str(DEFAULTS["live-junit"]))
     parser.add_argument("--zap-summary", default=str(DEFAULTS["zap"]))
+    parser.add_argument(
+        "--continuum-dir",
+        default=None,
+        help="a triaged AWS Continuum export (scratch/continuum/<run id>/, with dispositions.json); "
+        "omit to record the test as not run",
+    )
+    parser.add_argument(
+        "--continuum-task-hours-used",
+        type=float,
+        default=None,
+        help="the task hours the Continuum job used, from the service console (the export does not carry it)",
+    )
     parser.add_argument(
         "--commit",
         action="append",
@@ -689,6 +1070,10 @@ def main(argv: list[str] | None = None) -> int:
         help="write a snapshot that records failures (only once they are handled)",
     )
     args = parser.parse_args(argv)
+    if args.continuum_task_hours_used is not None and not args.continuum_dir:
+        parser.error(
+            "--continuum-task-hours-used belongs to an export; pass --continuum-dir (CONTINUUM_DIR)"
+        )
 
     commits = {}
     for item in args.commit:
@@ -704,22 +1089,30 @@ def main(argv: list[str] | None = None) -> int:
     }
     for part in args.skip:
         sources[part] = None
-    snapshot, forbidden = build(
-        sources,
-        version=args.version or repo_version(),
-        date=args.date or datetime.now(timezone.utc).date().isoformat(),
-        stack_version=args.stack_version,
-        commits=commits,
-        not_run={part: "left out of this snapshot" for part in args.skip},
-        suppressions=Path(args.suppressions),
-        live_junit=Path(args.access_junit),
-    )
+    try:
+        snapshot, forbidden = build(
+            sources,
+            version=args.version or repo_version(),
+            date=args.date or datetime.now(timezone.utc).date().isoformat(),
+            stack_version=args.stack_version,
+            commits=commits,
+            not_run={part: "left out of this snapshot" for part in args.skip},
+            suppressions=Path(args.suppressions),
+            live_junit=Path(args.access_junit),
+            continuum_dir=Path(args.continuum_dir) if args.continuum_dir else None,
+            continuum_hours=args.continuum_task_hours_used,
+        )
+    except ContinuumRefusal as err:
+        print(f"refusing to write the snapshot: {err}", file=sys.stderr)
+        return 1
     try:
         target = write(snapshot, forbidden, Path(args.out), args.replace, args.allow_failures)
     except (UnsafeSnapshot, UnhandledFailures, FileExistsError) as err:
         print(err, file=sys.stderr)
         return 1
-    print(f"Wrote {target / 'summary.md'} and summary.json. Read both before committing them.")
+    print(
+        f"Wrote {target / 'summary.md'}, summary.json and continuum.md. Read them before committing them."
+    )
     return 0
 
 

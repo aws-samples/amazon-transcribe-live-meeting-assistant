@@ -143,6 +143,10 @@ CLASSIFICATION: Dict[str, Classification] = {
         RESOURCE,
         "Decides whether the Cognito sign-up check exists, and is read by it and by user management.",
     ),
+    "EnableBrowserExtensionLocalSignIn": _c(
+        RESOURCE,
+        "Decides whether the web UI's Cognito app client lists `http://localhost:3000/` as a sign-in callback, for browser extension development.",
+    ),
     # Virtual Participant Startup Optimization
     "VPLaunchType": _c(
         RESOURCE,
@@ -303,7 +307,15 @@ CLASSIFICATION: Dict[str, Classification] = {
     ),
     "AllowedEmbedOrigins": _c(
         RESOURCE,
-        "Sets the frame-ancestors directive and whether X-Frame-Options is sent, in the web app's CloudFront response headers policy.",
+        "Sets the frame-ancestors directive and whether X-Frame-Options is sent, in the web app's CloudFront response headers policy, and the origins the web app build's embeddable components exchange messages with.",
+    ),
+    "WebAppCustomDomainName": _c(
+        RESOURCE,
+        "Sets the alternate domain name and viewer certificate of the web app's CloudFront distribution, and the domain of the web UI URLs the stack emits: its output, the download links, the welcome email, the MCP OAuth callback and logout URLs, and the web app build.",
+    ),
+    "WebAppCustomDomainCertificateArn": _c(
+        RESOURCE,
+        "Sets the viewer certificate of the web app's CloudFront distribution when WebAppCustomDomainName is set.",
     ),
     # Retention Settings
     "EnableVideoRecording": _c(
@@ -328,7 +340,7 @@ CLASSIFICATION: Dict[str, Classification] = {
     ),
     "MeetingDataPointInTimeRecoveryDays": _c(
         RESOURCE,
-        "Sets the point-in-time recovery of the tables that hold meeting content: off at 0, otherwise on with that recovery period.",
+        "Sets the point-in-time recovery of the tables that hold meeting content or personal data about accounts: off at 0, otherwise on with that recovery period.",
     ),
     "AudioRecordingExpirationInDays": _c(
         RESOURCE,
@@ -357,6 +369,10 @@ CLASSIFICATION: Dict[str, Classification] = {
     ),
     "PrivateSubnet2": _c(
         RESOURCE, "A subnet the transcriber and Virtual Participant tasks are placed in."
+    ),
+    "CreateVpcBlockPublicAccessExclusions": _c(
+        RESOURCE,
+        "Decides whether the VPC stack creates VPC Block Public Access exclusions for its public subnets.",
     ),
     # Operational Monitoring
     "EnableOperationalAlarms": _c(RESOURCE, "Decides whether the operational alarms exist."),

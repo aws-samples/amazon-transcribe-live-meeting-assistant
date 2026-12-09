@@ -327,6 +327,22 @@ def test_a_recording_named_like_the_meetings_but_not_linked_is_kept(aws):
         assert key + ".wav" in aws.s3.versions and key + ".raw" in aws.s3.versions, key
 
 
+def test_a_further_recording_of_a_session_listed_only_is_deleted_with_its_raw_audio(aws):
+    """The transcriber's separately stored recording of a session is in
+    RecordingUrls with its session, and never the meeting's RecordingUrl."""
+    further = f"lma-audio-recordings/{NAME}_2026-11-02T09-45-00-000Z"
+    aws.s3.put(further + ".wav")
+    aws.s3.put(further + ".raw")
+    meeting = _meeting(aws)
+    meeting["RecordingUrls"].append(_url(further + ".wav"))
+    meeting["RecordingUrlSessions"].append(1)
+    assert meeting["RecordingUrl"] == _url(AUDIO_2)
+    outcome = _scheduled_recordings()
+    assert further + ".wav" not in aws.s3.versions
+    assert further + ".raw" not in aws.s3.versions
+    assert outcome == {"action": "deleted", "filesDeleted": 8}
+
+
 def test_an_uploaded_meetings_s3_link_is_followed(aws):
     # The upload finalizer stores s3://<bucket>/<key>, the key as it is.
     uploaded = f"lma-audio-recordings/{CALL_ID}.m4a"
@@ -487,6 +503,12 @@ def test_a_scheduled_deletion_runs_even_if_the_setting_was_turned_off(aws, monke
     assert _scheduled_recordings()["action"] == "deleted"
 
 
+def test_a_scheduled_recordings_deletion_schedules_no_sweep(aws):
+    # A recording stored after the deletion is deleted when it arrives instead.
+    _scheduled_recordings()
+    assert not aws.scheduler.schedules
+
+
 def test_the_two_settings_are_independent(aws, monkeypatch):
     monkeypatch.setattr(lf, "current_delay", lambda: 15)
     _set_delay(monkeypatch, 0)
@@ -612,6 +634,19 @@ def test_a_late_recording_is_deleted_at_once_even_while_a_sweep_is_pending(aws, 
     _link_a_late_recording(aws, late)
     _run("recording-added")
     assert late not in aws.s3.versions
+
+
+def test_a_further_recording_listed_after_the_deletion_is_deleted_when_it_arrives(aws):
+    """Linked in RecordingUrls only, as the transcriber links a session's
+    further recording: the meeting has no RecordingUrl left to point at it."""
+    _scheduled_recordings()
+    further = f"lma-audio-recordings/{NAME}_2026-11-02T09-50-00-000Z.wav"
+    aws.s3.put(further)
+    _meeting(aws).update(RecordingUrls=[_url(further)], RecordingUrlSessions=[1])
+    assert "RecordingUrl" not in _meeting(aws)
+    assert _run("recording-added")["action"] == "deleted"
+    assert further not in aws.s3.versions
+    assert "RecordingUrls" not in _meeting(aws)
 
 
 def test_a_later_sessions_recording_of_a_deleted_meeting_is_deleted_when_it_arrives(aws):

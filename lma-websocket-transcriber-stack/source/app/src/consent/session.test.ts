@@ -75,7 +75,7 @@ const fakeApi = (
                 ? 'objected'
                 : mode === 'notify'
                     ? record['NoticePostedAt'] ? 'granted' : 'pending'
-                    : record['Attestation'] ? 'granted' : 'pending';
+                    : record['Attestation'] && record['NoticePostedAt'] ? 'granted' : 'pending';
         record['Status'] = status;
         record['CaptureAllowed'] = status === 'granted' || (mode === 'notify' && status !== 'objected');
         record['StatusHistory'] = [{ Reason: `status ${status}` }];
@@ -206,6 +206,19 @@ test('a notice that cannot be recorded is reported, and a notify meeting goes on
     assert.equal(last(h.frames)?.['code'], 'NOTICE_NOT_RECORDED');
     assert.equal(last(h.frames)?.['captureAllowed'], true);
     assert.equal(session.gateOpen, true);
+});
+
+test('an opt-in meeting whose notice cannot be recorded stays withheld after the attestation', async () => {
+    const { api, calls } = fakeApi({ failing: ['recordMeetingConsentNotice'] });
+    const h = harness(api);
+    const session = new ConsentSession('m', OPT_IN, confirmed('opt_in', 'verbal'), h.deps);
+    await session.begin();
+    assert.ok(calls.some((call) => call.field === 'attestMeetingConsent'));
+    assert.equal(last(h.frames)?.['code'], 'NOTICE_NOT_RECORDED');
+    assert.equal(last(h.frames)?.['captureAllowed'], false);
+    assert.match(String(last(h.frames)?.['message']), /starts only once its notice is recorded/);
+    assert.equal(session.gateOpen, false);
+    assert.equal(h.gates.some((g) => g.open), false);
 });
 
 test('an unconfirmed notify step starts the record without recording a notice', async () => {
@@ -359,4 +372,20 @@ test('every mutation selects the whole record, and only the check selects its re
     }
     assert.match(VERIFY_EVIDENCE, /Verification \{ Verdict /);
     assert.match(VERIFY_EVIDENCE, /verifyMeetingConsentEvidence\(input: \$input\)/);
+});
+
+test('the retention sentences are read from the consent API, and are empty when it fails', async () => {
+    const answered = new ConsentApi(async (query) => {
+        assert.match(query, /getMeetingConsentDefaults \{ RetentionText \}/);
+        return { data: { getMeetingConsentDefaults: { RetentionText: 'Kept for 90 days.' } } };
+    });
+    assert.equal(await answered.retentionText(), 'Kept for 90 days.');
+    const refused = new ConsentApi(async () => ({ errors: [{ message: 'Not Authorized' }] }));
+    assert.equal(await refused.retentionText(), '');
+    const unreachable = new ConsentApi(async () => {
+        throw new Error('timeout');
+    });
+    assert.equal(await unreachable.retentionText(), '');
+    const empty = new ConsentApi(async () => ({ data: { getMeetingConsentDefaults: null } }));
+    assert.equal(await empty.retentionText(), '');
 });

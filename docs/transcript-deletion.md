@@ -36,7 +36,8 @@ and the deletion controls.
 - [Turning it on](#turning-it-on)
 - [When the transcript and the recordings are deleted](#when-the-transcript-and-the-recordings-are-deleted)
 - [What is deleted and what is kept](#what-is-deleted-and-what-is-kept):
-  [the transcript](#the-transcript) and [the recordings](#the-recordings)
+  [the transcript](#the-transcript), [what the transcript deletion removes](#what-the-transcript-deletion-removes)
+  and [the recordings](#the-recordings)
 - [What users see](#what-users-see)
 - [How it is carried out](#how-it-is-carried-out)
 - [Copies outside LMA's stores](#copies-outside-lmas-stores)
@@ -48,10 +49,13 @@ There are two settings in the **Retention** section of the Configuration page,
 which an Admin can change at any time:
 
 - **Delete the transcript after the summary** deletes the transcript.
+- **What the transcript deletion removes** says whether that deletion also
+  removes what is drawn from the transcript; see
+  [What the transcript deletion removes](#what-the-transcript-deletion-removes).
 - **Delete the recordings after the summary** deletes the audio and video
   recordings.
 
-Both ship set to Off, and both offer the same choices:
+The two deletion settings ship set to Off, and both offer the same choices:
 
 | Choice | Effect |
 |---|---|
@@ -59,8 +63,26 @@ Both ship set to Off, and both offer the same choices:
 | Immediately | Deleted as soon as the summary is stored. |
 | 15, 30 or 60 minutes after the summary | Deleted that long after the summary is stored, which leaves time to read, play or download it. |
 
+**What the transcript deletion removes** has two choices:
+
+| Choice | Effect |
+|---|---|
+| The transcript and everything drawn from it (the default) | The deletion removes the transcript and everything listed under [The transcript](#the-transcript), the meeting's whiteboards, chat attachments and files attached to meeting assistant conversations among them. |
+| Only the transcript itself: keep whiteboards, attachments and links | The deletion removes the transcript, its files and the live guidance drawn from it, and keeps the whiteboards, the chat attachments, the files attached to meeting assistant conversations and the links shared in the meeting chat. |
+
 A saved change applies to the next meeting that ends: the deletion reads each
-setting as saved each time a meeting ends or is summarized. A meeting that has
+setting as saved each time a meeting ends or is summarized. **What the
+transcript deletion removes** is read when the meeting's transcript is deleted,
+and recorded on the meeting; the check ten minutes later, and any later run
+for the meeting, follows what was recorded. If it cannot be read then, the
+run deletes nothing and fails, and is tried again as any failed run is, rather
+than guess which choice applies. Whiteboards and chat attachments written
+while it was **The transcript and everything drawn from it** expire with the
+transcript segments, so a meeting during which it was changed to **Only the
+transcript itself** keeps those earlier items only for that shorter period.
+Once a meeting's transcript has been deleted, a whiteboard written to it
+afterwards follows the choice recorded on the meeting, not the setting as it is
+now. A meeting that has
 already ended keeps the deletion time it was given, and a meeting that ended
 while a setting was off keeps what that setting governs for its usual period.
 A deployment that is updated to a version with the recordings setting keeps its
@@ -75,6 +97,15 @@ The configuration presets set both:
 | **Regulated – consent required, transcript not retained**, **Regulated – notify with opt-out, transcript not retained** | 15 minutes after the summary | Immediately |
 | **Team-hosted (external meetings)**, **Customer account** | Off | Off |
 | **Minimised content – summary only** | Immediately | Immediately |
+| **Full record (external meetings)** | Off | Off |
+| **Full record, transcript deleted (external meetings)** | 15 minutes after the summary | Off |
+
+Every preset sets **What the transcript deletion removes** to **The transcript
+and everything drawn from it**, except **Full record, transcript deleted
+(external meetings)**, which sets **Only the transcript itself: keep
+whiteboards, attachments and links**. Its consent request and its advance
+consent text state the retention with the `{retention}` placeholder
+([The retention placeholder](meeting-consent.md#the-retention-placeholder)).
 
 The two Regulated presets and the Minimised content preset also turn **Record
 meeting audio**, **Record screen video from streaming clients** and **Record
@@ -107,10 +138,13 @@ deleted while the other is kept, or later.
 - **On a deployment with no end-of-meeting summary** (`EndOfCallTranscriptSummary`
   set to `LAMBDA` with no `EndOfCallLambdaHookFunctionArn`), the delay counts
   from the end of the meeting.
-- **After a deletion made immediately**, the meeting is checked once more ten
-  minutes later. That removes anything written for the meeting after the
-  deletion, such as a meeting assistant answer that was still being written or
-  a segment the speech engine corrected after the meeting ended.
+- **After a transcript deletion**, whether made immediately or at its
+  scheduled time, the meeting is checked once more ten minutes later. That
+  removes anything written for the meeting after the deletion, such as a
+  meeting assistant answer that was still being written, a segment the speech
+  engine corrected after the meeting ended, or a file attached to a meeting
+  assistant conversation through an upload link signed just before the
+  deletion (each link lasts five minutes).
 
 - **When the meeting is reopened** by a Virtual Participant
   [rejoin](virtual-participant.md#rejoin), or continued from the Desktop Capture
@@ -162,7 +196,9 @@ its session has ended rather than during it:
 
 ### The transcript
 
-Deleted, for the meeting, by **Delete the transcript after the summary**:
+Deleted, for the meeting, by **Delete the transcript after the summary**, with
+**What the transcript deletion removes** at its default, **The transcript and
+everything drawn from it**:
 
 - every turn of the transcript, partial or final, from the meeting's
   transcript records in DynamoDB, including the meeting chat messages a
@@ -180,15 +216,40 @@ Deleted, for the meeting, by **Delete the transcript after the summary**:
   that id (a chat reply on Teams through Azure Communication Services or the
   Zoom Meeting SDK); the link keeps its basis and when it was made, and no
   longer names a speaker;
+- the page element (its HTML, `Snippet`) and the platform's message id on each
+  typed consent reply's message as read (`ChatMessage`); the message keeps its
+  sender and text, the time the platform showed, when it was read, and the
+  element's SHA-256 and length, and a message recorded after the deletion is
+  stored without them;
 - the quote in each piece of [checklist](meeting-context-and-checklist.md)
   evidence, which is transcript content. Its segment id and time are kept, and
   a quote sent after the deletion is not stored;
 - the meeting's [notifications](meeting-notifications.md) of category
   `guidance`, which may quote the transcript, including the guidance an MCP
   client pushed with `push_meeting_guidance`;
+- the live guidance analyzer's state for the meeting, which holds a summary of
+  the meeting so far;
 - the meeting's [whiteboards](meeting-whiteboards.md), every version of them
   and the assistant's notes, which are drawn from the transcript; this includes
-  whiteboards written entirely by hand.
+  whiteboards written entirely by hand;
+- the meeting's [chat attachments](virtual-participant.md#chat-attachments):
+  their records, with each one's AI title and summary, and every version of
+  every file in the meeting's attachments folder. They belong to the chat lines
+  of the transcript;
+- every version of every file attached to a
+  [meeting assistant conversation](meeting-assistant.md#attaching-files) about
+  the meeting, by anyone. A file attached through an upload link signed just
+  before the deletion is removed by the check ten minutes later;
+- every archive prepared for download from the meeting (**Download ›
+  Everything (.zip)**, **Key frames (.zip)**, **All attachments (.zip)** and
+  **Meeting export (.json)**, and the MCP `get_meeting_export` tool's export
+  file), every version, since an archive can hold a copy of the transcript and
+  the chat attachments. An archive still being prepared when the transcript is
+  deleted is removed as soon as it is finished, and the meeting page says the
+  transcript was deleted while it was being prepared; choosing the download
+  again prepares an archive without the transcript. A `get_meeting_export`
+  export file written while the transcript is being deleted is removed at once,
+  and the tool answers with an error asking for the export again.
 
 Kept:
 
@@ -213,6 +274,47 @@ Kept:
 - the meeting's notifications of other categories, and each user's dismissals
   and mutes.
 
+### What the transcript deletion removes
+
+With **What the transcript deletion removes** set to **Only the transcript
+itself: keep whiteboards, attachments and links**, the deletion removes:
+
+- every turn of the transcript, including the meeting chat lines and the
+  meeting assistant answers stored with it;
+- the transcript files and their entries in the transcript knowledge base;
+- the live guidance notifications and the live guidance analyzer's state;
+- every archive prepared for download, which can hold a copy of the
+  transcript;
+- the evidence quotes in the checklist, and the platform participant ids and
+  message elements on the consent record, as above.
+
+It keeps, beyond what the default keeps:
+
+- the meeting's whiteboards and every version of them. People who may change
+  the meeting can still read, edit, add and delete whiteboards. The assistant
+  writes to them from the transcript, so it has nothing more to write: its
+  updates are not run, cannot be turned on or run on request, and a meeting
+  playbook cannot be applied;
+- the meeting's chat attachments, with their AI titles and summaries, which the
+  meeting page, the archives and the MCP server's `get_meeting_record` still
+  give;
+- the files attached to meeting assistant conversations, for the day each is
+  kept. A new file cannot be attached once the transcript is deleted, with
+  either choice, because the assistant no longer has the transcript a question
+  about it would be read with;
+- the links shared in the meeting chat. The chat lines are deleted with the
+  transcript, so the deletion first keeps each address on the meeting record
+  (`ChatLinks`), once, with when it was first shared and the sender as shown.
+  The [meeting export](meeting-export.md) and `get_meeting_record` give them.
+  At most 64,000 characters are kept for a meeting, counting each link's
+  address, its sender and the fields it is stored with. If they cannot be
+  written to the meeting record, the failure is logged and the transcript is
+  deleted all the same, so its links are not kept: keeping them never holds the
+  transcript past its deletion time.
+
+The [meeting export](meeting-export.md) still leaves out the participants: they
+are read from the transcript's speakers.
+
 ### The recordings
 
 Deleted, for the meeting, by **Delete the recordings after the summary**, every
@@ -236,7 +338,8 @@ Kept:
 - shared-screen key frames and the text read from them, which follow **Days to
   keep transcript segments**. They are taken from the video while the meeting
   runs, so they do not depend on the recording;
-- chat attachments, which follow the transcript;
+- chat attachments, which follow the transcript and **What the transcript
+  deletion removes**;
 - the consent record and its evidence images;
 - the meeting record, its notifications and its whiteboards;
 - a download archive prepared before the deletion, for the day it is kept (see
@@ -246,7 +349,10 @@ Kept:
 
 While deletion is pending, the meeting page shows above the transcript when it
 will be deleted, so anyone who needs a copy can download it first. Once it is
-deleted, the page says when, and the transcript download is no longer offered.
+deleted, the page says when and what was kept, and the transcript download is
+no longer offered. After a deletion of the transcript alone, it says that the
+summary, the whiteboards, the files shared in the meeting and the links shared
+in its chat are kept.
 A meeting page that is open when the meeting ends shows the deletion time a few
 seconds after the summary appears. It shows that the transcript has been deleted
 the next time it is loaded.
@@ -296,9 +402,12 @@ meeting is due is written onto the meeting record, as
 `TranscriptDeletionScheduledFor`.
 
 When the deletion has run, the meeting record also carries
-`TranscriptDeletedAt`, `TranscriptSegmentsDeleted` and
-`TranscriptFilesDeleted`. Together these are a record that the deletion
-happened, readable through `getCall`.
+`TranscriptDeletedAt`, `TranscriptDeletionScope` (`everything` or
+`raw_content`), `TranscriptSegmentsDeleted` and `TranscriptFilesDeleted`.
+Together these are a record that the deletion happened, and of what it
+removed, readable through `getCall`. A meeting whose transcript was deleted by
+a version of LMA that did not record the scope has no
+`TranscriptDeletionScope`, and was deleted with everything.
 
 The recordings are deleted by the same function, on the same events, with a
 schedule of their own, so moving or cancelling one deletion never changes the
@@ -360,7 +469,7 @@ them. Copies also pass through these places, each with its own lifetime:
 | The GraphQL API's log group, `/aws/appsync/apis/<api id>` | `CloudWatchLogsExpirationInDays` | Keep `AppSyncFieldLogLevel` at `ERROR` (the default) or `NONE`. At `DEBUG` or `ALL`, the API logs each request's content, transcript segments included |
 | Amazon Bedrock model invocation logging | As configured for the account | Off by default. If the account has it on, every prompt is logged, including summary prompts that contain the whole transcript |
 | The summary | Kept with the meeting | Summary prompts can be written not to quote the transcript; see [Transcript Summarization](transcript-summarization.md) |
-| A download archive (**Download › Everything (.zip)**) prepared before the deletion | One day after it was prepared, up to about two | Nothing; the archive's lifecycle rule removes it. A person who downloaded it, or a recording, keeps their copy |
+| A download archive (**Download › Everything (.zip)**) prepared before the recordings were deleted | One day after it was prepared, up to about two | Nothing; the archive's lifecycle rule removes it. Deleting the transcript deletes the meeting's archives at once (see [The transcript](#the-transcript)). A person who downloaded an archive, or a recording, keeps their copy |
 | The WebSocket transcriber's and the Virtual Participant's local working files | Removed by the container once the recording is stored | Nothing |
 
 ## Limitations

@@ -20,6 +20,10 @@ export class RosterTimeline {
     // The platform's own id for each entry's participant, where the platform
     // gives one with the active speaker ('' otherwise); see platformIdFor.
     private readonly ids: string[] = [];
+    // When the platform reported the VP itself or nobody. Not entries (the
+    // last participant shown carries on for naming), but the platform then
+    // showed no participant, which steadySpeaker must not miss.
+    private readonly interruptions: number[] = [];
 
     constructor(ownIdentities: string[]) {
         this.own = new Set(ownIdentities.map((name) => name.trim()).filter((name) => name.length > 0));
@@ -33,6 +37,10 @@ export class RosterTimeline {
     record(atSeconds: number, name: string, platformId?: string | null): void {
         const trimmed = name.trim();
         if (trimmed.length === 0 || trimmed === 'none' || this.own.has(trimmed)) {
+            if (Number.isFinite(atSeconds)) {
+                const last = this.interruptions.length > 0 ? this.interruptions[this.interruptions.length - 1] : -Infinity;
+                this.interruptions.push(Math.max(atSeconds, last));
+            }
             return;
         }
         const last = this.times.length > 0 ? this.times[this.times.length - 1] : -Infinity;
@@ -53,6 +61,11 @@ export class RosterTimeline {
             }
         }
         return lo === 0 ? 'Unknown' : this.names[lo - 1];
+    }
+
+    /** Every name recorded, once each, in the order first recorded. */
+    knownNames(): string[] {
+        return [...new Set(this.names)];
     }
 
     /** True until a participant has been recorded. */
@@ -97,6 +110,47 @@ export class RosterTimeline {
      */
     coverage(startSec: number, endSec: number, lagSeconds = 0): Map<string, number> {
         return this.times.length === 0 ? new Map() : this.cover(startSec, endSec, lagSeconds).covered;
+    }
+
+    /**
+     * The participant shown at `endSec` and when the platform reported them,
+     * with the same lag as speakerFor: the latest report before `endSec` (one
+     * exactly at `endSec` is not yet in effect). Undefined before the first
+     * report. A span that starts at or after `sinceSec` and ends by `endSec`
+     * was shown as that one participant throughout (speaker-fusion.ts, the
+     * steady page). A report repeating the name already shown counts as a new
+     * one: a platform re-reporting somebody may have switched to them afresh,
+     * so their time on screen is never overstated. When the latest report
+     * before `endSec` was of the VP itself or of nobody, which are not entries
+     * (the participant before carries on for naming), the platform showed no
+     * participant then, and the answer is undefined.
+     */
+    steadySpeaker(endSec: number, lagSeconds = 0): { name: string; sinceSec: number } | undefined {
+        const latest = RosterTimeline.lastBefore(this.times, endSec + lagSeconds);
+        if (latest < 0) {
+            return undefined;
+        }
+        const interrupted = RosterTimeline.lastBefore(this.interruptions, endSec + lagSeconds);
+        if (interrupted >= 0 && this.interruptions[interrupted] > this.times[latest]) {
+            // The platform's latest report was of the VP or of nobody: it shows no participant now.
+            return undefined;
+        }
+        return { name: this.names[latest], sinceSec: this.times[latest] - lagSeconds };
+    }
+
+    /** The index of the last of the ascending `times` before `limit`, or -1. */
+    private static lastBefore(times: readonly number[], limit: number): number {
+        let lo = 0;
+        let hi = times.length;
+        while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (times[mid] < limit) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return lo - 1;
     }
 
     /**

@@ -52,12 +52,23 @@ import {
     redactTokenLike,
 } from './utils';
 import { buildLoggerOptions } from './utils/logger-options';
-import { s3RecordingStore, uploadRecording } from './utils/recording-upload';
+import { recordingLink, s3RecordingStore, uploadRecording } from './utils/recording-upload';
 import { SessionLifecycle, parseReconnectGraceMs, recordedAudioSeconds } from './calleventdata/session-lifecycle';
 import { pageSpeakersFor } from './calleventdata/speaker-fusion';
 import { bindLogContext, runWithLogContext, LogContext } from './utils/log-context';
 
-import { authorizationOf, checkBearer, getAuthenticatedCaller } from './utils/jwt-verifier';
+import {
+    authorizationOf,
+    checkBearer,
+    clientConfigurationWarning,
+    getAuthenticatedCaller,
+} from './utils/jwt-verifier';
+import {
+    CAPABILITIES_PATH,
+    WEBSOCKET_PLUGIN_OPTIONS,
+    sendCapabilities,
+    tokensFromProtocols,
+} from './utils/token-protocol';
 import { HEALTH_CHECK_PATH, registerRequestAuthentication, trustProxy } from './utils/request-auth';
 import {
     VerifiedStartCaller,
@@ -103,7 +114,13 @@ import {
 } from './video-admission';
 
 import { ConsentApi, createSignedGraphqlCaller } from './consent/appsync';
-import { decideAtStart, parseClientConsent, settingsFrame } from './consent/rules';
+import {
+    RETENTION_PLACEHOLDER,
+    decideAtStart,
+    noticeTemplateOf,
+    parseClientConsent,
+    settingsFrame,
+} from './consent/rules';
 import { ConsentSession } from './consent/session';
 import { PendingConsentFrames } from './consent/pending-frames';
 import { readConsentSettings } from './consent/settings';
@@ -114,8 +131,10 @@ import {
     meetingRefusal,
     recordingBaseName,
     readMeetingRecordWithRetries,
+    withStorageNameClaim,
     MEETING_READ_ATTEMPT_TIMEOUT_MS,
 } from './calleventdata/meeting-session';
+import { claimStorageName, dynamoDbConditionalPut } from './calleventdata/storage-name';
 
 const AWS_REGION = process.env['AWS_REGION'] || 'us-east-1';
 const RECORDINGS_BUCKET_NAME =
@@ -160,6 +179,10 @@ const consentApi = graphqlCaller ? new ConsentApi(graphqlCaller) : undefined;
 const meetingRecordCaller = GRAPHQL_ENDPOINT
     ? createSignedGraphqlCaller(GRAPHQL_ENDPOINT, AWS_REGION, { timeoutMs: MEETING_READ_ATTEMPT_TIMEOUT_MS })
     : undefined;
+
+// The file name a new meeting's stored files are named with is claimed for it
+// in the meeting table at START (calleventdata/storage-name.ts).
+const storageNamePut = dynamoDbConditionalPut();
 
 /** A JSON frame to the client. Clients that predate these frames ignore them. */
 const sendFrame = (ws: WebSocket, frame: Record<string, unknown>): void => {
@@ -261,8 +284,10 @@ const server = fastify({
     // load balancer's: see TRUSTED_PROXY_HOPS in utils/request-auth.ts.
     trustProxy,
 });
-// register the @fastify/websocket plugin with the fastify server
-server.register(websocket);
+// register the @fastify/websocket plugin with the fastify server; it answers a
+// client that offers its tokens as subprotocols with one that carries none
+// (utils/token-protocol.ts).
+server.register(websocket, WEBSOCKET_PLUGIN_OPTIONS);
 
 // Every request except the load balancer's health check is limited per client
 // address, and every one except the health check and CORS preflights is
@@ -305,6 +330,11 @@ server.after(() => {
         }
     );
 });
+
+// What this transcriber supports, read without a token by the clients that may
+// meet an older transcriber before they decide how to send their tokens
+// (utils/token-protocol.ts).
+server.get(CAPABILITIES_PATH, { logLevel: 'warn' }, (_request, reply) => sendCapabilities(reply));
 
 type HealthCheckRemoteInfo = {
     addr: string;
@@ -545,7 +575,16 @@ const checkMeetingAccess = async (
             meetingRecordCaller ?? graphqlCaller,
             callMetaData.callId
         );
-        return decideMeetingAccess(record, caller, callMetaData.sessionNumber);
+        const access = decideMeetingAccess(record, caller, callMetaData.sessionNumber);
+        const put = storageNamePut;
+        return await withStorageNameClaim(
+            access,
+            put ? () => claimStorageName(callMetaData.callId, put) : undefined,
+            (error) =>
+                server.log.error(
+                    `[START]: [${clientIP}][${callMetaData.callId}] - Could not claim the meeting's file name: ${normalizeErrorForLogging(error)}`
+                )
+        );
     } catch (error) {
         server.log.error(
             `[START]: [${clientIP}][${callMetaData.callId}] - Could not read the meeting record: ${normalizeErrorForLogging(error)}`
@@ -635,8 +674,9 @@ const onTextMessage = async (
     const query = request.query as queryobj;
     const headers = request.headers as headersobj;
     const auth = authorizationOf(request);
-    const idToken = query.id_token || headers.id_token;
-    const refreshToken = query.refresh_token || headers.refresh_token;
+    const protocolTokens = tokensFromProtocols(request.headers['sec-websocket-protocol']);
+    const idToken = query.id_token || headers.id_token || protocolTokens.id;
+    const refreshToken = query.refresh_token || headers.refresh_token || protocolTokens.refresh;
 
     const match = auth?.match(/^Bearer (.+)$/);
     let callMetaData: CallMetaData;
@@ -1156,10 +1196,15 @@ const onConsentFrame = async (
             stackRecordsVideo: videoRecordingEnabled(),
             recordScreenVideo: sessionSettings.recording.recordScreenVideo,
         });
+        // Asked for only when the notice names it; without the API, nothing.
+        const retentionText =
+            settings && consentApi && noticeTemplateOf(settings).includes(RETENTION_PLACEHOLDER)
+                ? await consentApi.retentionText()
+                : '';
         sendFrame(
             ws,
             settings
-                ? { ...settingsFrame(settings), videoAllowed: videoOffered }
+                ? { ...settingsFrame(settings, retentionText), videoAllowed: videoOffered }
                 : {
                     event: 'CONSENT_SETTINGS',
                     available: false,
@@ -1432,12 +1477,17 @@ const finishRecording = async (socketData: SocketCallData, callMetaData: CallMet
                 `[${callMetaData.callEvent}]: [${callMetaData.callId}] - Recording ${upload.outcome}: ${upload.wavKey} (${socketData.recordingFileSize} bytes)`
             );
             // A session that already has a recording keeps it: this
-            // connection's audio is stored beside it, not in its place. A
-            // continued meeting's later session has a name of its own, so its
-            // first recording is linked (calleventdata/meeting-session.ts).
-            if (!upload.storedSeparately) {
+            // connection's audio is stored beside it, not in its place, and is
+            // linked as a further recording of the session, which leaves the
+            // meeting's RecordingUrl as it is. A continued meeting's later
+            // session has a name of its own, so its first recording is linked
+            // as the session's (calleventdata/meeting-session.ts).
+            const link = recordingLink(upload);
+            if (link) {
                 const recordingUrl = `https://${RECORDINGS_BUCKET_NAME}.s3.${AWS_REGION}.amazonaws.com/${upload.wavKey}`;
-                await writeCallRecordingEvent(callMetaData, recordingUrl, server);
+                await writeCallRecordingEvent(callMetaData, recordingUrl, server, {
+                    additional: link === 'additional',
+                });
             }
         } else {
             // No audio WAV to mux; let any video session finalize
@@ -1523,6 +1573,12 @@ const deleteTempFile = async (
         );
     }
 };
+
+// Name a missing app client configuration once, before the first request is refused.
+const clientWarning = clientConfigurationWarning(process.env['USERPOOL_CLIENT_IDS']);
+if (clientWarning) {
+    server.log.warn(`[WS SERVER STARTUP]: ${clientWarning}`);
+}
 
 // Start the websocket server on default port 3000 if no port supplied in environment variables
 server.listen(

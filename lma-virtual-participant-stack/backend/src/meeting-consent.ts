@@ -35,12 +35,17 @@
  *    the "LMA pause" and "LMA start" chat commands use (`details.start`), so
  *    starting later is the same path as resuming from a pause.
  * 5. When consent is granted, and on every objection, it keeps screenshots of
- *    the chat and the participant list as evidence and asks for their check.
+ *    the chat and the participant list as evidence, each stored against the
+ *    event it was taken for, and asks for the check of the chat screenshot
+ *    when that event is a reply typed in the chat (or no single reply).
  *
  * An objection read in the chat or heard stops capture at once, before
  * anything is written; a reply is otherwise only acted on through the record's answer, so
  * the VP and the record never disagree about whether the meeting is captured
- * for longer than one round trip.
+ * for longer than one round trip. With Virtual Participant leaves after an
+ * objection on, every new objection, whatever its source (the chat, speech, a
+ * signed-in user in LMA, or a consent given in advance that was withdrawn),
+ * ends with the same goodbye and leave, once.
  */
 import { details, matchesChatCommand } from './details.js';
 import {
@@ -52,21 +57,26 @@ import {
     classifySpokenReply,
     isConsentMode,
     isConsentRule,
+    isSpokenReplyCandidate,
+    MAX_LOGGED_CANDIDATE_LENGTH,
     noticeChatMessages,
     normalizeParticipantName,
     normalizeReplyText,
+    RETENTION_PLACEHOLDER,
     renderNotice,
     splitPhrases,
     strictness,
 } from './consent-matcher.js';
 import { ConsentRoster, UNIDENTIFIED_PARTICIPANT, onParticipantSeen } from './consent-roster.js';
-import type { ConsentApi, ConsentEvent, ConsentRecord, RecordEventInput, ReplySource } from './consent-api.js';
+import type { ChatMessageEvidence, ConsentApi, ConsentEvent, ConsentRecord, RecordEventInput, ReplySignal, ReplySource } from './consent-api.js';
 import { ConsentApiError } from './consent-api.js';
-import { consentEvidenceKey, EvidenceShot } from './consent-evidence.js';
+import { consentEvidenceKey, EvidenceFocus, EvidenceShot } from './consent-evidence.js';
+import { createHash } from 'crypto';
 import { consentHelpActive, consentHelpLineFor, setConsentHelpActive } from './consent-help.js';
 import { onSpokenUtterance, type UtteranceLine } from './spoken-replies.js';
 import { platformId, platformSpeakerFor } from './platform-speakers.js';
 import { createLogger } from './logger.js';
+import type { LiveViewControl } from './live-view.js';
 
 const log = createLogger('meeting-consent');
 
@@ -85,6 +95,12 @@ export interface ConsentSettings {
     leaveOnObjection: boolean;
     /** Whether replies said aloud are read too (docs/meeting-consent.md, "Spoken replies"). */
     readSpokenReplies: boolean;
+    /**
+     * With readSpokenReplies on, whether they are also read from the meeting's
+     * live captions where the VP can turn them on (docs/meeting-consent.md,
+     * "Replies read from the meeting's captions").
+     */
+    readCaptionReplies: boolean;
 }
 
 /**
@@ -115,6 +131,7 @@ export const DEFAULT_CONSENT_SETTINGS: ConsentSettings = {
     allowPerMeetingOverride: true,
     leaveOnObjection: false,
     readSpokenReplies: true,
+    readCaptionReplies: true,
 };
 
 /**
@@ -143,6 +160,8 @@ export function effectiveConsentSettings(values: Record<string, unknown> | null 
         leaveOnObjection: typeof v.leaveOnObjection === 'boolean' ? v.leaveOnObjection : DEFAULT_CONSENT_SETTINGS.leaveOnObjection,
         readSpokenReplies:
             typeof v.readSpokenReplies === 'boolean' ? v.readSpokenReplies : DEFAULT_CONSENT_SETTINGS.readSpokenReplies,
+        readCaptionReplies:
+            typeof v.readCaptionReplies === 'boolean' ? v.readCaptionReplies : DEFAULT_CONSENT_SETTINGS.readCaptionReplies,
     };
 }
 
@@ -231,7 +250,7 @@ export interface ConsentMeetingIo {
      */
     sendMessages(messages: string[]): Promise<boolean>;
     /** Screenshots of the chat and the participant list; see consent-evidence.ts. */
-    screenshots?(): Promise<EvidenceShot[]>;
+    screenshots?(focus?: EvidenceFocus): Promise<EvidenceShot[]>;
     /** The platform's participant list, VP left out, or null where it has none. */
     readRoster?(): Promise<string[] | null>;
     /** Leaves the meeting after an objection, when the deployment says to. */
@@ -283,6 +302,13 @@ export interface ConsentFlowDeps {
     noticeRepostMinMs?: number;
     /** How long after a notice that could not be posted it is tried again; 30 s by default. */
     noticeRetryMs?: number;
+    /**
+     * The VP's live view (live-view.ts). Held, with every viewer disconnected,
+     * from the moment the VP is in the meeting while capture is withheld, and
+     * allowed again whenever capture is. Before the VP is in the meeting it is
+     * never held, so a join that needs help can be watched.
+     */
+    liveView?: LiveViewControl;
 }
 
 /**
@@ -316,6 +342,27 @@ export const PARTICIPANT_LIST_LOST_DETAIL =
     'The Virtual Participant can no longer read the participant list in this meeting, so it may not be able to confirm that everyone present has consented; ' +
     'to start recording in a meeting like this, use the owner-attests rule where the deployment allows it.';
 
+/**
+ * The VP's detail line in an opt-in meeting whose notice cannot be posted
+ * because the platform turned the chat off for the VP. An opt-in meeting is
+ * granted only once its notice is recorded as posted, and the VP has no other
+ * way to post it: its voice assistant runs only once capture is allowed.
+ */
+export const NOTICE_CHAT_OFF_DETAIL =
+    'Not recording: the consent notice could not be posted because the meeting chat is turned off for the Virtual Participant. ' +
+    'An opt-in meeting is recorded only once its notice has been posted in the meeting.';
+
+/**
+ * The VP's detail line in an opt-in meeting once its attempts at posting the
+ * notice are used up (MAX_NOTICE_ATTEMPTS); it is tried again when somebody joins.
+ */
+export const NOTICE_NOT_POSTED_DETAIL =
+    'Not recording: the consent notice could not be posted in the meeting chat. ' +
+    'An opt-in meeting is recorded only once its notice has been posted; it is posted again when somebody joins.';
+
+/** The VP's detail line while an opt-in meeting's rule is met but its notice is not recorded as posted yet. */
+export const NOTICE_PENDING_DETAIL = 'Waiting for consent: the consent notice has not been recorded as posted in the meeting yet.';
+
 /** Posted after every notice where spoken replies are not read. */
 export const CHAT_ONLY_REPLY_LINE = (consentPhrase: string, objectionPhrase: string, lmaUser: string): string =>
     `Type "LMA, ${consentPhrase}" or "LMA, ${objectionPhrase}" in this chat. ` +
@@ -323,6 +370,138 @@ export const CHAT_ONLY_REPLY_LINE = (consentPhrase: string, objectionPhrase: str
 
 /** Images kept per meeting by this flow; the record keeps 30. */
 export const MAX_EVIDENCE_IMAGES = 24;
+
+/**
+ * Of MAX_EVIDENCE_IMAGES, the most taken for consents (one each, a typed reply's chat
+ * screenshot or a spoken one's caption line), so the rest are always there for the
+ * grant's participant list and for objections.
+ */
+export const MAX_CONSENT_REPLY_EVIDENCE_IMAGES = 18;
+
+/** The names stored with each image as the VP's own; the resolver keeps 3. */
+const MAX_OWN_NAMES = 3;
+
+/**
+ * What a platform's chat reader knows of one message beside its sender and
+ * text, kept as evidence of a typed consent reply or objection. Each field is
+ * absent where the platform does not give it: Chime gives no message id or
+ * time, Webex no time.
+ */
+export interface ChatMessageMeta {
+    /** The platform's id of the message (Meet's data-message-id, Zoom's, Teams' row id, the SDK's). */
+    id?: string | null;
+    /** The time the platform shows with the message, as it shows it ("4:17 AM"); an SDK message's own time as ISO 8601. */
+    platformTime?: string | null;
+    /** Where there is no page element to keep (an SDK's message event): its id, time, sender's name and text as the SDK gave them. */
+    raw?: string | null;
+}
+
+/**
+ * The fields of an SDK join's chat event kept in its evidence snippet: the
+ * message's id and time, and its sender's display name and text. Nothing else
+ * the event carries (a sender's or receiver's platform participant id) is kept.
+ */
+const SDK_CHAT_SNIPPET_FIELDS = ['id', 'time', 'senderName', 'text'] as const;
+
+/**
+ * An SDK chat event's time as an ISO 8601 timestamp where it is a number of
+ * milliseconds (or seconds) since the epoch; any other value as given (Teams
+ * through Azure Communication Services gives an ISO 8601 timestamp already).
+ */
+export function sdkChatTime(time: string | number | null | undefined): string | null {
+    if (time == null || time === '') return null;
+    const numeric = typeof time === 'number' ? time : /^\d+(\.\d+)?$/.test(time.trim()) ? Number(time) : NaN;
+    if (Number.isFinite(numeric) && numeric > 0) {
+        // Up to eleven digits is seconds, as some SDK payloads give.
+        const date = new Date(numeric < 1e11 ? numeric * 1000 : numeric);
+        if (!Number.isNaN(date.getTime())) return date.toISOString();
+    }
+    return String(time);
+}
+
+/**
+ * The message meta of an SDK join's chat event: its id and time, and the
+ * event's message fields (SDK_CHAT_SNIPPET_FIELDS) as JSON for the evidence
+ * snippet where the reply's page element is not found.
+ */
+export function sdkChatMeta(
+    id: string | number | null | undefined,
+    time: string | number | null | undefined,
+    event: unknown,
+): ChatMessageMeta {
+    let raw: string | null = null;
+    if (event && typeof event === 'object') {
+        const source = event as Record<string, unknown>;
+        const kept: Record<string, string | number> = {};
+        for (const field of SDK_CHAT_SNIPPET_FIELDS) {
+            const value = source[field];
+            if (typeof value === 'string' || typeof value === 'number') kept[field] = value;
+        }
+        raw = Object.keys(kept).length ? JSON.stringify(kept) : null;
+    }
+    return { id: id == null ? null : String(id), platformTime: sdkChatTime(time), raw: raw ? raw.slice(0, 16_000) : null };
+}
+
+/** The most of a reply's message element (or SDK message) stored as its snippet. */
+export const MAX_MESSAGE_SNIPPET_LENGTH = 1_500;
+
+/** One typed reply's evidence: the message as read, for its screenshot's record entry. */
+interface ReplyMessage {
+    sender: string;
+    text: string;
+    receivedAt: string;
+    meta: ChatMessageMeta;
+}
+
+/** What a set of evidence screenshots is taken for. */
+export interface EvidenceSubject {
+    /** The event on the record they are for; stored with each image. */
+    eventId?: string;
+    /** The words of the typed reply they are for, scrolled into view before the chat's screenshot. */
+    replyText?: string;
+    /** The typed reply itself, kept with its chat screenshot as the message it was read from. */
+    message?: ReplyMessage;
+    /** One panel only (see EvidenceFocus.only). */
+    only?: 'chat' | 'participants';
+}
+
+/**
+ * The message evidence stored with one reply's chat screenshot: the message as
+ * the VP read it, and the page element it was found in (outerHTML), as a
+ * SHA-256 of what was read and its first MAX_MESSAGE_SNIPPET_LENGTH characters.
+ * An SDK join keeps the SDK's message instead; a reply whose element was not
+ * found keeps no snippet.
+ */
+export function chatMessageEvidence(message: ReplyMessage, html: string | null | undefined): ChatMessageEvidence {
+    const source = html ? 'page' : message.meta.raw ? 'sdk' : 'none';
+    const markup = html || message.meta.raw || '';
+    return {
+        Sender: message.sender.slice(0, 100),
+        Text: message.text.slice(0, 500),
+        ...(message.meta.id ? { MessageId: String(message.meta.id).slice(0, 200) } : {}),
+        ...(message.meta.platformTime ? { PlatformTime: String(message.meta.platformTime).slice(0, 64) } : {}),
+        ReceivedAt: message.receivedAt,
+        SnippetSource: source,
+        ...(markup
+            ? {
+                  SnippetSha256: createHash('sha256').update(markup, 'utf8').digest('hex'),
+                  Snippet: markup.slice(0, MAX_MESSAGE_SNIPPET_LENGTH),
+                  SnippetLength: markup.length,
+              }
+            : {}),
+    };
+}
+
+/**
+ * Whether evidence taken for `event` gets the chat-screenshot check: only a
+ * reply typed in the chat appears there, or no single reply at all (the notice
+ * posted, an attestation). A reply said aloud, entered in LMA or given in
+ * advance is evidenced by its event instead.
+ */
+export function checkedForEvent(event: { Source?: string | null } | null | undefined): boolean {
+    if (!event) return true;
+    return !event.Source || event.Source === 'chat';
+}
 
 /** Reads of the VP row's consent choice before joining; the flow keeps trying after. */
 const CHOICE_READ_ATTEMPTS = 3;
@@ -335,6 +514,27 @@ const MAX_CONSENT_RECORD_ATTEMPTS = 20;
 
 /** A reply repeated by the same sender within this long is one reply. */
 const DUPLICATE_REPLY_MS = 5000;
+
+/**
+ * A newcomer whose own consent was read in the meeting chat within this long
+ * before the attendee count rises is still present then: one who types a reply
+ * at once is often read before the platform counts them. It counts only for a
+ * sender never seen in the meeting before that reply, and at the first rise
+ * after it only.
+ */
+// The longest a newcomer's chat consent is kept for the next rise of the count:
+// the longest default interval between two readings (a minute, on the Teams
+// browser join's People pane), with a margin. Where the handler reads the count
+// more often, the window is that interval plus COUNT_LAG_MARGIN_MS instead
+// (MeetingConsentFlow.creditWindowMs). A reading that comes later only means
+// the consent is not credited, and the newcomer is counted at their next sighting.
+export const RECENT_CONSENT_REPLY_MS = 75_000;
+
+/** Added to the measured interval between readings of the count. */
+export const COUNT_LAG_MARGIN_MS = 10_000;
+
+/** Readings of the count measured to find the handler's interval between them. */
+const COUNT_READINGS_MEASURED = 5;
 
 /**
  * An objection that arrives by the other route (said aloud and typed in the
@@ -352,8 +552,92 @@ export const MAX_NOTICE_ATTEMPTS = 40;
 /** The wait before a notice that could not be posted is tried again. */
 export const NOTICE_RETRY_MS = 30_000;
 
+/** How long the notice posted before consent starts waits for the retention sentences. */
+export const RETENTION_READ_MS = 5000;
+
 /** How a reply's sender is recorded when the platform did not say. */
 export const UNKNOWN_SENDER = 'Unidentified participant';
+
+/** What can hear a reply said aloud, in the order an event lists them (lma_consent.REPLY_SIGNALS). */
+export const REPLY_SIGNALS: readonly ReplySignal[] = ['listening', 'captions'];
+
+/**
+ * A reply heard by one signal and then by the other (LMA's listening and the
+ * meeting's captions) within this long, from the same participant with the same
+ * decision, is one reply: acted on when the first heard it, and recorded once,
+ * with every signal that heard it.
+ */
+export const SIGNAL_MATCH_MS = 20_000;
+
+/**
+ * A reply heard by one signal under one name and by the other under another,
+ * within this long and with the same decision and words, is one reply the two
+ * signals attribute differently. It is the participant the captions name: the
+ * captions show who spoke, while the listening session takes the speaker the
+ * platform showed speaking, which lags.
+ */
+export const SPEAKER_DISAGREEMENT_MS = 10_000;
+
+/**
+ * While the captions are read, a consent heard by the listening session first
+ * waits this long for the captions to name who said it before it is recorded,
+ * so a consent is never credited to the speaker the listening session saw when
+ * the captions name somebody else. An objection never waits.
+ */
+export const CAPTION_CONSENT_WAIT_MS = 4000;
+
+/** A reply's words without the "LMA" it is addressed with, for comparing two readings of it. */
+const replyCore = (text: string): string =>
+    normalizeReplyText(text)
+        .replace(/(^| )(?:l m a|lma)(?= |$)/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+/** Whether two readings of a reply have the same words (one holds the other). */
+const sameWords = (a: string | undefined, b: string): boolean => {
+    const x = replyCore(a ?? '');
+    const y = replyCore(b);
+    return x.length > 0 && y.length > 0 && (x.includes(y) || y.includes(x));
+};
+
+/** An image of the caption line a spoken reply was read from, taken as it was read. */
+export interface CaptionShot {
+    image: Buffer;
+    capturedAt: string;
+}
+
+/**
+ * A spoken reply the flow acted on, kept for SIGNAL_MATCH_MS: who, what, which
+ * signals heard it, and, once recorded, its event's id. Holds no text other
+ * than the event's own (the reply's words as the first signal read them).
+ */
+interface HeardReply {
+    key: string;
+    decision: ConsentDecision;
+    at: number;
+    signals: Set<ReplySignal>;
+    event: RecordEventInput;
+    eventId?: string;
+    /** How many signals the record holds for it, as far as the flow knows. */
+    recordedSignals: number;
+    /** The caption line's image, when the captions heard it. */
+    shot?: Promise<CaptionShot | null>;
+    shotQueued?: boolean;
+    /** The name the captions showed for the speaker, when they heard it. */
+    captionSpeaker?: string;
+    /** The listening session named a different speaker than the captions. */
+    listeningDiffered?: boolean;
+    /** What the record holds for it, as far as the flow knows. */
+    recordedName?: string;
+    recordedDiffered?: boolean;
+    /** The name it was first heard under. */
+    firstName: string;
+    /** Moved, before it was recorded, to a participant whose consent is already given. */
+    alreadyGiven?: boolean;
+}
+
+/** The signals in `heard`, in REPLY_SIGNALS order. */
+const orderedSignals = (heard: Set<ReplySignal>): ReplySignal[] => REPLY_SIGNALS.filter((signal) => heard.has(signal));
 
 type VideoState = 'deferred' | 'live' | 'stopped';
 
@@ -372,6 +656,10 @@ export class MeetingConsentFlow {
 
     /** Whether the flow is withholding capture now. */
     held = false;
+    /** Whether the live view is held; see ConsentFlowDeps.liveView. */
+    liveViewHeld = false;
+    /** The last hold or allow sent, so the next one follows it. */
+    private liveViewSync: Promise<void> = Promise.resolve();
 
     private userPaused = false;
 
@@ -397,11 +685,25 @@ export class MeetingConsentFlow {
     /** A notice is being posted now, so another is not started alongside it. */
     private noticeInFlight = false;
 
+    /** The notice's attempts were used up (MAX_NOTICE_ATTEMPTS) without it being posted. */
+    private noticeGivenUp = false;
+
+    /** The posted notice is being recorded on the meeting now. */
+    private noticeRecording = false;
+
+    /** How often, and when last, recordNoticeIfMissing has recorded the notice again. */
+    private noticeRecordRetries = 0;
+
+    private noticeRecordRetryAt = 0;
+
     /** A notice was to be recorded while another was being posted: that one is recorded once posted. */
     private noticeRecordWanted = false;
 
     /** What the last notice posted said, all its messages joined. */
     private postedNoticeText: string | null = null;
+
+    /** What a notice rendered here fills {retention} with (loadRetentionText); empty until read. */
+    private retentionText = '';
 
     /** The mode of the notice posted before consent started (see begin); null when none was. */
     private earlyNoticeMode: ConsentMode | null = null;
@@ -433,6 +735,17 @@ export class MeetingConsentFlow {
 
     private readonly localDecisions = new Map<string, ConsentDecision>();
 
+    /**
+     * When each participant's own consent was last read in the meeting chat,
+     * by normalized name, with the sender's name as shown. Each entry is used
+     * at the first rise of the attendee count after it, and all are cleared
+     * when the count falls, since who left is not known.
+     */
+    private readonly consentReadAt = new Map<string, { name: string; at: number }>();
+
+    /** When the handler last reported the count, the latest COUNT_READINGS_MEASURED times. */
+    private readonly countReadings: number[] = [];
+
     private readonly recentReplies = new Map<string, number>();
 
     /** The objections acted on lately, by participant and route; see CROSS_SOURCE_OBJECTION_MS. */
@@ -441,7 +754,28 @@ export class MeetingConsentFlow {
     /** Whether the flow has asked for spoken replies to be listened for. */
     private listening = false;
 
+    /** Spoken replies acted on within SIGNAL_MATCH_MS, for the other signal to confirm. */
+    private heardReplies: HeardReply[] = [];
+
+    /** Whether the meeting's captions are on and being read (caption-runtime.ts sets it). */
+    private captionsOn: () => boolean = () => false;
+
+    /** Tells the flow how to know whether the captions are on now. */
+    setCaptionsOn(on: () => boolean): void {
+        this.captionsOn = () => {
+            try {
+                return on() && this.wantsCaptionReplies;
+            } catch {
+                return false;
+            }
+        };
+    }
+
     private evidenceUsed = 0;
+    /** Typed consents given a chat screenshot of their own; at most MAX_CONSENT_REPLY_EVIDENCE_IMAGES. */
+    private consentRepliesImaged = 0;
+    /** The participants (normalised names) whose latest typed consent gets a chat screenshot of its own. */
+    private readonly repliesImaged = new Set<string>();
 
     private lastParticipants: string | null = null;
 
@@ -515,6 +849,35 @@ export class MeetingConsentFlow {
         return this.settingsRead?.readSpokenReplies === true;
     }
 
+    /** Whether spoken replies are also read from the meeting's live captions, where the VP can turn them on. */
+    get readsCaptionReplies(): boolean {
+        return this.readsSpokenReplies && this.settingsRead?.readCaptionReplies === true;
+    }
+
+    /**
+     * Whether this meeting's flow reads replies from the captions at all, so
+     * the handler turns them on (caption-runtime.ts): a consent flow runs, and
+     * reads spoken replies from the captions.
+     */
+    get usesCaptions(): boolean {
+        return this.active && !this.offChoicePending && this.readsCaptionReplies;
+    }
+
+    /**
+     * Whether caption lines are wanted now (the `accepting` of the caption
+     * reader's consent consumer, consent-captions.ts): while this meeting runs
+     * a consent flow, in the meeting, that reads replies from the captions,
+     * captured or not. A line is only matched against the reply phrases there
+     * and dropped unless it is a reply.
+     */
+    get wantsCaptionReplies(): boolean {
+        if (!this.active || this.offChoicePending || !this.readsCaptionReplies || !this.io || this.stopped) return false;
+        // As spoken replies are heard: by the listening session while consent
+        // is awaited, and by the transcription while capturing, which a pause
+        // from the chat stops.
+        return this.held || !this.userPaused;
+    }
+
     private get eachParticipant(): boolean {
         return this.plan.mode === 'opt_in' && this.plan.rule === 'each_participant';
     }
@@ -572,6 +935,8 @@ export class MeetingConsentFlow {
     attach(io: ConsentMeetingIo): void {
         if (!this.active || this.io) return;
         this.io = io;
+        // In the meeting now: while capture is withheld, nobody watches it either.
+        if (this.held) this.syncLiveView(false);
         if (!this.offChoicePending) this.syncHelp();
         this.begun = this.begin().catch((error) => log.error('[consent] the consent flow failed to start:', error));
         if (this.deps.every) {
@@ -590,7 +955,9 @@ export class MeetingConsentFlow {
         this.noticeRetry = null;
         this.noticeRecordWanted = false;
         log.always('[consent] the meeting chat is turned off for the Virtual Participant; nothing more is posted there');
-        await this.writeDetail(this.baseDetail ?? null);
+        // An opt-in meeting whose notice was never posted now cannot be granted:
+        // the detail says why, rather than what else it waits for.
+        await this.writeNoticeDetail();
     }
 
     /**
@@ -639,6 +1006,7 @@ export class MeetingConsentFlow {
         if ((this.plan.mode === 'notify' || this.plan.mode === 'opt_in') && !this.offChoicePending && !this.choiceUnread) {
             this.earlyNoticeMode = this.plan.mode;
             this.earlyNoticeRule = this.plan.rule;
+            await this.loadRetentionText();
             await this.postNotice(this.localNotice(), false);
         }
         if (this.held) {
@@ -700,6 +1068,10 @@ export class MeetingConsentFlow {
                     // Sent only when true, so the input is unchanged for a VP recording no video.
                     ...(this.recordsVideo() ? { IncludesVideo: true } : {}),
                 });
+                // Before any read of the record can be applied (a poll may run
+                // while afterStart reads it back), so an objection that was on
+                // the record when this VP started is never taken for a new one.
+                this.acknowledgeObjectionsOnRecord(record);
                 this.started = true;
                 await this.afterStart(record);
                 return true;
@@ -765,11 +1137,11 @@ export class MeetingConsentFlow {
         } catch (error) {
             log.warn(`[consent] could not read the consent settings back; using the configuration's phrases: ${String(error)}`);
         }
-        // Objections already on the record (a VP that restarted) have been
-        // acknowledged before; only new ones are acted on.
-        for (const event of record?.Events ?? []) {
-            if (event.Decision === 'objection' && event.EventId) this.handledObjections.add(event.EventId);
-        }
+        // The objections in the start answer were acknowledged when it came
+        // back; one that reached the record after it is new and acted on. Only
+        // a start that answered no record leaves this read to say which were
+        // there before.
+        if (!started) this.acknowledgeObjectionsOnRecord(record);
         // Replies read before consent started go on the record first, so the
         // record the gate is applied from already holds them.
         await this.flushPendingEvents();
@@ -804,9 +1176,21 @@ export class MeetingConsentFlow {
             // Posted before the record could be written: record now exactly
             // what was posted, as the record is evidence of it.
             const posted = this.postedNoticeText || record?.NoticeText || this.localNotice();
-            await this.callApi((api) => api.recordNotice(posted));
+            await this.recordPostedNotice(posted);
         }
         await this.syncRoster();
+    }
+
+    /**
+     * Objections already on the record when this VP started its consent (a VP
+     * that restarted, or one launched after an objection) were acknowledged
+     * before, by the VP that was there or by whoever launched this one after
+     * it; only new ones are acted on, so they do not make this VP leave.
+     */
+    private acknowledgeObjectionsOnRecord(record: ConsentRecord | null): void {
+        for (const event of record?.Events ?? []) {
+            if (event.Decision === 'objection' && event.EventId) this.handledObjections.add(event.EventId);
+        }
     }
 
     /** The meeting turned out to run in mode off: capture as the VP always has. */
@@ -814,6 +1198,7 @@ export class MeetingConsentFlow {
         const wasHeld = this.held;
         this.plan = { mode: 'off', rule: null, requested: {} };
         this.held = false;
+        this.syncLiveView(true);
         this.syncListening();
         if (wasHeld && !this.userPaused) {
             this.deps.capture.release();
@@ -828,17 +1213,45 @@ export class MeetingConsentFlow {
         return this.deps.videoRecorded?.() === true;
     }
 
+    private localTemplate(): string {
+        return this.plan.mode === 'opt_in' ? this.settings.optInNoticeText : this.settings.notifyNoticeText;
+    }
+
+    /**
+     * Reads the retention sentences once, for a notice that names {retention}, so
+     * the notice posted before consent has started is the one the API renders. A
+     * read that fails, or takes longer than RETENTION_READ_MS, leaves them empty:
+     * the notice is then posted without them, and the record's notice, which the
+     * API renders with them, is posted after it (afterStart).
+     */
+    private async loadRetentionText(): Promise<void> {
+        if (this.retentionText || !this.localTemplate().includes(RETENTION_PLACEHOLDER)) return;
+        this.api = this.api ?? this.deps.api();
+        if (!this.api?.retentionText) return;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeout = new Promise<string>((resolve) => {
+            timer = setTimeout(() => resolve(''), RETENTION_READ_MS);
+        });
+        try {
+            this.retentionText = await Promise.race([this.api.retentionText(), timeout]);
+        } catch (error) {
+            log.warn(`[consent] could not read the retention sentences: ${String(error)}`);
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+    }
+
     /**
      * The notice rendered here, for when the API cannot be reached: as the API
      * renders it, with the video sentence after it when this VP records video.
      */
     private localNotice(): string {
-        const template = this.plan.mode === 'opt_in' ? this.settings.optInNoticeText : this.settings.notifyNoticeText;
-        const notice = renderNotice(template, {
+        const notice = renderNotice(this.localTemplate(), {
             lmaUser: this.deps.lmaUser,
             meeting: this.deps.meetingName,
             consentPhrase: this.settings.consentPhrases[0],
             objectionPhrase: this.settings.objectionPhrases[0],
+            retention: this.retentionText,
         });
         return this.recordsVideo() && this.settings.videoNoticeText
             ? `${notice} ${this.settings.videoNoticeText}`
@@ -901,12 +1314,16 @@ export class MeetingConsentFlow {
             this.noticeRecordWanted = false;
             if (attempts >= MAX_NOTICE_ATTEMPTS) {
                 this.noticeRetry = null;
+                this.noticeGivenUp = true;
                 log.warn(
                     `[consent] the notice could not be posted in the chat after ${attempts} attempts; ` +
                         'it is not recorded as posted, and is not tried again until somebody joins',
                 );
+                await this.writeNoticeDetail();
                 return;
             }
+            // A new round of attempts (somebody joined after the last one ran out).
+            this.noticeGivenUp = false;
             this.noticeRetry = { notice, record: toRecord, leadIn, attempts, lastAttemptAt: this.clock() };
             log.warn(
                 `[consent] the notice could not be posted in the chat (attempt ${attempts}); ` +
@@ -915,13 +1332,57 @@ export class MeetingConsentFlow {
             return;
         }
         this.noticeRetry = null;
+        this.noticeGivenUp = false;
         this.noticePosted = true;
         this.postedNoticeText = messages.join(' ');
         this.lastNoticeAt = this.clock();
         log.info(`[consent] notice posted in the chat (${messages.length} message${messages.length === 1 ? '' : 's'})`);
         const recordIt = record || this.noticeRecordWanted;
         this.noticeRecordWanted = false;
-        if (recordIt) await this.callApi((api) => api.recordNotice(messages.join(' ')));
+        if (recordIt) await this.recordPostedNotice(messages.join(' '));
+    }
+
+    /**
+     * Rewrites the detail line from the record when the notice's state has
+     * changed (the chat turned off, or its attempts used up) and an opt-in
+     * meeting is waiting for its notice; otherwise the line as last asked for.
+     * Not while an objection is being recorded or the VP is leaving, whose own
+     * line (setGate) stays.
+     */
+    private async writeNoticeDetail(): Promise<void> {
+        const record = this.record;
+        const waitingForNotice =
+            this.held && !!record && record.Mode === 'opt_in' && !record.NoticePostedAt && !this.objectionAwaitingRecord && !this.leaving;
+        await this.writeDetail(waitingForNotice && record ? this.detailFor(record) : (this.baseDetail ?? null));
+    }
+
+    /** Records a notice posted in the chat on the meeting. */
+    private async recordPostedNotice(text: string): Promise<void> {
+        this.noticeRecording = true;
+        try {
+            await this.callApi((api) => api.recordNotice(text));
+        } finally {
+            this.noticeRecording = false;
+        }
+    }
+
+    /**
+     * An opt-in meeting is granted only once its notice is recorded as posted,
+     * so a notice that is in the chat but did not reach the record (its write
+     * failed) is recorded again on the next poll.
+     */
+    private async recordNoticeIfMissing(): Promise<void> {
+        if (this.plan.mode !== 'opt_in' || !this.noticePosted || !this.postedNoticeText) return;
+        // Not while consent is starting: afterStart records the notice itself.
+        if (!this.record || this.record.NoticePostedAt || this.noticeRecording || this.noticeInFlight || this.starting || this.stopped) return;
+        // At most once per NOTICE_RETRY_MS, so a write that keeps failing is
+        // not repeated on every poll; logged on the first try only.
+        const now = this.clock();
+        if (this.noticeRecordRetries > 0 && now - this.noticeRecordRetryAt < this.noticeRetryMs) return;
+        if (this.noticeRecordRetries === 0) log.info('[consent] the posted notice is not on the record yet; recording it again');
+        this.noticeRecordRetries += 1;
+        this.noticeRecordRetryAt = now;
+        await this.recordPostedNotice(this.postedNoticeText);
     }
 
     private get noticeRetryMs(): number {
@@ -1032,24 +1493,61 @@ export class MeetingConsentFlow {
             // consent they reply in the chat afterwards is new, not a repeat.
             this.localDecisions.set(normalizeParticipantName(event.ParticipantName), 'objection');
         }
+        // A VP that has already decided to leave (after an objection in the
+        // chat, aloud, or on the record) posts nothing more and leaves once.
+        const alreadyLeaving = this.leaving;
+        // Decided before the gate is applied, as in onObjection, so a VP about
+        // to leave never starts listening for replies it would not stay for.
+        const leaveNow = fresh.length > 0 && this.settings.leaveOnObjection && !this.leaving && !!this.io;
+        if (leaveNow) this.leaving = true;
 
         await this.announceAdvanceConsents();
         await this.setGate(record.CaptureAllowed === true, record);
 
-        for (const event of fresh) {
+        if (alreadyLeaving && fresh.length > 0) {
+            log.always(`[consent] ${fresh.length} more objection(s) on the record; the Virtual Participant is already leaving`);
+            return;
+        }
+        let evidence: Promise<unknown> = Promise.resolve();
+        for (const [index, event] of fresh.entries()) {
             // Recorded somewhere else: by a signed-in user, in the meeting
-            // page's Consent section or through the API.
+            // page's Consent section or through the API, or a consent given in
+            // advance that was withdrawn.
             const name = event.ParticipantName || 'A participant';
             log.always(`[consent] objection recorded for ${JSON.stringify(name)} (source ${event.Source})`);
+            const leaving = leaveNow && index === fresh.length - 1 ? ' It will now leave the meeting.' : '';
             await this.say([
-                event.Source === 'pre_meeting'
+                (event.Source === 'pre_meeting'
                     ? `${name} withdrew the consent they gave in advance. Live Meeting Assistant has stopped recording and transcribing.`
-                    : `An objection for ${name} was recorded in LMA. Live Meeting Assistant has stopped recording and transcribing.`,
+                    : `An objection for ${name} was recorded in LMA. Live Meeting Assistant has stopped recording and transcribing.`) +
+                    leaving,
             ]);
-            this.queueEvidence(`after an objection for ${name} was recorded in LMA`, false);
+            evidence = this.queueEvidence(`after an objection for ${name} was recorded in LMA`, false, {
+                eventId: event.EventId ?? undefined,
+            });
+        }
+        if (leaveNow) {
+            // Not awaited: this runs inside an API call (callApi), and the
+            // screenshots it waits for are stored by API calls queued behind it.
+            // Empty when the record names nobody: the exit detail then says "a participant".
+            const objector = fresh[fresh.length - 1].ParticipantName || '';
+            void this.leaveAfterObjection(objector, evidence).catch((error) =>
+                log.error('[consent] could not leave the meeting after an objection:', error),
+            );
         }
         if (record.Status === 'granted' && previous?.Status !== 'granted' && this.noticePosted) {
-            this.queueEvidence(grantEvidenceNote(record, this.plan.mode));
+            const { note, event } = grantEvidenceSubject(record, this.plan.mode);
+            if (event && event.Source === 'chat' && this.repliesImaged.has(normalizeParticipantName(event.ParticipantName))) {
+                // That reply, and each typed reply before it, has its own chat
+                // screenshot: the grant adds who was present.
+                this.queueEvidence(`when consent was granted`, false, { only: 'participants' });
+            } else {
+                const check = checkedForEvent(event);
+                this.queueEvidence(note, check, {
+                    eventId: event?.EventId ?? undefined,
+                    replyText: check && event?.Text ? event.Text : undefined,
+                });
+            }
         }
     }
 
@@ -1060,6 +1558,9 @@ export class MeetingConsentFlow {
      */
     private async announceAdvanceConsents(): Promise<void> {
         if (!this.noticePosted || this.noticeInFlight || this.stopped || this.chatOff) return;
+        // Recorded as a notice, so in opt-in not before the notice itself is on
+        // the record: the first notice recorded is the one that grants the meeting.
+        if (this.plan.mode === 'opt_in' && !this.record?.NoticePostedAt) return;
         const fresh = coveredInAdvance(this.record).filter(
             (name) => !this.announcedAdvance.has(normalizeParticipantName(name)),
         );
@@ -1074,9 +1575,40 @@ export class MeetingConsentFlow {
         }
     }
 
+    /**
+     * Holds or allows the live view to match capture. Each change is sent once,
+     * after the one before it, and a failure is logged: the token resolvers
+     * apply the same rule when a viewer asks to connect.
+     */
+    private syncLiveView(allowed: boolean): void {
+        const control = this.deps.liveView;
+        if (!control || this.liveViewHeld === !allowed) return;
+        // Set at once, so the same change is not sent twice while it runs; put
+        // back when the VNC server did not take it, so the next gate
+        // evaluation (setGate, from the record poll) sends it again.
+        this.liveViewHeld = !allowed;
+        this.liveViewSync = this.liveViewSync
+            .then(() => (allowed ? control.allow() : control.hold()))
+            .catch((error) => {
+                if (this.liveViewHeld === !allowed) this.liveViewHeld = allowed;
+                log.warn(`[consent] could not ${allowed ? 'allow' : 'hold'} the live view: ${String(error)}`);
+            });
+    }
+
+    /** Settles once the last live-view change has been sent (tests). */
+    liveViewSettled(): Promise<void> {
+        return this.liveViewSync;
+    }
+
     /** Withholds or allows capture as the record says. */
     private async setGate(recordAllows: boolean, record: ConsentRecord): Promise<void> {
-        const allowed = recordAllows && !this.objectionAwaitingRecord;
+        // A VP leaving after an objection does not start capture again, even
+        // where a later reply on the record would allow it. An opt-in meeting
+        // is captured only once its notice is on the record as posted, as the
+        // resolver grants it (lma_consent.evaluate), whatever CaptureAllowed says.
+        const noticeOnRecord = record.Mode !== 'opt_in' || !!record.NoticePostedAt;
+        const allowed = recordAllows && noticeOnRecord && !this.objectionAwaitingRecord && !this.leaving;
+        this.syncLiveView(allowed);
         if (!allowed) {
             if (!this.held) {
                 this.held = true;
@@ -1086,7 +1618,9 @@ export class MeetingConsentFlow {
             this.syncListening();
             await this.stopVideo();
             await this.writeDetail(
-                this.objectionAwaitingRecord ? 'Not recording: a participant objected to recording.' : this.detailFor(record),
+                this.objectionAwaitingRecord || this.leaving
+                    ? 'Not recording: a participant objected to recording.'
+                    : this.detailFor(record),
             );
             return;
         }
@@ -1122,7 +1656,14 @@ export class MeetingConsentFlow {
 
     private detailFor(record: ConsentRecord): string {
         if (record.Status === 'objected') return 'Not recording: a participant objected to recording.';
+        if (record.Mode === 'opt_in' && !record.NoticePostedAt) {
+            // The notice is what an opt-in meeting waits for first: until it is
+            // in the meeting nobody has been asked.
+            if (this.chatOff && !this.noticePosted) return NOTICE_CHAT_OFF_DETAIL;
+            if (this.noticeGivenUp && !this.noticePosted) return NOTICE_NOT_POSTED_DETAIL;
+        }
         if (this.plan.mode === 'opt_in' && this.plan.rule === 'owner_attests') {
+            if (record.Attestation && !record.NoticePostedAt) return NOTICE_PENDING_DETAIL;
             return 'Waiting for consent: the meeting owner has not yet confirmed in LMA that everyone agreed.';
         }
         // Only once the handler has had time to report a count: until its
@@ -1134,6 +1675,9 @@ export class MeetingConsentFlow {
             return 'Waiting for consent: this meeting platform does not show LMA who sent a chat message, so each participant\'s consent cannot be confirmed. Choose the owner-attests rule for meetings on it, or turn on reading spoken replies.';
         }
         const waiting = waitingFor(record);
+        if (record.Mode === 'opt_in' && !record.NoticePostedAt && waiting.length === 0 && (record.Participants ?? []).length > 0) {
+            return NOTICE_PENDING_DETAIL;
+        }
         // Where the chat shows no sender, consent can only be given aloud.
         const aloud = this.io?.sendersHidden
             ? ` On this meeting platform consent is given aloud ("LMA, ${this.firstPhrases()[0]}"), not in the chat.`
@@ -1148,7 +1692,9 @@ export class MeetingConsentFlow {
         // that can no longer be read is said too.
         const listed = detail && this.participantListLost && this.eachParticipant && this.held ? `${detail} ${PARTICIPANT_LIST_LOST_DETAIL}` : detail;
         // Once the chat is off the detail line says so, whatever else it says.
-        const shown = this.chatOff ? (listed ? `${listed} ${CHAT_OFF_DETAIL}` : CHAT_OFF_DETAIL) : listed;
+        // (NOTICE_CHAT_OFF_DETAIL says so itself.)
+        const shown =
+            this.chatOff && listed !== NOTICE_CHAT_OFF_DETAIL ? (listed ? `${listed} ${CHAT_OFF_DETAIL}` : CHAT_OFF_DETAIL) : listed;
         if (shown === this.lastDetail) return;
         this.lastDetail = shown;
         try {
@@ -1207,12 +1753,23 @@ export class MeetingConsentFlow {
      * Communication Services, the Zoom Meeting SDK). A reply is linked to the
      * transcript speaker last written with that id (platformIdentityLinkFor).
      */
-    async handleChat(sender: string | null, text: string | null, senderId?: string | number | null): Promise<boolean> {
+    async handleChat(
+        sender: string | null,
+        text: string | null,
+        senderId?: string | number | null,
+        message: ChatMessageMeta = {},
+    ): Promise<boolean> {
         if (!this.active || this.offChoicePending || !text || !text.trim()) return false;
+        const receivedAt = new Date(this.clock()).toISOString();
         if (this.isOwnMessage(text) || this.roster.isOwnIdentity(sender)) return false;
         // A sender shown only as a placeholder ("Unknown") is nobody this flow
         // can name: their reply is read as one with no sender.
         if (sender && this.roster.isOwn(sender)) sender = null;
+        // Whether this message is the first sign of a newcomer: a sender never
+        // seen in this meeting, not on the consent record's list, and not one of
+        // the seats already counted, since every counted seat has a name.
+        const firstSighting =
+            !!sender && !this.roster.hasEverSeen(sender) && !this.isListed(sender) && !this.roster.hasUnaccountedSeat;
         if (sender && this.roster.noteSeen(sender)) this.scheduleRosterSync();
 
         if (matchesChatCommand(text, details.startCommand)) {
@@ -1230,7 +1787,11 @@ export class MeetingConsentFlow {
         }
         const decision = classifyChatReply(text, this.settings.consentPhrases, this.settings.objectionPhrases);
         if (!decision) return false;
-        await this.onDecision(sender, decision, text, 'chat', undefined, platformId(senderId ?? undefined));
+        await this.onDecision(sender, decision, text, 'chat', undefined, platformId(senderId ?? undefined), {
+            receivedAt,
+            meta: message,
+            firstSighting,
+        });
         return true;
     }
 
@@ -1241,23 +1802,216 @@ export class MeetingConsentFlow {
      * when it cannot name one). Read as a chat message is, the whole utterance
      * being the reply (classifySpokenReply). Answers the decision read in it,
      * or null for ordinary speech, which is dropped here: not kept, not logged.
+     * At DEBUG only, the text of an utterance that was not read as a reply but
+     * is close to one (isSpokenReplyCandidate: "LMA" or a near miss of it, or
+     * a reply phrase) is logged, cut to MAX_LOGGED_CANDIDATE_LENGTH
+     * characters, so a missed reply can be diagnosed; caption text never is.
      *
      * An objection stops capture before this returns, so the caller can rely
      * on nothing after it being captured.
      */
-    handleSpeech(speaker: string | null, text: string | null, line?: UtteranceLine): ConsentDecision | null {
+    handleSpeech(
+        speaker: string | null,
+        text: string | null,
+        line?: UtteranceLine,
+        signal: ReplySignal = 'listening',
+        captureShot?: () => Promise<CaptionShot | null>,
+    ): ConsentDecision | null {
         if (!this.active || this.offChoicePending || !this.readsSpokenReplies || !text || !text.trim()) return null;
+        if (signal === 'captions' && !this.readsCaptionReplies) return null;
         // The VP's own voice (its voice assistant) is never a reply.
         if (this.roster.isOwnIdentity(speaker)) return null;
         if (speaker && this.roster.isOwn(speaker)) speaker = null;
         // A named speaker is somebody present, as one shown speaking is.
         if (speaker && this.roster.noteSeen(speaker)) this.scheduleRosterSync();
         const decision = classifySpokenReply(text, this.settings.consentPhrases, this.settings.objectionPhrases);
-        if (!decision) return null;
-        this.onDecision(speaker, decision, text, 'voice', line).catch((error) =>
+        if (!decision) {
+            // Caption text is never logged (consent-captions.ts reads its own lines).
+            const { consentPhrases, objectionPhrases } = this.settings;
+            if (signal !== 'captions' && log.isLevelEnabled('debug') && isSpokenReplyCandidate(text, consentPhrases, objectionPhrases)) {
+                const said = JSON.stringify(text.trim().slice(0, MAX_LOGGED_CANDIDATE_LENGTH));
+                log.debug(`[consent] a spoken utterance close to a reply was not read as one: ${said}`);
+            }
+            return null;
+        }
+        // The same reply, already acted on when the other signal heard it.
+        const heard = this.heardBefore(speaker, decision, signal);
+        if (heard) {
+            this.confirmHeard(heard, signal, captureShot, speaker);
+            return decision;
+        }
+        // The same reply under another name: the participant the captions name.
+        const other = this.heardAsSomebodyElse(speaker, decision, signal, text);
+        if (other) {
+            this.confirmHeard(other, signal, captureShot, speaker, true);
+            return decision;
+        }
+        this.onDecision(speaker, decision, text, 'voice', line, undefined, undefined, { signal, captureShot }).catch((error) =>
             log.error('[consent] a spoken reply could not be handled:', error),
         );
         return decision;
+    }
+
+    /**
+     * One caption line read as a spoken reply (consent-captions.ts): `text` is
+     * the part of the line that matched, `speaker` the name the captions show.
+     * `captureShot` takes the image of the line, and is called only when the
+     * reply is acted on or confirms one. Answers the decision read, as
+     * handleSpeech does.
+     */
+    handleCaptionReply(speaker: string, text: string, captureShot?: () => Promise<CaptionShot | null>): ConsentDecision | null {
+        if (!this.wantsCaptionReplies) return null;
+        return this.handleSpeech(speaker, text, undefined, 'captions', captureShot);
+    }
+
+    /**
+     * A reply acted on within SIGNAL_MATCH_MS that this one, heard by
+     * `signal`, is the same as: the same decision from the same participant,
+     * heard so far by the other signal only. An objection with no name and a
+     * named one are the same objection, as for the chat (isEchoedObjection).
+     */
+    private heardBefore(speaker: string | null, decision: ConsentDecision, signal: ReplySignal): HeardReply | null {
+        const now = this.clock();
+        this.heardReplies = this.heardReplies.filter((heard) => now - heard.at < SIGNAL_MATCH_MS);
+        const named = speaker && speaker.trim() ? speaker.trim() : null;
+        if (!named && decision === 'consent') return null;
+        const key = normalizeParticipantName(named ?? UNKNOWN_SENDER);
+        const unknown = normalizeParticipantName(UNKNOWN_SENDER);
+        return (
+            this.heardReplies.find(
+                (heard) =>
+                    heard.decision === decision &&
+                    !heard.signals.has(signal) &&
+                    (heard.key === key || (decision === 'objection' && (heard.key === unknown || key === unknown))),
+            ) ?? null
+        );
+    }
+
+    /**
+     * A reply acted on within SPEAKER_DISAGREEMENT_MS, heard so far by the
+     * other signal only, with the same decision and words as this one but
+     * under another named participant: the two signals attribute one reply
+     * differently.
+     */
+    private heardAsSomebodyElse(
+        speaker: string | null,
+        decision: ConsentDecision,
+        signal: ReplySignal,
+        text: string,
+    ): HeardReply | null {
+        const named = speaker && speaker.trim() ? speaker.trim() : null;
+        if (!named) return null;
+        const key = normalizeParticipantName(named);
+        const now = this.clock();
+        return (
+            this.heardReplies.find(
+                (heard) =>
+                    heard.decision === decision &&
+                    !heard.signals.has(signal) &&
+                    heard.key !== key &&
+                    now - heard.at < SPEAKER_DISAGREEMENT_MS &&
+                    sameWords(heard.event.Text, text),
+            ) ?? null
+        );
+    }
+
+    /**
+     * The participant a reply is recorded for is the one the captions name,
+     * when the listening session named somebody else: the event moves to them,
+     * and the local decision with it. Nothing waits on this; an objection has
+     * already stopped capture, and is still in force for whoever made it.
+     */
+    private reattribute(heard: HeardReply, name: string): void {
+        const before = heard.event.ParticipantName;
+        const key = normalizeParticipantName(name);
+        if (heard.decision === 'consent' && !heard.eventId && this.localDecisions.get(key) === 'consent') heard.alreadyGiven = true;
+        if (this.localDecisions.get(heard.key) === heard.decision) this.localDecisions.delete(heard.key);
+        heard.key = key;
+        heard.event.ParticipantName = name.slice(0, 100);
+        delete heard.event.SpeakerLink;
+        this.localDecisions.set(key, heard.decision);
+        const what = heard.decision === 'objection' ? 'objection' : 'consent';
+        log.always(`[consent] the ${what} heard as ${JSON.stringify(before)} is ${JSON.stringify(name)}'s, as the captions name them`);
+        // Said only where the chat has already named the first speaker.
+        if (heard.decision === 'objection' || heard.eventId) {
+            void this.say([`Correction: that ${what} was ${name}'s, as the meeting's captions show, not ${before}'s.`]);
+        }
+    }
+
+    /** The other signal heard a reply already acted on: noted on its event, with the caption line's image. */
+    private confirmHeard(
+        heard: HeardReply,
+        signal: ReplySignal,
+        captureShot?: () => Promise<CaptionShot | null>,
+        speaker?: string | null,
+        differed = false,
+    ): void {
+        heard.signals.add(signal);
+        heard.event.Signals = orderedSignals(heard.signals);
+        if (signal === 'captions' && captureShot && !heard.shot) heard.shot = captureShot();
+        if (signal === 'captions' && speaker) heard.captionSpeaker = speaker;
+        if (differed) {
+            heard.listeningDiffered = true;
+            if (signal === 'captions' && speaker) this.reattribute(heard, speaker);
+        }
+        log.info(
+            `[consent] the ${heard.decision} from ${JSON.stringify(heard.event.ParticipantName)} was heard by ${heard.event.Signals.join(' and ')}`,
+        );
+        void this.syncHeard(heard);
+    }
+
+    /**
+     * Brings the record up to date with what heard a reply, once its event is
+     * on the record: stores the caption line's image against the event, and
+     * adds the signals the event does not list yet.
+     */
+    private async syncHeard(heard: HeardReply): Promise<void> {
+        if (!heard.eventId) return;
+        if (heard.shot && !heard.shotQueued) {
+            heard.shotQueued = true;
+            this.queueCaptionEvidence(heard);
+        }
+        const renamed = heard.recordedName !== undefined && heard.recordedName !== heard.event.ParticipantName;
+        const differed = !!heard.listeningDiffered && !heard.recordedDiffered;
+        if (heard.signals.size <= heard.recordedSignals && !renamed && !differed) return;
+        const signals = orderedSignals(heard.signals);
+        const before = { signals: heard.recordedSignals, name: heard.recordedName, differed: heard.recordedDiffered };
+        heard.recordedSignals = signals.length;
+        heard.recordedName = heard.event.ParticipantName;
+        if (heard.listeningDiffered) heard.recordedDiffered = true;
+        const eventId = heard.eventId;
+        const answer = await this.callApi((api) =>
+            api.recordEvent({
+                ParticipantName: heard.event.ParticipantName,
+                Decision: heard.event.Decision,
+                Source: 'voice',
+                Signals: signals,
+                ConfirmsEventId: eventId,
+                ...(heard.listeningDiffered ? { ListeningSpeakerDiffered: true } : {}),
+            }),
+        );
+        if (!answer) {
+            // Not on the record; the next reading of the reply sends it again.
+            log.warn(`[consent] could not add what heard the ${heard.decision} to its event on the record`);
+            heard.recordedSignals = before.signals;
+            heard.recordedName = before.name;
+            heard.recordedDiffered = before.differed;
+        }
+    }
+
+    /** A spoken reply was recorded: its event's id, and then what heard it since. */
+    private noteHeardRecorded(heard: HeardReply | undefined, record: ConsentRecord | null): void {
+        if (!heard) return;
+        // Under the name it was sent with, which a caption reading may have changed since.
+        heard.eventId =
+            recordedEventId(record, heard.event) ?? recordedEventId(record, { ...heard.event, ParticipantName: heard.firstName });
+        if (!heard.eventId) return;
+        // The first signal is on the record; any other is added by syncHeard,
+        // which the resolver applies once however often it is sent.
+        heard.recordedSignals = 1;
+        heard.recordedName = (record?.Events ?? []).find((e) => e.EventId === heard.eventId)?.ParticipantName ?? heard.firstName;
+        heard.recordedDiffered = false;
+        void this.syncHeard(heard);
     }
 
     /**
@@ -1271,6 +2025,8 @@ export class MeetingConsentFlow {
         source: ReplySource,
         line?: UtteranceLine,
         senderId?: string,
+        chat?: { receivedAt: string; meta: ChatMessageMeta; firstSighting?: boolean },
+        spoken?: { signal: ReplySignal; captureShot?: () => Promise<CaptionShot | null> },
     ): Promise<void> {
         // Some chat observers report one message twice; the second is dropped.
         const duplicateKey = `${source}|${normalizeParticipantName(sender)}|${normalizeReplyText(text)}`;
@@ -1288,6 +2044,15 @@ export class MeetingConsentFlow {
             // participant's consent is awaited: elsewhere a bare "I agree" is
             // as likely to be conversation.
             log.info(`[consent] a consent reply with no ${source === 'voice' ? 'speaker' : 'sender'} was not recorded`);
+            if (source === 'voice' && this.captionsOn()) {
+                // The captions may name who said it; only if they do not is it said.
+                const heardAt = this.clock();
+                await this.sleep(CAPTION_CONSENT_WAIT_MS);
+                const named = this.heardReplies.some(
+                    (heard) => heard.decision === 'consent' && heard.signals.has('captions') && heard.at >= heardAt - SPEAKER_DISAGREEMENT_MS,
+                );
+                if (named) return;
+            }
             if (this.eachParticipant) await this.say([this.unattributedConsentLine(source)]);
             return;
         }
@@ -1297,7 +2062,16 @@ export class MeetingConsentFlow {
             // stands for; it is neither counted nor recorded as consent.
             if (decision === 'consent') return;
         }
-        await this.onReply(named ?? UNKNOWN_SENDER, decision, text, source, named ? line : undefined, named ? senderId : undefined);
+        await this.onReply(
+            named ?? UNKNOWN_SENDER,
+            decision,
+            text,
+            source,
+            named ? line : undefined,
+            named ? senderId : undefined,
+            chat,
+            spoken,
+        );
     }
 
     private unattributedConsentLine(source: ReplySource): string {
@@ -1337,6 +2111,12 @@ export class MeetingConsentFlow {
         }
     }
 
+    /** Whether the consent record lists `name` among the participants. */
+    private isListed(name: string): boolean {
+        const key = normalizeParticipantName(name);
+        return (this.record?.Participants ?? []).some((listed) => normalizeParticipantName(listed) === key);
+    }
+
     private startRefusal(): string {
         if (this.record?.Status === 'objected') {
             return 'Live Meeting Assistant cannot start: a participant objected to recording.';
@@ -1351,8 +2131,12 @@ export class MeetingConsentFlow {
         source: ReplySource,
         line?: UtteranceLine,
         senderId?: string,
+        chat?: { receivedAt: string; meta: ChatMessageMeta; firstSighting?: boolean },
+        spoken?: { signal: ReplySignal; captureShot?: () => Promise<CaptionShot | null> },
     ): Promise<void> {
         const key = normalizeParticipantName(name);
+        const message: ReplyMessage | undefined =
+            source === 'chat' && chat ? { sender: name, text, receivedAt: chat.receivedAt, meta: chat.meta } : undefined;
         const occurredAt = new Date(this.clock()).toISOString();
         const event: RecordEventInput = {
             ParticipantName: name.slice(0, 100),
@@ -1371,31 +2155,108 @@ export class MeetingConsentFlow {
             );
         }
         if (link) event.SpeakerLink = link;
+        if (spoken) event.Signals = [spoken.signal];
+        // Kept for SIGNAL_MATCH_MS once acted on, for the other signal to
+        // confirm; a caption line's image is taken now, while it is on screen.
+        const remember = (): HeardReply | undefined => {
+            if (!spoken) return undefined;
+            const heard: HeardReply = {
+                key,
+                decision,
+                at: this.clock(),
+                signals: new Set([spoken.signal]),
+                event,
+                firstName: event.ParticipantName,
+                recordedSignals: 0,
+                shot: spoken.signal === 'captions' ? spoken.captureShot?.() : undefined,
+            };
+            this.heardReplies.push(heard);
+            return heard;
+        };
         if (decision === 'objection') {
             if (this.isEchoedObjection(key, source)) {
                 log.info(`[consent] an objection ${source === 'voice' ? 'heard' : 'in the chat'} repeats one already acted on; not acted on again`);
                 return;
             }
             this.recentObjections.push({ key, source, at: this.clock() });
-            await this.onObjection(name, key, event);
+            await this.onObjection(name, key, event, message, remember());
             return;
+        }
+        // A consent typed in the chat by somebody never seen in this meeting
+        // before names a newcomer as the platform shows them: a sign they are
+        // here when the count next rises (noteAttendeeCount). A reply from
+        // somebody seen or listed earlier is not kept, since they may leave
+        // before it rises; nor is a spoken one, since its speaker can still be
+        // corrected from the captions. A reply with no sender never gets here
+        // marked as a first sighting.
+        if (source === 'chat' && chat?.firstSighting) {
+            const now = this.clock();
+            for (const [other, read] of this.consentReadAt) {
+                if (now - read.at > RECENT_CONSENT_REPLY_MS) this.consentReadAt.delete(other);
+            }
+            this.consentReadAt.set(key, { name, at: now });
         }
         // Once per participant, whichever route it came by.
         if (this.localDecisions.get(key) === 'consent') return;
         this.localDecisions.set(key, 'consent');
-        log.always(`[consent] consent from ${JSON.stringify(name)} (${source})`);
+        const heard = remember();
+        if (heard && spoken?.signal === 'listening' && this.captionsOn()) {
+            // The captions may name who said it; until then nobody is credited.
+            await this.sleep(CAPTION_CONSENT_WAIT_MS);
+        }
+        if (heard?.alreadyGiven) {
+            // The captions named somebody whose consent is already on its way to the record.
+            log.info('[consent] a consent the captions named for a participant who had consented already was not recorded again');
+            return;
+        }
+        const who = event.ParticipantName;
+        const whoKey = heard?.key ?? key;
+        log.always(`[consent] consent from ${JSON.stringify(who)} (${source}${spoken ? `, ${event.Signals?.join(' and ')}` : ''})`);
+        // Up to MAX_CONSENT_REPLY_EVIDENCE_IMAGES typed consents get a chat
+        // screenshot of their own; the meeting's other images stay for the
+        // grant's participant list and for objections.
+        const imaged = !!message && this.consentRepliesImaged < MAX_CONSENT_REPLY_EVIDENCE_IMAGES;
+        // Noted before the write: the write can grant the meeting, and the
+        // grant's evidence then adds only who was present.
+        if (imaged) {
+            this.consentRepliesImaged += 1;
+            this.repliesImaged.add(key);
+        } else {
+            this.repliesImaged.delete(key);
+            if (message) log.info(`[consent] no screenshot when ${name} consented: ${MAX_CONSENT_REPLY_EVIDENCE_IMAGES} typed consents already have one`);
+        }
         const record = await this.recordEvent(event);
+        this.noteHeardRecorded(heard, record);
+        if (imaged && message) {
+            // Each typed consent gets its own chat screenshot, scrolled to that
+            // reply, with the message as read: a single image taken when
+            // consent is granted cannot show replies that have scrolled away.
+            const eventId = recordedEventId(record, event);
+            this.queueEvidence(`when ${name} consented`, true, {
+                eventId,
+                replyText: text,
+                message,
+                only: 'chat',
+            });
+        }
         if (record && !this.held) return;
         if (record && this.eachParticipant) {
-            const waiting = waitingFor(record).filter((who) => normalizeParticipantName(who) !== key);
-            if (waiting.length > 0) await this.say([`Thank you, ${name}. Still waiting for ${describeWaiting(waiting)}.`]);
+            const waiting = waitingFor(record).filter((name) => normalizeParticipantName(name) !== whoKey);
+            if (waiting.length > 0) await this.say([`Thank you, ${who}. Still waiting for ${describeWaiting(waiting)}.`]);
         }
     }
 
-    private async onObjection(name: string, key: string, event: RecordEventInput): Promise<void> {
+    private async onObjection(
+        name: string,
+        key: string,
+        event: RecordEventInput,
+        message?: ReplyMessage,
+        heard?: HeardReply,
+    ): Promise<void> {
         this.objectionsInFlight.add(event);
         this.localDecisions.set(key, 'objection');
-        log.always(`[consent] objection from ${JSON.stringify(name)} (${event.Source ?? 'chat'}): capture stops`);
+        const signals = event.Signals?.length ? `, ${event.Signals.join(' and ')}` : '';
+        log.always(`[consent] objection from ${JSON.stringify(name)} (${event.Source ?? 'chat'}${signals}): capture stops`);
         // At once: nothing waits on the API.
         if (!this.held) {
             this.held = true;
@@ -1416,13 +2277,29 @@ export class MeetingConsentFlow {
             `${name} objected. Live Meeting Assistant has stopped recording and transcribing this meeting.` +
                 (leave ? ' It will now leave the meeting.' : resume),
         ]);
-        await this.recordEvent(event, true);
-        const evidence = this.queueEvidence(`when ${name} objected`, event.Source !== 'voice');
-        if (leaveNow && this.io) {
-            await Promise.race([evidence, this.sleep(30_000)]);
-            await this.say(this.deps.exitMessages());
-            this.io.leave(name);
-        }
+        const recorded = await this.recordEvent(event, true);
+        // The caption line's image is queued first, so a leave waits for it too.
+        this.noteHeardRecorded(heard, recorded);
+        const check = checkedForEvent(event);
+        const evidence = this.queueEvidence(`when ${name} objected`, check, {
+            message,
+            eventId: heard?.eventId ?? recordedEventId(recorded, event),
+            replyText: check ? event.Text : undefined,
+        });
+        if (leaveNow) await this.leaveAfterObjection(name, evidence);
+    }
+
+    /**
+     * The goodbye and the leave after an objection, whatever its source, with
+     * Virtual Participant leaves after an objection on: once the objection's
+     * screenshots are stored (or after 30 s), the exit messages, then the
+     * platform's leave. Called once per meeting, by whoever set `leaving`.
+     */
+    private async leaveAfterObjection(objector: string, evidence: Promise<unknown>): Promise<void> {
+        await Promise.race([evidence, this.sleep(30_000)]);
+        if (this.stopped || !this.io) return;
+        await this.say(this.deps.exitMessages());
+        this.io.leave(objector);
     }
 
     /**
@@ -1505,15 +2382,65 @@ export class MeetingConsentFlow {
     /** The attendee count, VP included, from the handler's existing attendee tracking. */
     noteAttendeeCount(count: number): void {
         if (!this.active) return;
+        this.countReadings.push(this.clock());
+        if (this.countReadings.length > COUNT_READINGS_MEASURED) this.countReadings.shift();
         const change = this.roster.noteCount(count, this.record?.Status === 'granted');
         if (!change) return;
+        if (change === 'left') {
+            // Who left is not known, so no earlier reply vouches for anyone now.
+            this.consentReadAt.clear();
+        } else {
+            // When somebody joins, the names seen before stop counting as present
+            // (consent-roster.ts). A participant whose own consent was read just
+            // before is seen again: often the newcomer, read before the platform
+            // counted them. Only their own name; nobody else is credited.
+            // Each reply vouches at this one rise only.
+            const now = this.clock();
+            const window = this.creditWindowMs;
+            for (const [key, read] of this.consentReadAt) {
+                if (now - read.at <= window && this.localDecisions.get(key) === 'consent') {
+                    this.roster.noteSeen(read.name);
+                }
+            }
+            this.consentReadAt.clear();
+        }
         this.scheduleRosterSync();
         if (change === 'joined') this.scheduleNoticeRepost();
+    }
+
+    /**
+     * How long before a rise of the count a newcomer's chat consent still
+     * counts for them: the longest of the latest intervals between readings,
+     * plus COUNT_LAG_MARGIN_MS, at most RECENT_CONSENT_REPLY_MS. Until three
+     * readings have been seen, or where the handler reports only changes, it is
+     * RECENT_CONSENT_REPLY_MS.
+     */
+    get creditWindowMs(): number {
+        if (this.countReadings.length < 3) return RECENT_CONSENT_REPLY_MS;
+        let longest = 0;
+        for (let i = 1; i < this.countReadings.length; i += 1) {
+            longest = Math.max(longest, this.countReadings[i] - this.countReadings[i - 1]);
+        }
+        return Math.min(RECENT_CONSENT_REPLY_MS, longest + COUNT_LAG_MARGIN_MS);
     }
 
     /** A name the platform shows as speaking (via the transcription service). */
     noteSpeaker(name: string): void {
         if (!this.active) return;
+        if (this.roster.noteSeen(name)) this.scheduleRosterSync();
+    }
+
+    /**
+     * A name the platform shows on a participant tile now. Counts only for a
+     * participant whose consent this VP has read: when somebody joins, the
+     * names seen before stop counting as present (consent-roster.ts), and a
+     * participant who already consented and is still on screen is seen again
+     * here at once, rather than only when they next type or speak. It never
+     * adds anyone else, so it cannot shorten who is still awaited.
+     */
+    noteTilePresent(name: string | null | undefined): void {
+        if (!this.active || !name) return;
+        if (this.localDecisions.get(normalizeParticipantName(name)) !== 'consent') return;
         if (this.roster.noteSeen(name)) this.scheduleRosterSync();
     }
 
@@ -1580,6 +2507,7 @@ export class MeetingConsentFlow {
             await this.flushPendingEvents();
             await this.syncRoster();
             await this.callApi(async (api) => (await api.get()).record);
+            await this.recordNoticeIfMissing();
         } finally {
             this.polling = false;
         }
@@ -1589,16 +2517,77 @@ export class MeetingConsentFlow {
 
     /**
      * Screenshots of the chat and the participant list, noted as taken `note`.
-     * `check` asks for the vision-model check of the chat screenshot: off for
-     * an objection that was not made in the chat (recorded in LMA, or said
-     * aloud), which the chat cannot show, so a check of it would report the
-     * chat alone. Such an image can still be checked from the meeting page.
+     * `check` asks for the vision-model check of the chat screenshot: only
+     * for a reply typed in the chat, or for no single reply (the notice, an
+     * attestation). A reply said aloud, recorded in LMA or given in advance is
+     * not in the chat, and its event (for a spoken reply, with its link to the
+     * transcript line) is its evidence; an image taken for one can still be
+     * checked from the meeting page. `subject` names the event the images are
+     * for, which they are stored against, and the words of a typed reply,
+     * scrolled into view before the chat's screenshot.
      */
-    private queueEvidence(note: string, check = true): Promise<unknown> {
-        const run = (): Promise<void> => this.captureEvidence(note, check);
+    private queueEvidence(note: string, check = true, subject: EvidenceSubject = {}): Promise<unknown> {
+        const run = (): Promise<void> => this.captureEvidence(note, check, subject);
         const next = this.evidenceChain.then(run, run);
         this.evidenceChain = next;
         return next;
+    }
+
+    /**
+     * Stores the image of the caption line a spoken reply was read from,
+     * against the reply's event, and asks for its check (the evidence check of
+     * a caption line, docs/meeting-consent.md). The image holds the matched
+     * words and the speaker's name only; the rest of the line is blacked out
+     * (caption-reader.ts shootLine).
+     */
+    private queueCaptionEvidence(heard: HeardReply): void {
+        const run = (): Promise<void> => this.storeCaptionEvidence(heard);
+        this.evidenceChain = this.evidenceChain.then(run, run);
+    }
+
+    private async storeCaptionEvidence(heard: HeardReply): Promise<void> {
+        const shot = await (heard.shot ?? Promise.resolve(null)).catch(() => null);
+        // Not kept past here either way.
+        heard.shot = undefined;
+        const what = heard.decision === 'objection' ? 'objected' : 'consented';
+        if (!shot) {
+            log.info(`[consent] no image of the caption line when ${JSON.stringify(heard.event.ParticipantName)} ${what}: the line was not on screen`);
+            return;
+        }
+        if (!this.started || !heard.eventId) return;
+        if (this.evidenceUsed >= MAX_EVIDENCE_IMAGES) {
+            log.info(`[consent] no caption line image: this meeting already has ${MAX_EVIDENCE_IMAGES}`);
+            return;
+        }
+        // Consents share the allowance typed consents have, so images stay
+        // for the grant's participant list and for objections.
+        if (heard.decision === 'consent') {
+            if (this.consentRepliesImaged >= MAX_CONSENT_REPLY_EVIDENCE_IMAGES) {
+                log.info(`[consent] no caption line image: ${MAX_CONSENT_REPLY_EVIDENCE_IMAGES} consents already have one`);
+                return;
+            }
+            this.consentRepliesImaged += 1;
+        }
+        const key = consentEvidenceKey(this.deps.callId(), Date.parse(shot.capturedAt) || this.clock(), 'caption');
+        try {
+            await this.deps.upload(key, shot.image);
+        } catch (error) {
+            log.warn(`[consent] could not store the caption line image: ${String(error)}`);
+            return;
+        }
+        this.evidenceUsed += 1;
+        const record = await this.callApi((api) =>
+            api.addEvidence({
+                S3Key: key,
+                CapturedAt: shot.capturedAt,
+                Note: `Caption line when ${heard.captionSpeaker ?? heard.event.ParticipantName} ${what} aloud`,
+                EventId: heard.eventId,
+                ...(this.ownNames.length ? { OwnNames: this.ownNames } : {}),
+            }),
+        );
+        const evidenceId = record?.Evidence?.find((entry) => entry.S3Key === key)?.EvidenceId;
+        log.info(`[consent] evidence stored: ${key}${evidenceId ? ` (${evidenceId})` : ''}`);
+        if (evidenceId && this.api) void this.api.verifyEvidence(evidenceId);
     }
 
     /** Waits for every screenshot queued so far; for tests and for leaving. */
@@ -1617,7 +2606,21 @@ export class MeetingConsentFlow {
         return this.keepEvidenceScreenshots === true;
     }
 
-    private async captureEvidence(note: string, check: boolean): Promise<void> {
+    /**
+     * The names this VP is shown under in the meeting, stored with each image
+     * so the evidence check never reads one of its own messages as a reply,
+     * whatever the deployment named it.
+     */
+    private get ownNames(): string[] {
+        const names: string[] = [];
+        for (const identity of this.deps.ownIdentities) {
+            const name = (identity || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+            if (name && !names.some((kept) => normalizeParticipantName(kept) === normalizeParticipantName(name))) names.push(name);
+        }
+        return names.slice(0, MAX_OWN_NAMES);
+    }
+
+    private async captureEvidence(note: string, check: boolean, subject: EvidenceSubject): Promise<void> {
         if (!this.io?.screenshots || !this.started) return;
         if (!check && !this.keepsUncheckedEvidence) {
             log.info(`[consent] no screenshot ${note}: evidence screenshots are kept only until checked, and these would not be`);
@@ -1629,7 +2632,12 @@ export class MeetingConsentFlow {
         }
         let shots: EvidenceShot[] = [];
         try {
-            shots = await this.io.screenshots();
+            const focus: EvidenceFocus = {
+                ...(subject.replyText ? { replyText: subject.replyText } : {}),
+                ...(subject.message ? { replySender: subject.message.sender, replyMessageId: subject.message.meta.id ?? null } : {}),
+                ...(subject.only ? { only: subject.only } : {}),
+            };
+            shots = await this.io.screenshots(focus);
         } catch (error) {
             log.warn(`[consent] could not take screenshots ${note}: ${String(error)}`);
             return;
@@ -1637,7 +2645,7 @@ export class MeetingConsentFlow {
         for (const shot of shots) {
             if (this.evidenceUsed >= MAX_EVIDENCE_IMAGES) break;
             // The check reads a chat for the notice and the replies; a
-            // participant list alone would always come back inconclusive.
+            // participant list alone shows neither, so it is never checked.
             const checked = check && shot.view !== 'participants';
             if (!checked && !this.keepsUncheckedEvidence) continue;
             const key = consentEvidenceKey(this.deps.callId(), Date.parse(shot.capturedAt) || this.clock(), shot.view);
@@ -1649,7 +2657,18 @@ export class MeetingConsentFlow {
             }
             this.evidenceUsed += 1;
             const what = shot.view === 'participants' ? 'Participant list' : shot.view === 'chat' ? 'Meeting chat' : 'Meeting chat and participants';
-            const record = await this.callApi((api) => api.addEvidence({ S3Key: key, CapturedAt: shot.capturedAt, Note: `${what} ${note}` }));
+            const record = await this.callApi((api) =>
+                api.addEvidence({
+                    S3Key: key,
+                    CapturedAt: shot.capturedAt,
+                    Note: `${what} ${note}`,
+                    ...(subject.eventId ? { EventId: subject.eventId } : {}),
+                    ...(this.ownNames.length ? { OwnNames: this.ownNames } : {}),
+                    ...(subject.message && shot.view !== 'participants'
+                        ? { ChatMessage: chatMessageEvidence(subject.message, shot.reply?.html) }
+                        : {}),
+                }),
+            );
             const evidenceId = record?.Evidence?.find((entry) => entry.S3Key === key)?.EvidenceId;
             log.info(`[consent] evidence stored: ${key}${evidenceId ? ` (${evidenceId})` : ''}`);
             if (checked && evidenceId && this.api) {
@@ -1738,6 +2757,15 @@ export function advanceConsentLine(names: string[], objectionPhrase: string): st
  * owner-attests rule, where the owner's attestation grants it, the grant.
  */
 export function grantEvidenceNote(record: ConsentRecord, mode: PlannedMode): string {
+    return grantEvidenceSubject(record, mode).note;
+}
+
+/**
+ * The note of grantEvidenceNote, with the consent event it names, if any:
+ * the images are stored against that event, and whether they are checked
+ * follows how that consent was given (checkedForEvent).
+ */
+export function grantEvidenceSubject(record: ConsentRecord, mode: PlannedMode): { note: string; event: ConsentEvent | null } {
     const events = (record.Events ?? []).filter((event) => event.Source !== 'attestation');
     let lastObjection = -1;
     events.forEach((event, index) => {
@@ -1745,16 +2773,38 @@ export function grantEvidenceNote(record: ConsentRecord, mode: PlannedMode): str
     });
     if (lastObjection >= 0) {
         const consents = events.slice(lastObjection + 1).filter((event) => event.Decision === 'consent' && event.ParticipantName);
-        const who = consents.length ? consents[consents.length - 1].ParticipantName : null;
-        return who ? `when ${who} consented` : 'when recording resumed';
+        const latest = consents.length ? consents[consents.length - 1] : null;
+        return latest ? { note: `when ${latest.ParticipantName} consented`, event: latest } : { note: 'when recording resumed', event: null };
     }
-    if (mode === 'notify') return 'after the notice was posted';
+    if (mode === 'notify') return { note: 'after the notice was posted', event: null };
     if (record.Rule !== 'owner_attests') {
         const consents = events.filter((event) => event.Decision === 'consent' && event.ParticipantName);
-        const who = consents.length ? consents[consents.length - 1].ParticipantName : null;
-        if (who) return `when ${who} consented`;
+        const latest = consents.length ? consents[consents.length - 1] : null;
+        if (latest) return { note: `when ${latest.ParticipantName} consented`, event: latest };
     }
-    return 'when consent was granted';
+    return { note: 'when consent was granted', event: null };
+}
+
+/**
+ * The id the record gave `event` once recorded: the latest event on `record`
+ * with its participant, decision, source and time. Undefined when it is not
+ * there (the write failed, or is still to be retried).
+ */
+export function recordedEventId(record: ConsentRecord | null, event: RecordEventInput): string | undefined {
+    const key = normalizeParticipantName(event.ParticipantName);
+    const source = event.Source ?? 'chat';
+    const found = (record?.Events ?? [])
+        .filter(
+            (e) =>
+                e.EventId &&
+                normalizeParticipantName(e.ParticipantName) === key &&
+                e.Decision === event.Decision &&
+                (e.Source ?? 'chat') === source &&
+                // Compared as instants: the API may write the time back in another form.
+                (!event.OccurredAt || !e.OccurredAt || Date.parse(e.OccurredAt) === Date.parse(event.OccurredAt)),
+        )
+        .pop();
+    return found?.EventId ?? undefined;
 }
 
 const VOICE_LABEL = /\s*\(spk_\d+\)$/;

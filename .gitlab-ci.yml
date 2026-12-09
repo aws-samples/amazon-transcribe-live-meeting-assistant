@@ -181,12 +181,8 @@ code_checks:
     # project builds it that way (see the BuildSpec in
     # lma-browser-extension-stack/template.yaml) and its lockfile has repeatedly
     # drifted such that `npm ci` fails where the real build succeeds.
-    # CI=true keeps react-scripts out of watch mode for the tests. CI=false for
-    # the build is required rather than an oversight: GitLab sets CI=true, which
-    # makes react-scripts treat lint warnings as errors, and the extension
-    # carries pre-existing warnings in six files — so that build would fail
-    # here while the CodeBuild one succeeds. Clearing those warnings would let
-    # this be tightened.
+    # Then vitest, eslint (warnings reported, errors fail) and `tsc` + `vite
+    # build`, the same build command CodeBuild runs.
     # The build is then loaded into headless Chromium by the Playwright smoke
     # test (no AWS; every network request is answered or refused by the test).
     # --with-deps installs Chromium's system libraries with apt, as root here.
@@ -194,8 +190,9 @@ code_checks:
       if ci_run BROWSER_EXTENSION; then
         cd "$CI_PROJECT_DIR/lma-browser-extension-stack"
         npm install --no-audit --no-fund
-        CI=true npm test
-        CI=false npm run build
+        npm test
+        npm run lint
+        npm run build
         cd "$CI_PROJECT_DIR"
         make test-browser-extension-e2e PLAYWRIGHT_DEPS=--with-deps
       fi
@@ -255,7 +252,7 @@ srt_security_review:
 # ── fast_checks: advisory AI review ────────────────────────────────────────
 # The GitLab counterpart of the `ai_pr_review` job in
 # .github/workflows/ai-pr-review.yml. Runs Claude Code (via Amazon Bedrock) over
-# the MR diff with .claude/skills/pr-review.md plus .claude/skills/pr-review-ci.md
+# the MR diff with .claude/skills/pr-review/SKILL.md plus .claude/skills/pr-review-ci/SKILL.md
 # and posts the result as an MR note. Both jobs run the same harness,
 # scripts/pr_review/ai_pr_review.py.
 #
@@ -275,7 +272,7 @@ srt_security_review:
 #
 # ⚠️ THIS REPOSITORY IS PUBLIC (the GitLab remote is a mirror of the public GitHub
 # repository, and an MR note here can be quoted into a PR there). The published
-# text is constrained by .claude/skills/pr-review-ci.md §2 and enforced by
+# text is constrained by .claude/skills/pr-review-ci/SKILL.md §2 and enforced by
 # `scan_for_disclosure` in the harness, which withholds a whole review rather than
 # publish a description of a weakness. See the header of
 # .github/workflows/ai-pr-review.yml for the full reasoning, including why the
@@ -404,8 +401,8 @@ ai_mr_review:
     - |
       TARGET="${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-develop}"
       git fetch -q origin "$TARGET"
-      ALWAYS=".claude/skills/pr-review.md CLAUDE.md"
-      HARNESS="scripts/pr_review/ai_pr_review.py .claude/skills/pr-review-ci.md"
+      ALWAYS=".claude/skills/pr-review/SKILL.md CLAUDE.md"
+      HARNESS="scripts/pr_review/ai_pr_review.py .claude/skills/pr-review-ci/SKILL.md"
       HARNESS="$HARNESS $ALWAYS"
 
       MISSING=""
@@ -871,7 +868,9 @@ nightly_deploy:
 # one after the other. The suite took about 54 minutes in one job by
 # 2026-11-28, past the cap below, and about 66 with the opt-in cases below, so
 # it is split by the per-file times in integ-tests/shard_weights.json into
-# thirds of about 22.
+# thirds: about 28 minutes each by the 2026-12-06 refresh, which counts the
+# Google Meet test at its slowest measured run (about 23 minutes). Refresh the
+# weights (integ-tests/shard.py) when test files are added.
 #
 # allow_failure, so every later shard runs, and nightly_integ_report reports,
 # whatever an earlier one did. The pipeline's verdict is nightly_integ_report's,
@@ -882,7 +881,7 @@ nightly_integ_tests:
     - nightly_deploy
   parallel: 3
   allow_failure: true
-  # About 22 min per shard plus 3 of setup, and up to 10 for the triage agent;
+  # About 28 min per shard plus 3 of setup, and up to 10 for the triage agent;
   # the cap leaves room for a slow Transcribe stream without letting a wedged
   # run hold the schedule all day, and stays below the one-hour credential
   # ceiling. See the note above.
@@ -919,6 +918,10 @@ nightly_integ_tests:
     # launches a Virtual Participant). Opt-in for a local run; run every night.
     LMA_TEST_PLAYBOOK_DEFAULT: "1"
     LMA_TEST_VP_VIDEO_LAUNCH: "1"
+    # Keeps the meeting events probe's standing control rule on the bus, so a
+    # missed event's failure says whether the bus carried it
+    # (integ-tests/meeting_events_probe.py, CONTROL_RULE).
+    LMA_INTEG_EVENTS_CONTROL: "1"
     # Each result line is written as the test ends, so the log's timestamps
     # say when each test finished.
     PYTHONUNBUFFERED: "1"
@@ -961,9 +964,11 @@ nightly_integ_tests:
     # Playwright and its Chromium, for the checks that load the web UI
     # (test_participant_access.py, test_meeting_notifications.py). Without
     # them those tests skip, which --no-skips turns into a failure. Pinned with
-    # lma-browser-extension-stack/e2e/requirements.txt.
+    # lma-browser-extension-stack/e2e/requirements.txt. Both builds: the
+    # headless shell, which launch(headless=True) runs, and the full Chromium
+    # that the extension checks run with channel="chromium".
     - .venv/bin/pip install "playwright==1.65.2"
-    - .venv/bin/python -m playwright install --with-deps --no-shell chromium
+    - .venv/bin/python -m playwright install --with-deps chromium
     - |
       if [ -z "$AWS_CREDS_TARGET_ROLE" ]; then
         echo "AWS_CREDS_TARGET_ROLE is not set, so the runner vended no AWS credentials." >&2
@@ -1159,3 +1164,37 @@ zap_dast:
       - zap-reports/*/summary.md
       - zap-reports/*/summary.json
     expire_in: 1 month
+
+# ── develop from the public repository ─────────────────────────────────────
+# GitLab pull mirroring is not available on this instance, so develop here
+# moved only when someone pushed it, and the nightly could test the same old
+# commit for days. This job fast-forwards it to the public GitHub repository's
+# develop (scripts/ci/sync_develop.py). Only ever a fast-forward: when develop
+# here has commits of its own the job pushes nothing and fails, naming them.
+#
+# Runs from its own pipeline schedule, with SYNC_DEVELOP=true and no other
+# variable, so no other job joins that pipeline. Its push is a push to
+# develop, so it starts the usual branch pipeline.
+#
+# DEVELOP_SYNC_TOKEN is a masked, protected project variable: a project access
+# token with write_repository only, which may push to the protected develop.
+# It expires; docs/scheduled-integration-tests.md says how to renew it.
+sync_develop:
+  stage: scheduled_integration
+  timeout: 10m
+  interruptible: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $SYNC_DEVELOP == "true"
+  variables:
+    GIT_DEPTH: "1"
+  before_script: []
+  script:
+    - |
+      if [ -z "$DEVELOP_SYNC_TOKEN" ]; then
+        echo "DEVELOP_SYNC_TOKEN is not set (or this ref is not protected); see docs/scheduled-integration-tests.md" >&2
+        exit 1
+      fi
+    # This project's own URL, as the runner cloned it, with the token in place
+    # of the job's credentials. The token is masked in the log.
+    - PUSH_URL=$(echo "$CI_REPOSITORY_URL" | sed -E "s#//[^@]*@#//oauth2:${DEVELOP_SYNC_TOKEN}@#")
+    - python3 scripts/ci/sync_develop.py --push-url "$PUSH_URL"

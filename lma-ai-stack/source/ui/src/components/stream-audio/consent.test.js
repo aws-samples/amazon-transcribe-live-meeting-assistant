@@ -45,6 +45,17 @@ describe('renderNotice', () => {
     );
     expect(renderNotice('{LMA_USER}, {meeting}, {other}', {})).toBe('The meeting organizer, this meeting, {other}');
   });
+
+  it('fills {retention} with the sentences the transcriber gave, or with nothing', () => {
+    const sentences = 'The transcript is deleted 15 minutes after the summary is written.';
+    expect(renderNotice('{LMA_USER} records. {retention} Nothing yet.', { lmaUser: 'Ana', retention: sentences })).toBe(
+      `Ana records. ${sentences} Nothing yet.`,
+    );
+    expect(renderNotice('{LMA_USER} records. {retention} Nothing yet.', { lmaUser: 'Ana' })).toBe(
+      'Ana records. Nothing yet.',
+    );
+    expect(renderNotice('{LMA_USER}: {retention}', { lmaUser: '{retention}', retention: '' })).toBe('{retention}:');
+  });
 });
 
 describe('startBlockedReason', () => {
@@ -110,7 +121,15 @@ describe('server frames', () => {
       type: 'error',
       text: 'Refused.',
     });
+    expect(describeConsentState({ evidence: { stored: true, verdict: 'confirmed' } })).toEqual({
+      type: 'success',
+      text: 'Evidence screenshot stored on the meeting; the check confirmed it against the record.',
+    });
+    expect(describeConsentState({ evidence: { stored: true, verdict: 'not_visible' } }).text).toMatch(/could not see/);
+    expect(describeConsentState({ evidence: { stored: true, verdict: 'contradicts' } }).type).toBe('warning');
+    // A check made by an older stack is still described.
     expect(describeConsentState({ evidence: { stored: true, verdict: 'inconclusive' } }).text).toMatch(/inconclusive/);
+    expect(describeConsentState({ evidence: { stored: true, verdict: 'objection_found' } }).type).toBe('warning');
     expect(describeConsentState(null)).toBeNull();
   });
 });

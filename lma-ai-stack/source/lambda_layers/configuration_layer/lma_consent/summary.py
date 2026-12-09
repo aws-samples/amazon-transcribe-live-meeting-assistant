@@ -63,10 +63,19 @@ def consent_events(consent: Mapping[str, Any], speakers: Any = None) -> List[Dic
     ``matchBasis``, ``matchedNameSource`` and ``givenInAdvance`` are set on an
     event of source ``pre_meeting``: how the attendee was matched to the
     participant list (``display_name``), which of the listed person's names
-    matched (``list``, ``display_name`` or ``short_name``) and the consent
+    matched (``list``, ``display_name``, ``short_name`` or ``phone_number``) and the consent
     given in advance it counted (:func:`given_in_advance`); null on every other
     event.
+
+    ``evidenceIds`` are the ids of the evidence images taken for the event
+    (an evidence entry's ``EventId``), empty when none was. Neither the images,
+    their keys nor the reply's words are part of this output. Added within
+    version 1 of the export's schema, so an older export may not have it.
     """
+    taken_for: Dict[str, List[str]] = {}
+    for entry in consent.get("Evidence") or []:
+        if isinstance(entry, Mapping) and entry.get("EventId") and entry.get("EvidenceId"):
+            taken_for.setdefault(str(entry["EventId"]), []).append(str(entry["EvidenceId"]))
     out = []
     for event in consent.get("Events") or []:
         if not isinstance(event, Mapping):
@@ -85,6 +94,7 @@ def consent_events(consent: Mapping[str, Any], speakers: Any = None) -> List[Dic
                 "matchBasis": pre.get("MatchBasis") if pre else None,
                 "matchedNameSource": pre.get("MatchedNameSource") if pre else None,
                 "givenInAdvance": given_in_advance(pre),
+                "evidenceIds": taken_for.get(str(event.get("EventId") or ""), []),
             }
         )
     return out
@@ -148,8 +158,77 @@ def participant_consent(speaker_id: Any, events: List[Mapping[str, Any]]) -> str
     return PARTICIPANT_CONSENT[decision] if decision else "unknown"
 
 
+#: A reply message's fields in the public record, from the stored ChatMessage.
+_MESSAGE_FIELDS = (
+    ("Sender", "sender"),
+    ("Text", "text"),
+    ("MessageId", "messageId"),
+    ("PlatformTime", "platformTime"),
+    ("ReceivedAt", "receivedAt"),
+    ("SnippetSource", "snippetSource"),
+    ("SnippetSha256", "snippetSha256"),
+    ("SnippetLength", "snippetLength"),
+    ("Snippet", "snippet"),
+)
+
+
+def evidence_output(consent: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """The record's evidence entries, without their images or links to them.
+
+    Each with its id, the event it was taken for (``eventId``, null for none),
+    when it was taken, its note, the vision check's verdict and explanation
+    (``check``, null when none ran), whether the image was deleted after its
+    check, and, for the chat screenshot of one typed reply, the message it was
+    taken for as the Virtual Participant read it (``message``, null otherwise).
+    """
+    out: List[Dict[str, Any]] = []
+    for entry in consent.get("Evidence") or []:
+        if not isinstance(entry, Mapping):
+            continue
+        check = (
+            entry.get("Verification") if isinstance(entry.get("Verification"), Mapping) else None
+        )
+        message = (
+            entry.get("ChatMessage") if isinstance(entry.get("ChatMessage"), Mapping) else None
+        )
+        out.append(
+            {
+                "evidenceId": entry.get("EvidenceId"),
+                "kind": entry.get("Kind") or "screenshot",
+                "eventId": entry.get("EventId") or None,
+                "capturedAt": entry.get("CapturedAt"),
+                "note": entry.get("Note"),
+                "imageDeleted": bool(entry.get("ImageDeletedAt")),
+                "check": (
+                    {
+                        "verdict": check.get("Verdict"),
+                        "explanation": check.get("Explanation"),
+                        "verifiedAt": check.get("VerifiedAt"),
+                    }
+                    if check
+                    else None
+                ),
+                "message": (
+                    {
+                        public: (
+                            int(message[stored]) if public == "snippetLength" else message[stored]
+                        )
+                        for stored, public in _MESSAGE_FIELDS
+                        if message.get(stored) is not None
+                    }
+                    if message
+                    else None
+                ),
+            }
+        )
+    return out
+
+
 def meeting_consent_output(
-    call_id: str, state: Optional[Mapping[str, Any]], speakers: Any = None
+    call_id: str,
+    state: Optional[Mapping[str, Any]],
+    speakers: Any = None,
+    include_evidence: bool = False,
 ) -> Dict[str, Any]:
     """The meeting's consent record in the public shape, built from ``state``.
 
@@ -166,13 +245,15 @@ def meeting_consent_output(
     ``speakers`` gives each linked event its ``speakerId``; see
     :func:`consent_events`.
     ``rule`` is given for an opt-in meeting only, as only opt-in uses one.
+    ``include_evidence`` adds ``evidence`` (see :func:`evidence_output`):
+    get_meeting_consent gives it, the export does not.
     """
     state = state or {}
     consent = state.get("Consent") or {}
     mode = consent.get("Mode") or "off"
     attestation = consent.get("Attestation") or None
     capture = consent.get("CaptureAllowed") if consent else state.get("CaptureAllowed")
-    return {
+    out = {
         "meetingId": call_id,
         "mode": mode,
         "rule": (consent.get("Rule") or None) if mode == "opt_in" else None,
@@ -198,3 +279,8 @@ def meeting_consent_output(
         "startedAt": consent.get("StartedAt"),
         "updatedAt": consent.get("UpdatedAt"),
     }
+    if include_evidence:
+        # Each evidence entry's check and, for a typed reply's image, the
+        # message it was taken for; never the image or a link to it.
+        out["evidence"] = evidence_output(consent)
+    return out

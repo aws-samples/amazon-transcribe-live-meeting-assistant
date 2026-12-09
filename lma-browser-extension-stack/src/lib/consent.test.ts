@@ -16,9 +16,9 @@ import {
   parseServerFrame,
   renderNotice,
   startBlockedReason,
-  transcriberUrl,
   withoutConsent,
 } from './consent';
+import { TokenProtocolSupport, transcriberUrl } from './transcriber-connection';
 import { DEFAULT_VIDEO_NOTICE_TEXT, noticeWithVideo } from './screen-video';
 
 const OPT_IN: ConsentSettings = {
@@ -39,6 +39,15 @@ describe('the consent step', () => {
       .toBe('Ana would like to record Weekly. Reply "I consent" or "I object".');
     expect(renderNotice('{LMA_USER} / {meeting}', {})).toBe('The meeting organizer / this meeting');
     expect(renderNotice('x'.repeat(3000), {})).toHaveLength(2000);
+  });
+
+  it('fills {retention} with the sentences the transcriber gave, or with nothing', () => {
+    const sentences = 'The transcript is deleted 15 minutes after the summary is written.';
+    expect(renderNotice('{LMA_USER} records. {retention} Nothing yet.', { lmaUser: 'Ana', retention: sentences }))
+      .toBe(`Ana records. ${sentences} Nothing yet.`);
+    expect(renderNotice('{LMA_USER} records. {retention} Nothing yet.', { lmaUser: 'Ana' }))
+      .toBe('Ana records. Nothing yet.');
+    expect(renderNotice('{LMA_USER}: {retention}', { lmaUser: '{retention}' })).toBe('{retention}:');
   });
 
   test('applies only when the transcriber answered with notify or opt-in', () => {
@@ -121,29 +130,38 @@ describe('the consent step', () => {
     expect(withoutConsent(speaker)).toEqual({ callEvent: 'SPEAKER_CHANGE', callId: 'c' });
   });
 
-  test('builds the upgrade URL with the tokens in the query string', () => {
-    expect(transcriberUrl('wss://x/api/v1/ws', { access_token: 'a b', id_token: 'i', refresh_token: 'r' }))
-      .toBe('wss://x/api/v1/ws?authorization=Bearer%20a%20b&id_token=i&refresh_token=r');
-  });
 });
 
 describe('fetchConsentSettings', () => {
+  const TOKENS = { access_token: 'acc.ess.tok', id_token: 'id.tok.en', refresh_token: 'ref.resh' };
   class FakeSocket {
-    static last: FakeSocket;
+    static all: FakeSocket[] = [];
+    static get last() { return FakeSocket.all[FakeSocket.all.length - 1]; }
     sent: string[] = [];
     closed = false;
     onopen: (() => void) | null = null;
     onmessage: ((event: { data: string }) => void) | null = null;
     onerror: (() => void) | null = null;
     onclose: (() => void) | null = null;
-    constructor(public url: string) { FakeSocket.last = this; }
+    constructor(public url: string, public protocols?: string[]) { FakeSocket.all.push(this); }
     send(data: string) { this.sent.push(data); }
     close() { this.closed = true; }
   }
+  const supported = async (): Promise<TokenProtocolSupport> => 'supported';
+  const options = { WebSocketClass: FakeSocket as unknown as typeof WebSocket, checkSupport: supported };
+  // The capability check is asynchronous: the socket is created after it.
+  const created = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return FakeSocket.last;
+  };
+
+  beforeEach(() => {
+    FakeSocket.all = [];
+  });
 
   test('asks for the settings naming this client, and closes the connection', async () => {
-    const answer = fetchConsentSettings('wss://x', { WebSocketClass: FakeSocket as unknown as typeof WebSocket });
-    const socket = FakeSocket.last;
+    const answer = fetchConsentSettings('wss://x', TOKENS, options);
+    const socket = await created();
     socket.onopen?.();
     expect(JSON.parse(socket.sent[0])).toEqual({ callEvent: 'CONSENT_SETTINGS', clientType: 'BROWSER_EXTENSION' });
     socket.onmessage?.({ data: JSON.stringify({ ...NOTIFY, videoAllowed: true }) });
@@ -151,12 +169,55 @@ describe('fetchConsentSettings', () => {
     expect(socket.closed).toBe(true);
   });
 
-  test('gives null when the transcriber does not answer', async () => {
-    jest.useFakeTimers();
-    const answer = fetchConsentSettings('wss://x', { timeoutMs: 50, WebSocketClass: FakeSocket as unknown as typeof WebSocket });
-    jest.advanceTimersByTime(60);
+  test('offers the tokens as subprotocols, with none in the URL', async () => {
+    fetchConsentSettings('wss://x', TOKENS, options);
+    await created();
+    expect(FakeSocket.all).toHaveLength(1);
+    expect(FakeSocket.last.url).toBe('wss://x');
+    expect(FakeSocket.last.protocols).toEqual([
+      'lma-transcriber',
+      'lma-transcriber.access-token.acc.ess.tok',
+      'lma-transcriber.id-token.id.tok.en',
+      'lma-transcriber.refresh-token.ref.resh',
+    ]);
+  });
+
+  test('gives null, without a second connection, when the connection fails before opening', async () => {
+    // A transcriber that reads subprotocols can refuse a connection too (an
+    // expired token, a rate limit, a dropped network): the tokens are not
+    // then sent in the URL.
+    const answer = fetchConsentSettings('wss://x', TOKENS, options);
+    const refused = await created();
+    refused.onerror?.();
+    refused.onclose?.();
     await expect(answer).resolves.toBeNull();
-    jest.useRealTimers();
+    expect(FakeSocket.all).toHaveLength(1);
+    expect(FakeSocket.all[0].url).toBe('wss://x');
+  });
+
+  test('a capability check that got no answer still offers the subprotocols', async () => {
+    fetchConsentSettings('wss://x', TOKENS, { ...options, checkSupport: async () => 'unknown' });
+    const socket = await created();
+    expect(socket.url).toBe('wss://x');
+    expect(socket.protocols?.[0]).toBe('lma-transcriber');
+  });
+
+  test('uses the query string for a transcriber that answered that it does not read subprotocols', async () => {
+    const answer = fetchConsentSettings('wss://x', TOKENS, { ...options, checkSupport: async () => 'unsupported' });
+    const socket = await created();
+    expect(socket.protocols).toBeUndefined();
+    expect(socket.url).toBe(transcriberUrl('wss://x', TOKENS));
+    socket.onopen?.();
+    socket.onmessage?.({ data: JSON.stringify(NOTIFY) });
+    await expect(answer).resolves.toMatchObject({ mode: 'notify' });
+  });
+
+  test('gives null when the transcriber does not answer', async () => {
+    vi.useFakeTimers();
+    const answer = fetchConsentSettings('wss://x', TOKENS, { ...options, timeoutMs: 50 });
+    vi.advanceTimersByTime(60);
+    await expect(answer).resolves.toBeNull();
+    vi.useRealTimers();
   });
 });
 

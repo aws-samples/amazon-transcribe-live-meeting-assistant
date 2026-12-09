@@ -50,18 +50,21 @@ below are tested against it, so the table and the deployed behaviour agree.
 | Meetings list and meeting pages: transcripts, summaries, recordings, key frames, notifications, whiteboards, archives and cost | Yes | Yes | No | Admin: every meeting. User: their own meetings and those shared with them. Recordings play and download through links the server signs on request (getMeetingRecordingLinks), after the same check as getCall. |
 | Editing, sharing, deleting and reopening meetings: speakers, summaries, agendas, preparation, labels, guidance and whiteboards | Yes | Yes | No | Admin: every meeting. User: the meetings each operation's own rule allows (sharing and deleting: their own). |
 | Meeting consent records | Yes | Yes | No | Admin: every meeting. User: the meetings they own or that are shared with them. |
+| A meeting's stored chat attachments: their cards, AI titles and summaries, and downloading them | Yes | Yes | Yes | Admin: every meeting. User: their own meetings and those shared with them. Participant: the meetings shared with them, read-only, without the attachment's sharing list or storage key. Every role downloads through short-lived links the server signs on request, after the meeting-access check; no other attachment operation admits a Participant. |
 | The meeting assistant chat on a meeting's page | Yes | Yes | Yes | Admin: every meeting. User: their own meetings and those shared with them. Participant: the meetings shared with them, answered with the tools approved for Participant use and from that meeting only, and not added to its transcript. For every role, a question and its streamed answer are delivered to the person who asked only. |
+| Attaching files to the meeting assistant conversation on a meeting's page | Yes | Yes | No | For a meeting the caller may read: Admin, every meeting; User, their own meetings and those shared with them. A file is kept for the attacher's conversation only and only the meeting assistant reads it, for the person who attached it. Participants attach no files. |
 | The Meetings Query Tool, the knowledge base, the chat buttons, the meeting page's chat notifications, and reading the installed MCP servers and skills | Yes | Yes | No |  |
 | Meeting sources: Stream Audio/Video, Upload Audio, the browser extension and the Desktop Capture App | Yes | Yes | No |  |
 | Virtual Participant: launch, schedule, view, share, end and rejoin | Yes | Yes | No | Admin: every Virtual Participant. User: their own and those shared with them. |
 | AWS credentials the web UI signs its own requests with: the deployment settings and transcript translation | Yes | Yes | No | No access to the recordings bucket: recordings are read through server-issued links. No access to AWS Step Functions: a Virtual Participant is launched through startVirtualParticipant, which builds the launch on the server. |
 | Translating a meeting's transcript (the Translate switch), with the web UI's identity pool credentials | Yes | Yes | Yes | Participant: on the meetings shared with them. Their identity pool role allows Amazon Translate's TranslateText and the Amazon Comprehend language detection it uses, and nothing else. Translation is billed per character to the deployment's AWS account, for every role alike. |
-| MCP API keys and the hosted MCP server (API key and OAuth endpoints) | Yes | Yes | No | Admin: every meeting through MCP. User: their own meetings and those shared with them. |
+| MCP API keys and the hosted MCP server (API key and OAuth endpoints) | Yes | Yes | No | Admin: every meeting through MCP. User: their own meetings and those shared with them. The OAuth endpoint serves the seven original tools, the API key endpoint every tool. |
 | Enrolling your own voice | Yes | Yes | Yes | Each person their own voice only: enrolling it, and deleting it. |
 | Configuration: settings, profiles and their history, prompt templates, chat buttons, voice assistant, transcription engine and cost prices | Yes | No | No |  |
+| Custom vocabulary suggestions: reviewing them, and accepting them into or rejecting them from an Amazon Transcribe custom vocabulary | Yes | No | No | On the Configuration page, in the Amazon Transcribe section. The resolver checks the Admin group again. |
 | Installing and changing MCP servers and skills, and importing or exporting their libraries | Yes | No | No |  |
 | Consent given in advance: your own consents, your names in meetings, a meeting's consent page, and asking to be added to its participant list | Yes | Yes | Yes | Each person their own consents and their own names in meetings only, kept under the email address the user pool holds for them. Giving consent needs that address on the meeting's participant list, whose people see the meeting's name, organizer and labels on its consent page; someone not on it is told only that, and may ask to be added, which is shown in LMA to the people who see the meeting's participant list. |
-| A meeting's participant list: changing it and reading whether each person on it has an LMA account | Yes | Yes | No | Admin: every meeting. User: their own meetings only, not those shared with them, and at most 1,000 different addresses looked up a day. The list can be changed at any time, before, during and after the meeting; named by a Virtual Participant's id, the change is to its meeting's list once the meeting exists, and to the Virtual Participant's own list until then, on the Virtual Participant's owner. The list itself is part of the meeting record, read with it; the account answer is none or the account's role, nothing else about it. |
+| A meeting's participant list: changing it and reading whether each person on it has an LMA account | Yes | Yes | No | Admin: every meeting. User: their own meetings only, not those shared with them, and at most 300 different addresses looked up a day. The list can be changed at any time, before, during and after the meeting; named by a Virtual Participant's id, the change is to its meeting's list once the meeting exists, and to the Virtual Participant's own list until then, on the Virtual Participant's owner. The list itself is part of the meeting record, read with it; the account answer is none or, to an Admin, the account's role, and to a User only that an account exists; nothing else about it. |
 | Administering everyone's consents given in advance: listing them, withdrawing one on a person's behalf, and erasing a person's consent records | Yes | No | No | On My consents, as the All consents (admin) view. A withdrawal on a person's behalf has the effect of their own and is shown to them as an administrator's. An erasure withdraws consents in force first, removes the consent items and keeps an audit entry without their content; each meeting's own consent record is not changed. |
 | Finding an LMA account by name or address to add to a participant list | Yes | Yes | No | At least 3 characters, matched as the start of an account's display name, short name or email address; at most 10 accounts, each answered with its display name and address only, and no way to page further. A User searches at most 200 times a day. |
 | Creating Participant accounts for the people on a meeting's participant list | Yes | Yes | No | Admin: any meeting. User: their own meetings only, at most 25 accounts a day. Only addresses on the meeting's list without an account, and only ever the Participant role; other roles and role changes stay with User Management. |
@@ -85,7 +88,13 @@ Each entry point then admits only the roles the role matrix lists for it:
 - **AppSync GraphQL API.** Every query, mutation and subscription names the
   roles that may call it (`@aws_cognito_user_pools(cognito_groups: [...])`), and
   a field that names none is refused to every signed-in caller. Resolvers still
-  apply their per-meeting rules (owner, shared with, Admin) on top.
+  apply their per-meeting rules (owner, shared with, Admin) on top. For
+  **Identify speakers**, **Derive agenda**, **Regenerate** and the live
+  preview's token mutations, a caller those rules refuse gets the same answer
+  whether or not the meeting or Virtual Participant exists: the first three
+  answer `not permitted`, and the token mutations `Not authorized for this
+  Virtual Participant`. Only an Admin, who may act on any meeting, is told
+  that an id names nothing.
 - **WebSocket transcriber (Stream Audio/Video page, browser extension, Desktop Capture App).**
   The transcriber verifies the access token on every request and answers `403`
   to a role that may not stream meetings.
@@ -112,9 +121,12 @@ Each entry point then admits only the roles the role matrix lists for it:
   owner's current groups from the user pool on every request. A key works only
   while its owner's role includes MCP access, and only while the owner exists;
   whether the caller is treated as an Admin also follows their current groups.
-- **Hosted MCP server, OAuth gateway.** The MCP server reads the role from the
-  `cognito:groups` claim the gateway forwards and refuses a role without MCP
-  access.
+- **Hosted MCP server, OAuth gateway.** The MCP server takes the caller from
+  the signed-in user's access token, which the gateway hands it through its
+  request interceptor and which the MCP server verifies, and reads that user's
+  current groups from the user pool on every tool call. A call is served only
+  while the account exists, is enabled and has a role with MCP access; whether
+  the caller is treated as an Admin follows their current groups.
 - **Web UI.** Navigation and pages follow the role; a page the role may not use
   shows **Access denied**. This is presentation: the entry points above are what
   refuse the request.
@@ -227,7 +239,16 @@ subscription to `addTranscriptSegment`, and is refused any selection beyond the
 fields `ParticipantTranscriptSegment` has: a field the meeting record gains in a later
 release reaches a Participant only when it is added to the allowlist and to the
 type. The member operations (`getCall`, `getTranscriptSegments`,
-`onAddTranscriptSegment` and every other) refuse a Participant at the field.
+`onAddTranscriptSegment` and every other) refuse a Participant at the field,
+with one exception: `getChatAttachments`, the read of a meeting's
+[chat attachments](virtual-participant.md#chat-attachments), admits every role.
+It answers a Participant only for a meeting whose sharing list names them (the
+same rule as their own operations: owning the meeting is not enough), without
+the attachment's sharing list or storage key, and with download links the
+server signs after that check, as it does for the owner. It is read-only, and
+always on for a shared meeting. A Participant is refused every other attachment
+operation: storing one (`addChatAttachment`) and the meeting archive
+(`prepareMeetingArchive`, `getMeetingArchive`).
 
 | Shown | What it holds |
 |---|---|
@@ -238,7 +259,8 @@ type. The member operations (`getCall`, `getTranscriptSegments`,
 | `ParticipantNames` | The names on the meeting's participant list; the people listed see each other's names. Never their email addresses |
 | `Consent` | The consent record's mode, rule, status, whether capture is allowed, the notice, and each reply: who replied, consent or objection, how and when |
 | Recordings | Whether the meeting has audio and video recordings (`HasAudioRecording`, `HasVideoRecording`), the capture sessions they are placed by (`Sessions`), and, from `getParticipantMeetingRecordings`, links to them signed for 15 minutes |
-| Deletions | When the transcript or the recordings were deleted under the Retention settings (`TranscriptDeletedAt`, `RecordingsDeletedAt`) |
+| Chat attachments | From `getChatAttachments`: each stored image or file shared in the meeting chat, with its file name, kind, type, size, AI title and summary, the chat line it belongs to, a thumbnail link for an image and a download link, each signed for an hour; and the name and reason of one recorded by name only |
+| Deletions | When the transcript or the recordings were deleted under the Retention settings, and what the transcript deletion removed (`TranscriptDeletedAt`, `TranscriptDeletionScope`, `RecordingsDeletedAt`) |
 
 Not shown, as the owner's own material: the meeting context and its editor,
 the checklist and its evidence, the labels, the audience, the summary profile,
@@ -247,11 +269,10 @@ switch, the meeting assistant's answers (the wake phrase's and those in the
 meeting page's chat), the sharing list, the participant list's addresses, the
 recording links themselves, the consent record's attestation statement,
 evidence images, verification and status history, the per-line and overall
-sentiment, the cost estimate, the key frames of the shared screen and the chat
-attachments themselves (the meeting assistant panel can describe a key frame in
-words, list the chat attachments with their AI titles and summaries, and read
-an attachment's content to answer a question about it, as it does for a request
-made in the meeting), the capture and transcription details,
+sentiment, the cost estimate, the key frames of the shared screen (the
+meeting assistant panel can describe a key frame in words, as it does for a
+request made in the meeting), an attachment's sharing list and where it is
+stored, the capture and transcription details,
 and the metadata. The
 labels are treated as the owner's: they name engagements and internal
 references, and a Participant has nothing to filter by. The page offers no
@@ -263,14 +284,17 @@ speaker naming or reopening.
 A shared meeting opens on the same page an owner sees
 ([Meeting Detail Page](web-ui-guide.md#meeting-detail-page)), with the same header,
 tabs and meeting assistant panel, in a Participant mode. Everything on it comes
-from the Participant operations above, and the page makes no other request apart
-from Amazon Translate while the transcript's **Translate** switch is on.
+from the Participant operations above and `getChatAttachments`, and the page
+makes no other request apart from Amazon Translate while the transcript's
+**Translate** switch is on.
 
 - **Header**: the meeting's name, status, start, length, owner and the consent
   that applied, the speakers' names, and the **Assistant** button. Not the
   Share, Download, Diagnose or Delete actions, nor the cost estimate.
 - **Transcript** tab (the tab it opens on): the transcript with the meeting
-  chat lines among it, its search and speaker filter, and **Auto-scroll**,
+  chat lines among it, each chat line's stored attachments under it as on the
+  owner's page (a thumbnail or file chip, the AI title and summary, and a
+  download, read-only), its search and speaker filter, and **Auto-scroll**,
   which follows the newest line while the meeting is live. Once the meeting
   has ended, the player above it plays the recordings through the links the
   server signs (a link that lapses during a long listen is replaced), and a
@@ -283,7 +307,8 @@ from Amazon Translate while the transcript's **Translate** switch is on.
   the names the owner gave them, without the controls that name them.
 - **Summary** tab: the summary, its action items and chapters, and the agenda,
   read-only. The slides the summary names are named in words, without their
-  images.
+  images. The files the **CHAT, LINKS & FILES** section lists open as their
+  attachments do on the Transcript tab.
 - **Details** tab: the names on the participant list and the consent record,
   without the controls that record an objection or an attestation.
 - **Assistant** panel, where the deployment has the meeting
@@ -483,6 +508,9 @@ requested meeting's record names.
 The player asks for a fresh link when the one it has stops working (Amazon S3 refuses a
 request once the link has expired, and the player keeps requesting ranges as it plays) and
 carries on from the same place, so a recording longer than a link lasts plays to its end.
+A recording that has not loaded yet, such as one opened just as its meeting ends, is tried
+again with a fresh link after short, growing waits for about a minute and a half before
+the player says it could not be loaded.
 **Open file** on the Details tab and the recording entries of the **Download** menu ask
 for a link each time they are used.
 
@@ -491,7 +519,10 @@ or to the key that encrypts it: `CognitoAuthorizedRole` (Admin and User) allows 
 deployment settings parameter, Amazon Translate and the Virtual Participant scheduler, and
 `CognitoParticipantRole` allows transcript translation only. The bucket's other prefixes,
 such as `lma-transcripts/`, `lma-uploads-pending/` and `lma-video-chunks/`, are read only
-by the backend functions that own them.
+by the backend functions that own them. The files people attach to their meeting
+assistant conversation, under `lma-assistant-attachments/`, are written through an upload
+link signed for the person attaching and read only by the meeting assistant, for that
+person; see [Attaching files](meeting-assistant.md#attaching-files).
 
 After a stack update, reload any browser tab that had the web UI open before the update;
 a page loaded before the update cannot play recordings until it is reloaded.

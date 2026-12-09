@@ -56,6 +56,9 @@ enum Consent {
         /// Whether the transcriber takes screen video from streaming clients;
         /// true from a transcriber that does not say.
         var videoAllowed: Bool = true
+        /// What the notice's {retention} is filled with: the deployment's
+        /// retention in sentences, or empty from a transcriber that sends none.
+        var retentionText: String = ""
 
         /// Whether a consent step is needed before Start.
         var required: Bool { available && mode != .off }
@@ -130,7 +133,8 @@ enum Consent {
                     let text = (obj["videoNoticeText"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                     return text.isEmpty ? Consent.defaultVideoNoticeText : text
                 }(),
-                videoAllowed: obj["videoAllowed"] as? Bool ?? true))
+                videoAllowed: obj["videoAllowed"] as? Bool ?? true,
+                retentionText: obj["retentionText"] as? String ?? ""))
         case "CONSENT_STATE":
             let evidence = obj["evidence"] as? [String: Any]
             return .state(State(
@@ -149,20 +153,29 @@ enum Consent {
     // MARK: The step
 
     /// The notice with its placeholders filled as the server fills them:
-    /// {LMA_USER}, {meeting}, {consent_phrase} and {objection_phrase}; any other
-    /// text in braces is left as written.
+    /// {LMA_USER}, {meeting}, {consent_phrase}, {objection_phrase} and
+    /// {retention}, the settings' retentionText; with none, {retention} is
+    /// removed with the space before it. Any other text in braces is left as
+    /// written.
     static func renderNotice(_ template: String, lmaUser: String, meeting: String,
-                             consentPhrase: String, objectionPhrase: String) -> String {
+                             consentPhrase: String, objectionPhrase: String,
+                             retention: String = "") -> String {
         let values: [(String, String)] = [
             ("{LMA_USER}", lmaUser.isEmpty ? "The meeting organizer" : lmaUser),
             ("{meeting}", meeting.isEmpty ? "this meeting" : meeting),
             ("{consent_phrase}", consentPhrase),
             ("{objection_phrase}", objectionPhrase),
+            ("{retention}", retention),
         ]
+        // Removed first when empty, so a name holding the placeholder's text
+        // is kept as written.
+        let text = retention.isEmpty
+            ? template.replacingOccurrences(of: " ?\\{retention\\}", with: "", options: .regularExpression)
+            : template
         // One left-to-right pass, so a value containing a placeholder is not
         // filled again.
         var out = ""
-        var rest = Substring(template)
+        var rest = Substring(text)
         outer: while !rest.isEmpty {
             for (key, value) in values where rest.hasPrefix(key) {
                 out += value
@@ -245,6 +258,11 @@ enum Consent {
         if let message = state.message, !message.isEmpty { return message }
         if state.evidenceStored {
             switch state.evidenceVerdict {
+            // The first three compare the image with the record; the last three
+            // are those of a check made by an older stack.
+            case "confirmed": return "Evidence screenshot stored; the check confirmed it against the record."
+            case "not_visible": return "Evidence screenshot stored; the check could not see in it what would confirm the record."
+            case "contradicts": return "Evidence screenshot stored; the check found something in it that the record does not hold."
             case "supports_consent": return "Evidence screenshot stored; the check found the notice and no objection."
             case "objection_found": return "Evidence screenshot stored; the check found an objection."
             case "inconclusive": return "Evidence screenshot stored; the check was inconclusive."

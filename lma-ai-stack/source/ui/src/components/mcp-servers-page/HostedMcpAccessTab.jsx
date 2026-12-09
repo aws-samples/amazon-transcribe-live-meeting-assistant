@@ -50,6 +50,8 @@ ReadOnlyField.propTypes = {
   description: PropTypes.string,
 };
 
+export const OAUTH_TOOLS_HEADER = 'Serves the seven original MCP tools for the signed-in user';
+
 /**
  * "Hosted MCP Access" tab — shows everything an external MCP client
  * (Claude Desktop, Amazon Quick Suite, custom agent) needs to connect
@@ -116,7 +118,7 @@ const HostedMcpAccessTab = () => {
         </SpaceBetween>
       </Container>
 
-      {/* Section 2 — OAuth (external app) flow. More advanced. */}
+      {/* Section 2 — OAuth (external app) flow. Serves the seven original tools for the signed-in user. */}
       <Container
         header={
           <Header
@@ -131,6 +133,11 @@ const HostedMcpAccessTab = () => {
         }
       >
         <SpaceBetween size="l">
+          <Alert type="info" header={OAUTH_TOOLS_HEADER}>
+            Each tool call is answered for the user who signed in, with that user&apos;s current role: their own
+            meetings and those shared with them, or every meeting for an Admin. The API key endpoint above serves every
+            tool.
+          </Alert>
           <ReadOnlyField
             label="MCP Server URL (OAuth)"
             description="Base MCP gateway URL for OAuth-authenticated clients."

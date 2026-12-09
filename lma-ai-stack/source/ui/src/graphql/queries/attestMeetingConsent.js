@@ -42,6 +42,9 @@ export default /* GraphQL */ `
           OccurredAt
           RecordedAt
           RecordedBy
+          SpeakerLink {
+            Basis
+          }
         }
         Attestation {
           AttestedBy
@@ -59,8 +62,22 @@ export default /* GraphQL */ `
           Note
           SignedUrl
           ImageDeletedAt
+          ChatMessage {
+            Sender
+            Text
+            MessageId
+            PlatformTime
+            ReceivedAt
+            SnippetSource
+            SnippetSha256
+            SnippetLength
+            Snippet
+          }
+          EventId
           Verification {
             Verdict
+            Explanation
+            LatestReplyApplied
             MissingParticipants
             ConsentedOutsideChat
             Readable
@@ -79,6 +96,13 @@ export default /* GraphQL */ `
             VerifiedBy
             InputTokens
             OutputTokens
+            Details {
+              ModelId
+              Confidence
+              Summary
+              InputTokens
+              OutputTokens
+            }
           }
         }
         StatusHistory {

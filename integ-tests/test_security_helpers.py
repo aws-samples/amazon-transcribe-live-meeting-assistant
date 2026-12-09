@@ -268,6 +268,25 @@ def test_an_mcp_transcript_answer_is_read_for_its_segment_ids() -> None:
     assert probe.mcp_transcript_ids({"message": "Forbidden"})[0] == []
 
 
+def test_a_gateway_tool_answer_counts_as_served_only_when_it_holds_a_segment(monkeypatch) -> None:
+    """The gateway nests the Lambda target's answer in the tool's text; only a segment in it is served."""
+    probe = _probe()
+    served_body = {"content": [{"type": "text", "text": json.dumps({"segments": [{"segmentId": "s1"}]})}]}
+    served = json.dumps({"statusCode": 200, "body": json.dumps(served_body)})
+    refused = json.dumps({"statusCode": 403, "body": json.dumps({"error": {"code": 403, "message": "no"}})})
+    answers = {
+        "served": (200, {"result": {"content": [{"type": "text", "text": served}]}}),
+        "403 in the text": (200, {"result": {"content": [{"type": "text", "text": refused}]}}),
+        "error result": (200, {"result": {"isError": True, "content": [{"text": "refused"}]}}),
+        "JSON-RPC error": (200, {"error": {"code": -32602, "message": "invalid arguments"}}),
+        "HTTP 401": (401, None),
+    }
+    for label, answer in answers.items():
+        monkeypatch.setattr(probe, "jsonrpc", lambda *_args, a=answer: a)
+        observed, _ = probe.gateway_transcript_outcome("https://gateway.example", "token", {"meetingId": "m"})
+        assert observed == ("served" if label == "served" else "refused"), label
+
+
 def test_segment_and_key_frame_answers_are_read_defensively() -> None:
     probe = _probe()
     body = {"data": {"getTranscriptSegments": {"TranscriptSegments": [{"SegmentId": "a"}, None]}}}
@@ -351,3 +370,84 @@ def test_the_restore_failure_message_carries_no_settings_in_ci() -> None:
     fixture = source[source.index("def short_lived") : source.index("def meeting")]
     assert 'os.environ.get("CI")' in fixture and "pytrace=False" in fixture
     assert "assert restored" not in fixture
+
+
+def _tokens_lasting(seconds: int) -> dict:
+    import jwt_tampering  # noqa: PLC0415
+
+    header = jwt_tampering.b64url_encode(b'{"alg":"RS256"}')
+    claims = jwt_tampering.b64url_encode(json.dumps({"iat": 1000, "exp": 1000 + seconds}).encode())
+    return {"id": f"{header}.{claims}.sig"}
+
+
+def test_the_short_token_sign_in_is_repeated_until_the_shortened_lifetime_applies(monkeypatch) -> None:
+    """Cognito applies a client change shortly after the update returns."""
+    probe = _probe()
+    monkeypatch.setattr(probe.time, "sleep", lambda _s: None)
+    issued = iter([_tokens_lasting(3600), _tokens_lasting(3600), _tokens_lasting(300)])
+    calls = []
+
+    def mint():
+        calls.append(1)
+        return next(issued)
+
+    tokens = probe.first_short_lived_tokens(mint)
+    assert probe.id_token_lifetime(tokens) == 300 and len(calls) == 3
+
+
+def test_the_short_token_sign_in_gives_up_with_the_last_tokens(monkeypatch) -> None:
+    probe = _probe()
+    monkeypatch.setattr(probe.time, "sleep", lambda _s: None)
+    tokens = probe.first_short_lived_tokens(lambda: _tokens_lasting(3600), attempts=3)
+    assert probe.id_token_lifetime(tokens) == 3600
+
+
+class _RecordingCognito:
+    def __init__(self) -> None:
+        self.created: list[str] = []
+        self.grouped: list[tuple[str, str]] = []
+
+    def admin_create_user(self, **kw) -> None:
+        self.created.append(kw["Username"])
+
+    def admin_set_user_password(self, **kw) -> None:
+        pass
+
+    def admin_add_user_to_group(self, **kw) -> None:
+        self.grouped.append((kw["Username"], kw["GroupName"]))
+
+
+def _deployment_with(cognito):
+    probe = _probe()
+
+    class Session:
+        def client(self, name):
+            assert name == "cognito-idp"
+            return cognito
+
+    return probe.rbac.Deployment(
+        session=Session(),
+        outputs={},
+        pool_id="pool",
+        client_id="client",
+        graphql_url="https://example.invalid/graphql",
+        identity_pool_id="ip",
+        ai_resources={},
+        email_domain="example.invalid",
+    )
+
+
+def test_role_users_carry_the_live_tests_prefix_unless_another_is_given() -> None:
+    """The live tests' sweep deletes its own prefix after two hours; another prefix is left alone."""
+    probe = _probe()
+    cognito = _RecordingCognito()
+    deployment = _deployment_with(cognito)
+    probe.rbac.create_role_users(deployment, "t1")
+    probe.rbac.create_role_users(deployment, "t2", prefix="continuum-")
+    labels = ("admin", "user", "participant")
+    assert cognito.created[:3] == [f"integ-rbac-{label}-t1@example.invalid" for label in labels]
+    assert cognito.created[3:] == [f"continuum-{label}-t2@example.invalid" for label in labels]
+    assert probe.USER_PREFIX == probe.rbac.USER_PREFIX == "integ-rbac-"
+    assert not any(name.startswith(probe.USER_PREFIX) for name in cognito.created[3:])
+    # The User role is an account in no group.
+    assert [group for _, group in cognito.grouped] == ["Admin", "Participant"] * 2

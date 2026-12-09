@@ -55,15 +55,7 @@ beforeEach(() => {
 
 describe('the Download menu entries', () => {
   it('offer Word, PDF, the web page, Markdown and text, in that order, for the summary and the transcript', () => {
-    expect(SUMMARY_ACTION_ITEMS.map((entry) => entry.id)).toEqual([
-      'docx',
-      'pdf',
-      'html',
-      'markdown',
-      'text',
-      'copy',
-      'email',
-    ]);
+    expect(SUMMARY_ACTION_ITEMS.map((entry) => entry.id)).toEqual(['docx', 'pdf', 'html', 'markdown', 'text', 'copy']);
     expect(TRANSCRIPT_DOWNLOAD_ITEMS.map((entry) => entry.id)).toEqual([
       'docx',
       'pdf',
@@ -164,13 +156,14 @@ describe('downloadMenuItems', () => {
       'Whiteboards (PDF)',
       'Chat attachments',
       'Meeting pack (PDF files)…',
+      'Email participants…',
       'Meeting export (.json)',
       'Everything (.zip)',
     ]);
-    expect(items[7]).toMatchObject({ id: 'archive:EXPORT' });
-    expect(items[7].disabled).toBeFalsy();
-    expect(items[8]).toMatchObject({ id: 'archive:EVERYTHING' });
+    expect(items[8]).toMatchObject({ id: 'archive:EXPORT' });
     expect(items[8].disabled).toBeFalsy();
+    expect(items[9]).toMatchObject({ id: 'archive:EVERYTHING' });
+    expect(items[9].disabled).toBeFalsy();
   });
 
   it('offers the whiteboards as a PDF only when the meeting has one, and says why not', () => {
@@ -193,9 +186,18 @@ describe('downloadMenuItems', () => {
     expect(entry({ ...BASE, hasSummary: false, whiteboardCount: 1 }).disabled).toBe(false);
   });
 
-  it('names the summary email entry Email participants…', () => {
-    const summary = group(downloadMenuItems(BASE), 'Summary').items;
-    expect(summary.at(-1)).toMatchObject({ id: 'summary:email', text: 'Email participants…' });
+  it('offers Email participants… at the top level, directly below Meeting pack…', () => {
+    const items = downloadMenuItems(BASE);
+    const pack = items.findIndex((item) => item.id === 'pack:dialog');
+    expect(items[pack + 1]).toMatchObject({ id: 'pack:email', text: 'Email participants…', disabled: false });
+    expect(group(items, 'Summary').items.map((entry) => entry.id)).not.toContain('summary:email');
+  });
+
+  it('disables Email participants…, with the summary reason, for a meeting without a summary', () => {
+    const entry = downloadMenuItems({ ...BASE, hasSummary: false, summaryReason: 'Summary not ready.' }).find(
+      (item) => item.id === 'pack:email',
+    );
+    expect(entry).toMatchObject({ disabled: true, disabledReason: 'Summary not ready.' });
   });
 
   it('disables the transcript, with the reason, once it was deleted', () => {
@@ -211,14 +213,38 @@ describe('downloadMenuItems', () => {
   });
 
   it('offers one recording per session, and says so when there is none', () => {
-    const items = downloadMenuItems({ ...BASE, audioUrls: ['a1', 'a2'], videoUrls: [] });
+    const items = downloadMenuItems({
+      ...BASE,
+      audioUrls: recordingSessions('a2', ['a1', 'a2'], [1, 2]),
+      videoUrls: [],
+    });
     const recordings = group(items, 'Recordings').items;
     expect(recordings.map((entry) => entry.text)).toEqual(['Audio, session 1', 'Audio, session 2', 'Video']);
     expect(ids(recordings)).toEqual(['recording:audio:0', 'recording:audio:1', 'recording:video:0']);
     expect(recordings[2]).toMatchObject({ disabled: true, disabledReason: 'This meeting has no video recording.' });
-    const single = group(downloadMenuItems({ ...BASE, audioUrls: ['a1'] }), 'Recordings').items[0];
+    const single = group(downloadMenuItems({ ...BASE, audioUrls: recordingSessions('a1') }), 'Recordings').items[0];
     expect(single).toMatchObject({ text: 'Audio' });
     expect(single.disabled).toBeFalsy();
+  });
+
+  it("names a session's further recording as a part of that session", () => {
+    const labels = (audioUrls) =>
+      group(downloadMenuItems({ ...BASE, audioUrls }), 'Recordings').items.map((e) => e.text);
+    // Session 1's further recording was stored after session 2's own.
+    expect(labels(recordingSessions('a2', ['a1', 'a2', 'a1b'], [1, 2, 1]))).toEqual([
+      'Audio, session 1, part 1',
+      'Audio, session 1, part 2',
+      'Audio, session 2',
+      'Video',
+    ]);
+    // A meeting of one session with a further recording.
+    expect(labels(recordingSessions('a1', ['a1', 'a1b'], [1, 1]))).toEqual(['Audio, part 1', 'Audio, part 2', 'Video']);
+    // Sessions not known for every link: numbered in order, as before.
+    expect(labels(recordingSessions('a2', ['a1', 'a2'], [1, null]))).toEqual([
+      'Audio, session 1',
+      'Audio, session 2',
+      'Video',
+    ]);
   });
 
   it('enables the screen share downloads only when the meeting has key frames', () => {
@@ -246,12 +272,27 @@ describe('downloadMenuItems', () => {
 });
 
 describe('recordingSessions', () => {
+  const urls = (entries) => entries.map((entry) => entry.url);
+
   it('lists every session, the current one last and once', () => {
-    expect(recordingSessions('c', ['a', 'b', 'c'])).toEqual(['a', 'b', 'c']);
-    expect(recordingSessions('c', ['a', 'a', 'c'])).toEqual(['a', 'c']);
-    expect(recordingSessions('c', ['a'])).toEqual(['a', 'c']);
-    expect(recordingSessions('c', undefined)).toEqual(['c']);
+    expect(urls(recordingSessions('c', ['a', 'b', 'c']))).toEqual(['a', 'b', 'c']);
+    expect(urls(recordingSessions('c', ['a', 'a', 'c']))).toEqual(['a', 'c']);
+    expect(urls(recordingSessions('c', ['a']))).toEqual(['a', 'c']);
+    expect(urls(recordingSessions('c', undefined))).toEqual(['c']);
     expect(recordingSessions(null, null)).toEqual([]);
+  });
+
+  it('pairs each link with the session stored beside it, in session order', () => {
+    expect(recordingSessions('b', ['a', 'b', 'a2'], [1, 2, 1])).toEqual([
+      { url: 'a', session: 1 },
+      { url: 'a2', session: 1 },
+      { url: 'b', session: 2 },
+    ]);
+    // A session list out of step with the links names no session.
+    expect(recordingSessions('b', ['a', 'b'], [1])).toEqual([
+      { url: 'a', session: null },
+      { url: 'b', session: null },
+    ]);
   });
 });
 

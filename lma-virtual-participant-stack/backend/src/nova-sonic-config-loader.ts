@@ -98,7 +98,7 @@ interface DynamoDBConfigItem {
 const DEFAULT_CONFIG: NovaSonicConfig = {
   systemPrompt: 'You are Alex, an AI meeting assistant. Be concise and helpful.',
   promptMode: 'base',
-  modelId: 'amazon.nova-2-sonic-v1:0',
+  modelId: 'amazon.nova-2-5-sonic',
   voiceId: 'tiffany', // Default polyglot voice (English US, feminine)
   endpointingSensitivity: 'MEDIUM', // Default turn-taking sensitivity
   groupMeetingMode: false, // Default to normal mode (legacy field)

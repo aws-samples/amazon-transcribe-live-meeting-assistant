@@ -10,7 +10,9 @@ Each section is read from where the meeting page reads it:
 * transcript, chat_links -- the stored transcript segments, speakers named as
   the meeting page names them; links found in the meeting chat by the
   configuration layer's rule (lma_chat_links), as the summary's chat section
-  finds them.
+  finds them. Once the transcript is deleted with the Retention section's
+  raw_content scope, the links are the ones the deletion kept on the
+  meeting's row; after a deletion of everything there are none.
 * key_frames -- getVideoKeyframes; chat_attachments -- getChatAttachments;
   consent -- getMeetingConsent. Each resolver signs its links for an hour.
 * recordings -- the audio and video recordings named on the meeting's row,
@@ -137,6 +139,10 @@ query GetMeetingConsent($CallId: ID!) {
         ImageDeletedAt
         Verification {
           Verdict
+          Explanation
+          Details {
+            Summary
+          }
           Summary
           VerifiedAt
         }
@@ -248,14 +254,17 @@ def execute(caller: Caller, meeting_id: str, include: Any = None) -> Dict[str, A
     if "summary" in sections:
         record["summary"] = keyframe_images_as_text(meeting.get("CallSummaryText"))
 
-    if "transcript" in sections or "chat_links" in sections:
+    deleted = bool(meeting.get("TranscriptDeletedAt"))
+    if "transcript" in sections or ("chat_links" in sections and not deleted):
         rows = [r for r in read_final_rows(call_id) if kind_of(r.get("Channel")) != "assistant"]
         rows.sort(key=lambda row: (float(row.get("StartTime") or 0), str(row.get("SegmentId"))))
         if "transcript" in sections:
             name = namer_for(rows, meeting)
             record["transcript"] = [as_line(row, name) for row in rows]
-        if "chat_links" in sections:
+        if "chat_links" in sections and not deleted:
             record["chatLinks"] = _chat_links(rows)
+    if "chat_links" in sections and deleted:
+        record["chatLinks"] = _kept_chat_links(meeting)
 
     if "key_frames" in sections:
         frames = _paged(
@@ -283,6 +292,19 @@ def execute(caller: Caller, meeting_id: str, include: Any = None) -> Dict[str, A
         record["linksExpireInSeconds"] = LINK_SECONDS
         record["linksExpireAt"] = expires.isoformat().replace("+00:00", "Z")
     return record
+
+
+def _kept_chat_links(meeting: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The links a transcript deletion kept on the meeting's row, in _chat_links' shape."""
+    try:
+        # pylint: disable-next=import-error,import-outside-toplevel
+        from lma_chat_links import KEPT_LINKS_FIELD, links_kept
+    except ImportError:  # the layer is absent only outside Lambda
+        return []
+    return [
+        {"url": link["url"], "sharedBy": link["sharedBy"], "time": link["startTime"]}
+        for link in links_kept(meeting.get(KEPT_LINKS_FIELD))
+    ]
 
 
 def _chat_links(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

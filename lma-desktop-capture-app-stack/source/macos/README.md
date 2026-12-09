@@ -19,16 +19,19 @@ huddle / phone bridge) — no Chrome tab sharing, no Virtual Participant bot.
 > separated, aligned, and not swapped. Still **pending: a live meeting** through
 > a native Zoom/Teams client to confirm transcript segments in the LMA UI.
 >
-> **⚠️ AUTH — do NOT switch back to header auth.** The original spike sent the
-> Cognito token in an `Authorization: Bearer` header ("native clients can set
-> headers"). That yields **401** here: the transcriber sits behind a CloudFront
-> distribution whose `OriginRequestPolicy` header whitelist does **not** include
-> `Authorization`, so CloudFront strips it before the origin. `QueryStringBehavior`
-> is `all`, so we authenticate the **browser's way — query params**
-> (`?authorization=Bearer%20...&id_token=...`). The Node CLI at
-> `utilities/websocket-client` gets away with headers only because it hits the
-> origin/ALB directly, bypassing CloudFront. See the AUTH NOTE in
-> `TranscriberSocket.swift`.
+> **AUTH — not a header.** The original spike sent the Cognito token in an
+> `Authorization: Bearer` header. That yields **401** here: the transcriber sits
+> behind a CloudFront distribution whose origin request policy forwards only a
+> fixed list of headers, which does not include `Authorization`. The client
+> offers the tokens as **WebSocket subprotocols** instead
+> (`lma-transcriber`, `lma-transcriber.access-token.<token>`,
+> `lma-transcriber.id-token.<token>`), and uses the query string
+> (`?authorization=Bearer%20...&id_token=...`) only when the transcriber's
+> capabilities document (`/api/v1/capabilities`) answers 401, as a transcriber
+> from before subprotocols does. A connection that fails is not retried with
+> the tokens in the URL. The Node CLI at `utilities/websocket-client` uses headers only
+> because it hits the origin directly, bypassing CloudFront. See
+> `TranscriberAuth.swift`.
 
 ---
 
@@ -48,9 +51,9 @@ client at `utilities/websocket-client/`).
 
 ## The wire protocol (what this client implements)
 
-1. `wss://<cloudfront-domain>/api/v1/ws`, Cognito **access token** in the
-   `Authorization: Bearer` header (native clients can set headers; browsers use
-   a query param instead — the server accepts both).
+1. `wss://<cloudfront-domain>/api/v1/ws`, Cognito **access and id tokens** as
+   WebSocket subprotocols, answered with `lma-transcriber` (the query string
+   only for a transcriber that predates them; see the AUTH note above).
 2. One JSON text frame: `{callId, agentId, fromNumber, toNumber, samplingRate, callEvent:"START"}`.
 3. Raw **16-bit LE PCM, 2-channel interleaved**, ~100 ms binary frames.
    **ch0 = meeting/system audio (→ REMOTE), ch1 = mic (→ LOCAL).**
@@ -205,6 +208,12 @@ name you see in the Dock.
   the mic tap automatically.
 - **`--debug-wav` / `LMA_DEBUG_WAV`:** writes the exact streamed stereo PCM to a
   WAV so you can verify channels offline (`ch0`=Left=system, `ch1`=Right=mic).
+- **`--auto-stop-silence <minutes>` / `LMA_AUTO_STOP_SILENCE`:** stops the
+  recording (END, then teardown, as Ctrl-C) after that many minutes in which
+  neither channel had sound; `0`/`off` (the default) turns it off, and `k`+Enter
+  keeps recording after the warning. With `--gui` (put it last) it replaces the
+  Settings choice for that run. See
+  [docs/desktop-capture-app.md](../../../docs/desktop-capture-app.md#optional-stop-recording-automatically-after-silence).
 - **Token refresh (issue #535):** Cognito access tokens last ~1 h; the server
   401s an expired one. `TokenStore` keeps the token alive for the life of the
   session — a proactive timer renews it ~5 min before `exp` (on a wall-clock

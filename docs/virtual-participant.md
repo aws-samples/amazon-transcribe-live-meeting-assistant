@@ -13,6 +13,7 @@ title: "Virtual Participant"
 - [How Speaker Names Are Assigned](#how-speaker-names-are-assigned)
   - [Naming rows from the voice as well](#naming-rows-from-the-voice-as-well)
   - [Live rows](#live-rows)
+  - [Naming voices from the meeting's captions](#naming-voices-from-the-meetings-captions)
 - [Supported Platforms](#supported-platforms)
   - [Google Meet](#google-meet)
   - [Zoom passcodes and join links](#zoom-passcodes-and-join-links)
@@ -257,6 +258,11 @@ the platform reports it, so the change and the words are on the same clock.
 - The Virtual Participant's own name is never used for a participant row, and when
   the platform shows nobody speaking the last attendee shown carries on.
 
+On Google Meet and Teams, with voice separation on, the platform's own live
+captions are used as well: each caption line carries the name of the person who
+said it, and a voice whose rows match those lines is named after that person. See
+[Naming voices from the meeting's captions](#naming-voices-from-the-meetings-captions).
+
 The platform reports a change slightly after it happens, so each change is moved
 back by an allowance before rows are matched to it:
 
@@ -304,6 +310,22 @@ platform showed while that voice was speaking:
   giving two people one voice label looks like. A demoted voice is not proven
   again in the same session, so the worst a false demotion can do is return that
   voice to platform naming.
+- **A short row the platform held on somebody else.** A row shorter than 3 s is
+  no evidence against a proven voice on its own, because the indicator's hold and
+  flickers are about that long. The platform still names such a row when it had
+  been showing one other attendee, without a change, from at least 3 s before the
+  row began until the row ended, and no other voice was heard in those 3 s (the
+  platform showing the Virtual Participant itself, or nobody, is a change). The
+  indicator is then past its hold, and it is not holding a previous speaker,
+  whose voice would have been heard, so it is showing whoever this voice is. That
+  is what one person's short interjections given another person's voice label
+  look like. Such rows do not count towards demoting the voice: the merged
+  interjections are short, and demoting the voice would return all of its proven
+  attendee's rows to platform naming for the rest of the session. A row the
+  platform changed under, or one that follows another voice within 3 s, keeps
+  its voice's name. A platform that reports the same attendee again (the Chime
+  and Webex readers report every change they see on the page, repeats
+  included) restarts the 3 s, so there the rule applies less often.
 - **A name from [voice enrollment](voice-enrollment.md)** stands on its own and is
   never outvoted, should the engine report one.
 - Voice labels restart with each engine session (a MicroVM reconnect, or a new
@@ -365,6 +387,31 @@ the point where that relabelling starts:
 | The second person, from 25 min | 7 | 62 | 11 |
 | The second person, from 42 min | 3 | 37 | 7 |
 | The first person, from 25 min | 7 | 176 | 8 |
+
+The rule for short rows the platform held on somebody else (above) was added
+later and replayed on the same meeting, on the corrected times. It renamed one row:
+a 1.4 s fragment of one person's sentence that the engine had given the other
+person's voice, which the platform named correctly. It left every other row's name
+unchanged, proved both voices at the same moments and demoted neither, and it
+renamed the same row with any lead from 2 s to 5 s. With the condition that no
+other voice was heard in the lead dropped, the rule would have renamed three more
+such fragments correctly, but it would also name a short reply that follows a long turn after the
+previous speaker whenever a platform switches more slowly than the Zoom web
+client, which is the error the voice label is there to correct. On the relabelled
+replays above it changed at most one row in each (counted against the voice
+labels, not against the content judgements of the first table). The original
+content judgements were not kept, so those counts are not directly comparable.
+
+It was also replayed on a two-person Zoom meeting on Amazon Transcribe (web
+client, voice separation on), where one attendee said a 1.6-1.8 s objection
+three times under the other attendee's proven voice while the platform showed
+the speaker. Before the rule all three rows, and the objection recorded from
+them, were named after the voice's attendee. With it, the second and third rows
+are named after the speaker, whom the platform had then been showing for 9.1 s
+and 15.1 s. The first keeps the voice's name: it began 1.7 s after a row under
+another voice, and 2.5 s after the platform switched (within about 0.5 s, the
+precision of the replay's clock). A short row of the voice's own attendee in
+that exchange, 1.3 s after the switch, keeps the voice's name as before.
 
 Treat these as directional. They come from one meeting, with two people, on one
 platform. Teams, Chime, Webex and Google Meet report the active speaker
@@ -444,6 +491,113 @@ platform, with an estimate of the partials' labels rather than the labels themse
 has not run in a live meeting, and what it costs the engine has not been measured (see
 [Partials name nobody](microvm-asr.md#partials-name-nobody)).
 
+### Naming voices from the meeting's captions
+
+Google Meet and Microsoft Teams can show live captions, and every caption line
+carries the name of the person who said it. The platform knows that name from whose
+audio the words came, not from the speaking indicator, so it does not lag or
+flicker the way the indicator does. With **Virtual Participant › Name voices from
+the meeting's captions** on (the default), a Virtual Participant on Google Meet, or
+on Teams through the browser, turns its own captions on and uses those names as
+evidence for naming [voice labels](#several-people-behind-one-attendee).
+
+**What it needs.** Voice separation must be on for the meeting, because the
+captions name voice labels and a meeting without separation has none; with it off
+the captions are still turned on, but never read. It works on either transcription
+engine.
+
+**How a caption line is matched to a row.** Each final row that carries a voice
+label is compared with the caption lines shown within 20 seconds of it on the
+transcription audio clock. Both texts are reduced to lower-case words without
+accents or punctuation, and a line matches the row when it contains at least 60%
+of the word pairs of the shorter of the two, and each has at least four words.
+Containment rather than overlap is used because the two are cut differently: a
+Google Meet caption block holds a whole turn, a Teams caption line one utterance,
+and an Amazon Transcribe row can hold several. Word pairs rather than single words
+keep two people who use the same common words from matching. A row matches at most
+one line; a long Google Meet block can match several rows. A row that finds no line
+when it arrives is tried again as later rows arrive, for up to 90 seconds.
+
+**When a voice is named.** Every match is one vote, for the caption's speaker, on
+the row's voice label. A voice is named from the captions once at least two of its
+rows have matched a line and at least 75% of its matches name one person. From then
+on each of its rows, and its live rows on the
+[on-demand engine](microvm-asr.md), reads `Name (spk_N)` under that name, whatever
+the speaking indicator shows. The share is checked again after every match, so a
+voice label that turns out to carry two people (the second person's lines bring the
+share below 75%) loses its caption name at once, and its rows go back to the naming
+described above rather than all being given the first person's name. Rows already
+written are never renamed, and a new engine session (a MicroVM reconnect, or a new
+Amazon Transcribe session) starts the evidence again, because its voice ids are new.
+
+**Which name wins.** A name from [voice enrollment](voice-enrollment.md) is never
+outvoted. Then come the captions, then a voice proven against the speaking
+indicator, then the speaking indicator alone. A name somebody set on the meeting
+page is never overridden: while the captions are in use the Virtual Participant
+reads the meeting's [speaker names](transcription-and-translation.md#naming-the-voices)
+every 30 seconds, and if somebody has named, locked or merged the speaker a voice is
+being written under, it keeps writing that voice's rows under the same speaker, so
+the name they gave goes on applying to the new rows. A caption name is written with
+the roster's spelling of it where the two differ only in case, accents or a marker
+such as `(Guest)` or `(External)`, so the same person does not appear under two
+spellings.
+
+**Caption text is evidence only.** It is never written into the transcript, never
+stored, and never logged at any level. A line is kept in the Virtual Participant's
+memory while it is on screen and until 90 seconds after its text last changed,
+the time it can still be matched, and lines are read only
+while the meeting is being transcribed: after consent where the meeting asks for
+it, and not while transcription is paused from the chat. Until then the captions
+are on but the page's caption area is not read, and when reading starts or resumes,
+the lines already on screen, which were said before, are skipped until they leave
+the screen; only lines that appear afterwards are used.
+
+**Captions are hidden from the picture.** They are turned on as soon as the
+Virtual Participant is admitted, before it posts anything in the chat, and hidden
+at the same moment: the caption area is made fully transparent on the Virtual
+Participant's page, so the [meeting video recording](#meeting-video-recording), the
+key frames, the consent evidence screenshots and the [VNC preview](#vnc-preview) do
+not show them. Captions on both platforms are a per-person view, so turning them on
+is not expected to be announced to the other participants; that has not been
+checked in a live meeting either. On Google Meet the space the caption area takes may still show as
+an empty band at the bottom of the picture; that has not been checked.
+
+| Platform | How the Virtual Participant turns captions on | When it cannot |
+|---|---|---|
+| Google Meet | The toolbar's **Turn on captions** button, or on the first attempt only, Meet's `c` shortcut when the button is not found (that attempt is made before the chat is opened, so the letter cannot be typed into the chat; later attempts use the button alone). Any participant, a guest included, can turn captions on for themselves. | Meet offers no captions for the meeting's language, or the button and the shortcut both fail. |
+| Teams (browser join) | **More** › **Captions** on the anonymous client, or **More** › **Language and speech** › **Turn on live captions** on the full client. | The organiser's meeting policy withholds live captions, or the menu does not offer them. |
+| Zoom, Webex | Not yet. Zoom's web client shows its caption text without the speaker's name, and Webex's caption markup has not been examined. | — |
+| Chime, Teams through Azure Communication Services, Zoom Meeting SDK | Not supported: there is no caption area on the page the Virtual Participant reads. | — |
+
+Where captions cannot be turned on, the Virtual Participant tries three times, a
+minute apart once the meeting is being transcribed, then names rows exactly as
+described above for the rest of the meeting. It also turns them on again if the
+caption area has been gone for 30 seconds. The log says what happened:
+`[captions] google-meet captions are on`, `[captions] teams captions could not be
+turned on (unavailable, attempt 1 of 3)`, and for each voice
+`[captions] voice spk_0 is named from the captions (3 of 4 matched lines agree)` or
+`... is no longer named from the captions`. Those lines carry counts, not names; at
+`DEBUG` a further line gives the names, which are participant names.
+
+To turn it off, clear **Name voices from the meeting's captions** in the
+**Virtual Participant** section of **Configuration** and save; every Virtual
+Participant that starts after the save stops using the captions for names. No
+configuration preset sets it. The captions are also read for spoken consent
+replies, before consent too, when the meeting runs a consent flow with
+**Meeting Consent › Read spoken replies from the meeting's captions** on; the
+Virtual Participant then turns them on even with this setting off, and reads
+them for those replies only. Only the reply's words and an image of its line
+are kept from them; see
+[Replies read from the meeting's captions](meeting-consent.md#replies-read-from-the-meetings-captions).
+
+**What has not been measured.** The thresholds (20 s, 60%, four words, two matches,
+75%) are the design's, not the result of a measurement, and neither platform's
+caption markup has been confirmed in a live meeting by this project: the page
+selectors are modelled on the platforms' published markup and tested on synthetic
+copies of it. How often the captions name a voice, how much they change the
+transcript, and whether Teams lets an anonymous participant turn them on in every
+tenant are not known yet.
+
 ## Supported Platforms
 
 - Zoom
@@ -470,7 +624,7 @@ What has been observed in live attempts, from a browser on an Amazon EC2 host an
 
 - **Confirmed in a live meeting:** joining, the introduction and the chat (including `LMA ask` and the assistant and translator switches), the voice assistant, and leaving when the host ends the meeting for everyone. The VP opens Meet in English (`hl=en`) whatever the browser's language, and falls back to the [AI resolver](#ai-driven-self-healing) for the join controls and the chat button.
 - **Speaker names are not confirmed yet.** The VP reads the audio-level indicator on each participant tile to tell who is speaking. That reading is built from one live meeting and has not yet been confirmed while people speak, so transcript lines may still carry the voice-separation label (`spk_0`, `spk_1`) rather than participants' names; name the voices in the Speakers panel. When no tile reads as speaking and exactly one other named participant is in the meeting, the VP names that participant as the speaker, so a two-person meeting is attributed either way. The VP logs each change in a tile's speaking state (`[meet] tile … speaking=…`, the first 50 per meeting), the structure of the first tiles and, at debug level, which tile elements change while people speak (`[meet] tile … activity`) over the first 45 seconds of the meeting, or until it ends if that is sooner.
-- **Meeting consent:** Notify, both Opt-in rules and objections are offered. A consent typed in the chat is recorded under the sender the VP reads from the chat, as on Zoom and Chime, and one said aloud under the participant the VP shows speaking. Neither reading has been confirmed in a live Meet meeting yet (see the speaker names above); see [Meeting Consent](meeting-consent.md#what-each-platform-supports).
+- **Meeting consent:** Notify, both Opt-in rules and objections are offered. A consent typed in the chat is recorded under the sender the VP reads from the chat, as on Zoom and Chime, and one said aloud under the participant the VP shows speaking. The chat sender reading is confirmed in a live Meet meeting: on 2026-11-30, with three guests typing their replies, the VP thanked each guest by name and named the one who objected. The speaking-tile reading used for spoken replies is not confirmed yet (see the speaker names above), so where participants may reply aloud and who replied matters, use the owner-attests rule; see [Meeting Consent](meeting-consent.md#what-each-platform-supports).
 - **Screen-share key frames:** key frames are judged only while a participant tile shows a presentation ("(Presentation)" or "is presenting"), so the camera grid is not kept when nobody presents. See [Screen-share signal per platform](meeting-video.md#screen-share-signal-per-platform).
 - The Simli avatar has not been tested on Meet. Joining with a Google account signed in to the VP's browser profile is not supported; the VP joins as a guest.
 
@@ -823,7 +977,7 @@ display name set in LMA is found in any case.
 
 ### Who has an LMA account
 
-The **Participants** section of the meeting page, and of a Virtual Participant's page, lists each person with their name and email address. The meeting's owner and Admins also see, for each person, whether they have an LMA account and with which role: **No account**, **Participant**, **User** or **Admin**. The account is matched by email address, ignoring case. The lookup is made by the server (`getMeetingParticipantAccounts`), which answers only that status and nothing else about the account. A lookup the user pool throttles is tried again a few times with a pause between; an address still throttled after that, or not reached within the 15 seconds one answer spends on lookups, shows **Could not be checked**, and the others are answered as usual. **Create accounts for participants without one** offers only the addresses shown as **No account**, so to retry one that could not be checked, open the page again (which reads the list again); if the server's own lookup is throttled when the accounts are created, it creates no account for that address and reports it as not checked. A user the meeting is shared with sees the list without the status, and cannot change it.
+The **Participants** section of the meeting page, and of a Virtual Participant's page, lists each person with their name and email address. The meeting's owner and Admins also see, for each person, whether they have an LMA account: an Admin sees **No account** or the account's role, **Participant**, **User** or **Admin**; the owner, when they are a User, sees **No account** or **Has an account**. The account is matched by email address, ignoring case. The lookup is made by the server (`getMeetingParticipantAccounts`), which answers only that status and nothing else about the account. A lookup the user pool throttles is tried again a few times with a pause between; an address still throttled after that, or not reached within the 15 seconds one answer spends on lookups, shows **Could not be checked**, and the others are answered as usual. **Create accounts for participants without one** offers only the addresses shown as **No account**, so to retry one that could not be checked, open the page again (which reads the list again); if the server's own lookup is throttled when the accounts are created, it creates no account for that address and reports it as not checked. A user the meeting is shared with sees the list without the status, and cannot change it.
 
 ### Creating accounts for the people on the list
 
@@ -864,13 +1018,14 @@ on a third control at the load balancer.
 **1. A token for the connection.** Before it opens the WebSocket, the viewer calls a
 GraphQL mutation to mint a token for the specific Virtual Participant it is about to
 watch. The resolver looks the VP up in DynamoDB and mints only for the VP's owner, a
-user it has been shared with, or a member of the `Admin` group. Which mutation it
-calls depends on the launch type:
+user it has been shared with, or a member of the `Admin` group. Anyone else is refused
+with the same message whether or not the VP exists; only an Admin is told that an id
+names no VP. Which mutation it calls depends on the launch type:
 
 | Launch type | Mutation | Transport |
 |---|---|---|
 | `MICROVM` | `createMicrovmVncToken(vpId)` | Port-scoped auth token passed as a WebSocket subprotocol to the MicroVM's own endpoint |
-| `EC2` / `FARGATE` | `createVncEdgeToken(vpId)` | Token passed as the `token` query parameter on `wss://<cloudfront>/vnc/<vpId>` |
+| `EC2` / `FARGATE` | `createVncEdgeToken(vpId)` | Token passed as the `token` query parameter on `wss://<web UI domain>/vnc/<vpId>` |
 
 For the ECS launch types the token is `base64url(payload).base64url(HMAC-SHA256(payload))`.
 The payload names the `vpId`, the `/vnc/<vpId>` path, the target port, and an expiry a few
@@ -883,6 +1038,24 @@ per cold start from the stack's home region (Lambda@Edge takes no environment va
 supports no layers, so the secret ARN and region are substituted into its source at deploy
 time) and refuses the request if it cannot read it. Both mutations mint on demand per viewer
 session, so the viewer's existing auto-reconnect simply mints again.
+
+**The meeting's consent.** Both resolvers also read the consent record of the VP's
+meeting. Once that meeting's consent has started, in Notify or Opt-in mode, they mint a
+token only while the record allows recording and transcription (its `CaptureAllowed`). In
+an Opt-in meeting, the live view therefore opens once everyone present has consented, and
+while capture is withheld the viewer shows *The live view opens once the meeting's consent
+allows recording and transcription*. This applies to the owner, the users the VP is shared
+with and Admins alike. A VP that is still joining, or whose meeting's consent has not
+started, can be watched, so a join that needs help can still be seen.
+
+The VP applies the same rule at its own VNC server. From the moment it is in the meeting,
+while capture is withheld, it disconnects every viewer and refuses new connections, with
+x11vnc's remote control (`deny`, then `disconnect:all`); once capture is allowed it admits
+viewers again (`nodeny`). So a viewer connected during the join, or one holding a token
+minted earlier, is disconnected when the meeting's consent starts, or when an objection or
+a new participant withholds capture again, and cannot reconnect until capture is allowed.
+Before the VP is in the meeting, including while it waits in a lobby, viewing is never held.
+See [Meeting Consent](meeting-consent.md#opt-in).
 
 This is one of three controls, not the whole of it. The edge function sees traffic that
 arrives through this deployment's CloudFront distribution, which is what step 3 below
@@ -913,6 +1086,20 @@ The load balancer's security group additionally admits only CloudFront's
 filter, and it establishes that a request came from CloudFront. The header establishes the
 narrower property: that it came through this deployment's own distribution.
 
+**Where the viewer connects.** The Virtual Participant publishes its viewer's address on its
+own record (`vncEndpoint`, with `vncPort` and `vncReady`), and `updateVirtualParticipant`
+accepts those three fields only from backend roles with IAM credentials (an assumed-role
+caller), which is how the Virtual Participant calls; a signed-in user, Admin or not, is refused them. The same holds for the
+record's `CallId`, the ID of the meeting the Virtual Participant captures, which it makes
+when it starts (from the meeting name and the time) and writes itself. The web UI also checks the
+address before it mints a token. For the ECS launch types it connects to `/vnc/<vpId>` on the
+web UI's own domain, and only when the published address has that path for the Virtual
+Participant being viewed. The web UI's domain is the custom domain when
+`WebAppCustomDomainName` is set and the distribution's domain otherwise; both names reach the
+same distribution and its `/vnc/*` behavior. Under `MICROVM` it connects
+only to a `wss://<id>.lambda-microvm.<region>.on.aws` endpoint in the stack's own Region. For
+any other address the viewer shows that the live view is not available, and mints no token.
+
 > **If you are upgrading, these take effect only after the Virtual Participant container
 > image is rebuilt** — both are applied in code that runs inside the container:
 >
@@ -921,9 +1108,11 @@ narrower property: that it came through this deployment's own distribution.
 >   keep the previous binding until then.
 > - The origin-verify condition on the per-participant routing rule (`status-manager.ts`).
 >
-> Everything else in this section — the token check at the edge, the mutations, and the
-> load balancer's own rule and default response — is CloudFormation and applies as soon as
-> the stack update completes.
+> Everything else in this section — the token check at the edge, the mutations (including
+> `updateVirtualParticipant`'s check of who may write the viewer address), the web UI's check
+> of the published address before it mints a token, and the load balancer's own rule and
+> default response — is deployed by CloudFormation and applies as soon as the stack update
+> completes (reload a web UI tab opened before the update).
 >
 > Virtual Participants that are already running when the stack updates keep the routing rule
 > their task created; those rules are deleted when each participant's meeting ends, by the
@@ -1150,6 +1339,25 @@ See [MicroVM ASR](microvm-asr.md) for the engine itself.
 
 The VP posts a customizable introduction message in the meeting chat when it joins. This message informs meeting participants that the VP is present and recording. You can configure the message content to suit your organization's requirements and compliance policies.
 
+An administrator sets it on the [Configuration page](configuration-guide.md), in the Virtual Participant section, as **Introduction message** (`virtual_participant.introMessage`), in the active configuration profile and without a stack update. A saved change applies to the next VP to start; a VP already in a meeting keeps the message it started with. A configuration profile carries the setting like any other, and none of the shipped presets sets it, so applying a preset leaves it as it is.
+
+The VP posts the first of these that is set:
+
+1. **Introduction message** on the Configuration page, when it holds text. Its shipped value is empty, and an empty or blank value counts as not set.
+2. The `IntroMessage` CloudFormation parameter of the Virtual Participant stack (the task's `INTRO_MESSAGE` variable), when it has been changed from its default. `lma-main.yaml` does not pass this parameter, so on a deployment from the main template it is at its default, and the next step applies.
+3. The built-in default: *"Hello. I am an AI Live Meeting Assistant (LMA). I was invited by {LMA_USER} to join this call. Type "LMA leave" in chat to remove me, or "LMA help" to see the other commands. If there is more than one LMA here, add my name: "LMA {LMA_HANDLE} leave". To learn more please visit: https://amazon.com/live-meeting-assistant."* The `IntroMessage` parameter's default is the same text.
+
+So a deployment that saves nothing posts what it posted before the setting existed. A VP that cannot read the configuration when it starts posts the `IntroMessage` parameter's message, or the default.
+
+Whichever message is posted, two placeholders in it are filled in when it is posted:
+
+| Placeholder | Replaced by |
+| --- | --- |
+| `{LMA_USER}` | The name of the user who started the VP. For a user who signs in with an email address, that is the address, and it is posted in the meeting chat for everyone in the meeting to read; leave `{LMA_USER}` out of the message to keep it out of the chat. |
+| `{LMA_HANDLE}` | The name to add after `LMA` to address this VP when there is more than one LMA in the meeting (see [More than one LMA in a meeting](#more-than-one-lma-in-a-meeting)), for example the first name or the part of the address before the `@`. |
+
+Any other text in braces is posted as written. The setting accepts one line of at most 400 characters, counted before the placeholders are filled in; a line break is refused, because on Amazon Chime and Webex the VP types the message into the chat box, where a line break would send it early. The limit leaves room for the placeholders under the roughly 500 characters LMA takes Webex, Amazon Chime and Google Meet to accept in one chat message (the figure LMA uses for those platforms; Google Meet's has not been confirmed in a live meeting). Zoom and Microsoft Teams take longer messages. Keep `LMA leave` and `LMA help` in a customized message, or participants are not told how to remove the VP or list its commands.
+
 ## In-meeting Chat Commands
 
 Anyone in the meeting can control the VP by typing one of these commands in the meeting chat, sent to everyone (see [Only messages sent to everyone](#only-messages-sent-to-everyone)). Commands work across Zoom, Microsoft Teams, Webex, Chime and Google Meet. Every command is addressed to `LMA` by name.
@@ -1174,7 +1382,7 @@ Notes:
 
 - Every command requires the literal token `LMA` in the message. For the dismissal commands that means bare words like `END` or `LEAVE` are ignored so that prose like *"the meeting will end at 3pm"* or *"I'll leave at 3"* never trips a false dismissal. The `LMA` and verb tokens are matched case-insensitively and word-bounded (so `endless` or `ENDPOINT` don't match either).
 - When the chat platform exposes the sender name (Zoom, Chime, Webex, Google Meet, and the Teams browser join on Teams' anonymous light-meetings client), the goodbye message acknowledges who asked the VP to leave: *"Thanks Alice — I'll head out now."*
-- The default introduction message tells participants to type `LMA leave` to dismiss the bot and `LMA help` to see the other commands, and the name to add when there is more than one LMA in the meeting (see [More than one LMA in a meeting](#more-than-one-lma-in-a-meeting)). Customize via the `IntroMessage` CloudFormation parameter of the Virtual Participant stack or the `INTRO_MESSAGE` env var; a customized message is used as it is, on every platform, the Teams browser join included. In it, `{LMA_USER}` is replaced by the name of the user who started the VP, and `{LMA_HANDLE}` by the name to add after `LMA` to address this VP.
+- The default introduction message tells participants to type `LMA leave` to dismiss the bot and `LMA help` to see the other commands, and the name to add when there is more than one LMA in the meeting (see [More than one LMA in a meeting](#more-than-one-lma-in-a-meeting)). Customize it with **Introduction message** on the Configuration page (see [Chat Introduction Message](#chat-introduction-message), which also gives the order in which it, the `IntroMessage` parameter and the default are used); a customized message is used as it is, on every platform, the Teams browser join included. In it, `{LMA_USER}` is replaced by the name of the user who started the VP, and `{LMA_HANDLE}` by the name to add after `LMA` to address this VP.
 - While `LMA pause` is in effect, the meeting's page in LMA shows a warning above its tabs that transcription is paused, since when, by whom when the chat shows the sender (Zoom, Chime, Webex and Google Meet, the Zoom and Teams SDK joins, and the Teams browser join on Teams' anonymous light-meetings client), and that `LMA start` in the meeting chat resumes it; see [Web UI Guide › Meeting header](web-ui-guide.md#meeting-header). The VP records each pause and resume on the meeting record as it answers the command; if that write is lost, the command still takes effect and only the warning is missing. Consent withholding capture has its own warning and is not shown as a pause.
 - `LMA pause`, `LMA start` and `LMA help` must be the whole chat message: the `LMA` addressee (or `@LMA`, before or after the command) plus the command word, matched case-insensitively with punctuation ignored, so *"@LMA, pause!"* and *"start LMA"* count as the command. A bare `PAUSE` or `START` without the addressee is ordinary chat, as is a message that merely contains the command — *"LMA PAUSED"*, *"please LMA pause now"*, or an introduction message that explains the commands.
 - The help reply is posted as one to four single-line chat messages, listing each command in one canonical form: the general commands, then the voice-assistant modes and the mute commands when a voice assistant is running. How to address this VP by name is added only while the VP knows of another LMA VP in the meeting, since in a meeting with one VP that line is only more chat. It is answered whether or not transcription is paused. Apart from the help reply, the VP posts its introduction and the "started" status when it joins, the answer to each command, consent notices, and its goodbye; it does not post what the voice assistant says.
@@ -1320,10 +1528,11 @@ to keep transcript segments**), and are deleted with it, including by
 
 The meeting summary uses them. Each message is part of the transcript the
 summary sections read, as a line beginning `[chat]`, and a meeting with chat
-gets a **CHAT & SHARED LINKS** section: what was discussed in the chat, and
-the links participants shared, listed from the messages themselves rather
-than written by the model. See
-[Chat and Shared Links](transcript-summarization.md#chat-and-shared-links).
+gets a **CHAT, LINKS & FILES** section: what was discussed in the chat, the
+links participants shared, listed from the messages themselves rather than
+written by the model, and the [chat attachments](#chat-attachments) stored
+with the meeting, listed from their records. See
+[Chat, Links and Files](transcript-summarization.md#chat-links-and-files).
 The summary is kept when the transcript is deleted, so the links it lists
 outlive the chat lines they came from. The meeting assistant reads them too:
 its `current_meeting_transcript` tool returns each message among the speech as
@@ -1441,12 +1650,25 @@ A chat line with attachments shows each under the message: an image as a
 thumbnail, a file as a file chip with its size, each with its AI title and
 summary marked *AI-generated from the attachment*. Clicking one reads it again
 through the `getChatAttachments` query, which answers the meeting's owner, the
-Users it is shared with, and Admins. A Participant the meeting is shared with
-is not included: the query is open to the Admin and User roles only. It opens a
-link valid for an hour that serves the file as a download
+Users it is shared with, Admins, and the Participants it is shared with. It
+opens a link valid for an hour that serves the file as a download
 (`Content-Disposition: attachment`). Only PNG, JPEG, GIF and WebP images are
 ever shown in the page, as thumbnails; nothing else is rendered inline. The
-embedded transcript does not show attachments.
+embedded transcript does not show attachments. The summary's
+**CHAT, LINKS & FILES** section lists the same attachments, each opening as
+its chip does, on the meeting page and in the embedded meeting details alike:
+each download is read through `getChatAttachments` for the signed-in viewer.
+
+A Participant sees the attachments on the meetings shared with them, in
+Participant mode, as the owner sees them: the thumbnail or file chip, the AI
+title and summary, and the download. This is read-only and always on; there is
+no setting for it. The query answers a Participant only for a meeting whose
+sharing list names them (owning the meeting is not enough, as for the rest of
+a Participant's view), leaves out the attachment's sharing list and storage
+key, and signs the download link on the server after that check, exactly as it
+does for the owner. No other attachment operation admits a Participant: they
+cannot store an attachment or download a meeting's attachments as an archive.
+See [User-Based Access Control](user-based-access-control.md#participant).
 
 The meeting assistant's `get_chat_attachments` tool lists the meeting's
 attachments with their times, file names, ids, titles and summaries, in every

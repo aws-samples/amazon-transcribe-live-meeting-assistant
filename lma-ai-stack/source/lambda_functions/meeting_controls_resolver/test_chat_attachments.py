@@ -72,3 +72,15 @@ def test_a_meeting_without_attachments_touches_nothing(monkeypatch) -> None:
     monkeypatch.setattr(index, "_batch_delete_prefix", lambda bucket, prefix: 0)
     assert index.delete_chat_attachments("m-2") == 0
     assert table.deleted == [] and table.updates == []
+
+
+def test_deleting_a_meeting_deletes_the_files_attached_to_its_assistant_conversations(
+    monkeypatch,
+) -> None:
+    prefixes = []
+    monkeypatch.setattr(
+        index, "_batch_delete_prefix", lambda bucket, prefix: prefixes.append(prefix) or 2
+    )
+    assert index.delete_assistant_attachments("m 1") == 2
+    assert prefixes == ["lma-assistant-attachments/m_1/"]
+    assert "delete_assistant_attachments" in index.delete_meeting.__code__.co_names

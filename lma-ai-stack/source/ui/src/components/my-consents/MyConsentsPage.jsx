@@ -41,7 +41,12 @@ import {
   displayNameProblem,
   namesInput,
   namesProblem,
+  parsePhoneNumbers,
   parseShortNames,
+  phoneNumberText,
+  phoneNumbersProblem,
+  phoneNumbersText,
+  samePhoneNumbers,
   shortNamesProblem,
   shortNamesText,
 } from '../common/account-names';
@@ -644,10 +649,23 @@ MyConsentsList.propTypes = {
   onWithdrawn: PropTypes.func.isRequired,
 };
 
-/** The names the account goes by (display name, else the account's, and short names), once all are confirmed. */
+/** What waits for an administrator: the names, then the phone numbers, as shown. */
+export const waitingNames = (names) => [
+  ...(names?.UnconfirmedNames || []),
+  ...(names?.UnconfirmedPhoneNumbers || []).map(phoneNumberText),
+];
+
+/**
+ * The names the account goes by (display name, else the account's, short names
+ * and phone numbers), once all are confirmed.
+ */
 export const confirmedNames = (names) => {
-  if (!names || (names.UnconfirmedNames || []).length) return [];
-  return [names.DisplayName || names.AccountName, ...(names.ShortNames || [])].filter(Boolean);
+  if (!names || waitingNames(names).length) return [];
+  return [
+    names.DisplayName || names.AccountName,
+    ...(names.ShortNames || []),
+    ...(names.PhoneNumbers || []).map(phoneNumberText),
+  ].filter(Boolean);
 };
 
 /**
@@ -662,25 +680,34 @@ export const MyNamesInMeetings = ({ answer = null, onSaved }) => {
   const confirmed = confirmedNames(names);
   const [displayName, setDisplayName] = useState('');
   const [shortNames, setShortNames] = useState('');
+  const [phoneNumbers, setPhoneNumbers] = useState('');
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState(null);
 
   useEffect(() => {
     setDisplayName(names?.DisplayName || '');
     setShortNames(shortNamesText(names?.ShortNames));
-  }, [names?.DisplayName, (names?.ShortNames || []).join('|')]);
+    setPhoneNumbers(phoneNumbersText(names?.PhoneNumbers));
+  }, [names?.DisplayName, (names?.ShortNames || []).join('|'), (names?.PhoneNumbers || []).join('|')]);
 
-  const problem = namesProblem(displayName, parseShortNames(shortNames));
+  const typedNumbers = parsePhoneNumbers(phoneNumbers);
+  const numbersProblem = phoneNumbersProblem(typedNumbers);
+  const problem = namesProblem(displayName, parseShortNames(shortNames)) || numbersProblem;
   const unchanged =
     (names?.DisplayName || '') === namesInput(displayName, shortNames).displayName &&
-    shortNamesText(names?.ShortNames) === shortNamesText(parseShortNames(shortNames));
+    shortNamesText(names?.ShortNames) === shortNamesText(parseShortNames(shortNames)) &&
+    samePhoneNumbers(names?.PhoneNumbers, typedNumbers);
+  const waiting = waitingNames(names);
 
   const save = async () => {
     setSaving(true);
     setResult(null);
     try {
       const { displayName: DisplayName, shortNames: ShortNames } = namesInput(displayName, shortNames);
-      await client.graphql({ query: updateMyAccountNames, variables: { input: { DisplayName, ShortNames } } });
+      await client.graphql({
+        query: updateMyAccountNames,
+        variables: { input: { DisplayName, ShortNames, PhoneNumbers: typedNumbers } },
+      });
       setResult({
         type: 'success',
         text:
@@ -717,9 +744,9 @@ export const MyNamesInMeetings = ({ answer = null, onSaved }) => {
             {result.text}
           </Alert>
         )}
-        {(names?.UnconfirmedNames || []).length > 0 && (
+        {waiting.length > 0 && (
           <StatusIndicator type="pending">
-            Waiting for an administrator to confirm: {names.UnconfirmedNames.join(', ')}
+            Waiting for an administrator to confirm: {waiting.join(', ')}
           </StatusIndicator>
         )}
         {confirmed.length > 0 && (
@@ -763,11 +790,38 @@ export const MyNamesInMeetings = ({ answer = null, onSaved }) => {
             disabled={!answer}
           />
         </FormField>
+        <FormField
+          label={
+            <span>
+              Phone numbers <i>- optional</i>
+            </span>
+          }
+          description={
+            'If you join meetings by phone, the meeting may show your number instead of your name, often with ' +
+            'some digits hidden (for example 1202****123). Add the numbers you call from, so LMA can still ' +
+            'recognise you. Separate them with commas.'
+          }
+          constraintText={
+            'At most 3, each with its country code, starting with +. Only you and administrators see your ' +
+            'numbers; meeting records show only what the meeting displayed.'
+          }
+          errorText={numbersProblem || undefined}
+        >
+          <Input
+            value={phoneNumbers}
+            onChange={({ detail }) => setPhoneNumbers(detail.value)}
+            placeholder="For example, +1 202 555 0123"
+            ariaLabel="Phone numbers"
+            inputMode="tel"
+            disabled={!answer}
+          />
+        </FormField>
         <Box>
           LMA counts your consent given in advance for an attendee only when exactly one person on the meeting&apos;s
           list goes by the name the attendee shows, and nobody else present shows one of that person&apos;s names. Only
           names an administrator has confirmed count; a name you change goes back to waiting. A name the organizer types
-          for you on a meeting&apos;s participant list also counts for that meeting.
+          for you on a meeting&apos;s participant list also counts for that meeting. A number the meeting shows counts
+          as yours only when it fits none of the other listed people&apos;s numbers.
         </Box>
         <Button onClick={save} loading={saving} disabled={!answer || Boolean(problem) || unchanged}>
           Save names
@@ -784,6 +838,8 @@ MyNamesInMeetings.propTypes = {
       ShortNames: PropTypes.arrayOf(PropTypes.string),
       AccountName: PropTypes.string,
       UnconfirmedNames: PropTypes.arrayOf(PropTypes.string),
+      PhoneNumbers: PropTypes.arrayOf(PropTypes.string),
+      UnconfirmedPhoneNumbers: PropTypes.arrayOf(PropTypes.string),
     }),
   }),
   onSaved: PropTypes.func.isRequired,

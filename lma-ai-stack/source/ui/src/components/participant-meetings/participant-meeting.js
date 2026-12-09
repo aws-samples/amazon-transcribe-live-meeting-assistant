@@ -57,6 +57,7 @@ export const participantMeetingItem = (meeting, links = []) => {
       CustomerPhoneNumber: meeting.OtherParticipantsName,
       Sessions: meeting.Sessions || [],
       TranscriptDeletedAt: meeting.TranscriptDeletedAt,
+      TranscriptDeletionScope: meeting.TranscriptDeletionScope,
       RecordingsDeletedAt: meeting.RecordingsDeletedAt,
       RecordingUrl: audio.length ? recordingKey(audio[audio.length - 1]) : null,
       RecordingUrls: audio.map(recordingKey),

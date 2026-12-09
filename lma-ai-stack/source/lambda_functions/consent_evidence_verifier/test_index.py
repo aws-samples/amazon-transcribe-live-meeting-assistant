@@ -137,9 +137,21 @@ def test_a_check_returns_the_verdict_and_meters_the_call(fakes) -> None:
     result = index.handler(event(), None)
     assert result["Ok"] is True
     verification = result["Verification"]
-    assert verification["Verdict"] == "objection_found"
-    assert verification["ModelId"] == "amazon.nova-lite-v1:0"
-    assert (verification["InputTokens"], verification["OutputTokens"]) == (800, 120)
+    # Bo Chen objects in the image, and the record holds no objection from him.
+    assert verification["Verdict"] == "contradicts"
+    assert verification["Explanation"] == (
+        "The screenshot shows an objection from Bo Chen that the record does not hold."
+    )
+    assert verification["Details"] == {
+        "ModelId": "amazon.nova-lite-v1:0",
+        "Confidence": 0.9,
+        "Summary": "Bo Chen objects.",
+        "InputTokens": 800,
+        "OutputTokens": 120,
+    }
+    assert not {"ModelId", "Confidence", "Summary", "InputTokens", "OutputTokens"} & set(
+        verification
+    )
     image = bedrock.calls[0]["messages"][0]["content"][0]["image"]
     assert image["format"] == "png" and image["source"]["bytes"] == PNG
     assert metering.records == [
@@ -169,9 +181,36 @@ def test_lmas_posted_messages_reach_the_prompt_and_are_not_replies(monkeypatch, 
     bedrock = FakeBedrock(own)
     monkeypatch.setattr(index, "BEDROCK", bedrock)
     verification = index.handler(event(LmaMessages=[posted, None]), None)["Verification"]
-    assert verification["Verdict"] == "supports_consent"
+    assert verification["Verdict"] == "confirmed"
     assert verification["Replies"] == [] and verification["AnyObjection"] is False
     assert f"<message>{posted}</message>" in bedrock.calls[0]["messages"][0]["content"][1]["text"]
+
+
+def test_the_image_is_compared_with_the_record_replies_sent(fakes) -> None:
+    replies = [{"ParticipantName": "Bo Chen", "Decision": "objection", "Source": "chat"}]
+    verification = index.handler(event(RecordReplies=replies + ["junk"]), None)["Verification"]
+    assert verification["Verdict"] == "confirmed"
+    assert verification["MissingParticipants"] == []
+
+
+def test_a_message_under_the_vps_own_name_is_not_a_reply(monkeypatch, fakes) -> None:
+    answer = json.dumps(
+        {
+            "noticeVisible": True,
+            "noticeMatches": True,
+            "replies": [{"name": "Notetaker (Guest)", "text": "I object", "decision": "objection"}],
+            "anyObjection": True,
+            "confidence": 0.9,
+            "summary": "A message under Notetaker.",
+        }
+    )
+    bedrock = FakeBedrock(answer)
+    monkeypatch.setattr(index, "BEDROCK", bedrock)
+    verification = index.handler(event(OwnNames=["Notetaker", 7, ""]), None)["Verification"]
+    assert verification["Replies"] == [] and verification["AnyObjection"] is False
+    assert verification["Verdict"] == "confirmed"
+    prompt = bedrock.calls[0]["messages"][0]["content"][1]["text"]
+    assert 'In this meeting LMA is also shown as "Notetaker": a message' in prompt
 
 
 def test_an_image_outside_the_meetings_folder_is_not_read(fakes) -> None:
@@ -249,3 +288,45 @@ def test_the_default_model_is_the_settings_default(fakes) -> None:
     _s3, bedrock, _metering = fakes
     index.handler(event(ModelId=None), None)
     assert bedrock.calls[0]["modelId"] == index.FALLBACK_MODEL_ID == "amazon.nova-lite-v1:0"
+
+
+CAPTION_KEY = (
+    "lma-consent-evidence/Weekly_sync_2026_11_02/2026-11-02T10-00-05-000Z-caption-a1b2c3.jpg"
+)
+
+
+def test_an_image_of_a_caption_line_is_checked_as_one(fakes) -> None:
+    _s3, bedrock, _metering = fakes
+    bedrock.text = json.dumps(
+        {
+            "replies": [{"name": "Bo Chen", "text": "LMA, I consent.", "decision": "consent"}],
+            "anyObjection": False,
+            "confidence": 0.9,
+            "summary": "Bo Chen's caption line.",
+        }
+    )
+    result = index.handler(
+        event(
+            S3Key=CAPTION_KEY,
+            EventId="e1",
+            RecordReplies=[
+                {
+                    "EventId": "e1",
+                    "ParticipantName": "Bo Chen",
+                    "Decision": "consent",
+                    "Source": "voice",
+                }
+            ],
+        ),
+        None,
+    )
+    prompt = bedrock.calls[0]["messages"][0]["content"][1]["text"]
+    assert "live captions" in prompt and "<notice>" not in prompt
+    assert result["Verification"]["Verdict"] == "confirmed", result
+
+
+def test_a_chat_image_is_still_checked_against_the_notice(fakes) -> None:
+    _s3, bedrock, _metering = fakes
+    index.handler(event(), None)
+    prompt = bedrock.calls[0]["messages"][0]["content"][1]["text"]
+    assert "<notice>" in prompt and "live captions" not in prompt

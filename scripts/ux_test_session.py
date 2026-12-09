@@ -11,7 +11,7 @@ user in the stack's user pool, so a recording never runs as, or risks the passwo
 of, a real operator's account.
 
 This is deliberately *only* setup and teardown. The browsing and what is shown or
-said are the agent's job (see ``.claude/skills/product-demo.md``); putting them here
+said are the agent's job (see ``.claude/skills/product-demo/SKILL.md``); putting them here
 would mean a deterministic script pretending to know what a viewer needs to see.
 
 Everything is read from the root LMA stack's CloudFormation outputs:

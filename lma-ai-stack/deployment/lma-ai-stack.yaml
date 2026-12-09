@@ -223,15 +223,32 @@ Parameters:
     MaxLength: 560
     Description: >-
       Comma separated list of https:// origins (no spaces, no paths) whose pages may show the web UI
-      and its embeddable components in an iframe, for example
-      https://crm.example.com,https://portal.example.org:8443. A host that starts with *. matches
-      every subdomain of the rest of the host. Leave empty to allow only the web UI's own origin to
-      frame its pages. See docs/embeddable-components.md.
+      and its embeddable components in an iframe and exchange postMessage messages with those
+      components, for example https://crm.example.com,https://portal.example.org:8443. A host that
+      starts with *. matches every subdomain of the rest of the host. Leave empty to allow only the
+      web UI's own origin to frame its pages and message its components. See
+      docs/embeddable-components.md.
     AllowedPattern: '^$|^https://(\*\.[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)(:[0-9]{1,5})?(,https://(\*\.[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)(:[0-9]{1,5})?)*$'
     ConstraintDescription: >-
       Empty, or a comma separated list (no spaces) of lowercase https://host or https://host:port
       origins, where the host may start with *. followed by at least two labels; no paths,
       trailing slashes or other schemes
+
+  WebAppCustomDomainName:
+    Type: String
+    Default: ""
+    Description: >-
+      (Optional) Alternate domain name of the web app distribution, which the
+      URLs this stack emits then use. Empty serves the web UI from the
+      distribution's own domain only.
+    AllowedPattern: '^(|([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63})$'
+
+  WebAppCustomDomainCertificateArn:
+    Type: String
+    Default: ""
+    Description: >-
+      (Optional) ARN of the us-east-1 ACM certificate for WebAppCustomDomainName.
+    AllowedPattern: '^(|arn:aws[a-zA-Z-]*:acm:us-east-1:[0-9]{12}:certificate/[a-zA-Z0-9-]+)$'
 
   IsLambdaAgentAssistEnabled:
     Type: String
@@ -315,9 +332,11 @@ Parameters:
     Description: >-
       The point-in-time recovery window, in days, of the tables that hold meeting
       content: the meetings table, the Virtual Participant table and its task registry,
-      the troubleshooting jobs table and the voice enrollment table. 0 turns point-in-time recovery off
-      on them, so a deleted item cannot be restored; 1 to 35 keeps it on with that
-      recovery period. Every other table keeps a 35-day window.
+      the troubleshooting jobs table and the voice enrollment table; and of the tables
+      that hold personal data about accounts: the MCP API key table here and the
+      Cognito stack's sign-in table. 0 turns point-in-time recovery off on them, so a
+      deleted item cannot be restored; 1 to 35 keeps it on with that recovery period.
+      Every other table keeps a 35-day window.
 
   # NOTE: These parameters are dynamically updated during release
   BootstrapBucketBaseName:
@@ -378,6 +397,8 @@ Parameters:
       - team-hosted-external
       - customer-account
       - minimised-content
+      - engagement-full-record
+      - engagement-full-record-transcript-deleted
       - none
     Description: >-
       The configuration preset the deployment's default configuration is built
@@ -567,6 +588,12 @@ Parameters:
     Type: String
     Description: Name of the logging bucket for S3 access logs
 
+  WebAppOriginAccessControlId:
+    Type: String
+    Description: >-
+      Id of the CloudFront origin access control the web app distribution signs
+      its requests to the web app bucket with. Created by the main stack.
+
   VPC:
     Type: String
     Description: VPC ID for ALB deployment
@@ -701,6 +728,8 @@ Metadata:
           - CloudFrontPriceClass
           - CloudFrontAllowedGeos
           - AllowedEmbedOrigins
+          - WebAppCustomDomainName
+          - WebAppCustomDomainCertificateArn
     ParameterLabels:
       S3BucketName:
         default: Call Audio Bucket Name
@@ -755,6 +784,10 @@ Conditions:
     !Not [!Equals [!Ref AllowedSignUpEmailDomain, ""]]
   ShouldEnableGeoRestriction: !Not [!Equals [!Ref CloudFrontAllowedGeos, ""]]
   ShouldAllowEmbedOrigins: !Not [!Equals [!Ref AllowedEmbedOrigins, ""]]
+  # With a custom domain, the web app distribution serves it as an alternate
+  # domain name and every web UI URL the stack emits uses it. Without one,
+  # nothing about the distribution or those URLs differs.
+  HasWebAppCustomDomain: !Not [!Equals [!Ref WebAppCustomDomainName, ""]]
   ShouldEnableMCPServer: !Equals [!Ref EnableMCPServer, "true"]
   # Biometric data, so this gates the EXISTENCE of the resources rather than
   # just their use: with it false there is nowhere for a voiceprint to be stored.
@@ -803,8 +836,15 @@ Outputs:
     Description: S3 URL for QuickSight manifest file to import recordings bucket data
     Value: !Sub "https://${S3BucketName}.s3.${AWS::Region}.amazonaws.com/quicksight-recordingsbucket-manifest.json"
   CloudfrontEndpoint:
-    Description: Endpoint for Cloudfront distribution
-    Value: !Sub "https://${WebAppCloudFrontDistribution.DomainName}/"
+    Description: >-
+      URL of the web UI: on WebAppCustomDomainName when it is set, otherwise on
+      the CloudFront distribution's domain
+    Value: !Sub
+      - "https://${WebAppDomain}/"
+      - WebAppDomain: !If
+          - HasWebAppCustomDomain
+          - !Ref WebAppCustomDomainName
+          - !GetAtt WebAppCloudFrontDistribution.DomainName
   ConfigurationTableName:
     Description: >-
       The DynamoDB table holding runtime configuration: the deployment
@@ -885,6 +925,8 @@ Outputs:
     Description: Name of S3 web app bucket
     Value: !Ref WebAppBucket
   CloudFrontDomainName:
+    # The distribution's own domain whether or not a custom domain is set: it is
+    # the target of the DNS record for the custom domain.
     Description: The full domain name of the CloudFront distribution
     Value: !GetAtt WebAppCloudFrontDistribution.DomainName
   TranscriptSummaryFunctionArn:
@@ -911,7 +953,10 @@ Outputs:
         VITE_IDENTITY_POOL_ID=${AppIdentityPoolId}
         VITE_APPSYNC_GRAPHQL_URL=${AppSyncApiEncrypted.GraphQLUrl}
         VITE_AWS_REGION=${AWS::Region}
+        VITE_AWS_URL_SUFFIX=${AWS::URLSuffix}
         VITE_SETTINGS_PARAMETER=${LMASettingsParameterName}
+        VITE_CLOUDFRONT_DOMAIN=https://${WebAppDomain}/
+        VITE_ALLOWED_EMBED_ORIGINS=${AllowedEmbedOrigins}
         VITE_ENABLE_MCP_SERVER=${EnableMCPServer}
         VITE_MCP_SERVER_ENDPOINT=${McpServerEndpointValue}
         VITE_MCP_SERVER_API_KEY_ENDPOINT=${McpServerApiKeyEndpointValue}
@@ -919,13 +964,17 @@ Outputs:
         VITE_MCP_SERVER_TOKEN_URL=${McpServerTokenUrlValue}
         VITE_MCP_SERVER_CLIENT_ID=${McpServerClientIdValue}
         VITE_MCP_SERVER_USER_POOL_ID=${McpServerUserPoolIdValue}
-        VITE_OAUTH_CALLBACK_URL=https://${WebAppCloudFrontDistribution.DomainName}/#/oauth/callback
+        VITE_OAUTH_CALLBACK_URL=https://${WebAppDomain}/#/oauth/callback
       - McpServerEndpointValue: !If [ShouldEnableMCPServer, !GetAtt MCPServerGateway.GatewayUrl, ""]
         McpServerApiKeyEndpointValue: !If [ShouldEnableMCPServer, !Sub "https://${MCPApiKeyRestApi}.execute-api.${AWS::Region}.amazonaws.com/mcp", ""]
         McpServerAuthUrlValue: !If [ShouldEnableMCPServer, !Sub "https://${CognitoUserPoolDomain}.auth.${AWS::Region}.amazoncognito.com/oauth2/authorize", ""]
         McpServerTokenUrlValue: !If [ShouldEnableMCPServer, !Sub "https://${CognitoUserPoolDomain}.auth.${AWS::Region}.amazoncognito.com/oauth2/token", ""]
         McpServerClientIdValue: !If [ShouldEnableMCPServer, !Ref MCPServerExternalAppClient, ""]
         McpServerUserPoolIdValue: !If [ShouldEnableMCPServer, !Ref UserPoolId, ""]
+        WebAppDomain: !If
+          - HasWebAppCustomDomain
+          - !Ref WebAppCustomDomainName
+          - !GetAtt WebAppCloudFrontDistribution.DomainName
   VPTaskRegistryTableName:
     Description: Name of the VPTaskRegistry DynamoDB table
     Value: !Ref VPTaskRegistry
@@ -994,7 +1043,12 @@ Outputs:
     Value: !Ref MCPLayerBuildProject
   OAuthCallbackUrl:
     Description: OAuth callback URL for MCP server authorization (use this in your OAuth provider)
-    Value: !Sub "https://${WebAppCloudFrontDistribution.DomainName}/#/oauth/callback"
+    Value: !Sub
+      - "https://${WebAppDomain}/#/oauth/callback"
+      - WebAppDomain: !If
+          - HasWebAppCustomDomain
+          - !Ref WebAppCustomDomainName
+          - !GetAtt WebAppCloudFrontDistribution.DomainName
   OAuthStateTableName:
     Description: Name of the OAuth State DynamoDB table
     Value: !Ref OAuthStateTable
@@ -1002,8 +1056,9 @@ Outputs:
   MCPServerEndpoint:
     Condition: ShouldEnableMCPServer
     Description: >-
-      MCP Server endpoint for external applications to connect and access LMA meeting data.
-      Use this URL with Amazon Quick Suite, Claude Desktop, or custom MCP clients.
+      MCP Server OAuth endpoint (BedrockAgentCore Gateway) for MCP clients that sign
+      users in with OAuth, such as Amazon Quick Suite. It serves the seven original
+      tools for the signed-in user; MCPServerApiKeyEndpoint serves every tool.
     Value: !GetAtt MCPServerGateway.GatewayUrl
   
   MCPServerClientId:
@@ -1688,7 +1743,7 @@ Resources:
       Handler: index.lambda_handler
       Runtime: python3.12
       CodeUri: ../source/lambda_functions/backfill_gsi_attributes
-      Description: Worker for Step Functions Distributed Map that stamps ItemType on existing cls# list rows and consents given in advance
+      Description: Worker for Step Functions Distributed Map that stamps ItemType on existing cls# list rows and consents given in advance, and records the file-name row of existing meetings
       Timeout: 900
       MemorySize: 512
       LoggingConfig:
@@ -1844,7 +1899,10 @@ Resources:
       # update makes repeat runs cheap no-ops).
       # v1.2: also stamps consents given in advance (pmc#, SK ac#) with
       # ItemType advance_consent, for the Admins' list of every consent.
-      BackfillVersion: "1.2"
+      # v1.3: also records, for each meeting record, the row that holds the
+      # file name of the meeting's stored files (sn#), as createCall does for
+      # new meetings.
+      BackfillVersion: "1.3"
 
   ##########################################################################
   # ParameterStore
@@ -1863,7 +1921,12 @@ Resources:
         # CloudFrontEndpoint is embedded in the Cognito welcome email for users created
         # after the stack is deployed (initial admin created at stack-create time falls
         # back to the default email wording since this value is not yet populated).
-        CloudFrontEndpoint: !Sub "https://${WebAppCloudFrontDistribution.DomainName}/"
+        CloudFrontEndpoint: !Sub
+          - "https://${WebAppDomain}/"
+          - WebAppDomain: !If
+              - HasWebAppCustomDomain
+              - !Ref WebAppCustomDomainName
+              - !GetAtt WebAppCloudFrontDistribution.DomainName
         # Add other existing settings that might be needed
         S3BucketName: !Ref S3BucketName
         AudioFilePrefix: !Ref AudioFilePrefix
@@ -2049,6 +2112,10 @@ Resources:
             Value: !GetAtt AppSyncApiEncrypted.GraphQLUrl
           - Name: VITE_AWS_REGION
             Value: !Ref AWS::Region
+          # The partition's domain suffix, for the Cognito endpoint and token
+          # issuer the embeds' token mode checks (src/hooks/embed-token-verify.js).
+          - Name: VITE_AWS_URL_SUFFIX
+            Value: !Ref AWS::URLSuffix
           - Name: VITE_SHOULD_HIDE_SIGN_UP
             Value: !If
               - ShouldAllowSignUpEmailDomain
@@ -2064,8 +2131,19 @@ Resources:
               - ShouldEnableLambdaAgentAssist
               - "LAMBDA"
               - "DISABLED"
+          # The origins the embeddable components accept postMessage messages
+          # from and send their events to (with the web UI's own origin), the
+          # same list the response headers policy names in frame-ancestors.
+          # CodeBuildRun names the parameter too, so changing it rebuilds the UI.
+          - Name: VITE_ALLOWED_EMBED_ORIGINS
+            Value: !Ref AllowedEmbedOrigins
           - Name: VITE_CLOUDFRONT_DOMAIN
-            Value: !Sub "https://${WebAppCloudFrontDistribution.DomainName}/"
+            Value: !Sub
+              - "https://${WebAppDomain}/"
+              - WebAppDomain: !If
+                  - HasWebAppCustomDomain
+                  - !Ref WebAppCustomDomainName
+                  - !GetAtt WebAppCloudFrontDistribution.DomainName
           - Name: VITE_ENABLE_MCP_SERVER
             Value: !Ref EnableMCPServer
           - Name: VITE_MCP_SERVER_ENDPOINT
@@ -2099,7 +2177,12 @@ Resources:
               - !Ref UserPoolId
               - ""
           - Name: VITE_OAUTH_CALLBACK_URL
-            Value: !Sub "https://${WebAppCloudFrontDistribution.DomainName}/#/oauth/callback"
+            Value: !Sub
+              - "https://${WebAppDomain}/#/oauth/callback"
+              - WebAppDomain: !If
+                  - HasWebAppCustomDomain
+                  - !Ref WebAppCustomDomainName
+                  - !GetAtt WebAppCloudFrontDistribution.DomainName
   # The project's build output. Without LogsConfig, CodeBuild writes to
   # /aws/codebuild/<project>, a group it creates with no expiry and the AWS-owned
   # key. Named outside /aws/codebuild/ because that group already exists in any
@@ -2410,6 +2493,9 @@ Resources:
       BuildProjectName: !Ref LMAUICodeBuildProject
       IsSentimentAnalysisEnabled: !Ref IsSentimentAnalysisEnabled
       LMASettingsParameterName: !Ref LMASettingsParameterName
+      # Built into the web UI as VITE_ALLOWED_EMBED_ORIGINS, so a change to it
+      # alone must run the build again.
+      AllowedEmbedOrigins: !Ref AllowedEmbedOrigins
       # Makefile calculates and substitute code hash in the filename here during package build
       # to force codebuild to rerun when source code changes, and to correctly roll back to
       # previous version if build fails.
@@ -2774,6 +2860,14 @@ Resources:
                 Resource:
                   - !Sub "arn:aws:s3:::${S3BucketName}"
                   - !Sub "arn:aws:s3:::${S3BucketName}/*"
+              # The metadata file beside each document names the meeting it
+              # belongs to; it is read before a document is replaced
+              # (write_to_s3 in bedrock_summary_lambda).
+              - Effect: Allow
+                Action:
+                  - "s3:GetObject"
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/${TranscriptFilePrefix}*.metadata.json"
 
   AsyncAgentAssistOrchestrator:
     Type: AWS::Serverless::Function
@@ -3222,6 +3316,12 @@ Resources:
               Action:
                 - lambda:InvokeFunction
               Resource: !GetAtt LambdaResolversStack.Outputs.MeetingWhiteboardsFunctionArn
+            # The custom vocabulary pass, queued when a meeting ends while
+            # suggestions are on.
+            - Effect: Allow
+              Action:
+                - lambda:InvokeFunction
+              Resource: !GetAtt LambdaResolversStack.Outputs.VocabularySuggestionsFunctionArn
             # The text of each key frame, read once it is stored.
             - Effect: Allow
               Action:
@@ -3339,6 +3439,8 @@ Resources:
           LIVE_GUIDANCE_ANALYZER_ARN: !GetAtt LambdaResolversStack.Outputs.LiveGuidanceAnalyzerFunctionArn
           # The whiteboards' assistant; see docs/meeting-whiteboards.md.
           MEETING_WHITEBOARDS_ARN: !GetAtt LambdaResolversStack.Outputs.MeetingWhiteboardsFunctionArn
+          # Custom vocabulary suggestions; see docs/transcription-and-translation.md.
+          VOCABULARY_SUGGESTIONS_ARN: !GetAtt LambdaResolversStack.Outputs.VocabularySuggestionsFunctionArn
           # Their follow-ups after a pause: one-time schedules in this group.
           FOLLOW_UP_SCHEDULE_GROUP: !GetAtt LambdaResolversStack.Outputs.LivePassFollowUpScheduleGroupName
           FOLLOW_UP_SCHEDULER_ROLE_ARN: !GetAtt LambdaResolversStack.Outputs.LivePassFollowUpSchedulerRoleArn
@@ -3902,10 +4004,13 @@ Resources:
   # as soon as the record exists and whenever the list changes
   # (auto_share.py), and completes any share, from either path, whose items
   # have still to be given the meeting's sharing list (the SharingFanout
-  # marker). The stream's only reader. Only items whose PK starts c# are
-  # passed; the function reads the meeting records among them. It relies on
-  # one batch at a time per shard (no ParallelizationFactor), so a meeting is
-  # worked on by one invocation at a time.
+  # marker). It also deletes the consent evidence images of a meeting record
+  # its time to live removed (the REMOVE records DynamoDB makes itself), so the
+  # images are kept exactly as long as the record; deleting a meeting deletes
+  # them before the record. The stream's only reader. Only items whose PK
+  # starts c# are passed; the function reads the meeting records among them. It
+  # relies on one batch at a time per shard (no ParallelizationFactor), so a
+  # meeting is worked on by one invocation at a time.
   MeetingSharingEventSourceMapping:
     Type: AWS::Lambda::EventSourceMapping
     Properties:
@@ -3923,13 +4028,17 @@ Resources:
         - ReportBatchItemFailures
       # A record still failing after its retries is described here (which
       # shard, which sequence numbers), so that an ended meeting, whose record
-      # is not written again, can be shared or unshared by hand.
+      # is not written again, can be shared or unshared by hand. For an expired
+      # meeting the message names no CallId, and the stream keeps the record
+      # for 24 hours only; past that, the ConsentEvidenceRetention lifecycle
+      # rule in lma-main.yaml removes its evidence images.
       DestinationConfig:
         OnFailure:
           Destination: !GetAtt MeetingSharingFailuresQueue.Arn
       FilterCriteria:
         Filters:
           - Pattern: '{"eventName": ["INSERT", "MODIFY"], "dynamodb": {"Keys": {"PK": {"S": [{"prefix": "c#"}]}}}}'
+          - Pattern: '{"eventName": ["REMOVE"], "userIdentity": {"type": ["Service"], "principalId": [{"prefix": "dynamodb."}]}, "dynamodb": {"Keys": {"PK": {"S": [{"prefix": "c#"}]}, "SK": {"S": [{"prefix": "c#"}]}}}}'
 
   MeetingSharingFailuresQueue:
     Type: AWS::SQS::Queue
@@ -4187,8 +4296,9 @@ Resources:
                   - dynamodb:PutItem
                 Resource: !GetAtt EventSourcingTable.Arn
               # Read-only, on the shared configuration table: the Transcription
-              # section, whose language an upload follows. The KMS grant below
-              # covers decrypting it.
+              # section, whose language an upload follows, and the Meeting
+              # Consent section, whose Uploaded recordings setting can refuse
+              # uploads. The KMS grant below covers decrypting it.
               - Effect: Allow
                 Action:
                   - dynamodb:GetItem
@@ -4250,6 +4360,10 @@ Resources:
           UPLOADS_PENDING_PREFIX: lma-uploads-pending/
           TRANSCRIPTS_PREFIX: !Ref TranscriptFilePrefix
           OUTPUT_ENCRYPTION_KMS_KEY_ID: !Ref CustomerManagedEncryptionKeyArn
+      # lma_upload_failures, for the reason a meeting whose transcription job
+      # cannot be started is given; pure Python, so compatible with arm64.
+      Layers:
+        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/UploadMeetingProcessorFunction
@@ -4722,6 +4836,8 @@ Resources:
           AUDIO_PREFIX: !Ref AudioFilePrefix
           VIDEO_PREFIX: lma-video-recordings/
           VIDEO_CHUNKS_PREFIX: lma-video-chunks/
+          # The meeting archive function's folder, deleted with the transcript.
+          ARCHIVE_PREFIX: lma-meeting-archives/
           TRANSCRIPT_KB_ID: !Ref BedrockKnowledgeBaseID
           SCHEDULE_GROUP_NAME: !Ref TranscriptDeletionScheduleGroup
           SCHEDULER_ROLE_ARN: !GetAtt TranscriptDeletionSchedulerRole.Arn
@@ -4788,9 +4904,10 @@ Resources:
                   - dynamodb:DeleteItem
                 Resource: !GetAtt EventSourcingTable.Arn
               # Every version of the meeting's transcript files, and of its
-              # chat attachments, which are deleted with the transcript; and of
-              # its audio and video recordings and the Virtual Participant's
-              # video segments, which are deleted under their own setting.
+              # chat attachments and download archives, which are deleted with
+              # the transcript; and of its audio and video recordings and the
+              # Virtual Participant's video segments, which are deleted under
+              # their own setting.
               - Effect: Allow
                 Action:
                   - s3:ListBucketVersions
@@ -4800,6 +4917,8 @@ Resources:
                     "s3:prefix":
                       - !Sub "${TranscriptFilePrefix}*"
                       - "lma-chat-attachments/*"
+                      - "lma-assistant-attachments/*"
+                      - "lma-meeting-archives/*"
                       - !Sub "${AudioFilePrefix}*"
                       - "lma-video-recordings/*"
                       - "lma-video-chunks/*"
@@ -4810,6 +4929,8 @@ Resources:
                 Resource:
                   - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/${TranscriptFilePrefix}*"
                   - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/lma-chat-attachments/*"
+                  - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/lma-assistant-attachments/*"
+                  - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/lma-meeting-archives/*"
                   - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/${AudioFilePrefix}*"
                   - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/lma-video-recordings/*"
                   - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/lma-video-chunks/*"
@@ -5274,8 +5395,10 @@ Resources:
           # Embedded Metric Format records in the LMA stack's namespace.
           MEETING_EVENT_BUS_NAME: !Ref MeetingEventBusName
           METRIC_NAMESPACE: !Ref LMAStackName
-      # lma_events and lma_notifications. Pure Python, so compatible with this
-      # function's default architecture.
+          # The Meeting Assistant section's daily request limits.
+          CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
+      # lma_events, lma_notifications and lma_request_limits. Pure Python, so
+      # compatible with this function's default architecture.
       Layers:
         - !Ref ConfigurationPythonLayer
       # The platform's own retries are off for this function. Its second leg is
@@ -5305,6 +5428,8 @@ Resources:
     # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data - only table names, function ARNs and an endpoint"
     DependsOn:
       - SummaryRegeneratorFunctionLogGroup
+      # Ordered behind the seeder, like every configuration reader.
+      - SeedConfiguration
 
   SummaryRegeneratorFunctionLogGroup:
     Type: AWS::Logs::LogGroup
@@ -5339,6 +5464,22 @@ Resources:
                 Action:
                   - dynamodb:GetItem
                 Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${EventSourcingTable}"
+              # The caller's daily count of meeting assistant, summary and
+              # agenda requests (lma_request_limits), only under usr#.
+              - Effect: Allow
+                Action:
+                  - dynamodb:UpdateItem
+                Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${EventSourcingTable}"
+                Condition:
+                  ForAllValues:StringLike:
+                    "dynamodb:LeadingKeys":
+                      - "usr#*"
+              # Read-only, on the shared configuration table: the daily limits
+              # are read from its Meeting Assistant section.
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                Resource: !GetAtt ConfigurationTable.Arn
               - Effect: Allow
                 Action:
                   - appsync:GraphQL
@@ -5382,6 +5523,8 @@ Resources:
               - Effect: Allow
                 Action:
                   - kms:Decrypt
+                  - kms:Encrypt
+                  - kms:GenerateDataKey
                   - kms:DescribeKey
                 Resource: !Ref CustomerManagedEncryptionKeyArn
                 Condition:
@@ -5897,7 +6040,8 @@ Resources:
       CodeUri: ../source/lambda_functions/chat_attachments_resolver
       Description: >-
         Lambda resolver for a meeting's chat attachments, with signed links to
-        their content
+        their content, and for the files attached to a meeting assistant
+        conversation
       MemorySize: 256
       Timeout: 30
       Tracing: Active
@@ -5906,6 +6050,7 @@ Resources:
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
           RECORDINGS_BUCKET: !Ref S3BucketName
           ATTACHMENTS_PREFIX: "lma-chat-attachments/"
+          ASSISTANT_ATTACHMENTS_PREFIX: "lma-assistant-attachments/"
           ADMIN_GROUP: "Admin"
           LOG_LEVEL: !Ref LogLevel
       LoggingConfig:
@@ -5976,6 +6121,16 @@ Resources:
                 Action:
                   - s3:GetObject
                 Resource: !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/lma-chat-attachments/*"
+              # The files people attach to their meeting assistant conversation:
+              # their upload links (PUT) and the meeting assistant's reads (HEAD
+              # and GET) act with this role's access, in that folder only. The
+              # bucket's lifecycle rule deletes the files a day after they are
+              # written. RecordingsBucketEncryptionKeyPolicy covers the key.
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/lma-assistant-attachments/*"
               - Effect: Allow
                 Action:
                   - kms:Decrypt
@@ -6155,14 +6310,26 @@ Resources:
                   StringLike:
                     "s3:prefix":
                       - "lma-meeting-archives/*"
-              # The archives and their status objects, and nothing else, are written.
+              # The archives and their status objects, and nothing else, are
+              # written; and deleted, every version, when the meeting or its
+              # transcript was deleted while the archive was being built.
               - Effect: Allow
                 Action:
                   - s3:GetObject
                   - s3:PutObject
                   - s3:AbortMultipartUpload
                   - s3:ListMultipartUploadParts
+                  - s3:DeleteObject
+                  - s3:DeleteObjectVersion
                 Resource: !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/lma-meeting-archives/*"
+              - Effect: Allow
+                Action:
+                  - s3:ListBucketVersions
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}"
+                Condition:
+                  StringLike:
+                    "s3:prefix":
+                      - "lma-meeting-archives/*"
               # Its own second leg, the build.
               - Effect: Allow
                 Action:
@@ -6271,6 +6438,10 @@ Resources:
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
           VIRTUAL_PARTICIPANT_TABLE: !Ref VirtualParticipantTable
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
+          # The retention periods a consent notice's {retention} names.
+          MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
+          TRANSCRIPTION_RECORD_EXPIRATION_IN_DAYS: !Ref TranscriptionExpirationInDays
+          AUDIO_RECORDING_EXPIRATION_IN_DAYS: !Ref AudioRecordingExpirationInDays
           RECORDINGS_BUCKET: !Ref S3BucketName
           CONSENT_EVIDENCE_PREFIX: "lma-consent-evidence/"
           VERIFIER_FUNCTION_NAME: !Ref ConsentEvidenceVerifierFunction
@@ -6295,7 +6466,7 @@ Resources:
     # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency"
     # checkov:skip=CKV_AWS_116: "DLQ not required for resolver function"
     # checkov:skip=CKV_AWS_117: "Function does not require VPC access"
-    # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data - only table and bucket names, a prefix, a group name and a user pool id"
+    # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data - only table and bucket names, a prefix, a group name, a user pool id and numbers of days"
     DependsOn:
       - MeetingConsentResolverFunctionLogGroup
       # Ordered behind the seeder, like every configuration reader.
@@ -6904,7 +7075,9 @@ Resources:
         AppSyncApiId: !GetAtt AppSyncApiEncrypted.ApiId
         AppSyncGraphQLUrl: !GetAtt AppSyncApiEncrypted.GraphQLUrl
         AsyncAgentAssistOrchestratorArn: !GetAtt AsyncAgentAssistOrchestrator.Arn
+        AudioRecordingExpirationInDays: !Ref AudioRecordingExpirationInDays
         BedrockKnowledgeBaseID: !Ref BedrockKnowledgeBaseID
+        ChatAttachmentsDataSourceName: !GetAtt ChatAttachmentsLambdaDataSource.Name
         CloudWatchLogsExpirationInDays: !Ref CloudWatchLogsExpirationInDays
         ConfigurationBucket: !Ref ConfigurationBucket
         ConfigurationPythonLayer: !Ref ConfigurationPythonLayer
@@ -7045,6 +7218,15 @@ Resources:
         #set( $listPk = "cls#${!date}#s#${!shardPad}" )
         #set( $listSk = "ts#${!now}#id#${!ctx.args.input.CallId}" )
 
+        ## The file name the meeting's stored files are named with, by the rule
+        ## the Lambda functions use (posixify_filename), and the row that holds
+        ## it for one meeting. The row is recorded for this meeting when no
+        ## meeting holds it yet, and left as it is otherwise; a START from a
+        ## streaming client has claimed it before this (the transcriber's
+        ## calleventdata/storage-name.ts).
+        #set( $storageName = $ctx.args.input.CallId.replaceAll("[^a-zA-Z0-9_.]", "_").replaceAll("^_+", "").replaceAll("_+$", "") )
+        #set( $storageNamePk = "sn#${!storageName}" )
+
         $util.qr($ctx.args.input.put("UpdatedAt", $now))
         $util.qr($ctx.args.input.put("Status", "STARTED"))
 
@@ -7091,6 +7273,35 @@ Resources:
                 ## rows ("call") and consents given in advance
                 ## ("advance_consent") carry ItemType so the GSI stays tight.
                 "ItemType": $util.dynamodb.toDynamoDBJson("call")
+              },
+            },
+            {
+              "table": "${EventSourcingTable}",
+              "operation": "UpdateItem",
+              "key" : {
+                "PK": $util.dynamodb.toDynamoDBJson($storageNamePk),
+                "SK": $util.dynamodb.toDynamoDBJson($storageNamePk),
+              },
+              "update": {
+                #if( $util.isNull($ctx.args.input.ExpiresAfter) )
+                "expression": "SET #CallId = if_not_exists(#CallId, :callId)",
+                "expressionNames": {
+                  "#CallId": "CallId",
+                },
+                "expressionValues": {
+                  ":callId": $util.dynamodb.toDynamoDBJson($ctx.args.input.CallId),
+                },
+                #else
+                "expression": "SET #CallId = if_not_exists(#CallId, :callId), #ExpiresAfter = if_not_exists(#ExpiresAfter, :expiresAfter)",
+                "expressionNames": {
+                  "#CallId": "CallId",
+                  "#ExpiresAfter": "ExpiresAfter",
+                },
+                "expressionValues": {
+                  ":callId": $util.dynamodb.toDynamoDBJson($ctx.args.input.CallId),
+                  ":expiresAfter": $util.dynamodb.toDynamoDBJson($ctx.args.input.ExpiresAfter),
+                },
+                #end
               },
             },
 
@@ -9327,8 +9538,14 @@ Resources:
           Projection:
             ProjectionType: ALL
       BillingMode: PAY_PER_REQUEST
-      PointInTimeRecoverySpecification:
-        PointInTimeRecoveryEnabled: true
+      # Each item names a user and when their key was last used, so the table
+      # follows the meeting data window: a revoked key's item is restorable for
+      # that many days, or not at all with 0.
+      PointInTimeRecoverySpecification: !If
+        - HasMeetingDataPointInTimeRecovery
+        - PointInTimeRecoveryEnabled: true
+          RecoveryPeriodInDays: !Ref MeetingDataPointInTimeRecoveryDays
+        - PointInTimeRecoveryEnabled: false
       SSESpecification:
         SSEEnabled: true
         SSEType: KMS
@@ -9350,17 +9567,40 @@ Resources:
           OAUTH_STATE_TABLE: !Ref OAuthStateTable
           MCP_SERVERS_TABLE: !Ref MCPServersTable
           KMS_KEY_ID: !Ref CustomerManagedEncryptionKeyArn
-          OAUTH_CALLBACK_URL: !Sub "https://${WebAppCloudFrontDistribution.DomainName}/#/oauth/callback"
+          OAUTH_CALLBACK_URL: !Sub
+            - "https://${WebAppDomain}/#/oauth/callback"
+            - WebAppDomain: !If
+                - HasWebAppCustomDomain
+                - !Ref WebAppCustomDomainName
+                - !GetAtt WebAppCloudFrontDistribution.DomainName
           AWS_ACCOUNT_ID: !Ref AWS::AccountId
           # Group allowed to configure MCP server credentials. Matches
           # UserManagementFunction.
           ADMIN_GROUP: "Admin"
+          # Each completed sign-in is kept as an audit entry (admaudit#) in the
+          # meetings table, expiring with the meeting records.
+          EVENT_SOURCING_TABLE: !Ref EventSourcingTable
+          MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
+      # lma_admin_audit, which names who made each change, and lma_token_endpoint,
+      # the token URL rules and the session token requests are sent with (its
+      # session module uses the requests this function bundles). Pure Python.
+      Layers:
+        - !Ref ConfigurationPythonLayer
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref OAuthStateTable
         - DynamoDBCrudPolicy:
             TableName: !Ref MCPServersTable
         - Statement:
+            # The audit entry of each sign-in: written only, only under admaudit#.
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
+              Resource: !GetAtt EventSourcingTable.Arn
+              Condition:
+                ForAllValues:StringLike:
+                  "dynamodb:LeadingKeys":
+                    - "admaudit#*"
             - Effect: Allow
               Action:
                 - kms:Decrypt
@@ -10260,13 +10500,30 @@ Resources:
         $util.qr( $expNames.put("#updatedAt", "updatedAt") )
         $util.qr( $expValues.put(":updatedAt", $util.dynamodb.toDynamoDB($UpdatedAt)) )
         
+        ## The live viewer fields (vncEndpoint, vncPort, vncReady) and the **
+        ## meeting's CallId are written by the Virtual Participant itself, which **
+        ## calls with IAM credentials and makes the CallId when it starts; a **
+        ## signed-in caller, Admin or not, may not set them. A backend role **
+        ## is detected as the owner condition below detects it. **
+        #set( $vpViewerWriter = false )
+        #if( $ctx.identity.userArn && $ctx.identity.userArn.contains(":assumed-role/") )
+            #set( $vpViewerWriter = true )
+        #end
+        #if( !$vpViewerWriter && !$util.isNullOrBlank($ctx.args.input.CallId) )
+            $util.error("A Virtual Participant's CallId is set by the Virtual Participant", "Unauthorized")
+        #end
+
         ## Add CallId if provided **
         #if( !$util.isNullOrBlank($ctx.args.input.CallId) )
             $util.qr( $expSet.put("#CallId", ":CallId") )
             $util.qr( $expNames.put("#CallId", "CallId") )
             $util.qr( $expValues.put(":CallId", $util.dynamodb.toDynamoDB($ctx.args.input.CallId)) )
         #end
-        
+
+        #if( !$vpViewerWriter && (!$util.isNullOrBlank($ctx.args.input.vncEndpoint) || !$util.isNull($ctx.args.input.vncPort) || !$util.isNull($ctx.args.input.vncReady)) )
+            $util.error("vncEndpoint, vncPort and vncReady are set by the Virtual Participant", "Unauthorized")
+        #end
+
         ## Add VNC fields if provided **
         #if( !$util.isNullOrBlank($ctx.args.input.vncEndpoint) )
             $util.qr( $expSet.put("#vncEndpoint", ":vncEndpoint") )
@@ -10673,10 +10930,19 @@ Resources:
           # Join again writes ExpiresAfter on the new row, as
           # createVirtualParticipant does.
           MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
+          # Join again checks a summary profile against the configuration's
+          # summary_profiles section, as createVirtualParticipant does.
+          CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref VirtualParticipantTable
         - Statement:
+            # Read-only, on the shared configuration table: the summary
+            # profiles a Join again may name.
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+              Resource: !GetAtt ConfigurationTable.Arn
             # Rejoin reads the meeting record and its transcript's end, and
             # writes the session it allows onto the meeting record.
             - Effect: Allow
@@ -10763,6 +11029,8 @@ Resources:
         LogGroup: !Ref VirtualParticipantManagerLogGroup
     DependsOn:
       - VirtualParticipantManagerLogGroup
+      # Join again reads the summary profiles (test_ai_stack_template.py).
+      - SeedConfiguration
     Metadata:
       cfn_nag:
         rules_to_suppress:
@@ -10940,6 +11208,14 @@ Resources:
           # Group allowed to install, update and uninstall MCP servers. Matches
           # UserManagementFunction.
           ADMIN_GROUP: "Admin"
+          # Each change is kept as an audit entry (admaudit#) in the meetings
+          # table, expiring with the meeting records.
+          EVENT_SOURCING_TABLE: !Ref EventSourcingTable
+          MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
+      # lma_admin_audit, which names who made each change, and lma_token_endpoint,
+      # whose token URL rules a saved OAuth configuration is held to. Pure Python.
+      Layers:
+        - !Ref ConfigurationPythonLayer
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref MCPServersTable
@@ -10949,6 +11225,15 @@ Resources:
                 - codebuild:StartBuild
                 - codebuild:BatchGetBuilds
               Resource: !GetAtt MCPLayerBuildProject.Arn
+            # The audit entry of each change: written only, only under admaudit#.
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
+              Resource: !GetAtt EventSourcingTable.Arn
+              Condition:
+                ForAllValues:StringLike:
+                  "dynamodb:LeadingKeys":
+                    - "admaudit#*"
             - Effect: Allow
               Action:
                 - kms:Decrypt
@@ -11296,10 +11581,23 @@ Resources:
           # Group allowed to create, change, delete and import skills. Matches
           # UserManagementFunction.
           ADMIN_GROUP: "Admin"
+          # Each change is kept as an audit entry (admaudit#) in the meetings
+          # table, expiring with the meeting records.
+          EVENT_SOURCING_TABLE: !Ref EventSourcingTable
+          MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref SkillsTable
         - Statement:
+            # The audit entry of each change: written only, only under admaudit#.
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
+              Resource: !GetAtt EventSourcingTable.Arn
+              Condition:
+                ForAllValues:StringLike:
+                  "dynamodb:LeadingKeys":
+                    - "admaudit#*"
             - Effect: Allow
               Action:
                 - kms:Decrypt
@@ -11953,6 +12251,16 @@ Resources:
                       - "pmr#*"
                       # The audit entry of consent records erased with an account.
                       - "cnsaudit#*"
+              # The audit entry of each Admin change to an account
+              # (lma_admin_audit): written only, only under admaudit#.
+              - Effect: Allow
+                Action:
+                  - "dynamodb:PutItem"
+                Resource: !GetAtt EventSourcingTable.Arn
+                Condition:
+                  ForAllValues:StringLike:
+                    "dynamodb:LeadingKeys":
+                      - "admaudit#*"
               # A consent erased with its account is withdrawn first, and each
               # meeting in progress that counted it is told.
               - Effect: Allow
@@ -12218,9 +12526,19 @@ Resources:
       CallbackURLs: !If
         - HasCustomMCPServerCallbackURLs
         - !Split [",", !Ref MCPServerCallbackURLs]
-        - - !Sub "https://${WebAppCloudFrontDistribution.DomainName}/#/oauth/callback"
+        - - !Sub
+            - "https://${WebAppDomain}/#/oauth/callback"
+            - WebAppDomain: !If
+                - HasWebAppCustomDomain
+                - !Ref WebAppCustomDomainName
+                - !GetAtt WebAppCloudFrontDistribution.DomainName
       LogoutURLs:
-        - !Sub "https://${WebAppCloudFrontDistribution.DomainName}/"
+        - !Sub
+          - "https://${WebAppDomain}/"
+          - WebAppDomain: !If
+              - HasWebAppCustomDomain
+              - !Ref WebAppCustomDomainName
+              - !GetAtt WebAppCloudFrontDistribution.DomainName
       SupportedIdentityProviders:
         - COGNITO
       # Every attribute the user pool can hold a user may update themselves, except
@@ -12320,10 +12638,18 @@ Resources:
           AWS_ACCOUNT_ID: !Ref AWS::AccountId
           APPSYNC_GRAPHQL_URL: !GetAtt AppSyncApiEncrypted.GraphQLUrl
           LMA_SETTINGS_PARAMETER: !Ref LMASettingsParameterName
-          LMA_WEB_APP_URL: !Sub "https://${WebAppCloudFrontDistribution.DomainName}"
+          LMA_WEB_APP_URL: !Sub
+            - "https://${WebAppDomain}"
+            - WebAppDomain: !If
+                - HasWebAppCustomDomain
+                - !Ref WebAppCustomDomainName
+                - !GetAtt WebAppCloudFrontDistribution.DomainName
           # Used by start_meeting_now to resolve user email → Cognito sub so
           # the MCP-launched VP can use the user's stored Zoom credentials.
           USER_POOL_ID: !Ref UserPoolId
+          # The OAuth endpoint's caller is read from an access token issued to
+          # this app client, which the gateway propagates (gateway_identity.py).
+          MCP_SERVER_CLIENT_ID: !Ref MCPServerExternalAppClient
           LMA_STACK_NAME: !Ref LMAStackName
           # Group whose members see every meeting in the account rather than
           # only their own. Matches UserManagementFunction.
@@ -12429,10 +12755,13 @@ Resources:
               Resource:
                 - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${LMASettingsParameterName}"
             # Used by start_meeting_now: email→sub lookup so the MCP-launched
-            # VP can use the user's stored Zoom credentials when present.
+            # VP can use the user's stored Zoom credentials when present. On the
+            # OAuth endpoint, the caller's account and groups are read from the
+            # user pool on every tool call (gateway_identity.py).
             - Effect: Allow
               Action:
                 - cognito-idp:AdminGetUser
+                - cognito-idp:AdminListGroupsForUser
                 - cognito-idp:ListUsers
               Resource:
                 - !Sub "arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${UserPoolId}"
@@ -12445,12 +12774,32 @@ Resources:
               Resource:
                 - !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${LMAStackName}/zoom-credentials/*"
             # Read-only, on the shared configuration table: the search tool's
-            # model is read from its Amazon Bedrock Models section. The KMS
-            # decrypt this needs is granted above.
+            # model is read from its Amazon Bedrock Models section, and
+            # ask_meeting_assistant's daily request limit from its Meeting
+            # Assistant section. The KMS decrypt this needs is granted above.
             - Effect: Allow
               Action:
                 - dynamodb:GetItem
               Resource: !GetAtt ConfigurationTable.Arn
+            # ask_meeting_assistant: the caller's daily count of meeting
+            # assistant, summary and agenda requests (lma_request_limits),
+            # only under usr#.
+            - Effect: Allow
+              Action:
+                - dynamodb:UpdateItem
+              Resource: !GetAtt EventSourcingTable.Arn
+              Condition:
+                ForAllValues:StringLike:
+                  "dynamodb:LeadingKeys":
+                    - "usr#*"
+            - Effect: Allow
+              Action:
+                - kms:Encrypt
+                - kms:GenerateDataKey
+              Resource: !Ref CustomerManagedEncryptionKeyArn
+              Condition:
+                StringEquals:
+                  "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
     DependsOn:
       - MCPServerAnalyticsLogGroup
       # Ordered behind the seeder, like every configuration reader.
@@ -12474,6 +12823,20 @@ Resources:
           DiscoveryUrl: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPoolId}/.well-known/openid-configuration"
           AllowedClients:
             - !Ref MCPServerExternalAppClient
+      # The MCP server function is also the gateway's REQUEST interceptor: given the
+      # request headers, it hands the caller's Authorization header back to the
+      # gateway, which forwards an interceptor's Authorization header to the target
+      # in the Lambda client context. The target takes its caller from that token
+      # only (gateway_identity.py). The execution role's InvokeLambdaPolicy covers
+      # the function in both roles. Spelled out for the reason given at LambdaArn.
+      InterceptorConfigurations:
+        - Interceptor:
+            Lambda:
+              Arn: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${MCPServerAnalyticsFunction}"
+          InterceptionPoints:
+            - REQUEST
+          InputConfiguration:
+            PassRequestHeaders: true
       RoleArn: !GetAtt MCPServerGatewayExecutionRole.Arn
       Tags:
         Application: LMA
@@ -13883,7 +14246,38 @@ Resources:
       PolicyDocument:
         Version: 2012-10-17
         Statement:
-          - Effect: Allow
+          # The distribution reads the bucket through origin access control
+          # (WebAppOriginAccessControlId): CloudFront signs each request as its
+          # service principal, on behalf of a distribution in this account.
+          # s3:ListBucket lets S3 answer 404 rather than 403 for a key that
+          # does not exist; the distribution's CustomErrorResponses map both
+          # to /index.html.
+          #
+          # The condition names the account's distributions rather than this
+          # stack's one because naming the distribution's ARN here would make
+          # this policy depend on the distribution, and the distribution must
+          # be updated after this policy (see its DependsOn), not before.
+          - Sid: AllowCloudFrontOriginAccessControl
+            Effect: Allow
+            Principal:
+              Service: !Sub "cloudfront.${AWS::URLSuffix}"
+            Action:
+              - s3:GetObject
+              - s3:ListBucket
+            Resource:
+              - !GetAtt WebAppBucket.Arn
+              - !Sub "${WebAppBucket.Arn}/*"
+            Condition:
+              ArnLike:
+                "aws:SourceArn": !Sub
+                  "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*"
+          # The origin access identity the distribution used before origin
+          # access control. Kept for one release, so that the distribution can
+          # read the bucket throughout the update that moves it to origin
+          # access control; removed, with CloudFrontOriginAccessIdentity, in a
+          # later release.
+          - Sid: AllowCloudFrontOriginAccessIdentity
+            Effect: Allow
             Principal:
               CanonicalUser: !GetAtt CloudFrontOriginAccessIdentity.S3CanonicalUserId
             Action: s3:GetObject
@@ -14030,6 +14424,10 @@ Resources:
             # CloudFront then sends its own "Server: CloudFront".
             - Header: Server
 
+  # Not referenced by the distribution, which uses origin access control. Kept,
+  # with its grant in WebAppBucketPolicy, so that a stack updated from a release
+  # whose distribution used it can read the bucket until the update completes;
+  # removed in a later release.
   CloudFrontOriginAccessIdentity:
     Type: AWS::CloudFront::CloudFrontOriginAccessIdentity
     Properties:
@@ -14038,6 +14436,9 @@ Resources:
 
   WebAppCloudFrontDistribution:
     Type: AWS::CloudFront::Distribution
+    # The bucket policy must allow origin access control before the
+    # distribution signs requests with it, on a stack update as on a create.
+    DependsOn: WebAppBucketPolicy
     # checkov:skip=CKV_AWS_86: "CloudFront access logging configured via Logging property"
     # checkov:skip=CKV_AWS_174: "TLS v1.2 enforced via ViewerCertificate configuration"
     # checkov:skip=CKV_AWS_68: "WAF protection is optional for this distribution based on customer requirements"
@@ -14048,9 +14449,17 @@ Resources:
           Bucket: !Sub "${LoggingBucketName}.s3.amazonaws.com"
           Prefix: "cloudfront-logs/"
           IncludeCookies: false
-        ViewerCertificate:
-          CloudFrontDefaultCertificate: true
-          MinimumProtocolVersion: TLSv1.2_2021
+        Aliases: !If
+          - HasWebAppCustomDomain
+          - - !Ref WebAppCustomDomainName
+          - !Ref AWS::NoValue
+        ViewerCertificate: !If
+          - HasWebAppCustomDomain
+          - AcmCertificateArn: !Ref WebAppCustomDomainCertificateArn
+            SslSupportMethod: sni-only
+            MinimumProtocolVersion: TLSv1.2_2021
+          - CloudFrontDefaultCertificate: true
+            MinimumProtocolVersion: TLSv1.2_2021
         CustomErrorResponses:
           # Send errors to index file
           - ErrorCachingMinTTL: 300
@@ -14090,8 +14499,11 @@ Resources:
           - ShouldCreateVNCALB
           - - Id: webapp-s3-bucket
               DomainName: !GetAtt WebAppBucket.RegionalDomainName
+              OriginAccessControlId: !Ref WebAppOriginAccessControlId
+              # Empty, as CloudFront requires of an S3 origin that uses origin
+              # access control.
               S3OriginConfig:
-                OriginAccessIdentity: !Sub "origin-access-identity/cloudfront/${CloudFrontOriginAccessIdentity}"
+                OriginAccessIdentity: ""
             - Id: vnc-alb
               DomainName: !GetAtt VNCALB.DNSName
               CustomOriginConfig:
@@ -14107,8 +14519,10 @@ Resources:
                   HeaderValue: !Sub "{{resolve:secretsmanager:${VncOriginVerifyHeaderValueSecret}::headersecret}}"
           - - Id: webapp-s3-bucket
               DomainName: !GetAtt WebAppBucket.RegionalDomainName
+              OriginAccessControlId: !Ref WebAppOriginAccessControlId
+              # Empty, as in the branch above.
               S3OriginConfig:
-                OriginAccessIdentity: !Sub "origin-access-identity/cloudfront/${CloudFrontOriginAccessIdentity}"
+                OriginAccessIdentity: ""
         CacheBehaviors: !If
           - ShouldCreateVNCALB
           - - PathPattern: /vnc/*

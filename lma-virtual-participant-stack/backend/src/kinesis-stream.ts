@@ -3,6 +3,7 @@ import { defaultProvider } from '@aws-sdk/credential-provider-node';
 import { details } from './details.js';
 import { buildDiarizedSegments, type TranscribeItem } from './transcribe-diarization.js';
 import { SpeakerFusion } from './speaker-fusion.js';
+import { CaptionNaming } from './caption-naming.js';
 import { agendaStartFields, type VpAgenda } from './meeting-agenda.js';
 import {
   meetingPlatformName,
@@ -291,6 +292,10 @@ class KinesisStreamManager {
   private rosterCoverage:
     | ((absoluteStart: number, absoluteEnd: number) => Iterable<[string, number]>)
     | null = null;
+  // Who the platform had shown without a change until a point of the
+  // timeline, and since when (RosterTimeline.steadySpeaker).
+  private rosterSteadySpeaker: ((absoluteEnd: number) => { name: string; sinceSec: number } | undefined) | null =
+    null;
   // The platform's own id for the participant a row of speech is named after,
   // from the same roster timeline (RosterTimeline.platformIdFor). Only the
   // joins whose platform gives one with the active speaker set it.
@@ -306,6 +311,8 @@ class KinesisStreamManager {
   // new offset starts a new vote.
   private voiceLabels = new SpeakerFusion();
   private voiceLabelsOffset: number | null = null;
+  // The same session's evidence from the platform's captions (caption-naming.ts).
+  private captionNames = new CaptionNaming();
 
   constructor() {
     // In local test mode, explicitly use default provider which checks credentials file first
@@ -740,6 +747,7 @@ class KinesisStreamManager {
     // Set once per meeting, so a new meeting starts with no label owners.
     this.voiceLabels = new SpeakerFusion();
     this.voiceLabelsOffset = null;
+    this.captionNames = new CaptionNaming();
   }
 
   /**
@@ -780,6 +788,34 @@ class KinesisStreamManager {
     coverage: ((absoluteStart: number, absoluteEnd: number) => Iterable<[string, number]>) | null,
   ): void {
     this.rosterCoverage = coverage;
+  }
+
+  /**
+   * Who the platform had shown without a change until a point of the meeting
+   * timeline, and since when (RosterTimeline.steadySpeaker): for a voice
+   * label's short run that the page held steadily on somebody else
+   * (speaker-fusion.ts).
+   */
+  setRosterSteadySpeaker(
+    lookup: ((absoluteEnd: number) => { name: string; sinceSec: number } | undefined) | null,
+  ): void {
+    this.rosterSteadySpeaker = lookup;
+  }
+
+  /**
+   * The participant the platform held steadily over speech starting at
+   * `absoluteStart` (SpeakerFusion.heldSteadily), judged against the voices
+   * this engine session has heard. Only with voice separation on: without it
+   * no voice is tracked, and a result the page held steadily is written as
+   * one row under the page's name anyway.
+   */
+  pageHeldSteadily(
+    absoluteStart: number,
+    absoluteEnd: number,
+    labels: Iterable<string | null | undefined>,
+  ): string | undefined {
+    if (!this.diarize || !this.rosterSteadySpeaker) return undefined;
+    return this.voiceLabels.heldSteadily(absoluteStart, this.rosterSteadySpeaker(absoluteEnd), labels);
   }
 
   /**
@@ -861,8 +897,10 @@ class KinesisStreamManager {
     if (this.voiceLabelsOffset !== timeOffsetSeconds) {
       this.voiceLabels = new SpeakerFusion();
       this.voiceLabelsOffset = timeOffsetSeconds;
+      this.captionNames = new CaptionNaming();
     }
     const labels = this.voiceLabels;
+    const captions = this.captionNames;
     const segments = buildDiarizedSegments(items, {
       resultId,
       timeOffsetSeconds,
@@ -883,12 +921,21 @@ class KinesisStreamManager {
       // participants, so a Transcribe label often never reaches the share
       // that lets it name a row, and its rows are then named by the platform.
       voiceName: this.diarize
-        ? (label, start, end) => {
-            const attribution = labels.attribute({
+        ? (label, start, end, text) => {
+            const fused = labels.attribute({
               label,
               pageName: this.rosterLookup?.(start, end) ?? speakerName,
               coverage: this.rosterCoverage?.(start, end) ?? [],
+              startSec: start,
+              endSec: end,
+              steadyPage: this.rosterSteadySpeaker?.(end),
             });
+            // A voice the platform's captions name names the whole run
+            // (caption-naming.ts); the run is evidence for that first.
+            const attribution = captions.nameFinal(
+              { label, text, startSec: start, endSec: end, rowId: `${resultId}-${label}-${start}` },
+              fused,
+            );
             return attribution.source === 'page' ? undefined : attribution.speaker;
           }
         : undefined,

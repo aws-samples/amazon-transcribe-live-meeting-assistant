@@ -1531,6 +1531,98 @@ def test_a_summary_without_action_items_clears_the_ones_an_earlier_summary_left(
     assert print_ast(sent["ActionItems"]) == "[]"
 
 
+def _query_fields(session: Any) -> List[str]:
+    """The top-level field of each query (not mutation) the session was sent."""
+    return [
+        query.definitions[0].selection_set.selections[0].name.value
+        for query in session.queries
+        if query.definitions[0].operation.value == "query"
+    ]
+
+
+def test_a_summary_without_a_list_clears_the_items_the_meeting_holds(
+    schema, emitted, deletion_function, monkeypatch
+):
+    """A summary function that answers no list, a custom one under the LAMBDA option
+    say, does not leave an earlier summary's items under its text."""
+    session = QueuedSession(
+        schema,
+        [
+            {"getCall": {"CallId": "call-1", "ActionItems": [{"Text": "Send the plan"}]}},
+            {"addCallSummaryText": {"CallId": "call-1"}},
+        ],
+    )
+    process_event(
+        session,
+        {"EventType": "ADD_SUMMARY", "CallId": "call-1", "CallSummaryText": '{"SUMMARY": "ok"}'},
+        monkeypatch,
+    )
+    assert _query_fields(session) == ["getCall"]
+    (sent,) = mutation_inputs(session, "addCallSummaryText")
+    assert print_ast(sent["ActionItems"]) == "[]"
+
+
+@pytest.mark.parametrize(
+    "meeting",
+    [
+        {"getCall": {"CallId": "call-1", "ActionItems": None}},
+        {"getCall": {"CallId": "call-1", "ActionItems": []}},
+        {"getCall": None},
+        RuntimeError("AppSync unavailable"),
+    ],
+    ids=["no items", "an empty list", "no meeting", "a failed read"],
+)
+def test_a_summary_without_a_list_writes_none_to_a_meeting_without_items(
+    schema, emitted, deletion_function, monkeypatch, meeting
+):
+    session = QueuedSession(schema, [meeting, {"addCallSummaryText": {"CallId": "call-1"}}])
+    process_event(
+        session,
+        {"EventType": "ADD_SUMMARY", "CallId": "call-1", "CallSummaryText": '{"SUMMARY": "ok"}'},
+        monkeypatch,
+    )
+    (sent,) = mutation_inputs(session, "addCallSummaryText")
+    assert "ActionItems" not in sent
+    assert sent["CallSummaryText"] == '{"SUMMARY": "ok"}'
+
+
+def test_a_summary_with_its_own_list_does_not_read_the_meeting(
+    schema, emitted, deletion_function, monkeypatch
+):
+    session = QueuedSession(schema, [{"addCallSummaryText": {"CallId": "call-1"}}])
+    process_event(
+        session,
+        {
+            "EventType": "ADD_SUMMARY",
+            "CallId": "call-1",
+            "CallSummaryText": '{"SUMMARY": "ok"}',
+            "ActionItems": [{"Text": "x"}],
+        },
+        monkeypatch,
+    )
+    assert _query_fields(session) == []
+
+
+def test_a_failed_summary_does_not_read_or_clear_the_meetings_items(
+    schema, emitted, deletion_function, monkeypatch
+):
+    session = QueuedSession(
+        schema,
+        [
+            {"getCall": {"CallId": "call-1", "ActionItems": [{"Text": "Send the plan"}]}},
+            {"addCallSummaryText": {"CallId": "call-1"}},
+        ],
+    )
+    process_event(
+        session,
+        {"EventType": "ADD_SUMMARY", "CallId": "call-1", "CallSummaryText": "An error occurred."},
+        monkeypatch,
+    )
+    assert _query_fields(session) == []
+    (sent,) = mutation_inputs(session, "addCallSummaryText")
+    assert "ActionItems" not in sent
+
+
 def test_action_items_are_not_stored_without_their_summary(
     schema, emitted, deletion_function, monkeypatch
 ):
@@ -1612,10 +1704,16 @@ def _summary_event() -> Dict[str, Any]:
 def _store_rejected_summary(schema, monkeypatch, meeting: Any) -> tuple:
     """An ADD_SUMMARY whose write is rejected; getCall then answers with ``meeting``.
 
+    The first getCall is the read of the meeting's action items before the write
+    (a summary without a list), which finds none.
+
     Returns the session and the hook client, with the transcript deletion and the
     post-call summary hook both configured, so a test can assert neither ran.
     """
-    session = QueuedSession(schema, [_condition_failure(), {"getCall": meeting}])
+    session = QueuedSession(
+        schema,
+        [{"getCall": {"CallId": "call-1"}}, _condition_failure(), {"getCall": meeting}],
+    )
     hook = run_with(
         session,
         _summary_event(),
@@ -2767,6 +2865,28 @@ def test_a_recording_link_is_stored_with_the_session_its_event_names(
     assert len(session.queries) == 1, "the event named its session; nothing was read"
 
 
+def test_an_additional_recording_is_written_as_one_with_its_session(schema, emitted, monkeypatch):
+    """The resolver appends it to RecordingUrls without replacing RecordingUrl
+    (updateCall.request.vtl), so the flag must reach the mutation's input."""
+    session = QueuedSession(schema, [{"updateRecordingUrl": {"CallId": "call-1"}}])
+    process_event(
+        session,
+        _recording_event("audio", SessionNumber=2, AdditionalRecording=True),
+        monkeypatch,
+    )
+    (sent,) = mutation_inputs(session, "updateRecordingUrl")
+    assert sent["AdditionalRecording"] is True
+    assert sent["RecordingUrlSession"] == "2"
+    assert sent["RecordingUrl"] == "https://b/audio"
+
+
+def test_a_sessions_own_recording_is_not_written_as_an_additional_one(schema, emitted, monkeypatch):
+    session = QueuedSession(schema, [{"updateRecordingUrl": {"CallId": "call-1"}}])
+    process_event(session, _recording_event("audio", SessionNumber=1), monkeypatch)
+    (sent,) = mutation_inputs(session, "updateRecordingUrl")
+    assert "AdditionalRecording" not in sent
+
+
 @pytest.mark.parametrize("kind", sorted(RECORDING_EVENTS))
 @pytest.mark.parametrize(
     ("started", "expected"), [(None, "1"), (2, "2")], ids=["never-rejoined", "in-session-2"]
@@ -3509,7 +3629,7 @@ def test_whiteboard_runs_are_gated_on_their_own_row(
 
 def test_a_gate_row_never_outlives_the_transcript_it_counts(gate_table, monkeypatch):
     monkeypatch.setattr(cep.time, "time", lambda: 1000.0)
-    cep.shared_live_run_gate("gd#", "call-1", 90.0, 10, expires=5000)
+    assert cep.shared_live_run_gate("gd#", "call-1", 90.0, 10, expires=5000)[1] == 90.0
     assert gate_table.rows[("gd#call-1", "gate")]["ExpiresAfter"] == 5000
 
 
@@ -3530,6 +3650,93 @@ def test_the_segments_a_whiteboard_run_needs_are_fewer_for_a_playbook(monkeypatc
     assert cep.meeting_whiteboards_min_segments(True) == 5
     monkeypatch.setattr(cep, "read_setting", lambda *_a, **_k: {"minNewSegments": 3})
     assert cep.meeting_whiteboards_min_segments(True) == 3
+
+
+def test_the_whiteboard_gate_waits_less_for_a_playbook_meeting_s_first_runs_only():
+    assert cep.whiteboard_interval(180.0, False) == 180.0
+    assert cep.whiteboard_interval(180.0, True) == 45
+    assert cep.whiteboard_interval(180.0, True, 2) == 45
+    assert cep.whiteboard_interval(180.0, True, 3) == 180.0
+    assert cep.whiteboard_interval(30.0, True) == 30.0
+
+
+def test_the_gate_s_early_runs_match_the_whiteboards_function():
+    """The processor's gate and meeting_whiteboards agree on the early runs."""
+    source = (
+        Path(__file__).resolve().parent.parent / "meeting_whiteboards" / "index.py"
+    ).read_text(encoding="utf-8")
+    interval = re.search(r"^PLAYBOOK_EARLY_RUN_INTERVAL_SECONDS = (\d+)$", source, re.M)
+    runs = re.search(r"^PLAYBOOK_EARLY_RUNS = (\d+)$", source, re.M)
+    assert interval and runs
+    import pure  # noqa: PLC0415 - the AWS-free half, beside this module
+
+    assert int(interval.group(1)) == pure.WHITEBOARD_PLAYBOOK_INTERVAL_SECONDS
+    assert int(runs.group(1)) == pure.WHITEBOARD_PLAYBOOK_EARLY_RUNS
+
+
+@pytest.mark.parametrize("runs_counted, queued", [(1, True), (3, False)])
+def test_the_shared_gate_queues_a_playbook_meeting_s_run_sooner_only_for_its_first_runs(
+    schema, emitted, whiteboards_hook, follow_ups, gate_table, monkeypatch, runs_counted, queued
+):
+    now = {"t": 1000.0}
+    monkeypatch.setattr(cep.time, "time", lambda: now["t"])
+    # The last run began 50 s ago and read every segment but the ones below.
+    gate_table.rows[("wb#call-1", "gate")] = {
+        "Seen": 20.0,
+        "ReadSeen": 20.0,
+        "RunAt": 950.0,
+        "RunsCounted": float(runs_counted),
+    }
+    for end in range(1, 7):
+        process_event(
+            _with_whiteboards(schema, playbook={"SkillId": "sprint-planning"}),
+            _segment(float(end)),
+            monkeypatch,
+        )
+    assert (len(_whiteboard_runs(whiteboards_hook)) >= 1) is queued
+
+
+@pytest.mark.parametrize("runs_counted, delay", [(1, 45), (3, 180.0)])
+def test_a_playbook_meeting_s_follow_up_waits_the_interval_its_shared_gate_used(
+    schema, emitted, whiteboards_hook, gate_table, monkeypatch, runs_counted, delay
+):
+    now = {"t": 1000.0}
+    monkeypatch.setattr(cep.time, "time", lambda: now["t"])
+    queued: List[float] = []
+    monkeypatch.setattr(
+        cep, "queue_follow_up", lambda arn, call_id, seconds: queued.append(seconds)
+    )
+    # The last run began 10 s ago, within either interval, and read every
+    # segment before this one, so the segment queues a follow-up, not a run.
+    gate_table.rows[("wb#call-1", "gate")] = {
+        "Seen": 20.0,
+        "ReadSeen": 20.0,
+        "RunAt": 990.0,
+        "RunsCounted": float(runs_counted),
+    }
+    process_event(
+        _with_whiteboards(schema, playbook={"SkillId": "sprint-planning"}),
+        _segment(1.0),
+        monkeypatch,
+    )
+    assert _whiteboard_runs(whiteboards_hook) == []
+    assert queued == [delay]
+    assert gate_table.rows[("wb#call-1", "gate")]["FollowUpAt"] == 1000.0 + delay
+
+
+def test_a_playbook_meeting_queues_its_next_whiteboard_run_sooner(
+    schema, emitted, whiteboards_hook, follow_ups, monkeypatch
+):
+    now = {"t": 0.0}
+    monkeypatch.setattr(cep.time, "monotonic", lambda: now["t"])
+    for at, end in ((1000.0, 10.0), (1050.0, 20.0)):
+        now["t"] = at
+        process_event(
+            _with_whiteboards(schema, playbook={"SkillId": "sprint-planning"}),
+            _segment(end),
+            monkeypatch,
+        )
+    assert len(_whiteboard_runs(whiteboards_hook)) == 2
 
 
 @pytest.mark.parametrize("enabled", [False, None])
@@ -3576,12 +3783,112 @@ def test_a_meeting_that_ends_queues_the_last_whiteboard_run_once(
         session = QueuedSession(
             schema,
             [
-                {"getCall": {"CallId": "call-1", "Status": status}},
+                {"getCall": {"CallId": "call-1", "Status": status, "WhiteboardsEnabled": True}},
                 {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}},
             ],
         )
         process_event(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
     assert _whiteboard_runs(whiteboards_hook) == [{"CallId": "call-1", "Trigger": "final"}]
+    assert "WhiteboardsEnabled" in print_ast(session.queries[0])
+
+
+@pytest.mark.parametrize("enabled", [False, None])
+def test_a_meeting_with_whiteboards_off_queues_no_whiteboard_run_at_its_end(
+    schema, emitted, whiteboards_hook, monkeypatch, enabled
+):
+    meeting = {"CallId": "call-1", "Status": "STARTED"}
+    if enabled is not None:
+        meeting["WhiteboardsEnabled"] = enabled
+    session = QueuedSession(
+        schema,
+        [{"getCall": meeting}, {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}}],
+    )
+    process_event(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+    assert _whiteboard_runs(whiteboards_hook) == []
+
+
+def test_a_meeting_that_could_not_be_read_at_its_end_still_queues_the_whiteboard_run(
+    schema, emitted, whiteboards_hook, monkeypatch
+):
+    session = QueuedSession(
+        schema,
+        [{"getCall": None}, {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}}],
+    )
+    process_event(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+    assert _whiteboard_runs(whiteboards_hook) == [{"CallId": "call-1", "Trigger": "final"}]
+
+
+# ── custom vocabulary suggestions ───────────────────────────────────────────
+
+VOCABULARY_FUNCTION = "stack-VocabularySuggestions"
+
+
+@pytest.fixture
+def vocabulary_hook(monkeypatch) -> RecordingLambda:
+    hook = RecordingLambda()
+    monkeypatch.setattr(cep, "VOCABULARY_SUGGESTIONS_ARN", VOCABULARY_FUNCTION)
+    monkeypatch.setattr(cep, "LAMBDA_HOOK_CLIENT", hook, raising=False)
+    return hook
+
+
+def _vocabulary_passes(hook: RecordingLambda) -> List[Dict[str, Any]]:
+    return [
+        json.loads(invocation["Payload"])
+        for invocation in hook.invocations
+        if invocation["FunctionName"] == VOCABULARY_FUNCTION
+    ]
+
+
+def _end_twice(schema: Any, monkeypatch) -> None:
+    for status in ("STARTED", "ENDED"):
+        session = QueuedSession(
+            schema,
+            [
+                {"getCall": {"CallId": "call-1", "Status": status}},
+                {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}},
+            ],
+        )
+        process_event(session, {"EventType": "END", "CallId": "call-1"}, monkeypatch)
+
+
+def test_a_meeting_that_ends_queues_one_vocabulary_pass_while_the_setting_is_on(
+    schema, emitted, vocabulary_hook, monkeypatch
+):
+    monkeypatch.setattr(cep, "vocabulary_suggestions_on", lambda: True)
+    _end_twice(schema, monkeypatch)
+    assert _vocabulary_passes(vocabulary_hook) == [{"CallId": "call-1", "Trigger": "meeting-end"}]
+    assert all(i["InvocationType"] == "Event" for i in vocabulary_hook.invocations)
+
+
+def test_no_vocabulary_pass_is_queued_while_the_setting_is_off(
+    schema, emitted, vocabulary_hook, monkeypatch
+):
+    monkeypatch.setattr(cep, "vocabulary_suggestions_on", lambda: False)
+    _end_twice(schema, monkeypatch)
+    assert _vocabulary_passes(vocabulary_hook) == []
+
+
+@pytest.mark.parametrize("saved, expected", [({"vocabularySuggestions": True}, True), ({}, False)])
+def test_the_vocabulary_setting_is_read_from_the_transcription_section(
+    monkeypatch, saved, expected
+):
+    reads = []
+
+    def read_setting(section, setting, default=None, **_kwargs):
+        reads.append((section, setting))
+        return saved.get(setting, default)
+
+    monkeypatch.setattr(cep, "read_setting", read_setting)
+    assert cep.vocabulary_suggestions_on() is expected
+    assert reads == [("transcription", "vocabularySuggestions")]
+
+
+def test_a_vocabulary_setting_that_cannot_be_read_is_off(monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("table unreachable")
+
+    monkeypatch.setattr(cep, "read_setting", broken)
+    assert cep.vocabulary_suggestions_on() is False
 
 
 @pytest.mark.parametrize(
@@ -3627,3 +3934,31 @@ def test_a_start_event_with_an_empty_participant_list_creates_the_meeting_with_a
     sent = print_ast(session.queries[0])
     assert "Participants: []" in sent
     assert emitted.counts.get(metric_names.MEETINGS_STARTED) == 1
+
+
+def test_an_end_with_a_failure_reason_stores_it_with_the_ended_status(schema):
+    """An uploaded meeting that could not be transcribed is ended with its reason:
+    the END's FailureReason reaches updateCallStatus, and the write selects it so
+    onUpdateCall delivers it to a meeting page that is open."""
+    reason = "Amazon Transcribe could not transcribe the file."
+    session = FakeSession(schema, {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}})
+    message = {
+        "EventType": "END",
+        "CallId": "call-1",
+        "AgentId": "someone@example.com",
+        "CustomerPhoneNumber": "Other Participant",
+        "FailureReason": reason,
+    }
+    run(cep.execute_update_call_status_mutation(message=message, appsync_session=session))
+    sent = print_ast(session.queries[0])
+    assert f'FailureReason: "{reason}"' in sent
+    assert "Status: ENDED" in sent
+    # Written in the input, and selected in the response.
+    assert sent.count("FailureReason") == 2
+
+
+def test_an_end_without_a_failure_reason_writes_none(schema):
+    session = FakeSession(schema, {"updateCallStatus": {"CallId": "call-1", "Status": "ENDED"}})
+    message = {"EventType": "END", "CallId": "call-1", "AgentId": "someone@example.com"}
+    run(cep.execute_update_call_status_mutation(message=message, appsync_session=session))
+    assert "FailureReason:" not in print_ast(session.queries[0])

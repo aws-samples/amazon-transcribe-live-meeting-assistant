@@ -1,0 +1,242 @@
+# Copyright (c) 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Disposable harness for `make stacktest-continuum`. One CloudFront distribution
+  that puts a test LMA stack's web UI, AppSync GraphQL API, transcriber WebSocket
+  server and MCP endpoints under a single *.cloudfront.net host, and serves the
+  AWS Security Agent (aws securityagent) domain-verification token from a
+  CloudFront Function. Every origin keeps its own authentication; the proxy adds
+  no route the stack does not already serve. Delete it with the test stack.
+
+Parameters:
+  WebHost:
+    Type: String
+    Description: >-
+      The test stack's web UI CloudFront domain (WebAppCloudFrontDomainName), no
+      scheme or path. Served at /.
+  GraphqlHost:
+    Type: String
+    Description: >-
+      The AppSync GraphQL API host (<id>.appsync-api.<region>.amazonaws.com).
+      Served at /graphql.
+  RealtimeHost:
+    Type: String
+    Default: ""
+    Description: >-
+      The AppSync real-time host (<id>.appsync-realtime-api.<region>.amazonaws.com).
+      Served at /realtime/graphql. Empty leaves the path out.
+  TranscriberHost:
+    Type: String
+    Default: ""
+    Description: >-
+      The transcriber's CloudFront domain (from LMAWebsocketEndpoint). Served at
+      /api/*. Empty leaves the path out.
+  McpApiHost:
+    Type: String
+    Default: ""
+    Description: >-
+      The MCP API key REST API host (from MCPServerApiKeyEndpoint). Served at /mcp and /mcp/*.
+      Empty (a stack with EnableMCP=false) leaves the path out.
+  McpGatewayHost:
+    Type: String
+    Default: ""
+    Description: >-
+      The MCP OAuth gateway host (from MCPServerEndpoint). Served at /gateway/*,
+      with the /gateway prefix removed. Empty leaves the path out.
+  VerificationToken:
+    Type: String
+    Default: none
+    AllowedPattern: "^[A-Za-z0-9_-]+$"
+    Description: Domain-verification token returned by create-target-domain
+
+Conditions:
+  HasRealtime: !Not [!Equals [!Ref RealtimeHost, ""]]
+  HasTranscriber: !Not [!Equals [!Ref TranscriberHost, ""]]
+  HasMcpApi: !Not [!Equals [!Ref McpApiHost, ""]]
+  HasMcpGateway: !Not [!Equals [!Ref McpGatewayHost, ""]]
+
+Resources:
+  RouterFunction:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub "${AWS::StackName}-router"
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Serve the verification token; map the prefixed paths onto their origins
+        Runtime: cloudfront-js-2.0
+      FunctionCode: !Sub |
+        function handler(event) {
+          var r = event.request;
+          var u = r.uri;
+          if (u === '/.well-known/aws/securityagent-domain-verification.json') {
+            return {
+              statusCode: 200,
+              statusDescription: 'OK',
+              headers: { 'content-type': { value: 'application/json' } },
+              body: '{"tokens":["${VerificationToken}"]}'
+            };
+          }
+          if (u === '/realtime/graphql' || u.indexOf('/realtime/graphql/') === 0) {
+            r.uri = u.substring('/realtime'.length);
+          } else if (u === '/gateway' || u.indexOf('/gateway/') === 0) {
+            r.uri = u.substring('/gateway'.length) || '/';
+          }
+          return r;
+        }
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    # checkov:skip=CKV_AWS_86: "A disposable test harness deleted after the test; its origins log their own requests"
+    # checkov:skip=CKV_AWS_68: "A disposable test harness; the stack's own distributions carry the deployment's WAF choice"
+    # checkov:skip=CKV2_AWS_47: "A disposable test harness; the stack's own distributions carry the deployment's WAF choice"
+    # checkov:skip=CKV_AWS_174: "TLS 1.2 is the minimum protocol version set in ViewerCertificate"
+    # checkov:skip=CKV_AWS_310: "A disposable test harness with one origin per path; failover is not needed"
+    # checkov:skip=CKV2_AWS_32: "The web UI's own distribution adds its response headers policy, which passes through"
+    # checkov:skip=CKV_AWS_305: "The default path is the web UI's own distribution, which sets index.html as its root object"
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub "${AWS::StackName} continuum test proxy"
+        HttpVersion: http2
+        PriceClass: PriceClass_100
+        ViewerCertificate:
+          CloudFrontDefaultCertificate: true
+          MinimumProtocolVersion: TLSv1.2_2021
+        Origins:
+          - Id: web
+            DomainName: !Ref WebHost
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols: [TLSv1.2]
+          - Id: graphql
+            DomainName: !Ref GraphqlHost
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols: [TLSv1.2]
+          - !If
+            - HasRealtime
+            - Id: realtime
+              DomainName: !Ref RealtimeHost
+              CustomOriginConfig:
+                OriginProtocolPolicy: https-only
+                OriginSSLProtocols: [TLSv1.2]
+            - !Ref AWS::NoValue
+          - !If
+            - HasTranscriber
+            - Id: transcriber
+              DomainName: !Ref TranscriberHost
+              CustomOriginConfig:
+                OriginProtocolPolicy: https-only
+                OriginSSLProtocols: [TLSv1.2]
+            - !Ref AWS::NoValue
+          - !If
+            - HasMcpApi
+            - Id: mcp-api
+              DomainName: !Ref McpApiHost
+              CustomOriginConfig:
+                OriginProtocolPolicy: https-only
+                OriginSSLProtocols: [TLSv1.2]
+            - !Ref AWS::NoValue
+          - !If
+            - HasMcpGateway
+            - Id: mcp-gateway
+              DomainName: !Ref McpGatewayHost
+              CustomOriginConfig:
+                OriginProtocolPolicy: https-only
+                OriginSSLProtocols: [TLSv1.2]
+            - !Ref AWS::NoValue
+        # Every behaviour forwards every method, header except Host, cookie and query
+        # string, and caches nothing, so each origin answers exactly as it does when
+        # called directly.
+        DefaultCacheBehavior:
+          TargetOriginId: web
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          CachedMethods: [GET, HEAD]
+          Compress: false
+          # Managed-CachingDisabled
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          # Managed-AllViewerExceptHostHeader
+          OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt RouterFunction.FunctionMetadata.FunctionARN
+        CacheBehaviors:
+          - PathPattern: /graphql
+            TargetOriginId: graphql
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachedMethods: [GET, HEAD]
+            Compress: false
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+          - !If
+            - HasRealtime
+            - PathPattern: /realtime/graphql*
+              TargetOriginId: realtime
+              ViewerProtocolPolicy: https-only
+              AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+              CachedMethods: [GET, HEAD]
+              Compress: false
+              CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+              OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+              FunctionAssociations:
+                - EventType: viewer-request
+                  FunctionARN: !GetAtt RouterFunction.FunctionMetadata.FunctionARN
+            - !Ref AWS::NoValue
+          - !If
+            - HasTranscriber
+            - PathPattern: /api/*
+              TargetOriginId: transcriber
+              ViewerProtocolPolicy: https-only
+              AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+              CachedMethods: [GET, HEAD]
+              Compress: false
+              CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+              OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+            - !Ref AWS::NoValue
+          # Two behaviours, /mcp and /mcp/*, so the MCP API receives exactly /mcp and
+          # the paths under it; any other path goes to the web origin.
+          - !If
+            - HasMcpApi
+            - PathPattern: /mcp
+              TargetOriginId: mcp-api
+              ViewerProtocolPolicy: https-only
+              AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+              CachedMethods: [GET, HEAD]
+              Compress: false
+              CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+              OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+            - !Ref AWS::NoValue
+          - !If
+            - HasMcpApi
+            - PathPattern: /mcp/*
+              TargetOriginId: mcp-api
+              ViewerProtocolPolicy: https-only
+              AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+              CachedMethods: [GET, HEAD]
+              Compress: false
+              CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+              OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+            - !Ref AWS::NoValue
+          - !If
+            - HasMcpGateway
+            - PathPattern: /gateway/*
+              TargetOriginId: mcp-gateway
+              ViewerProtocolPolicy: https-only
+              AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+              CachedMethods: [GET, HEAD]
+              Compress: false
+              CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+              OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+              FunctionAssociations:
+                - EventType: viewer-request
+                  FunctionARN: !GetAtt RouterFunction.FunctionMetadata.FunctionARN
+            - !Ref AWS::NoValue
+
+Outputs:
+  Host:
+    Description: The proxy's host, the one target domain the service verifies
+    Value: !GetAtt Distribution.DomainName

@@ -21,7 +21,7 @@ import boto3
 from appsync_utils import AppsyncRequestsGqlClient
 from boto3.dynamodb.conditions import Attr
 from botocore.config import Config as BotoCoreConfig
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 from gql import gql  # noqa: F401
 from gql.dsl import DSLMutation, DSLQuery, DSLSchema, dsl_gql
 
@@ -52,11 +52,19 @@ S3_MEETING_ARCHIVES_PREFIX = environ.get("S3_MEETING_ARCHIVES_PREFIX", "lma-meet
 # Chat attachments (docs/virtual-participant.md): files under this prefix, one
 # folder per meeting, and items under PK att#<CallId>.
 S3_CHAT_ATTACHMENTS_PREFIX = environ.get("S3_CHAT_ATTACHMENTS_PREFIX", "lma-chat-attachments/")
+# Files people attached to their meeting assistant conversations about the
+# meeting (docs/meeting-assistant.md): one folder per meeting, no items.
+S3_ASSISTANT_ATTACHMENTS_PREFIX = environ.get(
+    "S3_ASSISTANT_ATTACHMENTS_PREFIX", "lma-assistant-attachments/"
+)
 # Meeting video recordings (docs/meeting-video.md): the final .mp4 under the
 # first prefix, and the Virtual Participant's in-progress segments under
 # <chunks prefix><CallId>/ until the .mp4 is assembled.
 S3_VIDEO_RECORDINGS_PREFIX = environ.get("S3_VIDEO_RECORDINGS_PREFIX", "lma-video-recordings/")
 S3_VIDEO_CHUNKS_PREFIX = environ.get("S3_VIDEO_CHUNKS_PREFIX", "lma-video-chunks/")
+# The RecordingDeletionTrigger a meeting's deletion records (transcript_deletion
+# records its own triggers in the same attribute).
+MEETING_DELETED_TRIGGER = "meeting-deleted"
 VP_TABLE_NAME = environ.get("VP_TABLE_NAME")
 VP_TASK_REGISTRY_TABLE_NAME = environ.get("VP_TASK_REGISTRY_TABLE_NAME")
 KINESIS_STREAM_NAME = environ.get("KINESIS_STREAM_NAME")
@@ -111,7 +119,7 @@ def _version_entries(page: Mapping[str, Any], key: str | None = None) -> list[di
     ]
 
 
-def _batch_delete_prefix(bucket: str, prefix: str) -> int:
+def _batch_delete_prefix(bucket: str, prefix: str, keep=None) -> int:
     """Delete every version of every object under ``prefix``; the number of keys.
 
     The recordings bucket is versioned, so deleting only the current version
@@ -119,12 +127,16 @@ def _batch_delete_prefix(bucket: str, prefix: str) -> int:
     and delete marker is listed and deleted in ``DeleteObjects`` batches of up
     to 1000, as transcript_deletion deletes a transcript's files. A version S3
     does not delete raises, so the meeting's deletion reports the failure.
+    Every caller passes one meeting's folder, ending in ``/``; with ``keep``,
+    only the keys it accepts are deleted.
     """
     keys: set[str] = set()
     paginator = s3_client.get_paginator("list_object_versions")
     batch: list[dict] = []
     for page in paginator.paginate(Bucket=bucket, Prefix=prefix):
         for entry in _version_entries(page):
+            if keep is not None and not keep(entry["Key"]):
+                continue
             keys.add(entry["Key"])
             batch.append(entry)
             if len(batch) >= S3_BATCH_DELETE_LIMIT:
@@ -135,20 +147,63 @@ def _batch_delete_prefix(bucket: str, prefix: str) -> int:
     return len(keys)
 
 
-def delete_recordings_transcripts(callid):
-    filename = posixify_filename(f"{callid}")
-    recordings_prefix = f"{S3_RECORDINGS_PREFIX}{filename}"
-    transcripts_prefix = f"{S3_TRANSCRIPTS_PREFIX}{filename}"
-    # The trailing slash keeps one meeting's folder from matching another whose
-    # id merely begins the same way.
-    archives_prefix = f"{S3_MEETING_ARCHIVES_PREFIX}{filename}/"
+def _delete_exact_keys(bucket: str, keys: list[str]) -> int:
+    """Delete every version of exactly each of ``keys``; the number that had any.
 
-    # Run the prefix-scans in parallel: they hit different key spaces
-    # (recordings, transcripts, download archives) so there's no contention.
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    Each key is listed with itself as the prefix and only the entries of that
+    very key are taken (_version_entries with ``key``): a key that merely
+    begins with it is another object, and is left alone.
+    """
+    entries: list[dict] = []
+    found: set[str] = set()
+    paginator = s3_client.get_paginator("list_object_versions")
+    for key in dict.fromkeys(keys):
+        for page in paginator.paginate(Bucket=bucket, Prefix=key):
+            for entry in _version_entries(page, key):
+                found.add(key)
+                entries.append(entry)
+    for start in range(0, len(entries), S3_BATCH_DELETE_LIMIT):
+        _delete_versions(bucket, entries[start : start + S3_BATCH_DELETE_LIMIT])
+    return len(found)
+
+
+def transcript_file_keys(callid: str) -> list[str]:
+    """The keys of the meeting's files under the transcripts prefix.
+
+    The summary step's transcript and summary documents and the metadata file
+    beside each (bedrock_summary_lambda write_to_s3, which names them with
+    posixify_filename), and Amazon Transcribe's output for an uploaded meeting,
+    which the upload processor names after the CallId as it is. The keys
+    transcript_deletion builds, plus the summary's two.
+    """
+    name = posixify_filename(callid)
+    keys = [
+        f"{S3_TRANSCRIPTS_PREFIX}{name}-{document}.txt{suffix}"
+        for document in ("TRANSCRIPT", "SUMMARY")
+        for suffix in ("", ".metadata.json")
+    ]
+    keys.append(f"{S3_TRANSCRIPTS_PREFIX}{callid}.transcribe.json")
+    return keys
+
+
+def delete_recordings_transcripts(callid):
+    """Delete the meeting's transcript files and its download archives.
+
+    The transcript files are deleted by their exact keys (transcript_file_keys).
+    The recordings are deleted once the meeting record has been read, by the
+    keys its recording links name (delete_audio_recording and
+    delete_video_recordings). The archives are in the meeting's own folder,
+    whose trailing slash keeps one meeting's folder from matching another whose
+    id merely begins the same way.
+    """
+    archives_prefix = f"{S3_MEETING_ARCHIVES_PREFIX}{posixify_filename(callid)}/"
+
+    # They are in different key spaces, so there is no contention.
+    with ThreadPoolExecutor(max_workers=2) as pool:
         futures = {
-            pool.submit(_batch_delete_prefix, S3_BUCKET_NAME, recordings_prefix): "recordings",
-            pool.submit(_batch_delete_prefix, S3_BUCKET_NAME, transcripts_prefix): "transcripts",
+            pool.submit(
+                _delete_exact_keys, S3_BUCKET_NAME, transcript_file_keys(callid)
+            ): "transcript files",
             pool.submit(_batch_delete_prefix, S3_BUCKET_NAME, archives_prefix): "download archives",
         }
         for fut in as_completed(futures):
@@ -156,7 +211,7 @@ def delete_recordings_transcripts(callid):
             try:
                 n = fut.result()
                 if n:
-                    logger.info("Deleted %d %s objects for %s", n, kind, callid)
+                    logger.info("Deleted %d %s for %s", n, kind, callid)
             except Exception as exc:  # noqa: BLE001
                 logger.error("Error deleting %s for %s: %s", kind, callid, exc)
                 raise
@@ -165,19 +220,27 @@ def delete_recordings_transcripts(callid):
 def _recording_key_from_url(url, prefix):
     """The recordings-bucket key a stored recording URL points at, or None.
 
-    The producers store ``https://<bucket>.s3.<region>.<suffix>/<key>``, with the
-    key URL-encoded by the Virtual Participant and as-is by the transcriber. Only
-    a key in this deployment's bucket and directly under ``prefix`` is returned,
-    so a deletion stays inside that kind of recording.
+    The streaming producers store ``https://<bucket>.s3.<region>.<suffix>/<key>``,
+    with the key URL-encoded by the Virtual Participant and as-is by the
+    transcriber; the upload finalizer stores ``s3://<bucket>/<key>``. Only a key
+    in this deployment's bucket and directly under ``prefix`` is returned, so a
+    deletion stays inside that kind of recording.
     """
     if not url or not isinstance(url, str):
         return None
-    parsed = urlparse(url)
-    if not (parsed.hostname or "").startswith(f"{S3_BUCKET_NAME}.s3."):
-        return None
-    key = unquote(parsed.path.lstrip("/"))
+    if url.startswith("s3://"):
+        bucket, _, key = url[len("s3://") :].partition("/")
+        if bucket != S3_BUCKET_NAME:
+            return None
+    else:
+        parsed = urlparse(url)
+        if parsed.scheme != "https" or not (parsed.hostname or "").startswith(
+            f"{S3_BUCKET_NAME}.s3."
+        ):
+            return None
+        key = unquote(parsed.path.lstrip("/"))
     name = key[len(prefix) :]
-    if not key.startswith(prefix) or not name or "/" in name:
+    if not key.startswith(prefix) or not name or "/" in name or name in (".", ".."):
         return None
     return key
 
@@ -191,10 +254,9 @@ def _delete_stored_recording(key, callid, kind):
     """Delete every version of one recording file.
 
     1 if the file had a version and S3 deleted them all, 0 if it had none left
-    (a transcriber recording named by RecordingUrl has usually been removed
-    already by the CallId-prefix scan, so 0 is common). A version S3 does not
-    delete is logged and raises, as it does for the prefix scan, so the meeting
-    record that names the file is kept and the deletion can be run again.
+    (a recording the Retention settings already deleted, say). A version S3
+    does not delete is logged and raises, so the meeting record that names the
+    file is kept and the deletion can be run again.
     """
     versions = []
     paginator = s3_client.get_paginator("list_object_versions")
@@ -241,12 +303,12 @@ def _stored_urls(current, earlier=None):
 def delete_audio_recording(callid, audio_url=None, earlier_urls=None):
     """Delete the audio recording files the meeting record's links name.
 
-    delete_recordings_transcripts removes the files whose names begin with the
-    meeting's CallId, which is how the transcriber names its recordings. The
-    Virtual Participant names its file from the meeting name and the time the
-    recording was written, so that file is found only through the URL stored on
-    the meeting: RecordingUrl, and RecordingUrls (``earlier_urls``) for every
-    session of a meeting continued by a rejoin. Returns the number of files
+    Only keys the record names are deleted: RecordingUrl, and RecordingUrls
+    (``earlier_urls``) for every session of a meeting continued by a rejoin.
+    The transcriber stores a WAV's raw audio beside it under the same name, so
+    a ``.wav`` goes with its ``.raw``. No recording is looked for by its file
+    name: the producers turn the CallId into a file name by replacing
+    characters, so two meetings can share one. Returns the number of files
     deleted; raises when S3 does not delete one of their versions (see
     _delete_stored_recording).
     """
@@ -256,11 +318,50 @@ def delete_audio_recording(callid, audio_url=None, earlier_urls=None):
     for url in _stored_urls(audio_url, earlier_urls):
         stored = _recording_key_from_url(url, S3_RECORDINGS_PREFIX)
         if not stored:
+            logger.warning("A recording link of %s names no audio recording of this stack", callid)
             continue
-        if _delete_stored_recording(stored, callid, "audio"):
-            deleted += 1
-            logger.info("Deleted audio recording %s for %s", stored, callid)
+        siblings = (
+            [stored, stored[: -len(".wav")] + ".raw"] if stored.endswith(".wav") else [stored]
+        )
+        for key in siblings:
+            if _delete_stored_recording(key, callid, "audio"):
+                deleted += 1
+                logger.info("Deleted audio recording %s for %s", key, callid)
     return deleted
+
+
+def record_recordings_deleted(callid, files):
+    """Stamp RecordingsDeletedAt on the meeting record once its recordings are deleted.
+
+    The record itself is deleted next. Until then, and for good if a later step
+    fails, it says its recordings are gone: the meeting page offers no link to
+    them, and a recording link stored in that time has its file deleted by the
+    transcript deletion function (``recording-added``). The first time and
+    trigger are kept and the count adds up, as transcript_deletion records its
+    own. A meeting with no record is left as it is. Returns whether it was
+    stamped.
+    """
+    try:
+        ddbTable.update_item(
+            Key={"PK": f"c#{callid}", "SK": f"c#{callid}"},
+            UpdateExpression=(
+                "SET RecordingsDeletedAt = if_not_exists(RecordingsDeletedAt, :now), "
+                "RecordingDeletionTrigger = if_not_exists(RecordingDeletionTrigger, :trigger), "
+                "RecordingDeletionLastRunAt = :now "
+                "ADD RecordingFilesDeleted :files"
+            ),
+            ConditionExpression="attribute_exists(PK)",
+            ExpressionAttributeValues={
+                ":now": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+                ":trigger": MEETING_DELETED_TRIGGER,
+                ":files": files,
+            },
+        )
+    except ClientError as err:
+        if err.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
+            raise
+        return False
+    return True
 
 
 def delete_video_recordings(callid, video_url=None, earlier_urls=None):
@@ -269,9 +370,10 @@ def delete_video_recordings(callid, video_url=None, earlier_urls=None):
     Only keys known exactly are deleted: the files the meeting record's
     VideoRecordingUrl and VideoRecordingUrls (``earlier_urls``, every session of
     a meeting continued by a rejoin) name, and the Virtual Participant's segments
-    under ``<chunks prefix><CallId>/``, a folder named with the CallId as it is
-    (the trailing slash keeps one meeting's folder from matching another whose
-    id merely begins the same way). The video file names themselves are not
+    directly in ``<chunks prefix><CallId>/``, a folder named with the CallId as
+    it is (the trailing slash keeps one meeting's folder from matching another
+    whose id merely begins the same way, and a deeper key belongs to a meeting
+    whose id continues this one's with a slash). The video file names are not
     searched: both producers turn the CallId into a file name by replacing
     characters, so two meetings can share one, and a name is no proof of whose
     file it is. Returns the number of recording files deleted; raises when S3
@@ -284,7 +386,10 @@ def delete_video_recordings(callid, video_url=None, earlier_urls=None):
         stored = _video_key_from_url(url)
         if stored:
             deleted += _delete_stored_recording(stored, callid, "video")
-    segments = _batch_delete_prefix(S3_BUCKET_NAME, f"{S3_VIDEO_CHUNKS_PREFIX}{callid}/")
+    folder = f"{S3_VIDEO_CHUNKS_PREFIX}{callid}/"
+    segments = _batch_delete_prefix(
+        S3_BUCKET_NAME, folder, keep=lambda key: "/" not in key[len(folder) :]
+    )
     if deleted or segments:
         logger.info(
             "Deleted %d video recording(s) and %d segment(s) for %s", deleted, segments, callid
@@ -663,6 +768,21 @@ def delete_chat_attachments(callid):
     return deleted
 
 
+def delete_assistant_attachments(callid):
+    """Delete every version of the files attached to assistant conversations about the meeting.
+
+    The meeting's folder, named with the same posixify rule, with a trailing
+    slash as above. The bucket's lifecycle rule deletes these files a day after
+    they are written in any case.
+    """
+    files = _batch_delete_prefix(
+        S3_BUCKET_NAME, f"{S3_ASSISTANT_ATTACHMENTS_PREFIX}{posixify_filename(callid)}/"
+    )
+    if files:
+        logger.info("Deleted %d assistant attachment file(s) for %s", files, callid)
+    return files
+
+
 def delete_consent_evidence(callid):
     """Delete the meeting's consent evidence images.
 
@@ -778,11 +898,12 @@ def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner):
         #  1. Virtual Participant cleanup (paginated scan + ECS/DDB writes)
         #  2. Deletion of every item of the meeting's transcript (PK trs#<CallId>)
         #  3. Fetch call details (needed to preserve SharedWith on deleteCall)
-        #  4. S3 prefix deletion
+        #  4. Deletion of its transcript files (by key) and download archives
         #  5. Deletion of the meeting's metering records (PK mtr#<CallId>)
         #  6. Deletion of the meeting's key frames (PK kf#<CallId>, and images)
         #  7. Deletion of the meeting's consent evidence images
-        #  8. Deletion of the meeting's chat attachments (PK att#<CallId>, and files)
+        #  8. Deletion of the meeting's chat attachments (PK att#<CallId>, and files),
+        #     and of the files attached to assistant conversations about it
         #  9. Deletion of its notifications and every user's view of them (PK nt#<CallId>)
         # 10. Deletion of its whiteboards, their versions and state (PK wb#<CallId>)
         with ThreadPoolExecutor(max_workers=10) as pool:
@@ -795,6 +916,7 @@ def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner):
             keyframes_future = pool.submit(delete_keyframes, callid)
             evidence_future = pool.submit(delete_consent_evidence, callid)
             attachments_future = pool.submit(delete_chat_attachments, callid)
+            assistant_files_future = pool.submit(delete_assistant_attachments, callid)
             notifications_future = pool.submit(delete_meeting_notifications, callid)
             whiteboards_future = pool.submit(delete_meeting_whiteboards, callid)
 
@@ -807,6 +929,7 @@ def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner):
             keyframes_future.result()
             evidence_future.result()
             attachments_future.result()
+            assistant_files_future.result()
             notifications_future.result()
             whiteboards_future.result()
 
@@ -816,12 +939,13 @@ def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner):
         # After the details, because the stored links name the files: the
         # current RecordingUrl and VideoRecordingUrl, and the lists that hold
         # every session's.
-        delete_audio_recording(
+        files = delete_audio_recording(
             callid, call_details.get("RecordingUrl"), call_details.get("RecordingUrls")
         )
-        delete_video_recordings(
+        files += delete_video_recordings(
             callid, call_details.get("VideoRecordingUrl"), call_details.get("VideoRecordingUrls")
         )
+        record_recordings_deleted(callid, files)
 
         input = {
             "CallId": callid,
@@ -844,7 +968,11 @@ def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner):
             )
         )
         appsync_session.execute(mutation)
+        # Straight after the record, so a later step that fails does not leave
+        # the deleted meeting's file name held.
+        release_storage_name(callid)
         delete_listed_row(callid, call_details.get("CreatedAt"), listPK, listSK)
+        sweep_meeting_whiteboards_again(callid)
     except ClientError as err:
         logger.error(
             "Error deleting meetings %s: %s",
@@ -871,6 +999,36 @@ def delete_listed_row(callid, created_at, list_pk, list_sk):
         return False
     ddbTable.delete_item(Key={"PK": own["PK"], "SK": own["SK"]})
     logger.info("Deleted the list row %s of %s as well", own["SK"], callid)
+    return True
+
+
+def release_storage_name(callid):
+    """Delete the row that holds the meeting's file name (``sn#<file name>``)
+    when it names this meeting.
+
+    createCall records that row, and a streaming client's START claims it, so
+    that the stored files named with one file name belong to one meeting. Once
+    the meeting and its files are deleted, the name is free again. A row that
+    names another meeting belongs to that meeting and is left as it is. Any
+    other error is logged and the row is left, so that the deletion's steps
+    after this one still run; the row then holds the name until its own
+    ExpiresAfter, set from Days to keep meeting records when it was written,
+    or indefinitely when it has none. Returns whether the row was deleted.
+    """
+    key = f"sn#{posixify_filename(callid)}"
+    try:
+        ddbTable.delete_item(
+            Key={"PK": key, "SK": key},
+            ConditionExpression=Attr("CallId").eq(callid),
+        )
+    except ClientError as err:
+        code = err.response["Error"]["Code"]
+        if code != "ConditionalCheckFailedException":
+            logger.error("Could not free the file name row %s of %s: %s", key, callid, code)
+        return False
+    except BotoCoreError as err:
+        logger.error("Could not free the file name row %s of %s: %s", key, callid, err)
+        return False
     return True
 
 
@@ -906,11 +1064,27 @@ def delete_meeting_whiteboards(callid):
     with the transcript, so without this a deleted meeting's would remain until then.
 
     It runs beside the other steps while the meeting row still exists, so a
-    whiteboard write committed in that moment can remain after it. Such a row
-    still expires with the transcript, and once deleteCall removes the meeting
-    row the resolver refuses every further write, since each write checks it.
+    whiteboard write committed in that moment can remain after it; delete_meeting
+    therefore sweeps the partition once more after deleteCall has removed the
+    meeting row (sweep_meeting_whiteboards_again). From then on the resolver
+    refuses every write, since each write checks the meeting row, so that sweep
+    is the last.
     """
     return _delete_partition(f"wb#{callid}", "whiteboard row", callid)
+
+
+def sweep_meeting_whiteboards_again(callid):
+    """The second sweep of the meeting's whiteboard rows, after deleteCall.
+
+    The meeting is already deleted, so a failure here is logged rather than
+    raised: whatever it leaves expires with the transcript. Returns the rows
+    deleted, or None when the sweep failed.
+    """
+    try:
+        return delete_meeting_whiteboards(callid)
+    except Exception as exc:  # noqa: BLE001  pylint: disable=broad-except
+        logger.warning("Second sweep of the whiteboard rows of %s failed: %s", callid, exc)
+        return None
 
 
 def _delete_partition(pk, kind, callid):
@@ -1674,11 +1848,72 @@ def _stream_deadline(context) -> float:
     return time.monotonic() + max(0.0, remaining - STREAM_MARGIN_SECONDS)
 
 
-def handle_meeting_stream(event: Mapping[str, Any], context=None) -> dict:
-    """The meetings table's stream: Meeting Sharing, and the items of unfinished shares.
+# DynamoDB names itself, by its service principal (dynamodb. and the
+# partition's domain), as the stream record's userIdentity when its time to
+# live removes an item, which tells an expiry from a deletion by a caller.
+TTL_PRINCIPAL_PREFIX = "dynamodb."
 
-    The event source mapping passes only writes of items whose PK starts c#;
-    of those, only meeting records (PK equal to SK) are read, and each meeting
+
+def _expired_meeting_id(record: Mapping[str, Any]) -> str | None:
+    """The CallId of a meeting record its time to live removed, else None."""
+    if record.get("eventName") != "REMOVE":
+        return None
+    identity = record.get("userIdentity") or {}
+    principal = identity.get("principalId") or ""
+    if identity.get("type") != "Service" or not principal.startswith(TTL_PRINCIPAL_PREFIX):
+        return None
+    keys = (record.get("dynamodb") or {}).get("Keys") or {}
+    pk = (keys.get("PK") or {}).get("S", "")
+    sk = (keys.get("SK") or {}).get("S", "")
+    if not pk.startswith("c#") or pk != sk or len(pk) <= 2:
+        return None
+    return pk[2:]
+
+
+def handle_expired_meetings(records, deadline: float | None = None) -> list:
+    """Delete the consent evidence images of meeting records their time to live removed.
+
+    The consent record is part of the meeting record, so its images are kept
+    exactly as long as the record: deleting a meeting deletes them first
+    (delete_meeting), and this deletes them, every version and delete marker,
+    when the record expires. The record is read first, consistently, so that a
+    meeting written again under the same CallId keeps its images. The
+    ConsentEvidenceRetention lifecycle rule is only a backstop for a removal
+    whose stream record could not be processed. A record reached once the
+    deadline has passed is reported rather than started. Returns the batch item
+    failures.
+    """
+    failures = []
+    for record in records:
+        call_id = _expired_meeting_id(record)
+        if call_id is None:
+            continue
+        try:
+            if deadline is not None and time.monotonic() >= deadline:
+                raise TimeoutError("no time left in this invocation")
+            if _read_meeting(call_id):
+                logger.info("Meeting %s exists again; its consent evidence is kept", call_id)
+                continue
+            images = delete_consent_evidence(call_id)
+            logger.info("Meeting record %s expired; %d evidence image(s) deleted", call_id, images)
+        except Exception:  # noqa: BLE001 - reported for retry, the batch goes on
+            logger.exception("Could not delete the consent evidence of expired meeting %s", call_id)
+            failures.append(
+                {"itemIdentifier": (record.get("dynamodb") or {}).get("SequenceNumber", "")}
+            )
+    return failures
+
+
+def handle_meeting_stream(event: Mapping[str, Any], context=None) -> dict:
+    """The meetings table's stream: Meeting Sharing, the items of unfinished shares,
+    and the consent evidence of meeting records that expired.
+
+    A meeting record removed by its time to live has its consent evidence images
+    deleted (handle_expired_meetings); every other removal is passed over.
+
+    The event source mapping passes only writes, and time-to-live removals, of
+    items whose PK starts c#. Of the writes, only meeting records (PK equal to
+    SK) are read for sharing, and each meeting
     once per batch, from its latest record. The record in the stream decides
     whether anything is to be done, without a read: a participant list to share
     with, or a SharingFanout marker. When something is, the meeting is read
@@ -1699,7 +1934,7 @@ def handle_meeting_stream(event: Mapping[str, Any], context=None) -> dict:
             continue
         latest[pk[2:]] = record
     deadline = _stream_deadline(context)
-    failures = []
+    failures = handle_expired_meetings(event.get("Records") or [], deadline)
     enabled = None
     for call_id, record in latest.items():
         try:

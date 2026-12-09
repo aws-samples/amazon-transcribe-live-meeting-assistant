@@ -346,15 +346,20 @@ need them.
 when the image's `/ready` hook first answers 200, and Lambda prefetches on later
 launches the memory pages that the `/validate` hook touches. The hook therefore
 answers 503 until two things have run in the ASR server. The first is a warm-up
-decode: about 20.6 s of audio (the VAD's 20 s longest segment plus its padding) is
-handed to every model the engine holds. For the offline model it goes straight to the
+decode: about 20.6 s of audio (the VAD's 20 s longest segment plus its padding, which
+is also the most the offline engine decodes at once) is handed to every model the engine holds. For the offline model it goes straight to the
 decoder as one utterance rather than through the VAD, so the encoder runs and its
 buffers for the longest utterance are allocated even when the warm-up audio would not
 pass as speech. The audio is the bundle's sample clip (`test_wavs/warm.wav`) repeated
 to that length when the bundle has one, and otherwise a deterministic synthetic
 speech-like signal; the Parakeet TDT v3 bundles have no clip. The second is the
 existing exercise, which streams warm audio through the real WebSocket path. `/validate`
-repeats both. The hook asks for the decode over a pipe between its own process and the
+repeats both, once: Lambda stops waiting for a hook's answer after about ten seconds and
+asks again, so a `/validate` request waits up to about seven seconds for the replay
+(`ASR_VALIDATE_REQUEST_WAIT_S`) and is then answered 200, and a repeated request waits
+for the same replay rather than starting another. A `/ready` request is likewise answered
+within about two seconds (`ASR_READY_REQUEST_WAIT_S`), and once `/ready` has answered 200
+every later request is answered 200 at once. The hook asks for the decode over a pipe between its own process and the
 server's, not over the network. In the image build's log the server reports
 `warm-up decode: <n> decode(s) of 20.6s of synthetic speech-like audio in <t>s,
 rss=<m>MB` (two decodes for a two-pass bundle: the offline model and the live
@@ -395,6 +400,7 @@ image (`model.env`), so nothing has to be tuned and nothing can be mis-set.
 | `parakeet-tdt-v3-live-nemotron35-titanet-small` | Parakeet TDT 0.6B v3 (offline engine) with a punctuated Nemotron 3.5 live preview | TitaNet-small | pyannote segmentation 3.0 | 0.5, 2500 ms | CC-BY-4.0 + OpenMDW-1.1 + CC-BY-4.0 + MIT + MIT (VAD) |
 | `parakeet-tdt-v3-sortformer` | Parakeet TDT 0.6B v3 (offline engine) | Nemotron 3 Diarization (end to end) | built in | none to tune; up to 8 speakers per channel | CC-BY-4.0 + OpenMDW-1.1 + MIT (VAD) |
 | `parakeet-tdt-v2-sortformer` | Parakeet TDT 0.6B v2, full precision (offline engine, English) | Nemotron 3 Diarization (end to end) | built in | none to tune; up to 8 speakers per channel | CC-BY-4.0 + OpenMDW-1.1 + MIT (VAD) |
+| `parakeet-unified-en-sortformer` | Parakeet Unified English 0.6B, int8 (offline engine, English) | Nemotron 3 Diarization (end to end) | built in | none to tune; up to 8 speakers per channel | NVIDIA Open Model License (not redistributable) + OpenMDW-1.1 + MIT (VAD) |
 | `parakeet-tdt-v3-live-sortformer` | Parakeet TDT 0.6B v3 (offline engine) with a FastConformer live preview | Nemotron 3 Diarization | built in | none to tune; up to 8 speakers | CC-BY-4.0 + CC-BY-4.0 + OpenMDW-1.1 + MIT (VAD) |
 | `parakeet-tdt-v3-live-nemotron35-sortformer` (default) | Parakeet TDT 0.6B v3 (offline engine) with a Nemotron 3.5 live preview | Nemotron 3 Diarization | built in | none to tune; up to 8 speakers | CC-BY-4.0 + OpenMDW-1.1 + OpenMDW-1.1 + MIT (VAD) |
 | `parakeet-tdt-v3-live-kroko-sortformer` | Parakeet TDT 0.6B v3 (offline engine) with a Kroko live preview (English) | Nemotron 3 Diarization | built in | none to tune; up to 8 speakers | CC-BY-4.0 + CC-BY-SA (not redistributable) + OpenMDW-1.1 + MIT (VAD) |
@@ -420,13 +426,26 @@ catalog. The earlier
 Nemotron speech model is kept for deployments that accept the NVIDIA Open Model
 License; the catalog marks it `redistributable: false` and it is never the default.
 `parakeet-tdt-v2-sortformer` is for English-only deployments that want the most accurate
-transcript: full-precision Parakeet TDT 0.6B v2 finals with every word labelled by
-Nemotron 3 Diarization. Live on a dev stack with three clean AMI headset meetings it scored
+permissively licensed transcript: full-precision Parakeet TDT 0.6B v2 finals with every
+word labelled by Nemotron 3 Diarization. Live on a dev stack with three clean AMI headset meetings it scored
 5.4-6.1% word error rate on the microphone channel, against 6.2-7.2% for the default bundle
 and 5.2-5.9% for Amazon Transcribe, and 6.1-8.0% on the meeting channel, against 6.7-7.5%
-and 5.1-6.8%. It averaged 3.0 cores, under the 4-vCPU baseline, so it costs the MicroVM's
-baseline (about $0.50 per audio hour in us-east-1), where the default bundle ran at about
-6.5 cores. It has no live preview, so a row appears only when its utterance ends.
+and 5.1-6.8%. In those three runs it averaged 3.0 cores, under the 4-vCPU baseline, so it
+cost the MicroVM's baseline (about $0.50 per audio hour in us-east-1), where the default
+bundle ran at about 6.5 cores. In a later five-meeting run, one meeting settled at about 6
+cores instead, about $0.68 per audio hour: core use varies from run to run on every
+bundle, for reasons not yet understood. It has no live preview, so a row appears only
+when its utterance ends.
+
+`parakeet-unified-en-sortformer` is the same pairing with NVIDIA's Parakeet Unified English
+0.6B in place of v2, for English-only deployments that accept the NVIDIA Open Model
+License; the catalog marks it `redistributable: false` and it is never the default. The
+sherpa-onnx project publishes only an int8 export. Live on a dev stack with five clean AMI headset meetings it
+matched Amazon Transcribe: 6.1% word error rate overall, 5.8% on the microphone channel
+and 6.3% on the meeting channel, against 6.1%, 5.9% and 6.3% for Transcribe and 6.6%,
+6.3% and 6.7% for v2. Each run's MicroVM settled at either about 3 cores ($0.50 per audio
+hour) or about 6 cores ($0.71), with about 1.6 GB resident; four of the five ran at 6
+cores, above Transcribe's $0.60. Like v2 it has no live preview.
 
 `parakeet-tdt-v3-live-kroko-sortformer` is the default bundle with Kroko, a lighter
 English streaming model, as its live preview. On three clean AMI headset meetings the
@@ -531,6 +550,35 @@ yields becomes an ordinary row; an empty decode adds nothing, so steady backgrou
 at the floor costs nothing. On a clean AMI headset meeting held out from tuning this cut
 the microphone channel's word error rate from 7.1% to 5.9%. Set `ASR_VAD_RESCUE=0` in the
 image's environment to turn it off.
+
+The span the detector marks is a starting point, not the exact utterance: a softly
+spoken first or last word often sits just outside it. Before decoding, the engine widens
+each utterance over 20 ms frames that stand 15 dB above the channel's floor (and above
+-55 dBFS), reaching up to 1 s past either edge across quiet gaps of up to 300 ms, then
+adds 150 ms. It uses only audio that has already arrived and stops at the next
+utterance's onset, so no row waits for more audio than before, and an utterance never
+overlaps the one before it. The start edge reaches back into audio already buffered, as
+far as the previous utterance's end. The end edge reaches only audio received by the
+time the detector closes the utterance: with the shipped detector rules the utterance
+closes on the last frame processed, so in a live meeting, where audio arrives in short
+chunks, the end edge covers at most the rest of the chunk being processed. Audio fed in
+larger chunks (a backlog after a stall, or a recording replayed in one piece) gives it
+more.
+
+An utterance that starts within 0.5 s of the previous one's
+end, typically the second half of a long monologue cut at a pause, is decoded together
+with up to 5 s of the audio before it, so the words on each side of the cut are
+recognised in context; only the words timed inside the utterance are kept. Each decode
+stays within the 20.6 s the image warms up for. Left context needs word timings, so the
+Qwen3-ASR and Cohere Transcribe bundles get the wider edges but not the context.
+
+On five clean AMI headset meetings, the same meetings its thresholds were chosen on, this
+cut Parakeet v2's word error rate from 7.2% to 6.7% (microphone channel 7.4% to 6.2%) and
+Parakeet v3's, the default bundle's final pass, from 8.1% to 7.2% (8.2% to 6.4%). A live
+run of v2 on a dev stack measured 6.6%. On one meeting the engine decoded 8% more audio on
+the microphone channel and 15% more on the meeting channel, which took 17% more decode
+time there, about 0.015 cores on average. Set `ASR_VAD_EDGES=0` in the image's
+environment to turn it off.
 
 **Two-pass bundles.** `parakeet-tdt-v3-live-titanet-small` and
 `parakeet-tdt-v3-live-nemotron35-titanet-small` pair Parakeet with a streaming model that
@@ -1254,7 +1302,27 @@ before the warm-up decode existed never ran the offline model before its snapsho
 the bundle had no sample clip, and rebuilding the image (any change of bundle, or a
 stack update that changes the image source) picks it up.
 
-**The image build fails.** Check `/aws/lambda-microvms/<stack>-asr-logs`. A `SHA256
+**The image build fails with "MicroVM terminated before it started".** The image is built
+once per Graviton generation, and each build writes one log stream,
+`<image version>/<build id>`, to `/aws/lambda-microvms/<stack>-asr-logs`. In a build that
+completed, the stream shows `ready warm=True` and the `/ready` 200, then, from the MicroVM
+restored from that snapshot, `resumed after about <n>s paused`, `validate requested
+(request 1)` and `validate workloadExercised=True`, or, when the replay is slower than the
+request's wait, `answering 200 while the replay is still running`. On a live build the
+`resumed after` line appeared within a second or two of the restore, before the first
+request from Lambda. In each failure recorded so far, one
+build's stream ends at its `/ready` 200 while the other build's validation runs or has
+completed, and the model
+load before it took anything from 16 seconds to 11 minutes, so the load time is not what
+decides it. A stream that ends at `/ready` 200 with no `resumed after` line means the
+restored MicroVM most likely never ran the image's code; one that shows `resumed after` but no
+`validate requested` means the validation request never reached it. Both happen before
+anything this stack controls, and running the same deployment again builds the image
+again; see [Troubleshooting](troubleshooting.md#update-rolls-back-with-microvm-terminated-before-it-started).
+On a new stack the failed create rolls back and deletes the log group with it, so keep a
+copy of the stream while the rollback runs if you want to report it.
+
+**The image build fails for another reason.** Check `/aws/lambda-microvms/<stack>-asr-logs`. A `SHA256
 mismatch` means the pinned checksum does not match the download (for a model pinned
 file by file, the label names the file); `model file ... is not in the archive` means
 the file names in the catalog entry are wrong; `HTTP 404` means the URL is wrong.
@@ -1317,6 +1385,7 @@ complying with their licences.**
 | NVIDIA Nemotron speech streaming EN 0.6B (ASR, `nemotron-titanet-small`) | NVIDIA Open Model License, not redistributable |
 | Kroko ASR streaming zipformer, English (live preview in `parakeet-tdt-v3-live-kroko-sortformer`; ONNX export by the sherpa-onnx maintainer) | CC-BY-SA (version not stated by the publisher), not redistributable |
 | NVIDIA Parakeet TDT 0.6B v3 and v2 (ASR, offline bundles) | CC-BY-4.0 |
+| NVIDIA Parakeet Unified English 0.6B (ASR, `parakeet-unified-en-sortformer`; int8 ONNX export by the sherpa-onnx project) | NVIDIA Open Model License, not redistributable |
 | Qwen3-ASR 0.6B (ASR, offline Qwen bundles; third-party ONNX export re-hosted by k2-fsa) | Apache-2.0 |
 | Cohere Transcribe 03-2026 2B (ASR, `cohere-transcribe-titanet-small`) | Apache-2.0 |
 | NVIDIA Nemotron 3 Diarization (diarization, `-sortformer` bundles; third-party ONNX export by onnx-community) | OpenMDW-1.1 |
@@ -1327,7 +1396,8 @@ complying with their licences.**
 Where a model's download ships a licence file, it is copied into the image alongside its weights, and the
 resolved licences are reported in the ASR stack's `AsrModelLicense`, `AsrLicenceSummary`
 and `AsrRedistributable` outputs. `AsrRedistributable` is `false` only for
-`nemotron-titanet-small`. CC-BY-4.0 requires attribution, which
+`nemotron-titanet-small`, `parakeet-tdt-v3-live-kroko-sortformer` and
+`parakeet-unified-en-sortformer`. CC-BY-4.0 requires attribution, which
 `THIRD-PARTY-LICENSES.txt` carries.
 
 Every checksum in `catalog.json` was verified by downloading the artifact and hashing it.

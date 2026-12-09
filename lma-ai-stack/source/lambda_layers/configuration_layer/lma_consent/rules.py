@@ -31,7 +31,11 @@ Modes, from least to most strict:
       agreed.
 
     ``objected`` while any participant's latest reply is an objection, whatever
-    the rule, so an attestation never outweighs an objection.
+    the rule, so an attestation never outweighs an objection. Under either rule
+    the status stays ``pending`` until the notice is recorded as posted
+    (``NoticePostedAt``), even when every participant present is covered by a
+    consent given in advance or has consented aloud: nobody has been asked
+    until the notice is in the meeting.
 
 A participant's *latest* reply is the one that counts, so somebody who objected
 and then consented has consented. Replies are matched to participants by display
@@ -46,6 +50,9 @@ import re
 import unicodedata
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+from .retention import PLACEHOLDER as RETENTION_PLACEHOLDER
+from .retention import fill as fill_retention
+
 # Kept free of boto3 and of lma_config so a capture client's Python, a test or
 # a script can import the rules without the configuration store.
 
@@ -54,6 +61,8 @@ MODE_NOTIFY = "notify"
 MODE_OPT_IN = "opt_in"
 #: From least to most strict.
 MODES: Tuple[str, ...] = (MODE_OFF, MODE_NOTIFY, MODE_OPT_IN)
+#: The values of Uploaded recordings.
+UPLOADED_RECORDINGS: Tuple[str, ...] = ("allow", "refuse")
 
 RULE_EACH_PARTICIPANT = "each_participant"
 RULE_OWNER_ATTESTS = "owner_attests"
@@ -88,6 +97,16 @@ SOURCE_PRE_MEETING = "pre_meeting"
 #: (:func:`normalize_name`), with one listed person of that name. A display
 #: name is what the platform shows, not a verified identity.
 MATCH_DISPLAY_NAME = "display_name"
+
+#: What heard a reply said aloud (``Signals`` on an event of source ``voice``):
+#: ``listening``, the capture client's own speech recognition of the meeting
+#: audio (the Virtual Participant's listening session while consent is awaited,
+#: or the meeting's transcription once it is captured); ``captions``, a line of
+#: the meeting platform's own live captions, which name their speaker. An event
+#: lists every signal that saw the reply, in this order.
+SIGNAL_LISTENING = "listening"
+SIGNAL_CAPTIONS = "captions"
+REPLY_SIGNALS: Tuple[str, ...] = (SIGNAL_LISTENING, SIGNAL_CAPTIONS)
 
 NOTICE_CHANNELS: Tuple[str, ...] = ("chat", "voice", "banner", "invite")
 ATTESTATION_METHODS: Tuple[str, ...] = ("verbal", "chat", "invite_terms")
@@ -127,6 +146,10 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     # consent step while the mode is notify or opt_in: "accept_with_warning" or
     # "reject". Read by the transcriber only.
     "clientsWithoutConsent": "accept_with_warning",
+    # Read by the upload initiator only: whether Upload Audio accepts a recording,
+    # which was made outside LMA ("allow", relying on the consent obtained when it
+    # was recorded) or is refused ("refuse").
+    "uploadedRecordings": "allow",
     # Read by the Virtual Participant only: whether it leaves the meeting after
     # a participant objects, rather than staying in it without capturing.
     "leaveOnObjection": False,
@@ -134,6 +157,12 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     # replies and objections said aloud and addressed to LMA, listening on the
     # meeting's transcription engine while consent is awaited.
     "readSpokenReplies": True,
+    # Read by the Virtual Participant only, with readSpokenReplies on: whether
+    # it also reads spoken replies from the meeting platform's own live captions
+    # where it can turn them on (Google Meet, Teams in the browser), as a second
+    # signal beside its own listening, and keeps an image of the matched caption
+    # line as the reply's evidence.
+    "readCaptionReplies": True,
     # Consent given in advance (lma_consent.advance), read by the advance
     # consent resolver: whether a signed-in person may consent before a
     # meeting, the longest such a consent may count for, the text they agree
@@ -165,6 +194,10 @@ MAX_EVENTS = 300
 MAX_NOTICES = 10
 MAX_EVIDENCE = 30
 MAX_STATUS_HISTORY = 100
+#: An evidence check's one-sentence explanation, as the verifier stores it, and
+#: as fit_to_budget cuts it when the record has to be shrunk.
+MAX_EXPLANATION_LENGTH = 300
+SHRUNK_EXPLANATION_LENGTH = 100
 #: The most a record may take, serialised as JSON: under two fifths of the item
 #: limit, leaving the rest of the row (a long summary is tens of kilobytes) the
 #: remainder. Every list at its cap fits within it once fit_to_budget has shrunk
@@ -275,6 +308,24 @@ def speaker_link(
     }, ""
 
 
+def reply_signals(value: Any, source: Any) -> List[str]:
+    """The ``Signals`` to store on a reply: the known ones sent, each once, in order.
+
+    Only a reply said aloud (``source`` ``voice``) is heard by a signal; for any
+    other source, and for a value that is not a list, there are none.
+    """
+    if source != "voice" or not isinstance(value, (list, tuple)):
+        return []
+    given = {item for item in value if isinstance(item, str)}
+    return [signal for signal in REPLY_SIGNALS if signal in given]
+
+
+def merged_signals(*lists: Any) -> List[str]:
+    """Every known signal in any of ``lists``, each once, in REPLY_SIGNALS order."""
+    given = {item for values in lists if isinstance(values, (list, tuple)) for item in values}
+    return [signal for signal in REPLY_SIGNALS if signal in given]
+
+
 def _platform_identity_link(
     value: Mapping[str, Any],
     source: Any,
@@ -318,6 +369,37 @@ def without_platform_ids(record: Optional[Mapping[str, Any]]) -> Tuple[Dict[str,
         events.append(event)
     if changed:
         out["Events"] = events
+    return out, changed
+
+
+#: What a typed reply's message as read gives up with the transcript: the page
+#: element it was read from, which holds the meeting's own content, and the
+#: platform's id for the message.
+TRANSCRIPT_MESSAGE_FIELDS = ("Snippet", "MessageId")
+
+
+def without_message_elements(
+    record: Optional[Mapping[str, Any]],
+) -> Tuple[Dict[str, Any], bool]:
+    """The record with no typed reply's message holding its page element or
+    message id, and whether one did.
+
+    Used when a meeting's transcript is deleted, as :func:`without_platform_ids`
+    is. Each message keeps its sender and words as read, when it was read, the
+    time the platform showed with it, and its element's SHA-256 and length.
+    """
+    out = dict(record or {})
+    changed = False
+    evidence = []
+    for entry in out.get("Evidence") or []:
+        message = entry.get("ChatMessage") if isinstance(entry, Mapping) else None
+        if isinstance(message, Mapping) and any(f in message for f in TRANSCRIPT_MESSAGE_FIELDS):
+            kept = {k: v for k, v in message.items() if k not in TRANSCRIPT_MESSAGE_FIELDS}
+            entry = {**entry, "ChatMessage": kept}
+            changed = True
+        evidence.append(entry)
+    if changed:
+        out["Evidence"] = evidence
     return out, changed
 
 
@@ -382,12 +464,15 @@ def render_notice(
     meeting: str = "",
     consent_phrase: str = "",
     objection_phrase: str = "",
+    retention: str = "",
 ) -> str:
     """The notice text with its placeholders filled in.
 
     ``{LMA_USER}`` is the person using LMA in the meeting, ``{meeting}`` the
-    meeting's name, and ``{consent_phrase}`` / ``{objection_phrase}`` the first
-    phrase of each list. Any other text in braces is left as written.
+    meeting's name, ``{consent_phrase}`` / ``{objection_phrase}`` the first
+    phrase of each list, and ``{retention}`` the deployment's retention in
+    sentences (lma_consent.retention); with none, ``{retention}`` and the
+    space before it are removed. Any other text in braces is left as written.
     """
     values = {
         "{LMA_USER}": lma_user or "The meeting organizer",
@@ -395,8 +480,15 @@ def render_notice(
         "{consent_phrase}": consent_phrase,
         "{objection_phrase}": objection_phrase,
     }
+    text = template or ""
+    if retention:
+        values[RETENTION_PLACEHOLDER] = retention
+    else:
+        # Before the other values are filled in, so a name that holds the
+        # placeholder's text is kept as written.
+        text = fill_retention(text, "")
     pattern = re.compile("|".join(re.escape(key) for key in values))
-    rendered = pattern.sub(lambda match: values[match.group(0)], template or "")
+    rendered = pattern.sub(lambda match: values[match.group(0)], text)
     return rendered[:MAX_NOTICE_LENGTH]
 
 
@@ -416,6 +508,8 @@ def effective_settings(values: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
         merged["mode"] = DEFAULT_SETTINGS["mode"]
     if merged["consentRule"] not in RULES:
         merged["consentRule"] = DEFAULT_SETTINGS["consentRule"]
+    if merged["uploadedRecordings"] not in UPLOADED_RECORDINGS:
+        merged["uploadedRecordings"] = DEFAULT_SETTINGS["uploadedRecordings"]
     merged["consentPhrases"] = split_phrases(merged["consentPhrases"])
     merged["objectionPhrases"] = split_phrases(merged["objectionPhrases"])
     return merged
@@ -595,6 +689,10 @@ _ESSENTIAL_LINK_FIELDS = (
     "LinkedAt",
 )
 
+#: What a typed reply's message as read keeps when nothing else is left to
+#: shrink: the element's SHA-256 and length, where it was read from and when.
+_ESSENTIAL_MESSAGE_FIELDS = ("ReceivedAt", "SnippetSource", "SnippetSha256", "SnippetLength")
+
 
 def fit_to_budget(record: Dict[str, Any], limit: int = MAX_RECORD_BYTES) -> Dict[str, Any]:
     """``record`` shrunk, if it has to be, to at most ``limit`` bytes.
@@ -611,11 +709,21 @@ def fit_to_budget(record: Dict[str, Any], limit: int = MAX_RECORD_BYTES) -> Dict
     6. the replies the evidence check read in each image, and the participants it
        found no consent from, keeping its verdict;
     7. every reply's other fields (who recorded it and when), each
-       evidence image's note and check summary, and the speaker link of every
+       evidence image's note, capture client names and check summary, the
+       start only of each check's explanation, and the speaker link of every
        reply that is neither a participant's nor a linked speaker's latest;
-    8. the remaining speaker links, oldest first. The status never depends on
-       one; a reply without its link is no longer given as its speaker's in
-       the meeting export.
+    8. each check's explanation and details, keeping its verdict;
+    9. the page element each typed reply's message was read from (the
+       ``Snippet`` of an evidence entry's ``ChatMessage``), keeping its SHA-256
+       and length;
+    10. the words of each typed reply's message as read (its ``Text``), oldest
+        first, keeping its sender, the platform's id and time for it and when
+        it was read;
+    11. the rest of each typed reply's message as read, oldest first, keeping
+        its element's SHA-256 and length, where it was read from and when;
+    12. the remaining speaker links, oldest first. The status never depends on
+        one; a reply without its link is no longer given as its speaker's in
+        the meeting export.
 
     Raises:
         RecordFull: the record is still over ``limit`` after all of that.
@@ -684,12 +792,62 @@ def fit_to_budget(record: Dict[str, Any], limit: int = MAX_RECORD_BYTES) -> Dict
     record["Events"] = shrunk
     for entry in record.get("Evidence") or []:
         entry["Note"] = None
-        if isinstance(entry.get("Verification"), dict):
-            entry["Verification"]["Summary"] = None
+        # The capture client's own names, which only a later check reads.
+        entry.pop("OwnNames", None)
+        verification = entry.get("Verification")
+        if isinstance(verification, dict):
+            verification["Summary"] = None
+            if isinstance(verification.get("Details"), dict):
+                verification["Details"]["Summary"] = None
+            # The verdict's sentence, cut to its start; the verdict stays.
+            explanation = verification.get("Explanation")
+            if isinstance(explanation, str) and len(explanation) > SHRUNK_EXPLANATION_LENGTH:
+                verification["Explanation"] = explanation[: SHRUNK_EXPLANATION_LENGTH - 1] + "…"
     if record_size(record) <= limit:
         return record
-    # 8. The speaker links, oldest first. The status never depends on one: a
-    #    reply that loses its link is only no longer given as its speaker's.
+    # 8. Each check's sentence and details (model, confidence, tokens); its
+    #    verdict stays, and readers show the verdict alone.
+    for entry in record.get("Evidence") or []:
+        verification = entry.get("Verification")
+        if isinstance(verification, dict):
+            for key in ("Explanation", "Details"):
+                verification.pop(key, None)
+    if record_size(record) <= limit:
+        return record
+    # 9. Each typed reply's page element; its SHA-256 and length stay, so the
+    #    message as read can still be matched to the element it came from.
+    for entry in record.get("Evidence") or []:
+        message = entry.get("ChatMessage")
+        if isinstance(message, dict):
+            message.pop("Snippet", None)
+    size = record_size(record)
+    if size <= limit:
+        return record
+    # 10. The words of each typed reply's message, oldest first, as in step 2.
+    for entry in record.get("Evidence") or []:
+        if size <= limit:
+            break
+        message = entry.get("ChatMessage")
+        if isinstance(message, dict) and message.get("Text") is not None:
+            size -= piece(message["Text"]) + len('"Text":,')
+            message.pop("Text")
+    if record_size(record) <= limit:
+        return record
+    # 11. The rest of each typed reply's message, oldest first: what is left
+    #     still matches the message to the element it was read from.
+    size = record_size(record)
+    for entry in record.get("Evidence") or []:
+        if size <= limit:
+            break
+        message = entry.get("ChatMessage")
+        if isinstance(message, dict):
+            kept = {key: message[key] for key in _ESSENTIAL_MESSAGE_FIELDS if key in message}
+            size -= piece(message) - piece(kept)
+            entry["ChatMessage"] = kept
+    if record_size(record) <= limit:
+        return record
+    # 12. The speaker links, oldest first. The status never depends on one: a
+    #     reply that loses its link is only no longer given as its speaker's.
     size = record_size(record)
     for event in record["Events"]:
         if size <= limit:
@@ -731,18 +889,29 @@ def evaluate(record: Optional[Mapping[str, Any]]) -> Tuple[str, bool, str]:
         return STATUS_PENDING, True, "the notice has not been posted yet; nobody has objected"
     rule = record.get("Rule")
     if rule == RULE_OWNER_ATTESTS:
-        if record.get("Attestation"):
-            return STATUS_GRANTED, True, "the meeting owner attested that everyone agreed"
-        return STATUS_PENDING, False, "waiting for the meeting owner to attest"
-    participants = {normalize_name(name) for name in record.get("Participants") or []}
-    participants.discard("")
-    if not participants:
-        return STATUS_PENDING, False, "no participants are listed yet"
-    waiting = sorted(name for name in participants if decisions.get(name) != DECISION_CONSENT)
-    if waiting:
-        noun = "participant has" if len(waiting) == 1 else "participants have"
-        return STATUS_PENDING, False, f"{len(waiting)} {noun} not consented yet"
-    return STATUS_GRANTED, True, "every participant consented"
+        if not record.get("Attestation"):
+            return STATUS_PENDING, False, "waiting for the meeting owner to attest"
+        granted = "the meeting owner attested that everyone agreed"
+    else:
+        participants = {normalize_name(name) for name in record.get("Participants") or []}
+        participants.discard("")
+        if not participants:
+            return STATUS_PENDING, False, "no participants are listed yet"
+        waiting = sorted(name for name in participants if decisions.get(name) != DECISION_CONSENT)
+        if waiting:
+            noun = "participant has" if len(waiting) == 1 else "participants have"
+            return STATUS_PENDING, False, f"{len(waiting)} {noun} not consented yet"
+        granted = "every participant consented"
+    # The rule is met, but an opt-in meeting is granted only once its notice is
+    # recorded as posted: whoever is present has then been asked, whatever
+    # consent was given in advance or aloud before it.
+    if not record.get("NoticePostedAt"):
+        return (
+            STATUS_PENDING,
+            False,
+            f"{granted}, but the consent notice has not been recorded as posted in the meeting",
+        )
+    return STATUS_GRANTED, True, granted
 
 
 def capture_allowed(record: Optional[Mapping[str, Any]], deployment_mode: str = MODE_OFF) -> bool:

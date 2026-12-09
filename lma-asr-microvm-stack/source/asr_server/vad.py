@@ -237,6 +237,17 @@ class VadGate:
         """Whether a speech segment is currently open."""
         return self._triggered
 
+    def pending_onset(self) -> float | None:
+        """The start a pending, not yet confirmed speech run would be reported at.
+
+        ``None`` while a segment is open or no run is pending. Otherwise the value
+        ``speech_start`` would carry if the run were confirmed now: padded back by
+        ``speech_pad_ms``, but not before the previous segment's end.
+        """
+        if self._triggered or self._candidate_start_t is None:
+            return None
+        return max(self._last_end_t, self._candidate_start_t - self._speech_pad_s)
+
     def accept_pcm(self, pcm: bytes) -> list[VadEvent]:
         """Feed one chunk of 16 kHz/16-bit/mono/LE PCM, return any new events.
 

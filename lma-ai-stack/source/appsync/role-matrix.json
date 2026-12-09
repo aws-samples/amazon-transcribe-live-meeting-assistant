@@ -61,7 +61,6 @@
         "Query.getTranscriptSegments",
         "Query.getTranscriptSegmentsWithSentiment",
         "Query.getVideoKeyframes",
-        "Query.getChatAttachments",
         "Query.getCallCost",
         "Query.meetingGuidanceStatus",
         "Query.getMeetingArchive",
@@ -131,7 +130,6 @@
         "Query.getMeetingConsent",
         "Query.getMeetingConsentDefaults",
         "Mutation.startMeetingConsent",
-        "Mutation.recordMeetingConsentNotice",
         "Mutation.setMeetingConsentParticipants",
         "Mutation.recordMeetingConsentEvent",
         "Mutation.attestMeetingConsent",
@@ -143,11 +141,29 @@
       "uiRoutes": []
     },
     {
+      "id": "meeting-chat-attachments",
+      "title": "A meeting's stored chat attachments: their cards, AI titles and summaries, and downloading them",
+      "roles": ["Admin", "User", "Participant"],
+      "notes": "Admin: every meeting. User: their own meetings and those shared with them. Participant: the meetings shared with them, read-only, without the attachment's sharing list or storage key. Every role downloads through short-lived links the server signs on request, after the meeting-access check; no other attachment operation admits a Participant.",
+      "appsync": ["Query.getChatAttachments"],
+      "surfaces": [],
+      "uiRoutes": []
+    },
+    {
       "id": "meeting-detail-agent",
       "title": "The meeting assistant chat on a meeting's page",
       "roles": ["Admin", "User", "Participant"],
       "notes": "Admin: every meeting. User: their own meetings and those shared with them. Participant: the meetings shared with them, answered with the tools approved for Participant use and from that meeting only, and not added to its transcript. For every role, a question and its streamed answer are delivered to the person who asked only.",
       "appsync": ["Mutation.sendChatMessage", "Subscription.onAddChatToken"],
+      "surfaces": [],
+      "uiRoutes": []
+    },
+    {
+      "id": "meeting-assistant-attachments",
+      "title": "Attaching files to the meeting assistant conversation on a meeting's page",
+      "roles": ["Admin", "User"],
+      "notes": "For a meeting the caller may read: Admin, every meeting; User, their own meetings and those shared with them. A file is kept for the attacher's conversation only and only the meeting assistant reads it, for the person who attached it. Participants attach no files.",
+      "appsync": ["Mutation.createAssistantAttachmentUpload"],
       "surfaces": [],
       "uiRoutes": []
     },
@@ -236,7 +252,7 @@
       "id": "mcp-access",
       "title": "MCP API keys and the hosted MCP server (API key and OAuth endpoints)",
       "roles": ["Admin", "User"],
-      "notes": "Admin: every meeting through MCP. User: their own meetings and those shared with them.",
+      "notes": "Admin: every meeting through MCP. User: their own meetings and those shared with them. The OAuth endpoint serves the seven original tools, the API key endpoint every tool.",
       "appsync": ["Mutation.generateMCPApiKey", "Mutation.revokeMCPApiKey", "Query.listMCPApiKeys"],
       "surfaces": ["mcp-api-key-endpoint", "mcp-oauth-gateway"],
       "uiRoutes": ["/configuration/mcp-servers"]
@@ -285,6 +301,19 @@
       "uiRoutes": ["/configuration/settings"]
     },
     {
+      "id": "vocabulary-suggestions",
+      "title": "Custom vocabulary suggestions: reviewing them, and accepting them into or rejecting them from an Amazon Transcribe custom vocabulary",
+      "roles": ["Admin"],
+      "notes": "On the Configuration page, in the Amazon Transcribe section. The resolver checks the Admin group again.",
+      "appsync": [
+        "Query.listVocabularySuggestions",
+        "Mutation.acceptVocabularySuggestions",
+        "Mutation.rejectVocabularySuggestions"
+      ],
+      "surfaces": [],
+      "uiRoutes": []
+    },
+    {
       "id": "mcp-servers-and-skills-admin",
       "title": "Installing and changing MCP servers and skills, and importing or exporting their libraries",
       "roles": ["Admin"],
@@ -328,7 +357,7 @@
       "id": "meeting-participant-list",
       "title": "A meeting's participant list: changing it and reading whether each person on it has an LMA account",
       "roles": ["Admin", "User"],
-      "notes": "Admin: every meeting. User: their own meetings only, not those shared with them, and at most 1,000 different addresses looked up a day. The list can be changed at any time, before, during and after the meeting; named by a Virtual Participant's id, the change is to its meeting's list once the meeting exists, and to the Virtual Participant's own list until then, on the Virtual Participant's owner. The list itself is part of the meeting record, read with it; the account answer is none or the account's role, nothing else about it.",
+      "notes": "Admin: every meeting. User: their own meetings only, not those shared with them, and at most 300 different addresses looked up a day. The list can be changed at any time, before, during and after the meeting; named by a Virtual Participant's id, the change is to its meeting's list once the meeting exists, and to the Virtual Participant's own list until then, on the Virtual Participant's owner. The list itself is part of the meeting record, read with it; the account answer is none or, to an Admin, the account's role, and to a User only that an account exists; nothing else about it.",
       "appsync": ["Mutation.updateCallParticipants", "Query.getMeetingParticipantAccounts"],
       "surfaces": [],
       "uiRoutes": []
@@ -393,6 +422,7 @@
     "description": "Answered only to backend roles signing with SigV4 (@aws_iam alone): the meeting pipeline, the Virtual Participant and the hosted MCP server. Every signed-in role is refused them.",
     "appsync": [
       "Mutation.createCall",
+      "Mutation.recordMeetingConsentNotice",
       "Mutation.updateCallStatus",
       "Mutation.updateCallAggregation",
       "Mutation.updateRecordingUrl",
@@ -407,6 +437,7 @@
       "Mutation.addVideoKeyframe",
       "Mutation.publishMeetingNotification",
       "Mutation.addChatAttachment",
+      "Query.getAssistantAttachment",
       "Mutation.addChatToken",
       "Mutation.deleteCall",
       "Mutation.shareCall",
@@ -425,6 +456,7 @@
       "Query.getVideoKeyframes",
       "Query.getChatAttachments",
       "Query.getMeetingConsent",
+      "Query.getMeetingConsentDefaults",
       "Query.getMeetingArchive",
       "Query.listMeetingNotifications",
       "Query.listMeetingWhiteboards",
@@ -461,7 +493,6 @@
       "Mutation.updateCallParticipants",
       "Mutation.requestMeetingDigest",
       "Mutation.startMeetingConsent",
-      "Mutation.recordMeetingConsentNotice",
       "Mutation.setMeetingConsentParticipants",
       "Mutation.recordMeetingConsentEvent",
       "Mutation.attestMeetingConsent",
@@ -521,9 +552,9 @@
     },
     "mcp-oauth-gateway": {
       "title": "Hosted MCP server, OAuth gateway",
-      "control": "The MCP server derives the caller's role from the cognito:groups claim the gateway forwards and refuses an unlisted role.",
-      "enforcedIn": "lma-ai-stack/source/lambda_functions/mcp_analytics/index.py",
-      "tests": ["lma-ai-stack/source/lambda_functions/mcp_analytics/test_roles.py"]
+      "control": "The MCP server takes the caller from the access token the gateway's request interceptor hands it, verifies the token, reads the user's current groups from the user pool on every tool call and refuses an unlisted role, a disabled account and a token that does not verify, before any tool runs.",
+      "enforcedIn": "lma-ai-stack/source/lambda_functions/mcp_analytics/gateway_identity.py",
+      "tests": ["lma-ai-stack/source/lambda_functions/mcp_analytics/test_gateway_identity.py", "lma-ai-stack/source/lambda_functions/mcp_analytics/test_roles.py", "lma-ai-stack/source/lambda_functions/mcp_analytics/test_jsonrpc.py", "integ-tests/test_security_access.py"]
     }
   },
   "probe": {

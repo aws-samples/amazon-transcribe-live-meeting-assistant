@@ -8,7 +8,7 @@
  * platforms (see VPLaunchType in the VP stack):
  *
  *   ECS (EC2/FARGATE) — the VP registers itself with an ALB behind CloudFront,
- *     and the browser connects to `wss://<cloudfront>/vnc/<vpId>` with a
+ *     and the browser connects to `wss://<web UI host>/vnc/<vpId>` with a
  *     short-lived, VP-scoped access token as a `token` query parameter. The
  *     token is minted by the `createVncEdgeToken` resolver, which checks the
  *     caller's access to that VP first, and is verified by a Lambda@Edge
@@ -35,6 +35,63 @@ export const MICROVM_VNC_PORT = 5901;
  * CloudFront/ALB path used by the ECS launch types.
  */
 export const isMicrovmEndpoint = (endpoint) => typeof endpoint === 'string' && endpoint.includes(MICROVM_HOST_MARKER);
+
+/** One DNS label, as a MicroVM endpoint's first label is. */
+const MICROVM_ID_LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
+
+const parseUrl = (text) => {
+  try {
+    return new URL(text);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The host (and port, if any) of the deployment's web UI: the host of
+ * `webAppUrl` (the build's VITE_CLOUDFRONT_DOMAIN, the custom domain when one is
+ * set), or `fallbackHost` (the page's own host) when it is not set.
+ */
+export const deploymentWebHost = (webAppUrl, fallbackHost) => {
+  const parsed = webAppUrl ? parseUrl(webAppUrl) : null;
+  return parsed && parsed.protocol === 'https:' ? parsed.host : fallbackHost;
+};
+
+/**
+ * The address the viewer connects to for a Virtual Participant, built from the
+ * deployment rather than taken as published: null when the published endpoint
+ * is not one this deployment serves, in which case the viewer mints no token
+ * and does not connect.
+ *
+ *   ECS — the published endpoint must be `wss://<host>/vnc/<vpId>` for this VP;
+ *     the viewer connects to the same path on the web UI's own host. The
+ *     `/vnc/*` behavior is on the web UI's distribution, which answers on both
+ *     its own domain and the custom domain.
+ *   MicroVM — the published endpoint must be `wss://<id>.lambda-microvm.<region>.on.aws`
+ *     in the deployment's Region, with no path, port or query.
+ *
+ * @param {string} endpoint  Value published on the VP's record (vncEndpoint).
+ * @param {string} vpId
+ * @param {object} deployment
+ * @param {string} deployment.webHost  Host of the web UI (see deploymentWebHost).
+ * @param {string} deployment.region   AWS Region of the stack.
+ * @returns {?string}
+ */
+export const deploymentVncEndpoint = (endpoint, vpId, { webHost, region } = {}) => {
+  const url = typeof endpoint === 'string' ? parseUrl(endpoint.trim()) : null;
+  if (!url || url.protocol !== 'wss:' || url.username || url.password || url.search || url.hash) return null;
+  if (isMicrovmEndpoint(endpoint)) {
+    if (!region || url.port || (url.pathname !== '/' && url.pathname !== '')) return null;
+    const suffix = `.lambda-microvm.${region}.on.aws`;
+    const host = url.hostname.toLowerCase();
+    if (!host.endsWith(suffix)) return null;
+    return MICROVM_ID_LABEL.test(host.slice(0, -suffix.length)) ? `wss://${host}` : null;
+  }
+  if (!webHost || !vpId) return null;
+  const path = `/vnc/${encodeURIComponent(vpId)}`;
+  if (url.pathname !== path) return null;
+  return `wss://${webHost}${path}`;
+};
 
 /**
  * Build the `{ url, wsProtocols }` to hand to noVNC's RFB constructor.

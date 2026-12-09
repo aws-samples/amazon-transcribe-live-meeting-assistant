@@ -15,11 +15,12 @@ Two front doors:
   whose annotations declare readOnlyHint, a read-write key by every tool, and a
   legacy key -- one stored before keys had scopes -- by the seven original tools,
   with their original arguments, and the read-only meeting tools.
-* The BedrockAgentCore Gateway path serves the seven original tools, with their
-  original arguments (GATEWAY_TOOL_NAMES). The gateway invokes this function with a tool's
-  arguments as the event and the tool's name in the Lambda context
-  (``bedrockAgentCoreToolName``); an event without that name is matched to one
-  of the seven by its arguments.
+* The BedrockAgentCore Gateway path (the OAuth endpoint) serves the seven original
+  tools, with their original arguments (GATEWAY_TOOL_NAMES). The gateway invokes this
+  function as its REQUEST interceptor and then as its Lambda target, with the tool's
+  arguments as the event and the tool's name and the caller's propagated access token
+  in the Lambda client context. The caller comes from that token, verified, and from
+  the user pool; nothing in the event is read as the caller (gateway_identity.py).
 
 Access to each meeting is decided in tools/access.py, on both paths.
 """
@@ -27,8 +28,9 @@ Access to each meeting is decided in tools/access.py, on both paths.
 import json
 import logging
 import os
-from typing import Any, Callable, Dict, List, NamedTuple, Optional
+from typing import Any, Callable, Dict, List, NamedTuple
 
+import gateway_identity
 from tool_definitions import MEETING_TOOLS
 
 # Import tool implementations
@@ -60,8 +62,6 @@ from tools import (
 logger = logging.getLogger()
 logger.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
 
-ADMIN_GROUP = os.environ.get("ADMIN_GROUP", "Admin")
-PARTICIPANT_GROUP = "Participant"
 # The roles of the "mcp-access" capability in appsync/role-matrix.json.
 MCP_ROLES = ("Admin", "User")
 ROLE_REFUSAL_MESSAGE = "This LMA account's role does not include access to the MCP server."
@@ -85,9 +85,6 @@ READ_SCOPE = "read"
 READ_WRITE_SCOPE = "read-write"
 LEGACY_SCOPE = "legacy"
 
-# The gateway names a tool "<target name>___<tool name>".
-GATEWAY_TOOL_SEPARATOR = "___"
-
 
 def server_version() -> str:
     """The deployed LMA version (the stack's release), as serverInfo reports it."""
@@ -104,54 +101,34 @@ def key_scope(authorizer: Dict[str, Any]) -> str:
 
 # Invariant: every tool scopes its results to the calling user and widens that
 # scope only for members of the admin group, so a request that does not resolve
-# to a user cannot be answered. Both entry paths carry an identity: the REST
-# endpoint through its authorizer context, the gateway through forwarded claims.
+# to a user cannot be answered. On the API key endpoint the caller is the user
+# the REQUEST authorizer resolved the key to, passed in the authorizer context.
 NO_IDENTITY_MESSAGE = (
     "Unable to determine the calling user. Connect through the per-user API key "
     "endpoint so that each request carries a user identity "
     "(see docs/mcp-api-key-auth.md)."
 )
 
+# The answer to a call on the BedrockAgentCore Gateway (OAuth) path that does not
+# resolve to a user: the caller is read only from the access token the gateway
+# propagates, which must verify and name an enabled user (gateway_identity.py).
+GATEWAY_IDENTITY_MESSAGE = (
+    "Unable to determine the calling user from the OAuth sign-in. Sign in to LMA again "
+    "from the MCP client, or connect through the per-user API key endpoint "
+    "(MCPServerApiKeyEndpoint; see docs/mcp-api-key-auth.md)."
+)
 
-def claimed_groups(claims: Dict[str, Any]) -> List[str]:
-    """The caller's `cognito:groups` claim as a list of group names.
+# The answer to a gateway call whose caller could not be checked yet, because the
+# user pool or its signing keys could not be read. No tool runs; it can be retried.
+GATEWAY_UNAVAILABLE_MESSAGE = (
+    "LMA could not check the OAuth sign-in just now, so the tool did not run. Try again "
+    "in a moment."
+)
 
-    The claim arrives as a list from the Cognito user-pool authorizer and as a
-    comma-joined string from some token shapes. Both are normalized to a list of
-    group names so a comparison is an exact match on a whole group name.
-    """
-    groups = claims.get("cognito:groups") or []
-    if isinstance(groups, str):
-        return [group.strip() for group in groups.split(",") if group.strip()]
-    if not isinstance(groups, (list, tuple)):
-        return []
-    return [str(group) for group in groups]
-
-
-def is_admin_claim(claims: Dict[str, Any]) -> bool:
-    """Whether the caller's `cognito:groups` claim contains the admin group."""
-    return ADMIN_GROUP in claimed_groups(claims)
-
-
-def effective_role(groups: List[str]) -> str:
-    """A role from group names: Admin, then Participant, then User (role-matrix.json)."""
-    if ADMIN_GROUP in groups:
-        return "Admin"
-    if PARTICIPANT_GROUP in groups:
-        return "Participant"
-    return "User"
-
-
-def gateway_tool_name(context: Any) -> Optional[str]:
-    """The tool the AgentCore Gateway was asked for, from the Lambda context; None without one."""
-    client_context = getattr(context, "client_context", None)
-    custom = getattr(client_context, "custom", None)
-    if not isinstance(custom, dict):
-        return None
-    name = custom.get("bedrockAgentCoreToolName")
-    if not isinstance(name, str) or not name:
-        return None
-    return name.split(GATEWAY_TOOL_SEPARATOR, 1)[-1]
+# The answer to a gateway call whose caller check failed for any other reason (a
+# configuration or coding fault). No tool runs; it carries no exception text, and
+# it is not presented as something a retry would get past.
+GATEWAY_CHECK_FAILED_MESSAGE = "LMA could not check the OAuth sign-in, so the tool did not run."
 
 
 def infer_tool(tool_input: Dict[str, Any]) -> str:
@@ -184,78 +161,52 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     Routes tool calls to appropriate implementations.
     Enforces user-based access control (UBAC).
     """
-    # An event carries caller claims or authorizer context, so the event body is
+    # An event carries authorizer context or tool arguments, so the event body is
     # not logged; its shape is, and the resolved caller is logged on its own below.
     logger.info(f"Event keys: {sorted(event.keys())}")
 
     try:
-        # Detect API Gateway proxy integration (API key auth path)
-        if "httpMethod" in event and "body" in event:
-            body = event.get("body", "{}")
-            tool_input = json.loads(body) if isinstance(body, str) else (body or {})
-            authorizer = event.get("requestContext", {}).get("authorizer", {})
-            user_id = authorizer.get("userId")
-            username = authorizer.get("username") or user_id
-            is_admin = authorizer.get("isAdmin", "false") == "true"
-            scope = key_scope(authorizer)
+        # A gateway target call: the gateway set the Lambda client context.
+        gateway = gateway_identity.target_context(context)
+        if gateway is not None:
+            return handle_gateway_call(event, gateway)
+        # The gateway's REQUEST interceptor, which hands the caller's token on.
+        if gateway_identity.is_interceptor_request(event):
+            return gateway_identity.interceptor_response(event)
+        # Otherwise only the API key endpoint (an API Gateway proxy event) names a
+        # caller. Any other event is refused before any tool runs.
+        if "httpMethod" not in event or "body" not in event:
+            logger.warning("Refused an event from neither the API key endpoint nor the gateway")
+            return error_response(403, GATEWAY_IDENTITY_MESSAGE)
 
-            # The API key authorizer resolves the key to a user before this
-            # function runs, so a request without that context has no caller.
-            if not user_id:
-                logger.warning("Request carries no caller identity - rejecting")
-                return error_response(403, NO_IDENTITY_MESSAGE)
-            # The authorizer refuses a key whose owner's role is not admitted,
-            # and passes the role it read; a role it names is checked again.
-            role = authorizer.get("role")
-            if role and role not in MCP_ROLES:
-                logger.warning(f"Refused a request for role {role}")
-                return error_response(403, ROLE_REFUSAL_MESSAGE)
+        body = event.get("body", "{}")
+        tool_input = json.loads(body) if isinstance(body, str) else (body or {})
+        authorizer = event.get("requestContext", {}).get("authorizer", {})
+        user_id = authorizer.get("userId")
+        username = authorizer.get("username") or user_id
+        is_admin = authorizer.get("isAdmin", "false") == "true"
+        scope = key_scope(authorizer)
 
-            logger.info(f"API Gateway path - User: {username}, Admin: {is_admin}, Scope: {scope}")
-            key_scope_to_apply = scope
+        # The API key authorizer resolves the key to a user before this
+        # function runs, so a request without that context has no caller.
+        if not user_id:
+            logger.warning("Request carries no caller identity - rejecting")
+            return error_response(403, NO_IDENTITY_MESSAGE)
+        # The authorizer refuses a key whose owner's role is not admitted,
+        # and passes the role it read; a role it names is checked again.
+        role = authorizer.get("role")
+        if role and role not in MCP_ROLES:
+            logger.warning(f"Refused a request for role {role}")
+            return error_response(403, ROLE_REFUSAL_MESSAGE)
 
-            # Handle MCP JSON-RPC protocol messages
-            if "jsonrpc" in tool_input and "method" in tool_input:
-                return handle_mcp_jsonrpc(tool_input, user_id, username, is_admin, scope)
-            tool_name = infer_tool(tool_input)
-        else:
-            # BedrockAgentCore Gateway path: the function is invoked with the raw
-            # tool input, so the only identity available is whatever the event
-            # itself carries in requestContext.authorizer.claims.
-            request_context = event.get("requestContext", {})
-            authorizer = request_context.get("authorizer", {})
-            claims = authorizer.get("claims", {})
+        logger.info(f"API Gateway path - User: {username}, Admin: {is_admin}, Scope: {scope}")
 
-            logger.info(f"requestContext keys: {list(request_context.keys())}")
-            logger.info(f"authorizer keys: {list(authorizer.keys())}")
-            logger.info(f"claim keys: {sorted(claims.keys())}")
-
-            user_id = claims.get("sub")
-            username = claims.get("cognito:username", claims.get("email", user_id))
-            is_admin = is_admin_claim(claims)
-
-            # Clients that reach this function without claims should use the
-            # per-user API key endpoint instead -- it supplies
-            # userId/username/isAdmin on every call. See docs/mcp-api-key-auth.md.
-            if not user_id:
-                logger.warning("Request carries no caller identity - rejecting")
-                return error_response(403, NO_IDENTITY_MESSAGE)
-            role = effective_role(claimed_groups(claims))
-            if role not in MCP_ROLES:
-                logger.warning(f"Refused a gateway request for role {role}")
-                return error_response(403, ROLE_REFUSAL_MESSAGE)
-
-            tool_input = event
-            tool_name = gateway_tool_name(context) or infer_tool(tool_input)
-            if tool_name not in GATEWAY_TOOL_NAMES:
-                return error_response(400, gateway_refusal(tool_name))
-            # The gateway authenticates the user with OAuth; no API key, so no key
-            # scope. It serves the seven original tools with their original arguments.
-            key_scope_to_apply = None
+        # Handle MCP JSON-RPC protocol messages
+        if "jsonrpc" in tool_input and "method" in tool_input:
+            return handle_mcp_jsonrpc(tool_input, user_id, username, is_admin, scope)
+        tool_name = infer_tool(tool_input)
 
         logger.info(f"User: {username}, ID: {user_id}, Admin: {is_admin}")
-        # On the gateway path `tool_input` is the event itself, which carries the
-        # caller's claims, so the argument names are logged rather than the values.
         logger.info(f"Tool: {tool_name}, Input keys: {sorted(tool_input.keys())}")
 
         if tool_name not in TOOL_HANDLERS:
@@ -263,11 +214,11 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
         # A request on the API key endpoint is held to its key's scope whatever
         # the shape of its body, as execute_tool_call holds a JSON-RPC call.
-        if key_scope_to_apply is not None and not scope_allows(key_scope_to_apply, tool_name):
-            logger.warning(f"Refused {tool_name} for a key with the {key_scope_to_apply} scope")
-            return error_response(403, scope_refusal(tool_name, key_scope_to_apply))
+        if not scope_allows(scope, tool_name):
+            logger.warning(f"Refused {tool_name} for a key with the {scope} scope")
+            return error_response(403, scope_refusal(tool_name, scope))
 
-        caller = CallerInfo(user_id, is_admin, key_scope_to_apply or GATEWAY_SCOPE)
+        caller = CallerInfo(user_id, is_admin, scope)
         result = TOOL_HANDLERS[tool_name](caller, tool_input)
 
         # Return MCP-formatted success response
@@ -284,6 +235,49 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     except Exception as e:
         logger.error(f"Error processing tool call: {e}", exc_info=True)
         return error_response(500, f"Internal error: {str(e)}")
+
+
+def handle_gateway_call(event: Dict[str, Any], gateway: Dict[str, Any]) -> Dict[str, Any]:
+    """A tool call through the BedrockAgentCore Gateway, for the caller its token names.
+
+    `event` is the tool's arguments and is passed to the tool as such; the caller
+    comes from the gateway's client context and the user pool only.
+    """
+    tool_name = gateway_identity.tool_name(gateway)
+    if tool_name not in GATEWAY_TOOL_NAMES:
+        return error_response(400, gateway_refusal(tool_name))
+    try:
+        caller = gateway_identity.resolve_caller(gateway)
+    except gateway_identity.GatewayIdentityError as error:
+        logger.warning(f"Refused a gateway call to {tool_name}: {error}")
+        return error_response(403, GATEWAY_IDENTITY_MESSAGE)
+    except gateway_identity.GatewayUnavailableError as error:
+        # The user pool or its signing keys could not be read: there is no caller
+        # yet, so no tool runs, and the call may be retried.
+        logger.error(
+            f"Could not check the caller of a gateway call to {tool_name}: {error}", exc_info=True
+        )
+        return error_response(503, GATEWAY_UNAVAILABLE_MESSAGE)
+    except Exception as error:  # pylint: disable=broad-except
+        # Any other failure of the check (a missing setting, a coding fault) is
+        # lasting: no tool runs, and the answer is a plain 500 with fixed text.
+        logger.error(
+            f"The caller check of a gateway call to {tool_name} failed: {error}", exc_info=True
+        )
+        return error_response(500, GATEWAY_CHECK_FAILED_MESSAGE)
+    if caller.role not in MCP_ROLES:
+        logger.warning(f"Refused a gateway call for role {caller.role}")
+        return error_response(403, ROLE_REFUSAL_MESSAGE)
+
+    # The arguments' names are logged, not their values.
+    logger.info(
+        f"Gateway path - User: {caller.username}, Role: {caller.role}, Tool: {tool_name}, "
+        f"Input keys: {sorted(event.keys())}"
+    )
+    result = TOOL_HANDLERS[tool_name](
+        CallerInfo(caller.username, caller.is_admin, GATEWAY_SCOPE), event
+    )
+    return success_response(result)
 
 
 MCP_TOOLS = [
@@ -837,8 +831,8 @@ def _meeting(caller: CallerInfo) -> Any:
 
 
 # The arguments schedule_meeting and start_meeting_now gained with the meeting
-# preparation tools. A legacy key and the gateway keep those two tools with their
-# original arguments, so they are refused these.
+# preparation tools. A legacy key keeps those two tools with their original
+# arguments, so it is refused these.
 PREPARATION_ARGUMENTS = (
     "labels",
     "audience",

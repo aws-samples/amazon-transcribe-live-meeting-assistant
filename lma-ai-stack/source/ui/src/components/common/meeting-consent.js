@@ -34,12 +34,29 @@ export const STATUS_LABELS = {
 export const statusIndicatorType = (status) =>
   ({ granted: 'success', objected: 'error', pending: 'pending', not_required: 'stopped' }[status] || 'info');
 
+/** How a reply was given, as the timeline says it. */
 export const SOURCE_LABELS = {
-  chat: 'meeting chat',
-  voice: 'spoken',
+  chat: 'typed in the meeting chat',
+  voice: 'said aloud',
   ui: 'entered on the meeting page',
   attestation: 'owner attestation',
   pre_meeting: 'given in advance, matched to the participant list by display name',
+};
+
+/**
+ * What heard a reply said aloud (an event's Signals): LMA's own listening (its
+ * speech recognition of the meeting audio) and the meeting app's own live
+ * captions.
+ */
+export const SIGNAL_LABELS = {
+  listening: "LMA's listening",
+  captions: "the meeting's captions",
+};
+
+/** "confirmed by LMA's listening and the meeting's captions", or '' for a reply with no signals. */
+export const signalsLabel = (signals) => {
+  const known = (signals || []).filter((signal) => SIGNAL_LABELS[signal]).map((signal) => SIGNAL_LABELS[signal]);
+  return known.length ? `confirmed by ${known.join(' and ')}` : '';
 };
 
 export const ATTESTATION_METHOD_LABELS = {
@@ -48,11 +65,23 @@ export const ATTESTATION_METHOD_LABELS = {
   invite_terms: "Everyone accepted the invitation's terms",
 };
 
+/**
+ * The evidence check's verdicts: the image compared with the replies the
+ * record held when it was taken. The last three are those of checks stored
+ * before, which describe the image alone; they are still shown, marked as
+ * older.
+ */
 export const VERDICT_LABELS = {
-  supports_consent: 'Supports consent',
-  objection_found: 'Objection found',
-  inconclusive: 'Inconclusive',
+  confirmed: 'Confirmed',
+  not_visible: 'Not visible in the screenshot',
+  contradicts: 'Contradicts the record',
+  supports_consent: 'Supports consent (older check)',
+  objection_found: 'Objection found (older check)',
+  inconclusive: 'Inconclusive (older check)',
 };
+
+/** Verdicts of checks stored before the image was compared with the record. */
+export const LEGACY_VERDICTS = ['supports_consent', 'objection_found', 'inconclusive'];
 
 /**
  * Whether an evidence image is a participant list on its own. The Virtual
@@ -62,6 +91,19 @@ export const VERDICT_LABELS = {
  */
 export const isParticipantListEvidence = (item) =>
   !!item && (/-participants-[^/]*$/.test(item.S3Key || '') || /^Participant list\b/.test(item.Note || ''));
+
+/**
+ * Whether an evidence image is one line of the meeting's live captions, kept
+ * for a reply said aloud: the speaker's name and the reply's words, with the
+ * rest of the line blacked out. Told by the view in its key (`…-caption-….jpg`).
+ */
+export const isCaptionEvidence = (item) => !!item && /-caption-[^/]*$/.test(item.S3Key || '');
+
+/** What an evidence image shows, in a few words: "caption line", "participant list" or "screenshot". */
+export const evidenceKindLabel = (item) => {
+  if (isCaptionEvidence(item)) return 'caption line';
+  return /^Participant list\b/.test((item && item.Note) || '') ? 'participant list' : 'screenshot';
+};
 
 /** What an image with no check says instead of a verdict. */
 export const uncheckedEvidenceLabel = (item) =>
@@ -74,7 +116,47 @@ export const consentedOutsideChatLabel = (verification) => {
 };
 
 /** The Cloudscape Badge color for a verifier verdict. */
-export const verdictColor = (verdict) => ({ supports_consent: 'green', objection_found: 'red' }[verdict] || 'grey');
+export const verdictColor = (verdict) =>
+  ({ confirmed: 'green', contradicts: 'red', supports_consent: 'green', objection_found: 'red' }[verdict] || 'grey');
+
+/**
+ * One evidence check as the page and the download show it: its verdict's
+ * label, one sentence on why, the names its check could not see, and the
+ * details (model, confidence, tokens). A check stored before the image was
+ * compared with the record has its details at the top level and no sentence
+ * of its own, so the model's summary stands in for one.
+ */
+export const verificationView = (verification) => {
+  if (!verification) return null;
+  const legacy = LEGACY_VERDICTS.includes(verification.Verdict);
+  const details = verification.Details || verification;
+  const parts = [];
+  if (details.ModelId) parts.push(`model ${details.ModelId}`);
+  if (details.Confidence !== undefined && details.Confidence !== null) parts.push(`confidence ${details.Confidence}`);
+  if (details.InputTokens || details.OutputTokens) {
+    parts.push(`${details.InputTokens || 0} input and ${details.OutputTokens || 0} output tokens`);
+  }
+  const missing = verification.MissingParticipants || [];
+  let missingLabel = '';
+  if (missing.length) {
+    missingLabel = legacy
+      ? `No visible consent from: ${missing.join(', ')}`
+      : `Typed reply not visible for: ${missing.join(', ')}`;
+  }
+  return {
+    verdict: verification.Verdict,
+    label: VERDICT_LABELS[verification.Verdict] || verification.Verdict || 'Unknown',
+    color: verdictColor(verification.Verdict),
+    legacy,
+    explanation: verification.Explanation || (legacy ? details.Summary || '' : ''),
+    // The model's own summary, beside the verdict's sentence; for an older
+    // check it already stands in for that sentence.
+    modelSummary: !legacy && details.Summary ? details.Summary : '',
+    details: parts.join(', '),
+    missing: missingLabel,
+    outside: consentedOutsideChatLabel(verification),
+  };
+};
 
 /**
  * A display name as the backend matches replies to participants by: NFKC, then
@@ -177,17 +259,46 @@ const describeEvent = (event) => {
   }
   const verb = event.Decision === 'objection' ? 'objected' : 'consented';
   const words = event.Text ? `: "${event.Text}"` : '';
-  const by = event.Source === 'ui' && event.RecordedBy ? `, recorded by ${event.RecordedBy}` : '';
-  return `${who} ${verb} (${where}${by})${words}`;
+  const by = event.Source === 'ui' && event.RecordedBy ? ` by ${event.RecordedBy}` : '';
+  // A spoken reply's evidence is its event and the transcript line it was read from.
+  const line =
+    event.Source === 'voice' && event.SpeakerLink?.Basis === 'same_segment' ? ', from its transcript line' : '';
+  // For a reply said aloud: which signals heard it.
+  let heard = event.Source === 'voice' ? signalsLabel(event.Signals) : '';
+  // The participant is the one the captions named; LMA's listening named somebody else.
+  if (heard && event.ListeningSpeakerDiffered) heard += " (LMA's listening named another speaker)";
+  return `${who} ${verb}, ${where}${heard ? `, ${heard}` : ''}${by}${line}${words}`;
 };
+
+/** The evidence entries taken for each event, keyed by EventId. */
+const evidenceByEvent = (consent) => {
+  const byEvent = new Map();
+  (consent.Evidence || []).forEach((item) => {
+    if (!item || !item.EventId) return;
+    byEvent.set(item.EventId, [...(byEvent.get(item.EventId) || []), item]);
+  });
+  return byEvent;
+};
+
+/** "2026-…-chat-ab12cd.jpg": an evidence image's file name, as the Everything archive names it. */
+export const evidenceFileName = (item) =>
+  String(item?.S3Key || '')
+    .split('/')
+    .pop() || '';
 
 /**
  * Everything that happened, oldest first: notices posted, replies and
  * attestations, and each change of status. Entries without a time keep their
  * place after the timed ones.
+ *
+ * One entry per consent event: who, how the reply was given (typed in the
+ * chat, said aloud, entered on the meeting page, given in advance), the words
+ * and, as `evidence`, the evidence entries taken for it (each image is stored
+ * against the event it was taken for).
  */
 export const buildTimeline = (consent) => {
   if (!consent) return [];
+  const taken = evidenceByEvent(consent);
   const entries = [];
   if (consent.StartedAt) {
     entries.push({
@@ -213,6 +324,7 @@ export const buildTimeline = (consent) => {
       orderAt: event.RecordedAt || event.OccurredAt,
       kind: event.Source === 'attestation' ? 'attestation' : event.Decision,
       text: describeEvent(event),
+      evidence: (event.EventId && taken.get(event.EventId)) || [],
     });
   });
   (consent.StatusHistory || []).forEach((change) => {
@@ -273,21 +385,36 @@ export const consentAsText = (consent) => {
   const timeline = buildTimeline(consent);
   if (timeline.length) {
     lines.push('', 'Timeline:');
-    timeline.forEach((entry) => lines.push(`- ${entry.at || '(no time)'} ${entry.text}`));
+    timeline.forEach((entry) => {
+      // The images by file name, as the Everything archive holds them; a
+      // download carries no link that would expire.
+      const shots = (entry.evidence || []).map((item) =>
+        item.ImageDeletedAt ? 'screenshot deleted after its check' : `screenshot ${evidenceFileName(item)}`,
+      );
+      lines.push(`- ${entry.at || '(no time)'} ${entry.text}${shots.length ? ` [${shots.join('; ')}]` : ''}`);
+    });
   }
   const evidence = consent.Evidence || [];
   if (evidence.length) {
     lines.push('', 'Evidence:');
     evidence.forEach((item) => {
-      const outside = consentedOutsideChatLabel(item.Verification);
-      const check = item.Verification
-        ? `Image check: ${VERDICT_LABELS[item.Verification.Verdict] || item.Verification.Verdict} (model ${
-            item.Verification.ModelId
-          }, confidence ${item.Verification.Confidence})${outside ? `. ${outside}` : ''}`
+      const view = verificationView(item.Verification);
+      const check = view
+        ? [
+            `Image check: ${view.label}${view.explanation ? `. ${view.explanation.replace(/\.$/, '')}` : ''}`,
+            view.missing,
+            view.outside,
+            view.details ? `Details: ${view.details}` : '',
+          ]
+            .filter(Boolean)
+            .join('. ')
         : uncheckedEvidenceLabel(item);
       // What the image shows, from its note, then when it was captured; the
-      // check reports what the image shows, which can differ from the status.
-      const captured = `${item.Kind || 'screenshot'} captured ${item.CapturedAt || 'at an unknown time'}`;
+      // check compares the image with the record as it stood when it was taken.
+      const file = evidenceFileName(item);
+      const captured = `${item.Kind || 'screenshot'}${file ? ` ${file}` : ''} captured ${
+        item.CapturedAt || 'at an unknown time'
+      }`;
       const note = (item.Note || '').replace(/\s+/g, ' ').trim();
       lines.push(`- ${note ? `${note} (${captured})` : captured}. ${check}`);
     });

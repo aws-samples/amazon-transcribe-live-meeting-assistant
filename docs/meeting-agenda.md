@@ -136,7 +136,10 @@ edit the agenda. If the meeting already has an agenda that somebody gave (on the
 Virtual Participant form, through an MCP client or on the page), the panel asks
 before replacing it; if no agenda turns out to have been stated, the current one
 is kept. The panel then says what happened, including "no agenda was stated in
-the meeting".
+the meeting". Each press that reaches the model counts against the presser's
+[daily request limit](meeting-assistant.md#daily-request-limit), and over the
+limit the panel says when the count starts again; the automatic pass is not
+counted.
 
 **Only a stated agenda is stored.** The model is asked whether an agenda was
 stated, for its items, and for the words it was stated in, and is told that

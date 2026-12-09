@@ -391,16 +391,79 @@ def mint_tokens(
     return {"access": user.access_token, "id": user.id_token, "refresh": user.refresh_token}
 
 
+SUBPROTOCOL = "lma-transcriber"
+"""The subprotocol a transcriber that reads tokens from subprotocols answers with."""
+
+# A subprotocol value must be an HTTP token. Cognito's tokens are base64url
+# segments joined by dots, which are.
+_PROTOCOL_SAFE = re.compile(r"[A-Za-z0-9._~-]+")
+
+
+def token_subprotocols(tokens: Mapping[str, str]) -> list[str] | None:
+    """The tokens as WebSocket subprotocols (docs/websocket-streaming-api.md, section 4).
+
+    ``lma-transcriber`` first, then one value per token present. None when there
+    is no access token or a token is not a valid subprotocol value; the query
+    string carries it instead.
+    """
+    present = [(kind, tokens.get(kind) or "") for kind in ("access", "id", "refresh")]
+    if not present[0][1] or any(v and not _PROTOCOL_SAFE.fullmatch(v) for _, v in present):
+        return None
+    return [SUBPROTOCOL] + [f"{SUBPROTOCOL}.{kind}-token.{v}" for kind, v in present if v]
+
+
 def websocket_url(endpoint: str, tokens: Mapping[str, str]) -> str:
+    """The upgrade URL with the tokens in the query string, which every transcriber reads."""
     return (
         f"{endpoint}?authorization=Bearer%20{tokens['access']}"
         f"&id_token={tokens['id']}&refresh_token={tokens['refresh']}"
     )
 
 
+def websocket_attempts(
+    endpoint: str, tokens: Mapping[str, str]
+) -> list[tuple[str, list[str] | None]]:
+    """The ``(url, subprotocols)`` to connect with, in order.
+
+    The tokens as subprotocols on a URL that carries none, then the query string
+    for a transcriber that does not read subprotocols.
+    """
+    query = (websocket_url(endpoint, tokens), None)
+    protocols = token_subprotocols(tokens)
+    return [(endpoint, protocols), query] if protocols else [query]
+
+
+def upgrade_refused_401(error: BaseException) -> bool:
+    """Whether a connect error is the upgrade answered 401, as by a transcriber that does
+    not read subprotocols (``websockets.exceptions.InvalidStatus``)."""
+    return getattr(getattr(error, "response", None), "status_code", None) == 401
+
+
+async def open_websocket(
+    connect: Callable[[str, list[str] | None], Awaitable[Any]],
+    endpoint: str,
+    tokens: Mapping[str, str],
+) -> Any:
+    """A connection to the transcriber, opened as ``websocket_attempts`` says.
+
+    ``connect(url, subprotocols)`` is ``websockets.connect`` (or a fake). The next
+    attempt is made only when one is refused with 401; any other error is raised.
+    """
+    attempts = websocket_attempts(endpoint, tokens)
+    for index, (url, protocols) in enumerate(attempts):
+        try:
+            return await connect(url, protocols)
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            if index + 1 < len(attempts) and upgrade_refused_401(error):
+                continue
+            raise
+    raise AssertionError("unreachable: websocket_attempts is never empty")
+
+
 async def stream_meeting(
-    connect: Callable[[str], Any],
-    url: str,
+    connect: Callable[[str, list[str] | None], Awaitable[Any]],
+    endpoint: str,
+    tokens: Mapping[str, str],
     start_frame: Mapping[str, Any],
     chunks: Sequence[tuple[float, bytes]],
     speed: float,
@@ -412,10 +475,10 @@ async def stream_meeting(
     """Stream the audio at ``speed`` times real time and return the socket's final state.
 
     ``on_time(meeting_time)`` is called before each chunk, which is where the chat
-    lines due by then are put on Kinesis. ``connect`` is ``websockets.connect`` (or
-    a fake); it is used as an async context manager.
+    lines due by then are put on Kinesis. ``connect(url, subprotocols)`` is
+    ``websockets.connect`` (or a fake); see ``open_websocket``.
     """
-    async with connect(url) as ws:
+    async with await open_websocket(connect, endpoint, tokens) as ws:
         await ws.send(json.dumps(start_frame))
         began = clock()
         for meeting_time, chunk in chunks:

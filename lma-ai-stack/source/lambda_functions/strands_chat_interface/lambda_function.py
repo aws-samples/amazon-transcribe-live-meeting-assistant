@@ -14,15 +14,38 @@ owning a meeting is not enough for that role, which reads shared meetings only.
 A Participant's question is passed on with RequesterRole "Participant" and the
 meeting's owner, so that the orchestrator answers it with the tools approved
 for Participant use and does not add it to the meeting's transcript.
+
+An Admin's or User's question may name the files they attached to their
+conversation (``ConversationId`` and ``Attachments``, from
+createAssistantAttachmentUpload). Only the ids and the names they were attached
+under are passed on, checked for shape; the meeting assistant reads each file
+through getAssistantAttachment, which finds it only among the asker's own. A
+Participant attaches no files, and a question from one that names any is refused.
+
+A question and the conversation history sent with it are held to fixed sizes
+(``MAX_MESSAGE_CHARS``, ``MAX_HISTORY_ENTRIES``, ``MAX_HISTORY_ENTRY_CHARS`` and
+``MAX_HISTORY_CHARS``), checked before the meeting is read; a question over any
+of them is refused and nothing is passed on. The chat panel fits the history it
+sends to the same sizes and does not send a question that is too long.
+
+A question is counted against the asker's daily limit of meeting assistant,
+summary and agenda requests (the configuration layer's lma_request_limits: the
+Meeting Assistant section's dailyRequestsPerUser, or dailyRequestsPerAdmin for
+an Admin), once every other check has passed and just before it is passed on.
+A question over the limit is refused with the time the count starts again, and
+a question that could not be passed on is given back. The orchestrator is told
+who asked (``RequestedBy``), and the answer's metering records name them.
 """
 
 import json
 import logging
 import os
+import re
 import uuid
 from datetime import datetime
 
 import boto3
+import lma_request_limits  # configuration layer
 
 # Configure logging
 logger = logging.getLogger()
@@ -33,6 +56,17 @@ lambda_client = boto3.client("lambda")
 dynamodb = boto3.resource("dynamodb")
 
 EVENT_SOURCING_TABLE_NAME = os.environ.get("EVENT_SOURCING_TABLE_NAME", "")
+
+_counter_client = None
+
+
+def counter_client():
+    """The low-level DynamoDB client the daily request count is written with."""
+    global _counter_client  # pylint: disable=global-statement
+    if _counter_client is None:
+        _counter_client = boto3.client("dynamodb")
+    return _counter_client
+
 
 ADMIN = "Admin"
 PARTICIPANT = "Participant"
@@ -97,6 +131,83 @@ def meeting_for(call_id, username, role):
     raise PermissionError(f"Unauthorized: {username} may not ask about this meeting")
 
 
+#: A conversation id (made by the chat panel) and an attachment id (made by the
+#: chat attachments resolver), as that resolver checks them.
+CONVERSATION_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+ATTACHMENT_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+#: The most files one conversation's question may name; the chat panel holds the same.
+MAX_ATTACHMENTS = 5
+MAX_FILE_NAME_CHARS = 200
+
+
+#: The longest question, in characters. What the chat panel adds to a question
+#: itself, up to 6,000 characters of quoted page context or a chat button's
+#: prompt, is well under it; typed text has no bound of its own beyond this one.
+MAX_MESSAGE_CHARS = 16000
+#: The most earlier messages a question may carry. The chat panel sends at most
+#: 10, and the meeting assistant reads the last 10.
+MAX_HISTORY_ENTRIES = 20
+#: The longest earlier message, and the most characters all of them may hold.
+MAX_HISTORY_ENTRY_CHARS = 16000
+MAX_HISTORY_CHARS = 64000
+
+
+def checked_history(message, history):
+    """The conversation history, when the question and it are within the size limits.
+
+    ValueError, naming the limit, otherwise.
+    """
+    if not isinstance(message, str):
+        # AppSync's String! never delivers anything else; answered on its own
+        # rather than as a length.
+        raise ValueError("The question must be text")
+    if len(message) > MAX_MESSAGE_CHARS:
+        raise ValueError(f"The question is longer than {MAX_MESSAGE_CHARS} characters")
+    if history is None:
+        return []
+    if not isinstance(history, list) or len(history) > MAX_HISTORY_ENTRIES:
+        raise ValueError(f"The conversation history holds more than {MAX_HISTORY_ENTRIES} messages")
+    total = 0
+    for entry in history:
+        content = entry.get("content") if isinstance(entry, dict) else None
+        if not isinstance(content, str) or len(content) > MAX_HISTORY_ENTRY_CHARS:
+            raise ValueError(
+                f"An earlier message is longer than {MAX_HISTORY_ENTRY_CHARS} characters"
+            )
+        total += len(content)
+    if total > MAX_HISTORY_CHARS:
+        raise ValueError(f"The conversation history is longer than {MAX_HISTORY_CHARS} characters")
+    return history
+
+
+def assistant_attachments(input_data, role):
+    """The conversation and files a question names, checked for shape; None when it names none.
+
+    PermissionError for a Participant who names any, ValueError for a malformed list.
+    """
+    refs = input_data.get("Attachments") or []
+    if not refs:
+        return None
+    if role == PARTICIPANT:
+        raise PermissionError("Unauthorized: Participants cannot attach files")
+    conversation_id = input_data.get("ConversationId")
+    if not isinstance(conversation_id, str) or not CONVERSATION_ID.match(conversation_id):
+        raise ValueError("ConversationId is required with Attachments")
+    if not isinstance(refs, list) or len(refs) > MAX_ATTACHMENTS:
+        raise ValueError(f"At most {MAX_ATTACHMENTS} files can be attached")
+    files = []
+    for ref in refs:
+        attachment_id = (ref or {}).get("AttachmentId") if isinstance(ref, dict) else None
+        if not isinstance(attachment_id, str) or not ATTACHMENT_ID.match(attachment_id):
+            raise ValueError("An attachment id is not valid")
+        if any(f["AttachmentId"] == attachment_id for f in files):
+            continue
+        name = ref.get("FileName")
+        name = " ".join(name.split())[:MAX_FILE_NAME_CHARS] if isinstance(name, str) else ""
+        files.append({"AttachmentId": attachment_id, "FileName": name})
+    return {"ConversationId": conversation_id, "Attachments": files}
+
+
 def lambda_handler(event, context):
     """
     Lambda handler for STRANDS chat interface GraphQL resolver
@@ -130,9 +241,11 @@ def lambda_handler(event, context):
         if not message or not call_id:
             logger.error("Missing required parameters: CallId and Message")
             raise ValueError("CallId and Message are required")
+        conversation_history = checked_history(message, conversation_history)
 
         role = requester_role(identity)
         meeting = meeting_for(call_id, username, role)
+        attachments = assistant_attachments(input_data, role)
 
         logger.info(f"Conversation history length: {len(conversation_history)}")
 
@@ -165,24 +278,40 @@ def lambda_handler(event, context):
             # The answer's tokens are published for, and delivered to, the
             # person who asked only (onAddChatToken filters on it).
             "Requester": username,
+            # Named on the answer's metering records.
+            "RequestedBy": username,
         }
         if role == PARTICIPANT:
             # Answered under Participant use, for the meeting's owner as a
             # request made in the meeting is, and kept out of the transcript.
             orchestrator_payload["RequesterRole"] = PARTICIPANT
             orchestrator_payload["MeetingOwner"] = meeting.get("Owner", "")
+        if attachments:
+            # For the meeting assistant only: the orchestrator never puts it in
+            # the transcript segments it writes.
+            orchestrator_payload["AssistantAttachments"] = attachments
 
         logger.info(
             f"STRANDS Chat Interface - Invoking AsyncAgentAssistOrchestrator: {orchestrator_arn}"
         )
 
+        # Counted against the asker's day last, so a question refused for any
+        # other reason is not; DailyLimitReached carries the refusal.
+        reservation = lma_request_limits.reserve(
+            counter_client(), EVENT_SOURCING_TABLE_NAME, username, role == ADMIN
+        )
+
         # Invoke AsyncAgentAssistOrchestrator asynchronously
         # The response will be streamed via addChatToken mutations
-        lambda_client.invoke(
-            FunctionName=orchestrator_arn,
-            InvocationType="Event",  # Asynchronous invocation - don't wait for response
-            Payload=json.dumps(orchestrator_payload),
-        )
+        try:
+            lambda_client.invoke(
+                FunctionName=orchestrator_arn,
+                InvocationType="Event",  # Asynchronous invocation - don't wait for response
+                Payload=json.dumps(orchestrator_payload),
+            )
+        except Exception:
+            lma_request_limits.release(counter_client(), EVENT_SOURCING_TABLE_NAME, reservation)
+            raise
 
         logger.info(
             "STRANDS Chat Interface - AsyncAgentAssistOrchestrator invoked successfully (async)"
@@ -199,6 +328,10 @@ def lambda_handler(event, context):
             "Requester": username,
         }
 
+    except lma_request_limits.DailyLimitReached:
+        # A refusal, not a fault: AppSync gives the caller its text.
+        logger.info("STRANDS Chat Interface - question refused: daily request limit")
+        raise
     except Exception as e:
         logger.error(f"Error in STRANDS chat interface: {str(e)}")
         # Re-raise the exception so AppSync can handle it properly

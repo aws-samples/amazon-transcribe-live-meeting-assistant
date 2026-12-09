@@ -16,6 +16,12 @@ import {
     atLeastAsStrict,
     classifyChatReply,
     classifySpokenReply,
+    isNearMissOfLma,
+    isSpokenReplyCandidate,
+    SPOKEN_CONSENT_PHRASE_MISHEARINGS,
+    SPOKEN_LMA_NEAR_MISS_PHRASES,
+    LMA_NEAR_MISS_EXCLUSIONS,
+    spokenLmaMishearingPattern,
     noticeChatMessages,
     normalizeReplyText,
     renderNotice,
@@ -29,6 +35,133 @@ const CONSENT = DEFAULT_CONSENT_SETTINGS.consentPhrases;
 const OBJECTION = DEFAULT_CONSENT_SETTINGS.objectionPhrases;
 const classify = (message: string) => classifyChatReply(message, CONSENT, OBJECTION);
 const classifySpoken = (utterance: string) => classifySpokenReply(utterance, CONSENT, OBJECTION);
+
+test('a spoken reply addressed to a measured mis-hearing of LMA counts', () => {
+    // Transcripts a speech engine produced for "LMA, please stop recording now".
+    assert.equal(classifySpoken('Alame, please stop recording now.'), 'objection');
+    assert.equal(classifySpoken('alame I consent'), 'consent');
+    assert.equal(classifySpoken('ALAME consent'), 'consent');
+});
+
+test('the three measured Amazon Transcribe transcripts of "LMA, I object" are all objections', () => {
+    // A Zoom VP, Amazon Transcribe en-US: one participant said "LMA, I object" three times.
+    assert.equal(classifySpoken('EMA, I object.'), 'objection');
+    assert.equal(classifySpoken('LME, I object'), 'objection');
+    assert.equal(classifySpoken('LMA, I object.'), 'objection');
+});
+
+test('the measured mis-hearings ema and lme count for consent as for objections, next to the phrase', () => {
+    assert.equal(classifySpoken('EMA, I consent.'), 'consent');
+    assert.equal(classifySpoken('LME I agree'), 'consent');
+    // Ema is also a given name: the accepted trade-off (LMA_NEAR_MISS_EXCLUSIONS).
+    assert.equal(classifySpoken('Ema, I agree.'), 'consent');
+    assert.equal(classifySpoken('the EMA approved it'), null, 'no reply phrase');
+    assert.equal(classifySpoken('Ema, I agree with the plan.'), null, 'a sentence that goes on');
+    assert.equal(classifySpoken('Ema thinks we should stop recording'), null, 'not next to the phrase');
+    // The chat reads what was typed.
+    assert.equal(classify('EMA, I consent'), null);
+});
+
+test('a near miss of LMA is three or four letters one edit away, and not an excluded word', () => {
+    for (const word of ['lna', 'mma', 'lmb', 'lme', 'ema', 'xma', 'lmaa', 'llma', 'lmna', 'olma', 'lmá']) {
+        assert.equal(isNearMissOfLma(word), true, word);
+    }
+    for (const word of ['lma', 'la', 'ma', 'lm', 'lmao', 'alma', 'elma', 'uma', 'lms', 'lmk', 'lima', 'lm4', 'emma', 'ella', 'lmaaa', 'abc', 'lam']) {
+        assert.equal(isNearMissOfLma(word), false, word);
+    }
+    for (const word of LMA_NEAR_MISS_EXCLUSIONS) {
+        assert.equal(isNearMissOfLma(word), false, `excluded ${word}`);
+    }
+});
+
+test('consent and an objection addressed to a near miss of LMA both count', () => {
+    const cases: [string, string][] = [
+        ['LNA, I object.', 'LNA, I consent.'],
+        ['MMA I object', 'MMA I consent'],
+        ['LMB, please stop recording now.', 'LMB, I agree.'],
+        ['Elmar? no. LMAA, do not record', 'Elmar? no. LMAA, I accept'],
+        ['I do not consent, LNA.', 'I consent, LNA.'],
+        ['LNA object', 'LNA consent'],
+        ['lmna no consent', 'lmna consent'],
+        ['Stop recording, LNA.', "OK, that's the plan. LNA, I agree."],
+    ];
+    for (const [objection, consent] of cases) {
+        assert.equal(classifySpoken(objection), 'objection', objection);
+        assert.equal(classifySpoken(consent), 'consent', consent);
+    }
+    // The chat keeps the typed "LMA" only.
+    assert.equal(classify('LNA object'), null);
+    assert.equal(classify('LNA, I consent'), null);
+});
+
+test('consent to a near miss of LMA keeps the consent rules for LMA itself', () => {
+    for (const said of [
+        // Not consent with "LMA" either.
+        'I agree please, LNA.',
+        'LNA, what do you think? I consent.',
+        'LNA, I agree with Ana that we should start.',
+        'LNA consent is a good feature',
+        'LNA ask whether I agree',
+        'Someone said "LNA, I consent" earlier.',
+        `LNA, I consent. ${'And then we talked about the plan. '.repeat(8)}`,
+        // Excluded words are never an addressee.
+        'Uma, I agree.',
+        'Alma, I consent.',
+        'LMS, I accept',
+        'LMAO I agree',
+        // Not a near miss at all.
+        'Emma, I agree.',
+        'Ella, I agree.',
+    ]) {
+        assert.equal(classifySpoken(said), null, said);
+    }
+    // An objection phrase further from the near miss is neither reply.
+    assert.equal(classifySpoken('LNA, I consent. We should stop recording later'), null);
+});
+
+test('a near miss of LMA counts for an objection only next to an objection phrase', () => {
+    for (const said of [
+        'LNA, what do you think? I object.',
+        'LNA, we should stop the recording later',
+        'LNA, can you stop recording?',
+        'Elma said she objects to the plan.',
+        'Elma, I object.',
+        'I asked Uma. I don\'t agree.',
+        'We moved the course to the LMS, I don\'t agree with that.',
+        'LMAO I object',
+        'Alma, please stop recording.',
+        'They told the CMA, I do not agree.',
+        'LNA ask what happens if I say I object',
+        'Someone said "LNA, I object" earlier.',
+        'LNA objects',
+        'the LNA object model',
+        `LNA, I object ${'and then we talked about the plan '.repeat(8)}`,
+    ]) {
+        assert.equal(classifySpoken(said), null, said);
+    }
+});
+
+test('a mis-hearing of LMA is read only as a whole word, and only when spoken', () => {
+    assert.equal(classifySpoken('Alameda, please stop recording now.'), null);
+    assert.equal(classifySpoken('Alma, I consent.'), null, 'a common name is not read as LMA');
+    assert.equal(classifySpoken('Game, I object.'), null, 'a common word is not read as LMA');
+    // The chat reads what was typed: a typed "Alame" is not an addressee.
+    assert.equal(classify('Alame consent'), null);
+});
+
+test('a mis-hearing entry is matched as written, not as a pattern', () => {
+    const pattern = spokenLmaMishearingPattern(['el.ma']);
+    assert.equal('el.ma, I consent'.replace(pattern, '$1LMA'), 'LMA, I consent');
+    assert.equal('elkma, I consent'.replace(pattern, '$1LMA'), 'elkma, I consent');
+});
+
+test('an empty mis-hearing list, or an empty entry, reads nothing as LMA', () => {
+    for (const words of [[], [''], ['  ']]) {
+        const said = 'Well, I consent.';
+        assert.equal(said.replace(spokenLmaMishearingPattern(words), '$1LMA'), said, JSON.stringify(words));
+    }
+    assert.equal('alame, I consent'.replace(spokenLmaMishearingPattern(['', 'alame']), '$1LMA'), 'LMA, I consent');
+});
 
 test('a spoken reply counts only when addressed to LMA', () => {
     assert.equal(classifySpoken('LMA, I consent.'), 'consent');
@@ -294,6 +427,17 @@ test('renderNotice fills the four placeholders and leaves other braces as writte
     assert.equal(renderNotice('{LMA_USER} / {meeting}', {}), 'The meeting organizer / this meeting');
 });
 
+test('renderNotice fills {retention} with the sentences the API gave, or with nothing', () => {
+    const sentences = 'The transcript is deleted 15 minutes after the summary is written.';
+    assert.equal(
+        renderNotice('{LMA_USER} records. {retention} Nothing yet.', { lmaUser: 'Ana', retention: sentences }),
+        `Ana records. ${sentences} Nothing yet.`,
+    );
+    // Without sentences the placeholder goes with the space before it, never shown as written.
+    assert.equal(renderNotice('{LMA_USER} records. {retention} Nothing yet.', { lmaUser: 'Ana' }), 'Ana records. Nothing yet.');
+    assert.equal(renderNotice('{LMA_USER}: {retention}', { lmaUser: '{retention}' }), '{retention}:');
+});
+
 test('the notice is posted as single-line messages, split at sentence ends', () => {
     assert.deepEqual(noticeChatMessages('Line one.\nLine two.'), ['Line one. Line two.']);
     const long = Array.from({ length: 30 }, (_, i) => `Sentence number ${i} is here.`).join(' ');
@@ -312,4 +456,99 @@ test('strictness ranks modes and opt-in rules as the configuration layer does', 
     assert.ok(atLeastAsStrict(strictness('opt_in', 'each_participant'), strictness('opt_in', 'owner_attests')));
     assert.ok(!atLeastAsStrict(strictness('opt_in', 'owner_attests'), strictness('opt_in', 'each_participant')));
     assert.ok(!atLeastAsStrict(strictness('off', null), strictness('notify', null)));
+});
+
+test('a reply addressed to a measured multi-word mis-hearing of LMA counts', () => {
+    assert.deepEqual([...SPOKEN_LMA_NEAR_MISS_PHRASES], ['ella may', 'allie may']);
+    // Amazon Transcribe, en-US, a Zoom browser join, for "LMA, I object".
+    assert.equal(classifySpoken('Ella May, I object'), 'objection');
+    assert.equal(classifySpoken('ella may i object.'), 'objection');
+    assert.equal(classifySpoken('ELLA-MAY, please stop recording now'), 'objection');
+    assert.equal(classifySpoken('I object, Allie May.'), 'objection');
+    assert.equal(classifySpoken('Allie May object'), 'objection');
+    assert.equal(classifySpoken('Allie May no consent'), 'objection');
+});
+
+test('a multi-word mis-hearing of LMA counts for consent too, under the consent rules', () => {
+    assert.equal(classifySpoken('Ella May, I consent'), 'consent');
+    assert.equal(classifySpoken('Allie May, I agree.'), 'consent');
+    assert.equal(classifySpoken('Ella May consent'), 'consent');
+    assert.equal(classifySpoken('I agree, Ella May'), 'consent');
+    assert.equal(classifySpoken('Ella May, I can send'), 'consent');
+    assert.equal(classifySpoken('I told Ella May I agree with the plan'), null);
+    assert.equal(classifySpoken('Ella Mayer, I consent'), null);
+    // Not in the chat, which reads only a typed "LMA" as the addressee.
+    assert.equal(classify('Ella May, I consent'), null);
+});
+
+test('a multi-word mis-hearing of LMA counts only as whole words, next to the phrase, outside quotes', () => {
+    assert.equal(classifySpoken('Ella Mayer, I object'), null);
+    assert.equal(classifySpoken('Bella May, I object'), null);
+    assert.equal(classifySpoken('Ella, I object'), null);
+    assert.equal(classifySpoken('Ella May, can you stop recording?'), null);
+    assert.equal(classifySpoken('Ella May said "I object" yesterday'), null);
+    assert.equal(classifySpoken(`Ella May, I object. ${'And more. '.repeat(25)}`), null);
+});
+
+test('an objection phrase directly after the name Ella May is read as addressed to LMA', () => {
+    // The accepted trade-off, as for the one-word near misses: an objection
+    // phrase directly after the name is rare in conversation.
+    assert.equal(classifySpoken('I told Ella May I object to the plan'), 'objection');
+    // With anything else between them it is ordinary speech.
+    assert.equal(classifySpoken('Ella May said that I object to the plan'), null);
+});
+
+test('a measured mis-hearing of a consent phrase is consent only when addressed to LMA or a near miss', () => {
+    assert.deepEqual(SPOKEN_CONSENT_PHRASE_MISHEARINGS, [{ heard: 'i can send', phrase: 'i consent' }]);
+    // Amazon Transcribe, en-US, a Zoom browser join, for "LMA, I consent".
+    assert.equal(classifySpoken('LMA I can send'), 'consent');
+    assert.equal(classifySpoken('LMA, I can send.'), 'consent');
+    assert.equal(classifySpoken('L.M.A. I can send'), 'consent');
+    assert.equal(classifySpoken('Alame, I can send'), 'consent');
+    assert.equal(classifySpoken('I can send, LMA'), 'consent');
+    assert.equal(classifySpoken("OK, that's the plan. LMA, I can send."), 'consent');
+    // The consent rules are unchanged: a sentence that goes on is not consent.
+    assert.equal(classifySpoken('LMA, I can send it now'), null);
+    assert.equal(classifySpoken('LMA, what do you think? I can send'), null);
+    // A near miss is an addressee for it too; with none, or an excluded word, it is not consent.
+    assert.equal(classifySpoken('EMA I can send'), 'consent');
+    assert.equal(classifySpoken('LME, I can send.'), 'consent');
+    assert.equal(classifySpoken('I can send'), null);
+    assert.equal(classifySpoken('Uma, I can send.'), null);
+    assert.equal(classifySpoken('EMA, I can send it now'), null);
+    // Whole words only.
+    assert.equal(classifySpoken('LMA I can sender'), null);
+    // The chat reads only typed phrases.
+    assert.equal(classify('LMA I can send'), null);
+    // Read as the phrase only when the deployment's consent phrases include it.
+    assert.equal(classifySpokenReply('LMA I can send', ['I agree'], OBJECTION), null);
+    assert.equal(classifySpokenReply('LMA I can send', ['i  CONSENT!'], OBJECTION), 'consent');
+    // It never turns an objection into consent.
+    assert.equal(classifySpoken('LMA, I object. I can send'), 'objection');
+});
+
+test('isSpokenReplyCandidate holds for utterances close to a reply, not for ordinary speech', () => {
+    const candidate = (utterance: string) => isSpokenReplyCandidate(utterance, CONSENT, OBJECTION);
+    for (const close of [
+        'LMA, I can sent',
+        'L M A',
+        'Alame, I contend',
+        'EMA, can you stop?',
+        'Ella May, I contend',
+        'I consent.',
+        'and they, I can send',
+        'Stop recording!',
+    ]) {
+        assert.equal(candidate(close), true, close);
+    }
+    for (const ordinary of [
+        'The acquisition closes on Friday.',
+        'Alma, what do you think?',
+        'Ella Mayer joined late.',
+        'The object of this meeting is planning.',
+        'I can sender',
+        '',
+    ]) {
+        assert.equal(candidate(ordinary), false, ordinary);
+    }
 });

@@ -46,6 +46,7 @@ from typing import Any
 
 import meeting_cleanup
 import role_access_probe as rbac
+import transcriber_auth
 
 SUITE_AUTH = "AppSync authentication"
 SUITE_ROLES = "AppSync role matrix"
@@ -53,7 +54,7 @@ SUITE_BACKEND = "AppSync backend-only operations"
 SUITE_MEETING = "Meeting access"
 SUITE_SURFACES = "Other entry points"
 
-USER_PREFIX = "integ-rbac-"
+USER_PREFIX = rbac.USER_PREFIX
 CLIENT_PREFIX = "integ-sectest-"
 SHORT_TOKEN_MINUTES = 5
 STALE_AFTER = timedelta(hours=2)
@@ -256,6 +257,33 @@ def shortened_settings(settings: dict, minutes: int = SHORT_TOKEN_MINUTES) -> di
     return {**effective, "IdTokenValidity": minutes, "TokenValidityUnits": units}
 
 
+def id_token_lifetime(tokens: dict) -> int:
+    """Seconds between the ID token's issue and its expiry."""
+    import jwt_tampering  # pylint: disable=import-outside-toplevel
+
+    claims = jwt_tampering.split(tokens["id"])[1]
+    return int(claims["exp"]) - int(claims["iat"])
+
+
+def first_short_lived_tokens(
+    mint, minutes: int = SHORT_TOKEN_MINUTES, attempts: int = 6, pause_s: float = 5.0
+) -> dict:
+    """Tokens from ``mint`` once their ID token lasts ``minutes``; the last tokens otherwise.
+
+    Cognito applies an app client change a little after update_user_pool_client
+    returns, so a sign-in straight after it can still be issued the client's
+    usual hour. Signing in again shortly after gets the shortened lifetime.
+    """
+    tokens: dict = {}
+    for attempt in range(attempts):
+        tokens = mint()
+        if id_token_lifetime(tokens) <= minutes * 60:
+            return tokens
+        if attempt < attempts - 1:
+            time.sleep(pause_s)
+    return tokens
+
+
 def sign_in_with_short_id_token(deployment: rbac.Deployment, user: rbac.RoleUser) -> tuple[dict, bool, str]:
     """Web UI tokens whose ID token lasts five minutes; whether the client was restored, and the last error.
 
@@ -281,8 +309,10 @@ def sign_in_with_short_id_token(deployment: rbac.Deployment, user: rbac.RoleUser
         cognito.update_user_pool_client(
             UserPoolId=deployment.pool_id, ClientId=deployment.client_id, **shortened_settings(original)
         )
-        tokens = _mint_tokens(
-            deployment.session.region_name, deployment.pool_id, deployment.client_id, user.username, user.password
+        tokens = first_short_lived_tokens(
+            lambda: _mint_tokens(
+                deployment.session.region_name, deployment.pool_id, deployment.client_id, user.username, user.password
+            )
         )
     finally:
         restored, last_error = False, ""
@@ -395,6 +425,29 @@ ADD_SEGMENT = (
     "mutation ($input: AddTranscriptSegmentInput!) { addTranscriptSegment(input: $input) { SegmentId } }"
 )
 ADD_KEYFRAME = "mutation ($input: AddVideoKeyframeInput!) { addVideoKeyframe(input: $input) { FrameId } }"
+# The meeting actions served by Lambda resolvers that answer a refusal as data.
+# Called only where they refuse before any model call.
+MEETING_ACTIONS = {
+    "resolveSpeakerNames": (
+        "mutation ($id: ID!) { resolveSpeakerNames(input: {CallId: $id}) { Success Message Reason } }"
+    ),
+    "deriveCallAgenda": "mutation ($id: ID!) { deriveCallAgenda(input: {CallId: $id}) { Success Message } }",
+    "regenerateCallSummary": (
+        "mutation ($id: ID!) { regenerateCallSummary(input: {CallId: $id}) { Success Message } }"
+    ),
+}
+VNC_TOKEN_MUTATIONS = {
+    "createVncEdgeToken": "mutation ($id: ID!) { createVncEdgeToken(vpId: $id) { expiresAt } }",
+    "createMicrovmVncToken": "mutation ($id: ID!) { createMicrovmVncToken(vpId: $id) { expiresAt } }",
+}
+
+
+def refusal_of(body: dict, field_name: str) -> str:
+    """What a caller is told: the errors' messages, or the answer's fields when it is data."""
+    errors = (body or {}).get("errors") or []
+    if errors:
+        return "; ".join(str(e.get("message")) for e in errors)
+    return json.dumps(((body or {}).get("data") or {}).get(field_name), sort_keys=True)
 
 MEETING_WAIT_SECONDS = 120
 SHARE_WAIT_SECONDS = 90
@@ -658,10 +711,11 @@ def transcriber_start_on(deployment: rbac.Deployment, user: rbac.RoleUser, call_
     """(observed, detail) for a START naming ``call_id`` from ``user``: refused or accepted."""
     import websockets  # pylint: disable=import-outside-toplevel
 
-    url = f"{deployment.outputs['LMAWebsocketEndpoint']}?authorization=Bearer%20{user.tokens['access']}"
+    endpoint = deployment.outputs["LMAWebsocketEndpoint"]
+    tokens = {"access": user.tokens["access"]}
 
     async def attempt() -> tuple[str, str]:
-        async with websockets.connect(url, open_timeout=25) as ws:
+        async with transcriber_auth.connect(endpoint, tokens, open_timeout=25) as ws:
             await ws.send(
                 json.dumps(
                     {
@@ -699,6 +753,54 @@ def transcriber_start_on(deployment: rbac.Deployment, user: rbac.RoleUser, call_
 
 GENERATE_KEY = "mutation ($s: String) { generateMCPApiKey(scope: $s) { keyValue keyPrefix } }"
 REVOKE_KEY = "mutation ($p: String!) { revokeMCPApiKey(keyPrefix: $p) }"
+INIT_OAUTH = "mutation ($input: InitOAuthFlowInput!) { initOAuthFlow(input: $input) { state success error } }"
+#: Token URLs an OAuth sign-in refuses before it starts: not https, or not a public address.
+REFUSED_TOKEN_URLS = (
+    "http://example.com/token",
+    "https://127.0.0.1/token",
+    "https://169.254.169.254/latest/meta-data/",
+    "https://10.0.0.1/token",
+    "https://integ@example.com/token",
+)
+#: A provider's public token endpoint (one of the web UI's presets), accepted.
+PUBLIC_TOKEN_URL = "https://oauth2.googleapis.com/token"
+
+
+def init_oauth_input(token_url: str) -> dict:
+    return {
+        "input": {
+            "serverId": "integ-sectest.oauth-probe",
+            "provider": "integ",
+            "clientId": "integ-sectest-client",
+            "authorizationUrl": "https://accounts.google.com/o/oauth2/v2/auth",
+            "tokenUrl": token_url,
+            "codeChallenge": "integ-sectest-challenge",
+        }
+    }
+
+
+SAVE_MCP_CREDENTIALS = (
+    "mutation ($input: UpdateMCPServerCredentialsInput!) "
+    "{ updateMCPServerCredentials(input: $input) { ServerId Success Message } }"
+)
+#: A server id no deployment has installed: a save that passes the token URL
+#: check is answered "Server not found", and nothing is stored.
+ABSENT_MCP_SERVER_ID = "integ-sectest.absent-server"
+
+
+def client_credentials_input(token_url: str) -> dict:
+    """updateMCPServerCredentials input with OAuth client credentials naming ``token_url``."""
+    auth = {
+        "authType": "oauth_client_credentials",
+        "oauth": {
+            "grantType": "client_credentials",
+            "clientId": "integ-sectest-client",
+            "clientSecret": "integ-sectest-value",  # pragma: allowlist secret
+            "tokenUrl": token_url,
+            "scopes": [],
+        },
+    }
+    return {"input": {"ServerId": ABSENT_MCP_SERVER_ID, "AuthConfig": json.dumps(auth)}}
 
 
 def jsonrpc(url: str, headers: dict, method: str, params: dict | None = None) -> tuple[int, Any]:
@@ -751,6 +853,60 @@ class McpKey:
 
     def __exit__(self, *_exc) -> None:
         self.revoke()
+
+
+# The gateway names a target's tool "<target name>___<tool name>" (lma-ai-stack.yaml).
+GATEWAY_TARGET = "LMAAnalyticsTarget"
+
+
+def external_app_access_token(deployment: rbac.Deployment, user: rbac.RoleUser) -> str:
+    """An access token for the user issued to the MCP server's external-app client.
+
+    That client has a secret and allows USER_PASSWORD_AUTH, so the token is minted
+    with the secret hash, as an MCP client that signed the user in would hold one.
+    """
+    import base64  # pylint: disable=import-outside-toplevel
+    import hashlib  # pylint: disable=import-outside-toplevel
+    import hmac  # pylint: disable=import-outside-toplevel
+
+    pool_id = deployment.outputs.get("MCPServerUserPoolId") or deployment.pool_id
+    client_id = deployment.outputs["MCPServerClientId"]
+    cognito = deployment.session.client("cognito-idp")
+    client = cognito.describe_user_pool_client(UserPoolId=pool_id, ClientId=client_id)["UserPoolClient"]
+    digest = hmac.new(client["ClientSecret"].encode(), (user.username + client_id).encode(), hashlib.sha256).digest()
+    answer = cognito.initiate_auth(
+        ClientId=client_id,
+        AuthFlow="USER_PASSWORD_AUTH",
+        AuthParameters={
+            "USERNAME": user.username,
+            "PASSWORD": user.password,
+            "SECRET_HASH": base64.b64encode(digest).decode(),
+        },
+    )
+    return answer["AuthenticationResult"]["AccessToken"]
+
+
+def gateway_transcript_outcome(gateway: str, token: str, arguments: dict) -> tuple[str, str]:
+    """("served" or "refused", detail) for get_meeting_transcript through the OAuth gateway.
+
+    The gateway returns the Lambda target's answer as the tool's text, with the
+    transcript JSON nested inside it, so the answer counts as served when that text
+    holds a transcript segment. A JSON-RPC error, an error result and the target's
+    403 answer inside the text all count as refused. A served answer therefore needs
+    a meeting with at least one segment: the `meeting` fixture seeds one
+    (Meeting.segment_id), and a check that expects "served" also checks that.
+    """
+    status, answer = jsonrpc(
+        gateway,
+        {"Authorization": f"Bearer {token}"},
+        "tools/call",
+        {"name": f"{GATEWAY_TARGET}___get_meeting_transcript", "arguments": arguments},
+    )
+    if status != 200 or not isinstance(answer, dict) or "error" in answer:
+        return "refused", f"HTTP {status} {json.dumps(answer)[:200]}"
+    content = (answer.get("result") or {}).get("content") or [{}]
+    text = (content[0] or {}).get("text") or ""
+    return ("served" if "segmentId" in text else "refused"), text[:200]
 
 
 # ── the Virtual Participant viewer path ────────────────────────────────────

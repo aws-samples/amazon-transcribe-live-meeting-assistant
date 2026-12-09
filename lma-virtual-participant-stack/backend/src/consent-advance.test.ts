@@ -74,3 +74,19 @@ test('any other refusal is not retried', async () => {
     await assert.rejects(api.setParticipants(['Bo Chen']));
     assert.equal(calls, 1);
 });
+
+test('the retention sentences are read from the consent defaults, and are empty when they cannot be', async () => {
+    const queries: string[] = [];
+    const api = createConsentApi('m-1', async (query) => {
+        queries.push(query);
+        return { getMeetingConsentDefaults: { RetentionText: 'Kept for 90 days.' } };
+    });
+    assert.equal(await api.retentionText?.(), 'Kept for 90 days.');
+    assert.match(queries[0], /getMeetingConsentDefaults \{ RetentionText \}/);
+    const refused = createConsentApi('m-1', async () => {
+        throw new ConsentApiError('Not Authorized', 'Unauthorized');
+    });
+    assert.equal(await refused.retentionText?.(), '');
+    const none = createConsentApi('m-1', async () => ({ getMeetingConsentDefaults: null }));
+    assert.equal(await none.retentionText?.(), '');
+});

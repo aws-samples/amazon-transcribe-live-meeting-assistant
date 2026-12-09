@@ -151,6 +151,22 @@
       "minimum": 0,
       "maximum": 200
     },
+    "dailyRequestsPerUser": {
+      "order": 21,
+      "type": "integer",
+      "title": "Assistant, summary and agenda requests per user a day",
+      "description": "Most model requests one User or Participant may start in a UTC day, counted together: questions to the meeting assistant (meeting page chat and the MCP ask_meeting_assistant tool), summary regenerations and agenda derivations. Requests made in the meeting with the wake phrase and the automatic end-of-meeting summary are not counted. 0: no limit.",
+      "minimum": 0,
+      "maximum": 100000
+    },
+    "dailyRequestsPerAdmin": {
+      "order": 22,
+      "type": "integer",
+      "title": "Assistant, summary and agenda requests per Admin a day",
+      "description": "The same limit for each Admin, counted separately. 0: no limit.",
+      "minimum": 0,
+      "maximum": 100000
+    },
     "toolSelection": {
       "order": 15,
       "type": "object",
@@ -389,7 +405,7 @@
           "order": 1,
           "type": "integer",
           "title": "Seconds between runs",
-          "description": "Minimum time between two runs on one meeting; longer means fewer model calls.",
+          "description": "Minimum time between two runs on one meeting; longer means fewer model calls. A meeting running a playbook waits at most 45 seconds before each of its first three runs.",
           "minimum": 60,
           "maximum": 3600
         },

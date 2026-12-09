@@ -78,3 +78,57 @@ export const namesSummary = (displayName, shortNames, fallback = '') => {
   const shorts = (shortNames || []).length ? ` (${shortNames.join(', ')})` : '';
   return `${display}${shorts}`.trim() || '-';
 };
+
+// ── phone numbers ──────────────────────────────────────────────────────────
+// The numbers a person joins meetings from by phone, kept as their digits with
+// the country code (E.164 without the +). The rules are the server's
+// (lma_consent/phone_numbers.py); see docs/meeting-consent.md#attendees-who-join-by-phone.
+
+export const MAX_PHONE_NUMBERS = 3;
+const MIN_PHONE_DIGITS = 7;
+const MAX_PHONE_DIGITS = 15;
+
+/** Phone numbers typed as one line, separated by commas: trimmed, empty ones dropped. */
+export const parsePhoneNumbers = (text) =>
+  (text || '')
+    .split(',')
+    .map((n) => n.trim())
+    .filter(Boolean);
+
+/** A kept number (digits with the country code) as it is shown: +12025550123. */
+export const phoneNumberText = (digits) => (digits ? `+${digits}` : '');
+
+/** Kept numbers as the form shows them. */
+export const phoneNumbersText = (numbers) => (numbers || []).map(phoneNumberText).join(', ');
+
+/** What is wrong with one typed number, as the server would refuse it, or ''. */
+export const phoneNumberProblem = (typed) => {
+  const text = (typed || '').trim();
+  let rest = null;
+  if (text.startsWith('+')) rest = text.slice(1);
+  else if (text.startsWith('00')) rest = text.slice(2);
+  if (rest === null) return `Write ${text} with its country code, starting with +, for example +1 202 555 0123.`;
+  if (!/^[0-9\s().-]*$/.test(rest)) return `${text} can hold only digits, spaces and the characters + - . ( ).`;
+  const digits = rest.replace(/[^0-9]/g, '');
+  if (digits.length < MIN_PHONE_DIGITS || digits.length > MAX_PHONE_DIGITS) {
+    return `${text} must have ${MIN_PHONE_DIGITS} to ${MAX_PHONE_DIGITS} digits, country code included.`;
+  }
+  if (digits.startsWith('0')) return `In ${text}, a country code does not start with 0.`;
+  return '';
+};
+
+/** The digits a typed number is kept as, or '' when it is malformed. */
+const phoneDigits = (typed) => (phoneNumberProblem(typed) ? '' : typed.replace(/^\s*(\+|00)/, '').replace(/\D/g, ''));
+
+/** What is wrong with the typed numbers, as the server would refuse them, or ''. */
+export const phoneNumbersProblem = (typed) => {
+  const numbers = typed || [];
+  const problem = numbers.map(phoneNumberProblem).find(Boolean);
+  if (problem) return problem;
+  if (new Set(numbers.map(phoneDigits)).size > MAX_PHONE_NUMBERS) return `At most ${MAX_PHONE_NUMBERS} phone numbers.`;
+  return '';
+};
+
+/** Whether the typed numbers are the ones kept, once each is read as the server keeps it. */
+export const samePhoneNumbers = (kept, typed) =>
+  JSON.stringify([...new Set((typed || []).map(phoneDigits))]) === JSON.stringify(kept || []);

@@ -81,6 +81,26 @@ export const TEMPLATES = [
     label: 'Retrospective',
     description: 'What went well, what to improve, and the actions agreed.',
   },
+  {
+    name: 'requirements',
+    label: 'Requirements',
+    description:
+      'The requirements stated, each with a stable ID by type: functional, non-functional, constraint or assumption.',
+  },
+  {
+    name: 'gaps',
+    label: 'Gaps and next agenda',
+    description:
+      'What the meeting could not settle, each with the question that would close it and who must answer it, ' +
+      "and those questions as the next meeting's agenda.",
+  },
+  {
+    name: 'stride',
+    label: 'Threat model (STRIDE)',
+    description:
+      'The components of the system discussed and the threats to each, by STRIDE category, ' +
+      'with the controls the meeting named.',
+  },
   { name: 'blank', label: 'Blank', description: 'One Markdown panel to start from.' },
 ];
 export const DEFAULT_TEMPLATE = 'decisions';
@@ -300,6 +320,15 @@ const ERROR_MESSAGES = {
 };
 
 /**
+ * A transcript deleted under the Retention settings with "Only the transcript
+ * itself" keeps the whiteboards: people still edit them, but the assistant has
+ * nothing left to update them from. The function's message then says they are kept.
+ */
+const WHITEBOARDS_KEPT_MESSAGE =
+  "This meeting's transcript has been deleted. Its whiteboards are kept and you can still edit them, " +
+  'but the assistant has nothing left to update them from.';
+
+/**
  * The refusals the whiteboards function names only in its message. AppSync
  * reports an error the function raises as `Lambda:Unhandled`, whatever its
  * type, so the type is read from the words the function uses for it
@@ -332,6 +361,9 @@ export const errorMessage = (error) => {
     return 'You do not have permission to change this meeting.';
   }
   const message = (error?.errors || []).map((e) => e?.message).find(Boolean) || error?.message || '';
+  if (type === 'WhiteboardTranscriptDeleted' && /whiteboards are kept/i.test(message)) {
+    return WHITEBOARDS_KEPT_MESSAGE;
+  }
   return ERROR_MESSAGES[type] || message || 'The change could not be saved. Please try again.';
 };
 

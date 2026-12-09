@@ -92,6 +92,7 @@ AREAS: dict[str, str] = {
     "agent_instructions": "CLAUDE.md, AGENTS.md and .claude/ at any depth (instructions)",
     "docs_site": "the docs site's build: its package files, scripts and Astro config",
     "demo_recorder": "product demo recorder, its helpers and the synthetic meeting kit",
+    "release_tooling": "the release script (scripts/release.py, make release)",
     "solution_profile": (
         "the solution profile, its vendored contract and its check, and every file the "
         "profile names as evidence"
@@ -208,6 +209,7 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
     ("**/CLAUDE.md", "agent_instructions"),
     ("**/AGENTS.md", "agent_instructions"),
     ("**/.claude/**", "agent_instructions"),
+    (".agents/**", "agent_instructions"),
     (".cline/**", "agent_instructions"),
     (".clinerules", "agent_instructions"),
     # The review harness, README included: it is what the AI review runs.
@@ -316,6 +318,8 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
     # The synthetic meeting kit; its tests are in scripts/tests with the recorder's.
     ("scripts/synthetic_meetings/**", "demo_recorder"),
     ("scripts/tests/**", "demo_recorder"),
+    # make release; its tests are scripts/tests/test_release.py.
+    ("scripts/release.py", "release_tooling"),
     ("scripts/cloudformation_parameters_doc.py", "python_tooling"),
     ("scripts/bedrock_inference_catalog.py", "python_tooling"),
     # --- tracked, but built or tested by nothing in this job -----------------
@@ -352,6 +356,9 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # The extension's tests hold its copy of the page's screen video module to the
     # original (panel-video.test.ts).
     (f"{UI}/src/components/stream-audio/screen-video.js", "browser_extension"),
+    # The AI stack's callback test holds the web app client's local callback to the
+    # extension's local redirect address (test_web_app_client_callbacks.py).
+    ("lma-browser-extension-stack/src/lib/oauth.ts", "ai_stack_inputs"),
     # The call event processor's tests hold its list of chat attachment types to
     # the VP's.
     (f"{VP}/backend/src/chat-attachments.ts", "lambdas"),
@@ -381,6 +388,9 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # The UI's chat bridge tests hold the Participant chat buttons to the shipped
     # button prompts (use-strands-chat-bridge-participant.test.jsx).
     ("lma-chat-button-config-stack/source/lambda_functions/ChatButtonConfig.json", "ui"),
+    # ...and its chat size limits to sendChatMessage's Lambda's
+    # (use-strands-chat-bridge.limits.test.jsx).
+    (f"{FUNCTIONS}/strands_chat_interface/lambda_function.py", "ui"),
     # The summary Lambda's tests check that no shipped summary prompt uses the
     # meeting context and checklist placeholders.
     (
@@ -391,10 +401,18 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # The meeting archive's tests validate the meeting export against its
     # published schema.
     ("docs/schemas/**", "lambdas"),
+    # The upload failure reasons' tests hold the sentences to the upload page
+    # (lma_upload_failures/test_lma_upload_failures.py).
+    ("docs/upload-audio.md", "layers"),
+    # The whiteboard rules' tests hold check_mermaid to the diagrams the whiteboard
+    # integration test stores (lma_whiteboards/test_rules.py).
+    ("integ-tests/test_whiteboard_diagram_subset.py", "layers"),
     # ...and the VP stack's own template: the IntroMessage default
     # (chat-commands.test.ts) and the MicroVM terminate-hook timeout
-    # (microvm-supervisor.test.ts).
-    (f"{VP}/template.yaml", "vp"),
+    # (microvm-supervisor.test.ts). The configuration layer's schema tests hold
+    # the IntroMessage default to the Introduction message setting's schema
+    # (lma_config/test_schema.py).
+    (f"{VP}/template.yaml", ("vp", "layers")),
     # The Lambda and layer tests read the UI's GraphQL subscriptions and its shared
     # helpers (speaker modes, channels, summary state) to keep the two sides equal.
     (f"{UI}/src/graphql/**", "lambdas"),
@@ -430,6 +448,24 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # the assessment to running with SRT's scanner venv first on PATH (test_srt_run.py).
     ("scripts/srt/setup.py", "security_tests"),
     ("scripts/srt/run.py", "security_tests"),
+    # ...hold the snapshot's scope list to the testing doc's (test_curate_snapshot.py),
+    # and hold the Continuum driver to the parameters and outputs lma-main.yaml
+    # declares and to the context documents it uploads (test_continuum_pentest.py).
+    ("docs/security-testing.md", "security_tests"),
+    ("lma-main.yaml", "security_tests"),
+    ("docs/user-based-access-control.md", "security_tests"),
+    ("docs/meeting-consent.md", "security_tests"),
+    ("lma-ai-stack/source/appsync/role-matrix.json", "security_tests"),
+    ("threat-modeling/architecture/*.md", "security_tests"),
+    ("threat-modeling/threat-analysis/stride-analysis.md", "security_tests"),
+    ("threat-modeling/feature-threats/*.md", "security_tests"),
+    # ...import the synthetic meeting kit through continuum_seed.py, whose interface
+    # test_continuum_seed.py holds; and the proxy template is in the cfn-lint list.
+    ("scripts/synthetic_meetings/kit.py", "security_tests"),
+    ("scripts/security/continuum/*.yml", "templates"),
+    # The AI stack's static tests hold the recorded scan decisions for its templates
+    # to resources those templates declare (test_srt_decisions_match_templates.py).
+    (".srt/suppressions.json", "ai_stack_tests"),
     (f"{FUNCTIONS}/video_keyframes_resolver/index.py", "integ_plumbing"),
     (".gitignore", "integ_plumbing"),
     # The skills manager's tests import every Amazon Quick skill in the skills pack.
@@ -443,6 +479,10 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     (f"{FUNCTIONS}/vnc_edge_token/**", "vp_template"),
     (f"{FUNCTIONS}/edge_auth_deployer/**", "vp_template"),
     ("lma-ai-stack/source/appsync/schema.graphql", "vp_template"),
+    # ...and hold the voice assistant's default model, wherever it is written out,
+    # to the shipped Nova Sonic settings (test_nova_sonic_default_model.py).
+    (f"{FUNCTIONS}/configuration_seeder/defaults/NovaSonicConfig.json", "vp_template"),
+    ("lma-nova-sonic-config-stack/source/lambda_functions/**", "vp_template"),
     # The role matrix: the UI, transcriber and Lambda tests hold their copies of the
     # role rule and their admitted roles to it, and the integration plumbing tests
     # build the role access probe's calls from it and from the schema.
@@ -494,6 +534,8 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     ("aws-release.sh", "solution_profile"),
     ("CHANGELOG.md", "solution_profile"),
     ("VERSION", "solution_profile"),
+    # The release script's tests compare its Regions with the profile check's.
+    ("scripts/solution_profile/check.py", "release_tooling"),
 )
 
 #: The solution profile's files, whose ``evidence`` entries name repository paths.
@@ -582,6 +624,7 @@ STEPS: dict[str, Step] = {
         "demo_recorder",
         "python_tooling",
         "solution_profile_check",
+        "release_tooling",
         "extension_e2e_python",
         "security_tests",
     ),
@@ -635,8 +678,16 @@ STEPS: dict[str, Step] = {
     # test also reads every docs page, and the demo recorder checks its storyboard
     # against the demo page and the docs index.
     "pr_review": _step("Advisory AI review tests", "pr_review", "agent_instructions", "docs"),
+    # Runs every suite in scripts/tests: the demo recorder's, the skill layout's and
+    # the release script's. The release tests also read the docs site's sidebar, whose
+    # area (docs_site) runs every step already.
     "demo_recorder": _step(
-        "Demo recorder tests", "demo_recorder", "agent_instructions", "docs", "templates"
+        "Demo recorder tests",
+        "demo_recorder",
+        "release_tooling",
+        "agent_instructions",
+        "docs",
+        "templates",
     ),
     # Seconds. Runs for the profile and its check, for the files its cross-checks
     # read, and for any file the profile cites as evidence (a deleted or renamed
@@ -644,7 +695,7 @@ STEPS: dict[str, Step] = {
     "solution_profile": _step("Solution profile check and tests", "solution_profile"),
     "transcriber": _step("WebSocket transcriber tests and smoke test", "transcriber"),
     "browser_extension": _step(
-        "Browser extension tests, build and browser smoke test", "browser_extension"
+        "Browser extension tests, lint, build and browser smoke test", "browser_extension"
     ),
     # Separate jobs of the GitHub workflow, each gated as a whole; see
     # GITHUB_ONLY_STEPS.

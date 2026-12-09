@@ -19,6 +19,11 @@ record's own ``Owner`` / ``SharedWith`` attributes.
 
 from __future__ import annotations
 
+#: The one refusal a caller who may not view a VP gets, whether or not it exists.
+NOT_AUTHORIZED_MESSAGE = "Not authorized for this Virtual Participant"
+#: What an Admin, who may view every VP, is told when the id names none.
+VP_NOT_FOUND_MESSAGE = "Virtual Participant not found"
+
 
 # BEGIN shared_with_entries -- one text in every Lambda that reads SharedWith;
 # lma-ai-stack/test/test_shared_with_access.py holds the copies to it.
@@ -85,9 +90,17 @@ def authorize_vp_access(dynamodb, table_name: str, vp_id: str, identity: dict, l
         )
         raise Exception("Unauthenticated")
 
+    # Admins may view any VP, matching the subscription filter's group check.
+    is_admin = "Admin" in caller_groups(identity)
+
     vp = dynamodb.get_item(TableName=table_name, Key={"id": {"S": vp_id}}).get("Item")
     if not vp:
-        raise Exception(f"Virtual Participant {vp_id} not found")
+        if is_admin:
+            raise Exception(VP_NOT_FOUND_MESSAGE)
+        # Any other caller gets the same answer for a VP that does not exist as
+        # for one they may not view; the log says which it was.
+        logger.warning("Caller %s asked for VP %s, which does not exist", caller, vp_id)
+        raise Exception(NOT_AUTHORIZED_MESSAGE)
 
     # Field names and semantics match the canonical subscription filter in
     # source/appsync/subscription.js: Owner (capital O) equals identity.username,
@@ -105,9 +118,6 @@ def authorize_vp_access(dynamodb, table_name: str, vp_id: str, identity: dict, l
         )
     )
 
-    # Admins may view any VP, matching the subscription filter's group check.
-    is_admin = "Admin" in caller_groups(identity)
-
     if not is_admin and caller != owner and caller not in shared:
         logger.warning(
             "Caller %s is not authorized for VP %s (owner=%s shared=%s)",
@@ -116,6 +126,47 @@ def authorize_vp_access(dynamodb, table_name: str, vp_id: str, identity: dict, l
             owner,
             sorted(shared),
         )
-        raise Exception("Not authorized for this Virtual Participant")
+        raise Exception(NOT_AUTHORIZED_MESSAGE)
 
     return vp
+
+
+#: The resolvers' answer while a meeting's consent holds the live view.
+LIVE_VIEW_HELD = "The live view opens once the meeting's consent allows recording and transcription"
+
+
+def consent_holds_live_view(dynamodb, table_name: str, vp: dict, logger) -> bool:
+    """Whether the meeting's consent record holds the live view of this VP.
+
+    The live view shows the meeting as the Virtual Participant sees it, so it
+    follows the same gate as recording and transcription: once the meeting's
+    consent has been started (its record has a mode other than ``off``), the
+    view opens only while the record's ``CaptureAllowed`` is true. A VP with no
+    meeting yet, or a meeting whose consent has not been started, is not held,
+    so an operator can still see a join that needs help. The meeting row is
+    read consistently; a read that fails raises, so no token is minted then.
+
+    :param table_name: the meetings table; "" when the function has none, and
+        then nothing is held
+    """
+    call_id = (vp.get("CallId") or {}).get("S", "").strip()
+    if not table_name or not call_id:
+        return False
+    key = {"PK": {"S": f"c#{call_id}"}, "SK": {"S": f"c#{call_id}"}}
+    item = dynamodb.get_item(
+        TableName=table_name,
+        Key=key,
+        ConsistentRead=True,
+        ProjectionExpression="#c",
+        ExpressionAttributeNames={"#c": "Consent"},
+    ).get("Item")
+    record = ((item or {}).get("Consent") or {}).get("M") or {}
+    mode = (record.get("Mode") or {}).get("S", "")
+    if not mode or mode == "off":
+        return False
+    held = (record.get("CaptureAllowed") or {}).get("BOOL") is not True
+    if held:
+        logger.info(
+            "The live view of VP %s waits for the meeting's consent", vp.get("id", {}).get("S", "")
+        )
+    return held

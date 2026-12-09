@@ -60,8 +60,9 @@ import {
 } from './diarization';
 
 // Import from the concrete module (not the ../utils barrel): the barrel pulls
-// in jwt-verifier, which requires USERPOOL_ID at import time and would break
-// offline tests that import this module.
+// in jwt-verifier, whose Cognito verifier is built at import time when
+// USERPOOL_CLIENT_IDS is set and then needs a valid USERPOOL_ID, which offline
+// tests that import this module do not provide.
 import { normalizeErrorForLogging } from '../utils/common';
 import { stringifyCallMetaData } from '../utils/log-redaction';
 import { noteTranscriptSegment } from '../metrics/session';
@@ -256,7 +257,8 @@ export const writeCallEndEvent = async (
 export const writeCallRecordingEvent = async (
     callMetaData: CallMetaData,
     recordingUrl: string,
-    server: FastifyInstance
+    server: FastifyInstance,
+    options: { additional?: boolean } = {}
 ): Promise<void> => {
     const callRecordingEvent: CallRecordingEvent = {
         EventType: 'ADD_S3_RECORDING_URL',
@@ -265,6 +267,9 @@ export const writeCallRecordingEvent = async (
         // The session the recording belongs to: the link is written after the
         // session's END, when the meeting may already be in a later session.
         ...sessionEventFields(callMetaData),
+        // A further recording of the session: listed beside its first, which
+        // stays the meeting's RecordingUrl.
+        ...(options.additional ? { AdditionalRecording: true } : {}),
         AccessToken: callMetaData.accessToken,
         IdToken: callMetaData.idToken,
         RefreshToken: callMetaData.refreshToken,

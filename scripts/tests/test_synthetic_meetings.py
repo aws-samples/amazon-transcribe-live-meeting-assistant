@@ -106,6 +106,15 @@ def test_the_adversarial_meeting_has_its_hard_material() -> None:
     assert len(kit.split_for_polly(longest.text)) >= 2
 
 
+def test_the_solution_review_meeting_has_the_questions_the_next_best_question_needs() -> None:
+    meeting = kit.find_meeting("solution_review")
+    said = {(t.name, t.text) for t in meeting.turns}
+    assert any(name == "Marco Silva" and "cannot speak to budget" in text for name, text in said)
+    assert any(name == "Helen Achebe" and "stay in the UK" in text for name, text in said)
+    assert "Helen Achebe is the VP of operations and holds the budget" in meeting.meeting_context
+    assert "any other questions" in meeting.turns[-3].text
+
+
 def test_bundled_scripts_name_no_real_looking_identifiers() -> None:
     for path in kit.bundled_meetings():
         text = path.read_text(encoding="utf-8")
@@ -628,6 +637,87 @@ def test_the_recording_named_on_the_meeting_row_is_found_in_the_stack_bucket_onl
 # --- the WebSocket ------------------------------------------------------------------------
 
 
+TOKENS = {"access": "eyJh.YWNj.c2ln", "id": "eyJh.aWQ.c2ln", "refresh": "eyJj.cmVm.a2V5.aXY.dGFn"}
+
+
+def test_tokens_are_offered_as_subprotocols_on_a_url_without_them() -> None:
+    attempts = delivery.websocket_attempts("wss://x/api/v1/ws", TOKENS)
+    assert attempts[0] == (
+        "wss://x/api/v1/ws",
+        [
+            "lma-transcriber",
+            "lma-transcriber.access-token.eyJh.YWNj.c2ln",
+            "lma-transcriber.id-token.eyJh.aWQ.c2ln",
+            "lma-transcriber.refresh-token.eyJj.cmVm.a2V5.aXY.dGFn",
+        ],
+    )
+    # The query string comes second, for a transcriber that does not read subprotocols.
+    assert attempts[1] == (delivery.websocket_url("wss://x/api/v1/ws", TOKENS), None)
+    assert len(attempts) == 2
+
+
+def test_absent_tokens_are_not_offered() -> None:
+    assert delivery.token_subprotocols({"access": "a.b.c", "id": "", "refresh": ""}) == [
+        "lma-transcriber",
+        "lma-transcriber.access-token.a.b.c",
+    ]
+
+
+def test_a_token_that_is_not_a_subprotocol_value_uses_only_the_query_string() -> None:
+    tokens = {**TOKENS, "id": "not a token"}
+    assert delivery.token_subprotocols(tokens) is None
+    assert delivery.websocket_attempts("wss://x", tokens) == [
+        (delivery.websocket_url("wss://x", tokens), None)
+    ]
+    assert delivery.token_subprotocols({**TOKENS, "access": ""}) is None
+
+
+class Refused(Exception):
+    def __init__(self, status: int) -> None:
+        super().__init__(f"server rejected WebSocket connection: HTTP {status}")
+
+        class Response:
+            status_code = status
+
+        self.response = Response()
+
+
+def test_a_401_to_the_subprotocols_is_retried_with_the_query_string() -> None:
+    opened: list = []
+
+    async def connect(url, subprotocols):
+        opened.append((url, subprotocols))
+        if subprotocols:
+            raise Refused(401)
+        return "socket"
+
+    assert asyncio.run(delivery.open_websocket(connect, "wss://x", TOKENS)) == "socket"
+    assert opened == delivery.websocket_attempts("wss://x", TOKENS)
+
+
+@pytest.mark.parametrize(
+    "error", [Refused(403), Refused(429), TimeoutError(), OSError("unreachable")]
+)
+def test_other_connect_errors_are_raised_without_a_retry(error) -> None:
+    opened: list = []
+
+    async def connect(url, subprotocols):
+        opened.append(url)
+        raise error
+
+    with pytest.raises(type(error)):
+        asyncio.run(delivery.open_websocket(connect, "wss://x", TOKENS))
+    assert opened == ["wss://x"]
+
+
+def test_a_401_to_the_query_string_is_raised() -> None:
+    async def connect(url, subprotocols):
+        raise Refused(401)
+
+    with pytest.raises(Refused):
+        asyncio.run(delivery.open_websocket(connect, "wss://x", TOKENS))
+
+
 class FakeSocket:
     def __init__(self) -> None:
         self.sent: list = []
@@ -659,10 +749,17 @@ def test_the_stream_sends_start_then_paced_audio_then_end() -> None:
     seen: list[float] = []
     frame = {"callEvent": "START", "callId": "cid", "samplingRate": 16000}
     chunks = [(i * 0.2, bytes([i]) * 4) for i in range(5)]
+    opened: list = []
+
+    async def connect(url, subprotocols):
+        opened.append((url, subprotocols))
+        return socket
+
     state = asyncio.run(
         delivery.stream_meeting(
-            lambda url: socket,
+            connect,
             "wss://x",
+            TOKENS,
             frame,
             chunks,
             2.0,
@@ -672,6 +769,7 @@ def test_the_stream_sends_start_then_paced_audio_then_end() -> None:
         )
     )
     assert state == "OPEN"
+    assert opened == [("wss://x", delivery.token_subprotocols(TOKENS))]
     assert json.loads(socket.sent[0]) == frame
     assert socket.sent[1:6] == [c for _, c in chunks]
     assert json.loads(socket.sent[-1]) == {"callEvent": "END", "callId": "cid"}

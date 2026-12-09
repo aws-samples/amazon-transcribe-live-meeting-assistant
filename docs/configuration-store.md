@@ -378,20 +378,20 @@ so a release cannot ship a default its own save would refuse.
 | Section | What the schema holds it to |
 |---|---|
 | `summary_prompt_templates` | Keys of the form `N#Title`, with `N` in the digits 0–9 and a title that is not empty, each a text prompt; `NONE` turns a shipped section off |
-| `summary_profiles` | At most 50 profiles, each named by 1 to 63 lower-case letters, digits and `-`; each with a `label` (at most 80 characters), a `description` (at most 500), `structuredActionItems` (true or false) and `prompts` in the form of `summary_prompt_templates`. `default` is never read from it |
+| `summary_profiles` | At most 50 profiles, each named by 1 to 63 lower-case letters, digits and `-`; each with a `label` (at most 80 characters), a `description` (at most 500), `structuredActionItems` (true or false), `actionItemsInstructions` (at most 2,000 characters, added to the structured action items call) and `prompts` in the form of `summary_prompt_templates`. `default` is never read from it |
 | `chat_buttons` | Keys of the form `N#Label`, each a text prompt |
 | `nova_sonic_config` | The eleven settings the voice assistant reads, nothing else; `promptMode`, `endpointingSensitivity` and `meetingMode` from their fixed lists; model and voice ids and the translator fields non-empty and bounded in length |
 | `asr_engine` | The three switches, each `true` or `false`, nothing else |
 | `language_models` | The Model inference geography (`global`, `geography` or `in_region`) and the four model ids, each one of the models its setting offers, nothing else |
 | `transcription` | The nine Amazon Transcribe options: language, preferred language and redaction type from their stack parameters' lists; language options as comma-separated codes from that list; entity types as comma-separated capitalised names; vocabulary and language model names in Amazon Transcribe's character set, empty for none; the two switches `true` or `false` |
 | `recording` | `recordAudio`, `recordScreenVideo` and `recordVpMeetingVideo`, each `true` or `false`, nothing else |
-| `meeting_assist` | `wakePhraseRegex`, text of 1 to 256 characters; `promptCachingEnabled`, `true` or `false`; `assistantReasoningEffort`, `low`, `medium` or `high`; `inMeetingRequestTools`, `current_meeting_only`, `unrestricted` or `selected`; `inMeetingWebSearch`, `inMeetingDocumentSearch`, `inMeetingMeetingHistory`, `inMeetingMcpServers`, `inMeetingVpControls` and `inMeetingSkills`, each `true` or `false`; `systemPrompt`, the editable part of the assistant's instructions, text of 1 to 20,000 characters; `toolSelection`, an object of `mcpServers` and `skills`, each up to 200 entries keyed by a server or skill id (1 to 256 characters, no control characters), each entry holding only `enabled`, `inMeetingRequests` and `alwaysOn`, each `true` or `false`; `whiteboards`, the [whiteboards](meeting-whiteboards.md#settings) settings: `defaultEnabled`, `true` or `false`; `intervalSeconds`, 60 to 3600; `minNewSegments`, 1 to 500; `maxRunsPerMeeting`, 0 to 1000; `maxWhiteboardsPerMeeting`, 1 to 10; `modelId`; `prompt`, 1 to 10000 characters; `guidance`, the [live guidance](live-guidance.md#settings) settings: `defaultEnabled`, `true` or `false`; `intervalSeconds`, 60 to 3600; `minNewSegments`, 1 to 500; `maxItemsPer10Min`, 0 to 50; `confidenceThreshold`, 0 to 1; `modelId`, a model id or `""` for the Meeting assistant model; `maxRunsPerMeeting`, 0 to 1000; `prompt`, text of 1 to 10,000 characters; `factChecksEnabled`, `lookupsEnabled`, `factChecksShowSupported`, `researchDocuments`, `researchViewersPastMeetings`, `researchWebSearch` and `researchPastMeetings` (kept, not read), each `true` or `false`; `researchMcpTools`, up to 50 entries `<server>/<tool>` (an entry `<server>/*` is accepted and names no tool); `researchConfidenceThreshold`, 0 to 1; `researchChecksPerMeeting` and `researchRunsPerMeeting`, 0 to 200; `researchRunsPerDay`, 0 to 100000; `researchToolCallsPerRun`, 1 to 20; `researchSecondsPerRun`, 20 to 120 |
+| `meeting_assist` | `wakePhraseRegex`, text of 1 to 256 characters; `promptCachingEnabled`, `true` or `false`; `assistantReasoningEffort`, `low`, `medium` or `high`; `inMeetingRequestTools`, `current_meeting_only`, `unrestricted` or `selected`; `inMeetingWebSearch`, `inMeetingDocumentSearch`, `inMeetingMeetingHistory`, `inMeetingMcpServers`, `inMeetingVpControls` and `inMeetingSkills`, each `true` or `false`; `systemPrompt`, the editable part of the assistant's instructions, text of 1 to 20,000 characters; `toolSelection`, an object of `mcpServers` and `skills`, each up to 200 entries keyed by a server or skill id (1 to 256 characters, no control characters), each entry holding only `enabled`, `inMeetingRequests` and `alwaysOn`, each `true` or `false`; `dailyRequestsPerUser` and `dailyRequestsPerAdmin`, the [daily request limits](meeting-assistant.md#daily-request-limit), 0 (no limit) to 100,000; `whiteboards`, the [whiteboards](meeting-whiteboards.md#settings) settings: `defaultEnabled`, `true` or `false`; `intervalSeconds`, 60 to 3600; `minNewSegments`, 1 to 500; `maxRunsPerMeeting`, 0 to 1000; `maxWhiteboardsPerMeeting`, 1 to 10; `modelId`; `prompt`, 1 to 10000 characters; `guidance`, the [live guidance](live-guidance.md#settings) settings: `defaultEnabled`, `true` or `false`; `intervalSeconds`, 60 to 3600; `minNewSegments`, 1 to 500; `maxItemsPer10Min`, 0 to 50; `confidenceThreshold`, 0 to 1; `modelId`, a model id or `""` for the Meeting assistant model; `maxRunsPerMeeting`, 0 to 1000; `prompt`, text of 1 to 10,000 characters; `factChecksEnabled`, `lookupsEnabled`, `factChecksShowSupported`, `researchDocuments`, `researchViewersPastMeetings`, `researchWebSearch` and `researchPastMeetings` (kept, not read), each `true` or `false`; `researchMcpTools`, up to 50 entries `<server>/<tool>` (an entry `<server>/*` is accepted and names no tool); `researchConfidenceThreshold`, 0 to 1; `researchChecksPerMeeting` and `researchRunsPerMeeting`, 0 to 200; `researchRunsPerDay`, 0 to 100000; `researchToolCallsPerRun`, 1 to 20; `researchSecondsPerRun`, 20 to 120 |
 | `meeting_processing` | `transcriptHookNonPartialOnly`, `true` or `false`; `inactiveMeetingLookbackDays`, a whole number from 1 to 90, and `inactiveMeetingTimeoutMinutes`, a whole number from 0 to 10080, their parameters' ranges |
 | `meeting_agenda` | `autoDeriveAfterSeconds`, a whole number from 0 to 3600, the parameter's range |
 | `meeting_sharing` | `shareWithListedParticipants`, `true` or `false`; nothing else |
-| `retention` | `meetingRecordExpirationInDays` and `transcriptionExpirationInDays`, numbers of days of at least 0.1, each at most the baseline's value (`maximumIsDefault`, below); `transcriptDeletionAfterSummary` and `recordingDeletionAfterSummary`, each one of `off`, `immediately`, `after_15_minutes`, `after_30_minutes` and `after_60_minutes` (see [Transcript and Recording Deletion After the Summary](transcript-deletion.md)) |
+| `retention` | `meetingRecordExpirationInDays` and `transcriptionExpirationInDays`, numbers of days of at least 0.1, each at most the baseline's value (`maximumIsDefault`, below); `transcriptDeletionAfterSummary` and `recordingDeletionAfterSummary`, each one of `off`, `immediately`, `after_15_minutes`, `after_30_minutes` and `after_60_minutes`; `transcriptDeletionScope`, `everything` or `raw_content` (see [Transcript and Recording Deletion After the Summary](transcript-deletion.md)) |
 | `meeting_consent` | `mode` and `consentRule` from their fixed lists; the two notice texts of 1 to 2,000 characters; the two phrase lists of 1 to 1,000 characters; `allowPerMeetingOverride`, `keepEvidenceScreenshots`, `leaveOnObjection`, `readSpokenReplies`, `advanceConsentEnabled` and `keepAdvanceConsentDeviceDetails`, `true` or `false`; `advanceConsentMaxDays`, a whole number from 1 to 365; `advanceConsentText`, text of 1 to 2,000 characters; `verifierModelId`, one of the image-capable models the Key frame text setting offers; `clientsWithoutConsent`, `accept_with_warning` or `reject`; nothing else |
-| `virtual_participant` | The display name as text of 1 to 128 characters, not blank; the provider from its parameter's list; wake phrases as text; the activation duration, poll interval and poll counts as whole numbers in their parameters' ranges; the ElevenLabs agent and Simli face ids in the characters their services use, empty for none |
+| `virtual_participant` | The display name as text of 1 to 128 characters, not blank; the introduction message as one line of at most 400 characters, empty for the `IntroMessage` parameter's message; the provider from its parameter's list; wake phrases as text; the activation duration, poll interval and poll counts as whole numbers in their parameters' ranges; the ElevenLabs agent and Simli face ids in the characters their services use, empty for none |
 | `call_pricing` | Prices that are finite and not negative, under `regions › <region or default> › <service>/<api-or-model> › <unit>`; region codes in the form `us-east-1`; each price's source under `sources`, laid out the same way, with a `basis` of `price-list-api`, `pricing-page` or `estimate`, a `retrieved` date written `YYYY-MM-DD`, an `https://` `url` and text fields of bounded length; the lists and notes as lists and objects of text; `currency` `USD`; no keys the estimator does not read |
 
 ### The validator
@@ -620,6 +620,7 @@ revision that can be compared and restored like any other.
 | Team-hosted (external meetings) | Meeting Consent as Regulated (Opt-in, each participant, stricter-only, clients without a consent step refused, leave after an objection, consent given in advance for at most 180 days); no audio or video recording; the transcript and chat kept; requests made in the meeting off; web search and the installed MCP servers off; new meetings summarized with `discovery-session`. See [Hosting Models](hosting-models.md) |
 | Customer account | Meeting Consent mode Opt-in, each participant, a different choice per meeting allowed, clients without a consent step refused; no audio recording; web search off; the rest at their defaults. See [Hosting Models](hosting-models.md) |
 | Minimised content – summary only | Meeting Consent as Regulated, except consent given in advance for at most 365 days; the transcript and any recording deleted as soon as the summary is written; no audio or video recording and no chat capture; redaction on; Amazon Bedrock within the deployment's geography; new meetings summarized with `minimised-content`, and **Leave out sensitive personal information** on. See [Minimised content](privacy-and-data-handling.md#minimised-content) |
+| Full record (external meetings) | Meeting Consent as Team-hosted, with a consent request that says what is recorded and kept, and for how long; audio, screen video and Virtual Participant meeting video recorded, and the chat captured; nothing deleted when the summary is written; requests made in the meeting, web search and the installed MCP servers off; live guidance and the assistant's whiteboards on for new meetings; new meetings summarized with `engagement-full-record`. See [Hosting Models](hosting-models.md#the-full-record-external-meetings-preset) |
 
 **Two ways to import.** The editor's **Import from a file** lays the file over
 the profile open and never saves: the administrator sees every change it makes,
@@ -827,6 +828,12 @@ are allowed by the same IAM statement as the revision index, and it is kept in
 the table with no TTL. Restoring the table to a point in time restores the log
 with it.
 
+The same identity names the Admin who changes an account on the User
+Management page, an installed MCP server or a meeting assistant skill; those
+changes are recorded in a log line and in audit entries in the meetings table,
+not in this store. See
+[Who made each change](user-management.md#who-made-each-change).
+
 ### Upgrading an existing deployment: history starts at revision 1
 
 Nothing to do. On an upgrade from a release with no configuration store, the
@@ -927,8 +934,9 @@ Two stack parameters decide what `Config#default` holds, as IDP's
 - **`ConfigurationPreset`** — the id of a preset, applied over the shipped
   defaults: `standard` (the default, which is the shipped defaults),
   `internal-meetings-notify`, `regulated-consent-required`,
-  `regulated-notify`, `team-hosted-external`, `customer-account` or
-  `minimised-content`; see
+  `regulated-notify`, `team-hosted-external`, `customer-account`,
+  `minimised-content`, `engagement-full-record` or
+  `engagement-full-record-transcript-deleted`; see
   [Configuration presets](configuration-guide.md#configuration-presets). `none`,
   the parameter's value in earlier 0.4.0 pre-releases, is also accepted and read
   as `standard`, so a stack deployed with it can be updated without choosing
@@ -1366,7 +1374,10 @@ timing) are listed there too, though no release had them as parameters.
 - `lma_config/setting_defaults.json` holds each setting's shipped default and
   type, by section and setting, and, for each one that was a stack
   parameter in a release, the parameter it replaced
-  (`formerParameter`). The seeder writes the defaults into `Config#default`,
+  (`formerParameter`). A former parameter can stay in a nested stack as the
+  task's fallback with a default of its own: Virtual Participant › Introduction
+  message ships empty, and while it is empty the Virtual Participant stack's
+  `IntroMessage` parameter, at the built-in message, is posted. The seeder writes the defaults into `Config#default`,
   under the content of the other default files and the `ConfigurationPreset` and
   `CustomConfigPath` stack parameters.
 - `read_setting(section, setting)` is how a Python reader gets a value: the

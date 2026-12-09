@@ -3,12 +3,13 @@
 # See the LICENSE file in the project root for full license information.
 """The built browser extension, loaded into headless Chromium. No AWS, no network.
 
-What the Jest tests in ``src/`` cannot show: that the production build loads as a
+What the vitest tests in ``src/`` cannot show: that the production build loads as a
 Manifest V3 extension (manifest, service worker, side panel), that the extension id
 is the one the Cognito app client accepts as its sign-in callback, that the panel
 renders its sign-in screen and, once signed in, its meeting details, that the Login
-button starts Cognito's hosted sign-in with that callback and exchanges the code it
-returns, and that the recorder is injected into pages.
+button starts Cognito's hosted sign-in with that callback and an S256 PKCE code
+challenge and exchanges the code it returns with the matching verifier, and that
+the recorder is injected into pages.
 
 Every request to the network is answered here: the stand-in Cognito token endpoint
 is fulfilled with unsigned tokens, the fixture page is served from 127.0.0.1, and
@@ -22,7 +23,9 @@ The live counterpart, against a deployed stack, is
 
 from __future__ import annotations
 
+import base64
 import functools
+import hashlib
 import http.server
 import json
 import re
@@ -38,18 +41,25 @@ from playwright import sync_api
 
 OFFLINE = eb.OFFLINE_CONFIG
 TOKEN_ENDPOINT = f"{OFFLINE['cognitoDomain']}/oauth2/token"
+# The transcriber's capabilities document, beside its WebSocket path, which the
+# signed-in panel reads before it connects (src/lib/transcriber-connection.ts).
+CAPABILITIES_ENDPOINT = (
+    OFFLINE["wssEndpoint"].replace("wss://", "https://", 1).rsplit("/", 1)[0] + "/capabilities"
+)
 SIGNED_IN_NAME = "E2E Test User"
 
 
 def _tokens() -> dict[str, str]:
     exp = int(time.time()) + 3600
     return {
-        "access_token": eb.unsigned_jwt({"sub": "e2e", "exp": exp, "token_use": "access"}),
+        "access_token": eb.unsigned_jwt(
+            {"sub": "e2e", "exp": exp, "token_use": "access"}  # nosec B105 - a JWT claim value
+        ),
         "id_token": eb.unsigned_jwt(
             {"sub": "e2e", "exp": exp, "name": SIGNED_IN_NAME, "email": "e2e@example.invalid"}
         ),
-        "refresh_token": "e2e-refresh-token",
-        "token_type": "Bearer",
+        "refresh_token": "e2e-refresh-token",  # nosec B105 - a fixed stub value
+        "token_type": "Bearer",  # nosec B105 - the OAuth token type name
         "expires_in": 3600,
     }
 
@@ -60,6 +70,8 @@ class _Network:
     def __init__(self, local_origin: str) -> None:
         self.local_origin = local_origin
         self.token_requests: list[dict[str, list[str]]] = []
+        # The headers of each capabilities request, which carries no token.
+        self.capabilities_requests: list[dict[str, str]] = []
         self.refused: list[str] = []
 
     def handle(self, route) -> None:
@@ -74,6 +86,14 @@ class _Network:
                 content_type="application/json",
                 headers={"Access-Control-Allow-Origin": "*"},
                 body=json.dumps(_tokens()),
+            )
+        elif url == CAPABILITIES_ENDPOINT and request.method == "GET":
+            self.capabilities_requests.append(dict(request.headers))
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                headers={"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"},
+                body=json.dumps({"tokenProtocol": "lma-transcriber"}),
             )
         else:
             self.refused.append(url)
@@ -121,9 +141,14 @@ def browser(tmp_path_factory, fixture_server):
 def network(browser) -> Iterator[_Network]:
     net = browser["network"]
     net.token_requests.clear()
+    net.capabilities_requests.clear()
     net.refused.clear()
     yield net
     assert not net.refused, f"the extension tried to reach the network: {net.refused}"
+    for headers in net.capabilities_requests:
+        assert "authorization" not in {name.lower() for name in headers}, (
+            "the capabilities request carried a token"
+        )
 
 
 @pytest.fixture
@@ -214,15 +239,21 @@ def test_login_starts_cognito_sign_in_and_exchanges_the_code(browser, network, s
         assert query["client_id"] == [OFFLINE["clientId"]]
         assert query["redirect_uri"] == [callback]
         assert query["scope"] == ["email openid profile"]
+        assert query["code_challenge_method"] == ["S256"]
 
-        assert network.token_requests == [
-            {
-                "grant_type": ["authorization_code"],
-                "code": ["e2e-authorization-code"],
-                "client_id": [OFFLINE["clientId"]],
-                "redirect_uri": [callback],
-            }
-        ]
+        assert len(network.token_requests) == 1, network.token_requests
+        (sent,) = network.token_requests
+        verifier = sent.pop("code_verifier", [""])[0]
+        assert sent == {
+            "grant_type": ["authorization_code"],
+            "code": ["e2e-authorization-code"],
+            "client_id": [OFFLINE["clientId"]],
+            "redirect_uri": [callback],
+        }
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(
+            b"="
+        )
+        assert query["code_challenge"] == [challenge.decode()]
         stored = eb.service_worker(browser["context"]).evaluate(
             "chrome.storage.local.get('authTokens')"
         )

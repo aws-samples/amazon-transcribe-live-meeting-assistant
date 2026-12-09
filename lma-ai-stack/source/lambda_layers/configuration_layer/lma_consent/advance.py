@@ -37,6 +37,9 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
+from . import phone_numbers as phones
+from .retention import PLACEHOLDER as RETENTION_PLACEHOLDER
+from .retention import fill as fill_retention
 from .rules import DEFAULT_SETTINGS, normalize_name
 
 #: The source a consent given in advance is recorded with.
@@ -196,13 +199,21 @@ COVERED_MEETINGS = "the meetings this consent covers"
 
 
 def render_text(
-    template: Any, *, organizer: str, meeting_name: str, scope: str, standing: bool = False
+    template: Any,
+    *,
+    organizer: str,
+    meeting_name: str,
+    scope: str,
+    standing: bool = False,
+    retention: str = "",
 ) -> str:
     """The text the person agrees to, with its placeholders filled in.
 
     ``standing`` is a consent given with no meeting named: ``{meeting}`` then
-    reads as the meetings it covers. Any other text in braces is left as
-    written, as the meeting notices do.
+    reads as the meetings it covers. ``{retention}`` is the deployment's
+    retention in sentences (lma_consent.retention), as in the meeting notices;
+    with none, it is removed with the space before it. Any other text in
+    braces is left as written, as the meeting notices do.
     """
     text = template if isinstance(template, str) and template.strip() else DEFAULT_TEXT
     values = {
@@ -210,6 +221,10 @@ def render_text(
         "{meeting}": meeting_name or (COVERED_MEETINGS if standing else "this meeting"),
         "{scope}": scope,
     }
+    if retention:
+        values[RETENTION_PLACEHOLDER] = retention
+    else:
+        text = fill_retention(text, "")
     pattern = re.compile("|".join(re.escape(key) for key in values))
     return pattern.sub(lambda match: values[match.group(0)], text)[:MAX_TEXT_LENGTH]
 
@@ -336,13 +351,19 @@ def match_listed(
     name their list entry gives them and, when ``accounts`` has their address
     in lower case, by their account's names that count in a match
     (:func:`lma_consent.account_names.confirmed_account_names`: ``display_name``
-    and ``short_names``, those an Admin set or confirmed). Answers each present
+    and ``short_names``, those an Admin set or confirmed), and by the phone
+    label a platform shows for one of their confirmed ``phone_numbers``
+    (:func:`lma_consent.phone_numbers.label_matches`). Answers each present
     display name that equals a name of
     exactly one listed person, with that person's list ``name``, ``email`` and
-    ``source``, which of their names it was (``list``, ``display_name`` or
-    ``short_name``, in that order when several are the same). Names are
-    compared as replies are (:func:`lma_consent.rules.normalize_name`), so case
-    and spacing do not matter. Nobody is matched when the name is empty, when
+    ``source``, which of their names it was (``list``, ``display_name``,
+    ``short_name`` or ``phone_number``, in that order when several are the
+    same), and, for ``phone_number``, the number that matched, masked
+    (``phone_number``, :func:`lma_consent.phone_numbers.masked_number`). Names
+    are compared as replies are (:func:`lma_consent.rules.normalize_name`), so
+    case and spacing do not matter; a phone label matches every listed
+    person with a number it fits, so a label two people's numbers fit matches
+    nobody. Nobody is matched when the name is empty, when
     two listed people go by that name, when two attendees present show it, or
     when two attendees each show one of the same person's names:
     a display name is what the platform shows, and a name shared by two people
@@ -363,8 +384,12 @@ def match_listed(
                 {"name": str(person.get("name") or "").strip(), "email": email.strip()},
             )
     by_name: Dict[str, Dict[str, str]] = {}
+    numbers_of: Dict[str, List[str]] = {}
     for address, person in people.items():
         account = (accounts or {}).get(address) or {}
+        numbers = [n for n in account.get("phone_numbers") or [] if isinstance(n, str) and n]
+        if numbers:
+            numbers_of[address] = numbers
         names = [(person["name"], "list"), (account.get("display_name"), "display_name")]
         names += [(short, "short_name") for short in account.get("short_names") or []]
         for name, source in names:
@@ -377,20 +402,35 @@ def match_listed(
         key = normalize_name(name)
         if key:
             seen.setdefault(key, []).append(str(name))
+    # Who goes by each name shown: by a name, or by a number its phone label fits.
+    holders_of: Dict[str, Dict[str, str]] = {}
+    masked_of: Dict[str, Dict[str, str]] = {}
+    for key, shown_as in seen.items():
+        holders = dict(by_name.get(key) or {})
+        pattern = phones.label_pattern(shown_as[0]) if numbers_of else None
+        for address, numbers in numbers_of.items() if pattern else []:
+            fits = [n for n in numbers if phones.label_matches(pattern, n)]
+            if fits and address not in holders:
+                holders[address] = phones.SOURCE_PHONE_NUMBER
+                masked_of.setdefault(key, {})[address] = phones.masked_number(fits[0])
+        holders_of[key] = holders
     # Every name shown counts as showing each person who goes by it, whether
     # or not it matches: two attendees showing two names of one person, or a
     # name of that person shared with someone else, means neither is that person.
     shown: Dict[str, set] = {}
-    for key in seen:
-        for address in by_name.get(key) or {}:
+    for key, holders in holders_of.items():
+        for address in holders:
             shown.setdefault(address, set()).add(key)
     matches: Dict[str, Dict[str, str]] = {}
-    for key, names in seen.items():
-        holders = by_name.get(key) or {}
-        if len(holders) == 1 and len(names) == 1:
+    for key, shown_as in seen.items():
+        holders = holders_of[key]
+        if len(holders) == 1 and len(shown_as) == 1:
             [(address, source)] = holders.items()
             if shown[address] == {key}:
-                matches[names[0]] = {**people[address], "source": source}
+                match = {**people[address], "source": source}
+                if source == phones.SOURCE_PHONE_NUMBER:
+                    match["phone_number"] = masked_of[key][address]
+                matches[shown_as[0]] = match
     return matches
 
 

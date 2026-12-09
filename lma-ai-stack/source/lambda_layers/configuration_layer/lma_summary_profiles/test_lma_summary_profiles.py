@@ -123,6 +123,68 @@ def test_an_owner_named_in_the_transcript_but_not_speaking_is_kept() -> None:
     assert items[0]["segmentId"] == "s2"
 
 
+#: A transcript that says each of these words, so only the owner check can drop them.
+GROUP_TRANSCRIPT = (
+    "Priya Shah: Someone should book it, or anyone. We will see; everyone agrees. "
+    "Sam Lee: The team can do it, or the IT team, or the legal department. Owner TBD. "
+    "Jordan will review it."
+)
+
+
+@pytest.mark.parametrize(
+    "owner",
+    [
+        "Someone",
+        "anyone",
+        "Everyone",
+        "We",
+        "the team",
+        "The IT team",
+        "the legal department",
+        "TBD",
+    ],
+)
+def test_an_owner_that_names_no_one_person_is_dropped(owner) -> None:
+    items = sp.validate_action_items(
+        _answer([{"text": "Book the room", "owner": owner, "startTime": 1}]),
+        SEGMENTS,
+        NAMES,
+        GROUP_TRANSCRIPT,
+    )
+    assert items[0]["owner"] is None
+
+
+def test_a_person_named_in_the_same_transcript_is_still_kept() -> None:
+    items = sp.validate_action_items(
+        _answer([{"text": "Review it", "owner": "Jordan", "startTime": 1}]),
+        SEGMENTS,
+        NAMES,
+        GROUP_TRANSCRIPT,
+    )
+    assert items[0]["owner"] == "Jordan"
+
+
+@pytest.mark.parametrize("owner", ["Rachel Board", "Team Alpha", "the IT team lead"])
+def test_only_the_last_word_marks_a_group_and_a_board_surname_is_kept(owner) -> None:
+    items = sp.validate_action_items(
+        _answer([{"text": "Review it", "owner": owner, "startTime": 1}]),
+        SEGMENTS,
+        NAMES,
+        f"Sam Lee: {owner} will review it.",
+    )
+    assert items[0]["owner"] == owner
+
+
+def test_a_speakers_exact_name_is_kept_even_when_it_reads_as_a_group() -> None:
+    items = sp.validate_action_items(
+        _answer([{"text": "Send the notes", "owner": "Support Team", "startTime": 1}]),
+        SEGMENTS,
+        [*NAMES, "Support Team"],
+        "",
+    )
+    assert items[0]["owner"] == "Support Team"
+
+
 def test_an_owner_nobody_named_is_dropped_rather_than_kept() -> None:
     items = sp.validate_action_items(
         _answer([{"text": "Book the room", "owner": "The project manager", "startTime": 1}]),
@@ -218,3 +280,22 @@ def test_the_stored_form_round_trips_to_the_output_form() -> None:
     stored = sp.stored_action_items(items)
     assert stored[0]["Text"] == "a" and stored[0]["SegmentId"] == "s1"
     assert sp.action_items_output(stored) == items
+
+
+def test_action_items_instructions_follow_the_shipped_prompt() -> None:
+    import lma_summary_profiles as profiles
+
+    assert profiles.action_items_prompt(None) == profiles.ACTION_ITEMS_PROMPT
+    assert (
+        profiles.action_items_prompt({"actionItemsInstructions": "   "})
+        == profiles.ACTION_ITEMS_PROMPT
+    )
+    assert (
+        profiles.action_items_prompt({"actionItemsInstructions": 7}) == profiles.ACTION_ITEMS_PROMPT
+    )
+    added = profiles.action_items_prompt({"actionItemsInstructions": " Leave out health details. "})
+    assert added == profiles.ACTION_ITEMS_PROMPT + "\n\nLeave out health details."
+    long = profiles.action_items_prompt({"actionItemsInstructions": "x" * 5000})
+    assert (
+        len(long) == len(profiles.ACTION_ITEMS_PROMPT) + 2 + profiles.MAX_ACTION_ITEMS_INSTRUCTIONS
+    )

@@ -19,7 +19,7 @@ import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import { details, exitMessagesFor } from './details.js';
 import { ConfigurationStore, declareSection } from './configuration-store.js';
 import { createConsentApi, signedGraphqlSender } from './consent-api.js';
-import { captureMeetingPanels, EvidencePanels, EvidenceShot } from './consent-evidence.js';
+import { captureMeetingPanels, EvidenceFocus, EvidencePanels, EvidenceShot } from './consent-evidence.js';
 import { MeetingConsentFlow, VpConsentChoice } from './meeting-consent.js';
 import { rosterLagSeconds, transcriptionService } from './scribe.js';
 import { ConsentListener } from './consent-listener.js';
@@ -27,6 +27,7 @@ import { videoRecorder } from './video-recorder.js';
 import { kinesisStreamManager } from './kinesis-stream.js';
 import { createStatusManager } from './status-manager.js';
 import { createLogger } from './logger.js';
+import { x11vncLiveView } from './live-view.js';
 
 const log = createLogger('meeting-consent');
 
@@ -112,6 +113,8 @@ export const meetingConsent = new MeetingConsentFlow({
         );
     },
     callId: () => kinesisStreamManager.currentCallId,
+    // The VNC server entrypoint.sh starts; local test leaves it open for a desktop client.
+    liveView: process.env.LOCAL_TEST === 'true' ? undefined : x11vncLiveView(),
     // As index.ts decides whether to start the screen recording.
     videoRecorded: () => details.enableVideoRecording && !!details.recordingsBucketName,
     lmaUser: details.lmaUser,
@@ -176,7 +179,7 @@ export function attachMeetingConsent(
         leave: (objector: string) => void;
         panels?: EvidencePanels;
         /** Takes the evidence screenshots instead of captureMeetingPanels(page, panels), when the handler must order them with its posts (Teams). */
-        screenshots?: () => Promise<EvidenceShot[]>;
+        screenshots?: (focus?: EvidenceFocus) => Promise<EvidenceShot[]>;
         readRoster?: () => Promise<string[] | null>;
         sendersHidden?: boolean;
         chatTurnedOff?: () => boolean;
@@ -190,7 +193,7 @@ export function attachMeetingConsent(
         sendersHidden: options.sendersHidden,
         chatTurnedOff: options.chatTurnedOff,
         sendMessages: options.send,
-        screenshots: options.screenshots ?? (() => captureMeetingPanels(page, options.panels)),
+        screenshots: options.screenshots ?? ((focus) => captureMeetingPanels(page, options.panels, focus)),
         readRoster: options.readRoster,
         leave: options.leave,
     });

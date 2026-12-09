@@ -49,6 +49,14 @@ Parameters:
     Description: >
       Cognito User Pool ID
 
+  UserPoolClientIds:
+    Type: String
+    Description: >
+      Comma-separated ids of the user pool's app clients whose access tokens the
+      transcriber admits. The main stack passes the web app client, which the web
+      UI, the browser extension and the Desktop Capture Apps sign in through.
+    AllowedPattern: '^[A-Za-z0-9]+( *, *[A-Za-z0-9]+)*$'
+
   S3BucketName:
     Type: String
     Description: >
@@ -1087,18 +1095,142 @@ Resources:
         - !Ref PublicSubnet2
       Type: application
 
+  # The load balancer is called only by this stack's CloudFront distribution
+  # (WebSocketCloudFrontDistribution). Its security group admits the AWS-managed
+  # prefix list com.amazonaws.global.cloudfront.origin-facing, the addresses
+  # CloudFront uses to call origins, and the listener rule forwards only requests
+  # that carry the distribution's origin header (CustomHeaderNameSecret and
+  # CustomHeaderValueSecret), which ties a request to this distribution. Keep
+  # both. The load balancer stays internet-facing in the public subnets. When the
+  # stack creates its own VPC and CreateVpcBlockPublicAccessExclusions is true,
+  # the VPC stack excludes those subnets from VPC Block Public Access; with an
+  # existing VPC the operator does (see
+  # docs/infrastructure-and-security.md#vpc-block-public-access).
   TranscribingWebsocketLoadBalancerSecurityGroup:
     Type: AWS::EC2::SecurityGroup
-    # checkov:skip=CKV_AWS_260: "Load balancer requires public access for websocket connections from browser clients"
     Properties:
       GroupDescription: Security Group for ELB
       SecurityGroupIngress:
-        - CidrIp: 0.0.0.0/0
-          Description: Allow from anyone on port 80
+        - SourcePrefixListId: !GetAtt CloudFrontOriginFacingPrefixList.PrefixListId
+          Description: Allow HTTP from CloudFront origin-facing addresses
           FromPort: 80
           IpProtocol: tcp
           ToPort: 80
       VpcId: !Ref VPC
+
+  # Looks up the ID of the CloudFront origin-facing managed prefix list, which
+  # differs by Region and which CloudFormation cannot resolve by name.
+  # GetCloudFrontPrefixListFunction in lma-ai-stack/deployment/lma-ai-stack.yaml
+  # does the same for the Virtual Participant live view's load balancer.
+  CloudFrontPrefixListLookupRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXRayDaemonWriteAccess"
+      PermissionsBoundary: !If
+        - HasPermissionsBoundary
+        - !Ref PermissionsBoundaryArn
+        - !Ref AWS::NoValue
+      Policies:
+        # Writes to its own declared log group only. No logs:CreateLogGroup:
+        # see the custom resource section of lma-ai-stack/test/test_log_destinations.py.
+        - PolicyName: FunctionLogGroup
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt CloudFrontPrefixListLookupFunctionLogGroup.Arn
+        - PolicyName: DescribeManagedPrefixLists
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # DescribeManagedPrefixLists does not support resource-level
+              # permissions, so it is granted on all resources.
+              - Effect: Allow
+                Action:
+                  - ec2:DescribeManagedPrefixLists
+                Resource: "*"
+    Metadata:
+      cfn_nag:
+        rules_to_suppress:
+          - id: W11
+            reason: ec2:DescribeManagedPrefixLists does not support resource-level permissions
+
+  CloudFrontPrefixListLookupFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/${AWS::StackName}/lambda/CloudFrontPrefixListLookupFunction"
+      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  CloudFrontPrefixListLookupFunction:
+    Type: AWS::Lambda::Function
+    DependsOn:
+      - CloudFrontPrefixListLookupFunctionLogGroup
+    Metadata:
+      cfn_nag:
+        rules_to_suppress:
+          - id: W89
+            reason: Function does not require VPC access
+          - id: W92
+            reason: Function does not require reserved concurrency
+    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency"
+    # checkov:skip=CKV_AWS_116: "DLQ not required for Cfn Custom Resource function"
+    # checkov:skip=CKV_AWS_117: "Function does not require VPC access"
+    # checkov:skip=CKV_AWS_173: "Function has no environment variables"
+    Properties:
+      Description: Looks up the CloudFront origin-facing managed prefix list ID
+      Handler: index.handler
+      Runtime: python3.12
+      MemorySize: 128
+      Timeout: 60
+      Role: !GetAtt CloudFrontPrefixListLookupRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref CloudFrontPrefixListLookupFunctionLogGroup
+      TracingConfig:
+        Mode: Active
+      Code:
+        ZipFile: |
+          import boto3
+          import cfnresponse
+
+          PREFIX_LIST_NAME = "com.amazonaws.global.cloudfront.origin-facing"
+
+
+          def handler(event, context):
+              if event["RequestType"] == "Delete":
+                  cfnresponse.send(event, context, cfnresponse.SUCCESS, {},
+                                   physicalResourceId=event.get("PhysicalResourceId"))
+                  return
+              try:
+                  lists = boto3.client("ec2").describe_managed_prefix_lists(
+                      Filters=[{"Name": "prefix-list-name", "Values": [PREFIX_LIST_NAME]}]
+                  )["PrefixLists"]
+                  if not lists:
+                      raise RuntimeError(f"{PREFIX_LIST_NAME} not found in this Region")
+                  prefix_list_id = lists[0]["PrefixListId"]
+                  print(f"Found {PREFIX_LIST_NAME}: {prefix_list_id}")
+                  cfnresponse.send(event, context, cfnresponse.SUCCESS,
+                                   {"PrefixListId": prefix_list_id},
+                                   physicalResourceId=prefix_list_id)
+              except Exception as err:  # pylint: disable=broad-except
+                  print(f"Error: {err}")
+                  cfnresponse.send(event, context, cfnresponse.FAILED, {}, reason=str(err))
+
+  CloudFrontOriginFacingPrefixList:
+    Type: Custom::CloudFrontPrefixList
+    Properties:
+      ServiceToken: !GetAtt CloudFrontPrefixListLookupFunction.Arn
 
   TranscribingWebsocketLoadBalancerSecurityGroupEgress:
     Type: AWS::EC2::SecurityGroupEgress
@@ -1328,8 +1460,9 @@ Resources:
               Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${AsrConfigTableName}"
             - !Ref AWS::NoValue
           # Record a meeting's consent step: the meeting's owner (getCall), read
-          # first, and the consent mutations a backend role may call, on this
-          # deployment's GraphQL API, and nothing else on it. Evidence images are
+          # first, the retention sentences a client fills a notice's {retention}
+          # with (getMeetingConsentDefaults), and the consent mutations a backend
+          # role may call, on this deployment's GraphQL API, and nothing else on it. Evidence images are
           # written under lma-consent-evidence/ by the bucket statement above.
           - !If
             - HasConsentApi
@@ -1337,6 +1470,7 @@ Resources:
               Effect: Allow
               Resource:
                 - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Query/fields/getCall"
+                - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Query/fields/getMeetingConsentDefaults"
                 - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/startMeetingConsent"
                 - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/recordMeetingConsentNotice"
                 - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/recordMeetingConsentEvent"
@@ -1344,9 +1478,10 @@ Resources:
                 - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/addMeetingConsentEvidence"
                 - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/verifyMeetingConsentEvidence"
             - !Ref AWS::NoValue
-          # Metering records for the meeting cost estimate: PutItem only, and
-          # only under the mtr# partitions of the meeting table. The table's
-          # key is covered by the kms statement above.
+          # Metering records for the meeting cost estimate (mtr#), and the row
+          # that holds a new meeting's file name, claimed at START (sn#):
+          # PutItem only, and only under those partitions of the meeting table.
+          # The table's key is covered by the kms statement above.
           - !If
             - HasEventSourcingTable
             - Action: dynamodb:PutItem
@@ -1356,6 +1491,7 @@ Resources:
                 ForAllValues:StringLike:
                   "dynamodb:LeadingKeys":
                     - "mtr#*"
+                    - "sn#*"
             - !Ref AWS::NoValue
         Version: "2012-10-17"
       PolicyName: !Sub ${AWS::StackName}-TranscriberWebsocketTaskDefTaskRoleDefaultPolicy
@@ -1383,6 +1519,8 @@ Resources:
               Value: !Ref CpuHealthThresholdPercent
             - Name: USERPOOL_ID
               Value: !Ref UserPoolId
+            - Name: USERPOOL_CLIENT_IDS
+              Value: !Ref UserPoolClientIds
             - Name: RECORDINGS_BUCKET_NAME
               Value: !Ref S3BucketName
             - Name: RECORDINGS_KEY_PREFIX
@@ -1755,6 +1893,10 @@ Resources:
           Headers:
             - "Sec-WebSocket-Key"
             - "Sec-WebSocket-Version"
+            # Carries the tokens of a client that offers them as WebSocket
+            # subprotocols rather than in the query string
+            # (source/app/src/utils/token-protocol.ts).
+            - "Sec-WebSocket-Protocol"
             - "Host"
             - "Origin"
             - "x-api-key"

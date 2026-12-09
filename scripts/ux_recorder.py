@@ -6,7 +6,7 @@
 ux_recorder.py
 
 Record a browser session as a narrated, captioned video: a product demo
-(``.claude/skills/product-demo.md``), or a UX review of the web UI.
+(``.claude/skills/product-demo/SKILL.md``), or a UX review of the web UI.
 
 ``--kind review`` (the default, kept so the file stays in step with the IDP
 recorder it came from) has no skill in this repository; the product demo skill
@@ -867,7 +867,7 @@ def cmd_targets(args: argparse.Namespace) -> int:
     except OSError as exc:
         print(
             f"No debug Chrome answering on 127.0.0.1:{args.port} ({exc}). "
-            "Launch it as described in .claude/skills/product-demo.md (Setup).",
+            "Launch it as described in .claude/skills/product-demo/SKILL.md (Setup).",
             file=sys.stderr,
         )
         return 2
@@ -903,7 +903,7 @@ def cmd_start(args: argparse.Namespace) -> int:
     except OSError as exc:
         print(
             f"No debug Chrome answering on 127.0.0.1:{args.port} ({exc}). "
-            "Launch it as described in .claude/skills/product-demo.md (Setup).",
+            "Launch it as described in .claude/skills/product-demo/SKILL.md (Setup).",
             file=sys.stderr,
         )
         return 2

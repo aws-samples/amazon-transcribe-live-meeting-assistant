@@ -27,6 +27,9 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+# The next best question check's own rules (this directory).
+import next_question  # pylint: disable=wrong-import-order
+
 # Channels that carry what people said (configuration layer). The assistant's
 # own answers are left out: guidance is about what the meeting said.
 from lma_channels import is_speech_channel  # pylint: disable=import-error
@@ -49,6 +52,7 @@ RUN_TYPES = (
     "action_missing_owner",
     "action_missing_due_date",
     "time_check",
+    next_question.TYPE,
 )
 DIGEST_TYPE = "meeting_digest"
 #: The types a meeting without a playbook runs (lma_playbooks.rules, where the
@@ -87,17 +91,24 @@ ELIGIBLE_STATUSES = ("open", "partial")
 STATUS_RANK = {"open": 0, "partial": 1, "covered": 2}
 #: Guidance tied to a checklist item that is withdrawn once the item is no
 #: longer open or partial.
-ITEM_BOUND_TYPES = ("ask_question", "uncovered_topic", "time_check", "risk_probe")
+ITEM_BOUND_TYPES = (
+    "ask_question",
+    "uncovered_topic",
+    "time_check",
+    "risk_probe",
+    next_question.TYPE,
+)
 
 PRIORITY_RANK = {"must": 0, "should": 1, "could": 2}
-FIRST_TYPES = ("time_check", "ask_question")
+FIRST_TYPES = ("time_check", next_question.TYPE, "ask_question")
 
 #: The ref on every card the final pass at a meeting's end publishes, which the
 #: meeting page shows under "After the meeting". Refs are opaque strings to the
 #: notifications, so the mark needs no field of its own.
 AFTER_MEETING_REF = "phase:after-meeting"
-#: The types the final pass is not offered: once a meeting is over, no time is left.
-NOT_AFTER_MEETING_TYPES = ("time_check",)
+#: The types the final pass is not offered: once a meeting is over, no time is left,
+#: and there is nobody left to put a question to.
+NOT_AFTER_MEETING_TYPES = ("time_check", next_question.TYPE)
 
 DEFAULT_PROMPT = """You are a meeting coach watching a live meeting for the people running it. \
 They are busy talking; you notice what they would want to know and say it briefly.
@@ -698,11 +709,17 @@ def final_pass_skipped(  # pylint: disable=too-many-arguments
 
 
 def render_shown(published: Mapping[str, Mapping[str, Any]], notes: Sequence[str]) -> str:
-    lines = [
-        f"- subject={entry.get('subject')} type={entry.get('type')}: {entry.get('title')}"
-        for entry in published.values()
-        if not entry.get("withdrawn")
-    ]
+    """The guidance already given, as a run is shown it. A next best question is
+    shown also once withdrawn or dismissed, so it is not put again."""
+    lines = []
+    for entry in published.values():
+        question = next_question.shown_line(entry)
+        if question is not None:
+            lines.append(question)
+        elif not entry.get("withdrawn"):
+            lines.append(
+                f"- subject={entry.get('subject')} type={entry.get('type')}: {entry.get('title')}"
+            )
     lines += [f"- (from another assistant) {note}" for note in notes]
     return "\n".join(lines) or "(none yet)"
 
@@ -757,12 +774,19 @@ def _cut(text: Any, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
-def report_tool(check_kinds: Sequence[str] = ()) -> Dict[str, Any]:
-    """The report tool of a run: REPORT_TOOL, with a ``checks`` list when a check kind is on."""
-    if not check_kinds:
+def report_tool(check_kinds: Sequence[str] = (), next_questions: bool = False) -> Dict[str, Any]:
+    """The report tool of a run: REPORT_TOOL, with a ``checks`` list when a check kind is on,
+    and the next best question's fields when the meeting runs that check."""
+    if not check_kinds and not next_questions:
         return REPORT_TOOL
     spec = json.loads(json.dumps(REPORT_TOOL))
     schema = spec["toolSpec"]["inputSchema"]["json"]
+    if next_questions:
+        item = schema["properties"]["guidance"]["items"]["properties"]
+        item.update(json.loads(json.dumps(next_question.ITEM_FIELDS)))
+        schema["properties"][next_question.ANSWERED_FIELD] = dict(next_question.ANSWERED_SCHEMA)
+    if not check_kinds:
+        return spec
     checks_schema = json.loads(json.dumps(CHECKS_SCHEMA))
     checks_schema["items"]["properties"]["kind"]["enum"] = list(check_kinds)
     schema["properties"]["checks"] = checks_schema
@@ -810,6 +834,7 @@ CHECK_DEFINITIONS: Dict[str, str] = {
         "from it."
     ),
     "time_check": "the planned time is nearly up and must items or agenda topics are still open.",
+    next_question.TYPE: next_question.DEFINITION,
 }
 
 CHECKS_GUIDE = """Look for each of these in the new transcript, and report each instance \
@@ -833,7 +858,7 @@ no slack; 0.6 or less when you are inferring a risk nobody pointed to."""
 #: the calibration for a topic still being discussed (CHECKS_GUIDE) no longer
 #: holds it back, and the whole meeting, through the summary so far, is read for
 #: agenda items never reached and actions without an owner or a date.
-FINAL_PASS_INSTRUCTIONS = """<meeting_ended>
+FINAL_RUN_INSTRUCTIONS = """<meeting_ended>
 The meeting has ended: this is the last run, and the people who ran the meeting read its \
 guidance afterwards, as what to follow up. Nothing more will be said, so a gap still open \
 now stays open: an action agreed in the last lines with no owner or no date, or a question \
@@ -892,7 +917,7 @@ def build_request(  # pylint: disable=too-many-arguments
     waiting) is shown so they are not reported again.
 
     ``ended``: the final pass at the meeting's end, told so in the part that
-    changes between runs (FINAL_PASS_INSTRUCTIONS), so the cached part is the
+    changes between runs (FINAL_RUN_INSTRUCTIONS), so the cached part is the
     same as every other run's.
     """
     kinds = settings.check_kinds
@@ -928,7 +953,7 @@ def build_request(  # pylint: disable=too-many-arguments
     )
     current = (
         f"{timing}\n\n"
-        + (f"{FINAL_PASS_INSTRUCTIONS}\n\n" if ended else "")
+        + (f"{FINAL_RUN_INSTRUCTIONS}\n\n" if ended else "")
         + f"<summary_so_far>\n{summary or '(this is the first run)'}\n</summary_so_far>\n\n"
         f"<guidance_shown>\n{shown}\n</guidance_shown>\n\n"
         + (f"<checks_done>\n{checks_done or '(none yet)'}\n</checks_done>\n\n" if kinds else "")
@@ -1014,6 +1039,8 @@ class Candidate:  # pylint: disable=too-many-instance-attributes
     dedup_key: str = ""
     #: Published by the final pass at the meeting's end (AFTER_MEETING_REF).
     after_meeting: bool = False
+    #: A next best question's person to ask, when the meeting names them (next_question.py).
+    ask_who: str = ""
 
     def refs(self) -> List[str]:
         refs = [f"checklist:{self.item_id}"] if self.item_id else []
@@ -1022,7 +1049,12 @@ class Candidate:  # pylint: disable=too-many-instance-attributes
 
     def actions(self) -> List[Dict[str, Any]]:
         actions: List[Dict[str, Any]] = []
-        if self.item_id and self.type in ("ask_question", "uncovered_topic", "time_check"):
+        if self.item_id and self.type in (
+            "ask_question",
+            "uncovered_topic",
+            "time_check",
+            next_question.TYPE,
+        ):
             actions.append(
                 {
                     "label": "Mark covered",
@@ -1033,7 +1065,7 @@ class Candidate:  # pylint: disable=too-many-instance-attributes
                     },
                 }
             )
-        if self.type == "ask_question":
+        if self.type in ("ask_question", next_question.TYPE):
             actions.append(
                 {
                     "label": "Copy question",
@@ -1066,6 +1098,11 @@ class Analysis:
     #: is finding, and which the threshold is holding back.
     reported_types: Dict[str, int] = field(default_factory=dict)
     below_types: Dict[str, int] = field(default_factory=dict)
+    #: Next best questions published without the person the model named, who is not
+    #: someone the meeting names (next_question.addressee).
+    unnamed: int = 0
+    #: The subjects of earlier next best questions the model says are now answered.
+    answered: List[str] = field(default_factory=list)
 
     @staticmethod
     def type_of(entry: Any) -> str:
@@ -1096,6 +1133,8 @@ DROP_ITEM_CLOSED = "item_closed"
 DROP_NO_EVIDENCE = "no_evidence"
 DROP_NOT_FORWARD = "not_forward"
 DROP_REPEATED = "repeated"
+DROP_NO_QUESTION = "no_question"
+DROP_STOCK_QUESTION = "stock_question"
 
 
 _SUBJECT_CHARS = re.compile(r"[^a-z0-9]+")
@@ -1144,18 +1183,25 @@ def _segment_ids(values: Any, names: Mapping[str, Segment]) -> List[str]:
     return ids
 
 
-def parse_analysis(  # pylint: disable=too-many-locals
+def parse_analysis(  # pylint: disable=too-many-locals,too-many-arguments
     answer: Optional[Mapping[str, Any]],
     checklist: Sequence[Mapping[str, Any]],
     names: Mapping[str, Segment],
     threshold: float,
+    speakers: Sequence[str] = (),
+    mentions: str = "",
 ) -> Optional[Analysis]:
     """The model's answer, checked; None when it is not the expected shape at all.
 
     Each entry that does not hold up is dropped and counted: a checklist id or a
     segment the model was not shown, a status other than covered or partial, a
     change that would move an item backwards or touch one a user set, a
-    confidence below ``threshold``, and an item with no usable title.
+    confidence below ``threshold``, an item with no usable title, and a next best
+    question with no question or a stock one.
+
+    ``speakers`` (the meeting's speakers) and ``mentions`` (the summary so far and
+    the meeting context) are who a next best question may be addressed to, with
+    the speakers and text of the segments shown (next_question.addressee).
     """
     if not isinstance(answer, Mapping):
         return None
@@ -1177,17 +1223,35 @@ def parse_analysis(  # pylint: disable=too-many-locals
         changed.add(change.item_id)
         analysis.changes.append(change)
 
+    people = Addressees(
+        speakers=tuple(speakers) + tuple(s.speaker for s in names.values()),
+        mentions=" ".join([mentions, *(s.text for s in names.values())]),
+    )
     for entry in (answer.get("guidance") or [])[:MAX_CANDIDATES]:
         analysis.saw(entry)
-        candidate, reason = _checked_candidate(entry, items, names, threshold)
+        candidate, reason = _checked_candidate(entry, items, names, threshold, people)
         if candidate is None:
             analysis.drop(reason, _entry_confidence(entry))
             if reason == DROP_BELOW_THRESHOLD:
                 type_ = Analysis.type_of(entry)
                 analysis.below_types[type_] = analysis.below_types.get(type_, 0) + 1
             continue
+        if candidate.type == next_question.TYPE and entry.get("askWho") and not candidate.ask_who:
+            analysis.unnamed += 1
         analysis.candidates.append(candidate)
+    answered = answer.get(next_question.ANSWERED_FIELD)
+    if isinstance(answered, list):
+        analysis.answered = [str(s) for s in answered if isinstance(s, str) and s.strip()][:10]
     return analysis
+
+
+@dataclass(frozen=True)
+class Addressees:
+    """Who a next best question may name: the meeting's speakers, and the text that
+    mentions people (the transcript shown, the summary so far, the meeting context)."""
+
+    speakers: Tuple[str, ...] = ()
+    mentions: str = ""
 
 
 def _entry_confidence(entry: Any) -> Optional[float]:
@@ -1224,11 +1288,12 @@ def _checked_change(
     return ChecklistChange(str(item["ItemId"]), status, confidence, evidence), ""
 
 
-def _checked_candidate(
+def _checked_candidate(  # pylint: disable=too-many-locals
     entry: Any,
     items: Mapping[str, Mapping[str, Any]],
     names: Mapping[str, Segment],
     threshold: float,
+    people: Optional[Addressees] = None,
 ) -> Tuple[Optional[Candidate], str]:
     """The checked candidate, or None and why it was dropped."""
     if not isinstance(entry, Mapping):
@@ -1259,6 +1324,24 @@ def _checked_candidate(
         return None, DROP_ITEM_CLOSED
     severity = str(entry.get("severity")) if entry.get("severity") in SEVERITIES else "suggestion"
     question = _cut(entry.get("question"), MAX_COPY_CHARS) or None
+    ask_who = ""
+    if type_ == next_question.TYPE:
+        question = _cut(next_question.question_of(entry), next_question.MAX_QUESTION_CHARS) or None
+        if not question:
+            return None, DROP_NO_QUESTION
+        if next_question.is_stock(question):
+            return None, DROP_STOCK_QUESTION
+        people = people or Addressees()
+        ask_who = next_question.addressee(entry.get("askWho"), people.speakers, people.mentions)
+        body = next_question.body(
+            question,
+            ask_who,
+            _cut(entry.get("whyNow") or entry.get("body"), next_question.MAX_WHY_CHARS),
+            _cut(entry.get("cost"), next_question.MAX_COST_CHARS),
+            confidence,
+            next_question.alternatives(entry.get("alternatives"), question),
+            MAX_BODY_CHARS,
+        )
     candidate = Candidate(
         type=type_,
         subject=str(entry.get("subject") or ""),
@@ -1270,6 +1353,7 @@ def _checked_candidate(
         segment_ids=_segment_ids(entry.get("segments"), names),
         priority=(item or {}).get("Priority") or "should",
         question=question,
+        ask_who=ask_who,
     )
     candidate.dedup_key = dedup_key(type_, item_id, candidate.subject)
     return candidate, ""
@@ -1370,9 +1454,15 @@ def withdrawals(
 
 
 def remember(
-    published: Dict[str, Dict[str, Any]], candidate: Candidate, now: float
+    published: Dict[str, Dict[str, Any]],
+    candidate: Candidate,
+    now: float,
+    notification_id: Optional[str] = None,
 ) -> Dict[str, Dict[str, Any]]:
-    """The state row's record of a published item, newest MAX_PUBLISHED kept."""
+    """The state row's record of a published item, newest MAX_PUBLISHED kept.
+
+    A question's wording and the notification's id are kept too, so that a question
+    is not put again and a dismissed one is known (next_question.py)."""
     published[candidate.dedup_key] = {
         "type": candidate.type,
         "subject": subject_slug(candidate.subject) or "general",
@@ -1385,6 +1475,10 @@ def remember(
         "at": now,
         "withdrawn": False,
     }
+    if candidate.question:
+        published[candidate.dedup_key]["question"] = candidate.question
+    if notification_id:
+        published[candidate.dedup_key]["notificationId"] = notification_id
     if len(published) > MAX_PUBLISHED:
         newest = sorted(published.items(), key=lambda kv: float(kv[1].get("at") or 0))
         published = dict(newest[-MAX_PUBLISHED:])

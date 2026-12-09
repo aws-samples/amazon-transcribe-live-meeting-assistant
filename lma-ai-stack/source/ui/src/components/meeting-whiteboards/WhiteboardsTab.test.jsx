@@ -261,7 +261,7 @@ describe('WhiteboardsTab', () => {
   it('shows the switch as stored even while the page still holds the earlier value', async () => {
     const state = stateWith({ whiteboardsEnabled: false });
     const { rerender } = render(<WhiteboardsTab whiteboards={state} assistantEnabled={false} meetingEnded />);
-    const toggle = () => screen.getByRole('checkbox', { name: /Assistant keeps whiteboards updated/ });
+    const toggle = () => screen.getByRole('switch', { name: /Assistant keeps whiteboards updated/ });
     expect(toggle().checked).toBe(false);
     expect(toggle().disabled).toBe(false);
     fireEvent.click(toggle());
@@ -283,9 +283,9 @@ describe('WhiteboardsTab', () => {
   it('keeps the switch as it was when the change is refused', async () => {
     const state = stateWith({ setAssistantEnabled: vi.fn().mockResolvedValue('Not allowed.') });
     render(<WhiteboardsTab whiteboards={state} assistantEnabled={false} />);
-    fireEvent.click(screen.getByRole('checkbox', { name: /Assistant keeps whiteboards updated/ }));
+    fireEvent.click(screen.getByRole('switch', { name: /Assistant keeps whiteboards updated/ }));
     expect(await screen.findByText('Not allowed.')).toBeTruthy();
-    expect(screen.getByRole('checkbox', { name: /Assistant keeps whiteboards updated/ }).checked).toBe(false);
+    expect(screen.getByRole('switch', { name: /Assistant keeps whiteboards updated/ }).checked).toBe(false);
   });
 
   it('says what the switch does once the meeting has ended', () => {

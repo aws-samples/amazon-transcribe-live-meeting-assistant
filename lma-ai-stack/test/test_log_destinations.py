@@ -559,6 +559,8 @@ def _covers(resource: object, group_id: str, group: dict, *, unknown: bool) -> b
     if name is None:
         # CloudFormation names an unnamed group <stack>-<logical id>-<suffix>.
         name = f"${{AWS::StackName}}-{group_id}-SUFFIX"
+    # `${<group>}` in a Sub is the group's Ref, which for a log group is its name.
+    pattern = pattern.replace(f"${{{group_id}}}", name)
     return any(
         fnmatch.fnmatchcase(candidate, pattern)
         for candidate in (name, f"{name}:*", f"{name}:log-stream:stream")
@@ -620,4 +622,77 @@ def test_custom_resource_functions_cannot_recreate_their_log_group(template: str
                 for statement in statements
             ):
                 broken.append(f"{name} ({roles[0]}): no {action} on {group_id}")
+    assert not broken, f"{template}: {broken}"
+
+
+# --- VPC flow logs: the delivery role writes to the declared group only -------
+#
+# A flow log delivering to CloudWatch Logs acts through the role it names in
+# `DeliverLogsPermissionArn`, and keeps doing so for a while after CloudFormation
+# has deleted its group. A role that can create log groups lets the service
+# create that group again, with no expiry. So, for each flow log: its group is
+# one this template declares, and its role grants delivery to that group
+# (CreateLogStream, PutLogEvents, DescribeLogStreams) and no logs:CreateLogGroup
+# that covers it.
+
+FLOW_LOG_TYPE = "AWS::EC2::FlowLog"
+FLOW_LOG_DELIVERY_ACTIONS = (
+    "logs:CreateLogStream",
+    "logs:PutLogEvents",
+    "logs:DescribeLogStreams",
+)
+
+
+def _flow_logs(resources: dict) -> dict:
+    """Flow logs in `resources` that deliver to CloudWatch Logs (the default)."""
+    return {
+        name: resource
+        for name, resource in _of_type(resources, FLOW_LOG_TYPE).items()
+        if (resource.get("Properties", {}) or {}).get("LogDestinationType", "cloud-watch-logs")
+        == "cloud-watch-logs"
+    }
+
+
+def test_flow_logs_are_found():
+    """Guards the test below against passing because it collected nothing."""
+    assert "VPCFlowLog" in _flow_logs(_resources("lma-vpc-stack/template.yaml"))
+
+
+@pytest.mark.parametrize("template", DEPLOYED_TEMPLATES)
+def test_flow_log_roles_deliver_only_to_their_declared_group(template: str):
+    """See the section comment above."""
+    resources = _resources(template)
+    log_groups = _of_type(resources, LOG_GROUP_TYPE)
+    broken = []
+    for name, flow_log in _flow_logs(resources).items():
+        properties = flow_log.get("Properties", {}) or {}
+        groups = [t for t, _ in _references(properties.get("LogGroupName")) if t in log_groups]
+        roles = [
+            t
+            for t, _ in _references(properties.get("DeliverLogsPermissionArn"))
+            if resources.get(t, {}).get("Type") == "AWS::IAM::Role"
+        ]
+        if not groups or not roles:
+            broken.append(f"{name}: names no declared log group and role ({groups}, {roles})")
+            continue
+        group_id, role = groups[0], roles[0]
+        group = log_groups[group_id]
+        statements, problems = _role_statements(resources, role)
+        broken += [f"{name} ({role}): {problem}" for problem in problems]
+        for statement in statements:
+            if _grants(statement, "logs:CreateLogGroup") and any(
+                _covers(entry, group_id, group, unknown=True)
+                for entry in _branches(statement.get("Resource"))
+            ):
+                broken.append(f"{name} ({role}): may create {group_id}: {statement}")
+        for action in FLOW_LOG_DELIVERY_ACTIONS:
+            if not any(
+                _grants(statement, action)
+                and any(
+                    _covers(entry, group_id, group, unknown=False)
+                    for entry in _branches(statement.get("Resource"))
+                )
+                for statement in statements
+            ):
+                broken.append(f"{name} ({role}): no {action} on {group_id}")
     assert not broken, f"{template}: {broken}"

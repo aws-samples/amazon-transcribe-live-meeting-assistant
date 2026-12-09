@@ -9,7 +9,8 @@ Gateway target, offers the seven original tools with their original arguments, a
 own copy of each in the stack template. A client learns a tool's arguments only
 from that description, so each copy has the API key endpoint's description and
 input schema, without the arguments the gateway does not take
-(``GATEWAY_WITHOUT``).
+(``GATEWAY_WITHOUT``). The handler refuses every call on the gateway path, since
+the gateway passes it no caller identity; the target still declares the tools.
 
 The gateway's schema format has Type, Description, Properties, Items and
 Required only, so ``enum`` and ``additionalProperties`` are left out of the
@@ -144,10 +145,65 @@ def test_the_gateway_offers_the_seven_original_tools_in_order() -> None:
     assert api_key[:7] == [tool["Name"] for tool in _gateway_tools()]
 
 
-def test_the_handler_serves_the_gateway_only_its_tools() -> None:
-    source = (MCP_LAMBDA / "index.py").read_text(encoding="utf-8")
-    assert "GATEWAY_TOOL_NAMES = ORIGINAL_TOOL_NAMES" in source
-    assert "if tool_name not in GATEWAY_TOOL_NAMES:" in source
+def _resources() -> dict:
+    return yaml.load(TEMPLATE.read_text(encoding="utf-8"), Loader=_CfnLoader)["Resources"]
+
+
+def test_the_handler_reads_no_caller_from_a_gateway_event() -> None:
+    """On the gateway path the caller comes from the propagated token, never from the event.
+
+    The unit tests in mcp_analytics/test_gateway_identity.py call the handler; this
+    holds the source to it as well, so a later change that reads claims from the
+    event again has to change it.
+    """
+    index_source = (MCP_LAMBDA / "index.py").read_text(encoding="utf-8")
+    identity_source = (MCP_LAMBDA / "gateway_identity.py").read_text(encoding="utf-8")
+    for source in (index_source, identity_source):
+        assert '"claims"' not in source
+        assert "cognito:groups" not in source
+    assert "gateway_identity.resolve_caller(gateway)" in index_source
+    assert "verify_access_token(propagated_token(custom))" in identity_source
+
+
+def test_the_gateway_hands_its_target_the_callers_token_through_its_interceptor() -> None:
+    """The MCP server function is the gateway's REQUEST interceptor, with the request headers.
+
+    The gateway forwards an Authorization header that its interceptor returns to the
+    target's client context. The target allowlists no request header, so no header a
+    client sends reaches that context.
+    """
+    resources = _resources()
+    gateway = resources["MCPServerGateway"]["Properties"]
+    (interceptor,) = gateway["InterceptorConfigurations"]
+    assert interceptor["InterceptionPoints"] == ["REQUEST"]
+    assert interceptor["InputConfiguration"]["PassRequestHeaders"] is True
+    arn = interceptor["Interceptor"]["Lambda"]["Arn"]["Fn::Sub"]
+    assert arn.endswith(":function:${MCPServerAnalyticsFunction}")
+    target = resources["MCPServerGatewayTarget"]["Properties"]
+    assert target["TargetConfiguration"]["Mcp"]["Lambda"]["LambdaArn"]["Fn::Sub"] == arn
+    assert not (target.get("MetadataConfiguration") or {}).get("AllowedRequestHeaders")
+    invoke = resources["MCPServerGatewayExecutionRole"]["Properties"]["Policies"][0]
+    assert invoke["PolicyDocument"]["Statement"][0]["Resource"] == {
+        "Fn::GetAtt": "MCPServerAnalyticsFunction.Arn"
+    }
+
+
+def test_the_mcp_server_function_can_verify_the_gateway_caller() -> None:
+    """It knows the app client the gateway admits, and may read the caller's account and groups."""
+    function = _resources()["MCPServerAnalyticsFunction"]["Properties"]
+    variables = function["Environment"]["Variables"]
+    assert variables["MCP_SERVER_CLIENT_ID"] == {"Ref": "MCPServerExternalAppClient"}
+    assert variables["USER_POOL_ID"] == {"Ref": "UserPoolId"}
+    actions = {
+        action
+        for policy in function["Policies"]
+        if isinstance(policy, dict) and "Statement" in policy
+        for statement in policy["Statement"]
+        for action in statement.get("Action", [])
+    }
+    assert {"cognito-idp:AdminGetUser", "cognito-idp:AdminListGroupsForUser"} <= actions
+    requirements = (MCP_LAMBDA / "requirements.txt").read_text(encoding="utf-8")
+    assert "pyjwt[crypto]" in requirements
 
 
 @pytest.mark.parametrize("tool", _original_tools(), ids=lambda tool: tool["name"])

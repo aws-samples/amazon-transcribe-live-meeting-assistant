@@ -12,7 +12,7 @@
 import { describe, expect, it } from 'vitest';
 import DOMPurify from 'dompurify';
 
-import { SANITIZE_OPTIONS } from './MermaidDiagram';
+import { EDGE_LABEL_CSS, SANITIZE_OPTIONS } from './MermaidDiagram';
 
 const sanitize = (svg) => DOMPurify.sanitize(svg, SANITIZE_OPTIONS);
 
@@ -41,5 +41,16 @@ describe('the sanitizing of a drawn diagram', () => {
   ])('removes the element that names an address in %j', (svg) => {
     const out = sanitize(svg);
     expect(out).not.toMatch(/example\.com/);
+  });
+
+  it('keeps the rule that draws edge labels on an opaque background', () => {
+    // Mermaid puts themeCSS in the drawing's own style sheet, scoped to its id; the
+    // PDF's picture is made from the same sanitized drawing.
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" id="d1"><style>#d1 .edgeLabel rect{opacity:0.5;fill:#fff;}' +
+      `#d1 ${EDGE_LABEL_CSS}</style><g class="edgeLabel"><rect class="background"/><text>calls</text></g></svg>`;
+    const out = sanitize(svg);
+    expect(out).toContain('.edgeLabel rect { opacity: 1 !important; }');
+    expect(out).toContain('<rect class="background"');
   });
 });

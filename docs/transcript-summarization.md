@@ -20,7 +20,7 @@ title: "Transcript Summarization"
   - [Prompt Template Storage](#prompt-template-storage)
   - [Attribute Naming Convention](#attribute-naming-convention)
   - [Customizing Prompts](#customizing-prompts)
-  - [Chat and Shared Links](#chat-and-shared-links)
+  - [Chat, Links and Files](#chat-links-and-files)
   - [Meeting Content Is Quoted Data](#meeting-content-is-quoted-data)
   - [Prompt Caching](#prompt-caching)
 - [LAMBDA Option](#lambda-option)
@@ -51,6 +51,8 @@ The summary of a long meeting takes a few minutes after the meeting ends. Until 
 Regenerating goes through the same summarizer the end-of-meeting summary uses -- the Bedrock summarizer, or your own function under the LAMBDA option -- with the meeting id and a request to re-read configuration, so it reads the current transcript and the current prompts rather than a copy of either. The Bedrock summarizer caches the prompt templates for a few minutes, which is right for the end-of-meeting runs it does unattended; that request is what makes **Regenerate** pressed straight after a save use the prompt that was just saved.
 
 Under the BEDROCK option it also **refreshes the Bedrock Knowledge Base snapshot**. The copy of the transcript and summary written to S3 for the Knowledge Base to ingest is taken when the summary runs, and the Meeting Assistant's meeting-history search reads that copy; regenerating writes it again with whatever speaker names are stored now. It is the summarizer that writes that copy, so under the LAMBDA option the snapshot is refreshed only if your own function writes it. Ingestion into the Knowledge Base itself runs on a schedule the stack fixes at every 15 minutes, so the refreshed copy becomes searchable at the next sync rather than immediately.
+
+Each run started counts against the presser's [daily request limit](meeting-assistant.md#daily-request-limit), shared with the meeting assistant and **Derive agenda**; over the limit the panel says when the count starts again and nothing is run. The end-of-meeting summary is not counted.
 
 Four things are worth knowing about how it behaves:
 
@@ -117,7 +119,8 @@ A meeting's profile is its `SummaryProfile`. It can be set:
 
 - **When a Virtual Participant is started or scheduled**, with **Summary
   profile** in the form's Meeting preparation section, and changed while it
-  waits for its scheduled launch. **Join again** keeps it.
+  waits for its scheduled launch. **Join again** keeps it, and checks it
+  against the configuration as the form's start and schedule do.
 - **On the meeting page**, with the edit button beside **Summary profile** in
   the Meeting Summary panel.
 - **Through MCP**, as `summaryProfile` on `schedule_meeting`,
@@ -151,6 +154,7 @@ the summary's state records the profile it asked for.
 | Profile | Sections |
 |---|---|
 | `discovery-session` | SUMMARY (as the default); DECISIONS, each with who decided, when it applies and the time; ACTION ITEMS, each with its owner and due date, saying "no owner" or "no due date" plainly when missing, and the time; OPEN QUESTIONS, each with who should answer and when it was asked; RISKS AND CONSTRAINTS; REQUIREMENTS HEARD, each a short statement with the speaker, a word-for-word quote of up to 200 characters and the time, and only what was said; CHECKLIST COVERAGE, from the meeting's checklist, each item covered, partial or open with the times of its evidence; AGENDA COVERAGE (as the default). Lists [structured action items](#structured-action-items). |
+| `engagement-full-record` | SUMMARY (as the default); ACTION ITEMS, DECISIONS and RISKS AND CONSTRAINTS (as in `discovery-session`); CHAT HIGHLIGHTS, each important point made in the meeting chat with its sender and time; LINKS SHARED, every link shared in the chat with who shared it first and when, then the files shared, listed by code with no model call (see [A section that lists the links](#a-section-that-lists-the-links)); SCREENS SHARED, each thing shared on screen with when it went up, what it showed and who shared or presented it where what was said shows it (the meeting record does not say whose screen was shared, so otherwise it says "not stated"). Every section a model writes, and its structured action items (`actionItemsInstructions`), end with the rule *Paraphrase. Never quote more than ten consecutive words of what was said, typed or shown on screen.*, so that a summary kept after its transcript is deleted does not repeat long passages of it. The model is asked to paraphrase; nothing checks that it did. Lists [structured action items](#structured-action-items). The default for new meetings under the [Full record (external meetings)](hosting-models.md#the-full-record-external-meetings-preset) and [Full record, transcript deleted (external meetings)](hosting-models.md#the-full-record-transcript-deleted-external-meetings-preset) presets. Its sections are listed in the [reading order](web-ui-guide.md#summary-section-order) the meeting page shows them in: SUMMARY and ACTION ITEMS first, then the others as configured. A section that names the chat or the shared screen is left out of a meeting that has none. |
 | `healthcare` | The healthcare sections: SUMMARY, DETAILS, SOAP and BIRP. |
 | `minimised-content` | SUMMARY, ACTIONS and AGENDA COVERAGE, each the default section with an added instruction to leave out health information and the other categories of sensitive personal information, and to say only that a personal matter was raised where one bears on a decision or an action item. The default for new meetings under the Minimised content preset. The model is asked to leave such information out; nothing checks that it did. See [Minimised content](privacy-and-data-handling.md#minimised-content). |
 
@@ -175,8 +179,14 @@ within about five minutes of the save; **Regenerate** uses it at once.
 ### Structured Action Items
 
 A profile with **Structured action items** on makes one more model call per
-summary. That call returns the meeting's action items as data, and each item has
-the following fields:
+summary. That call has its own instructions, not the profile's section prompts.
+A profile's **Action items instructions** (`actionItemsInstructions`, at most
+2,000 characters, empty by default; the `engagement-full-record` profile ships
+with its paraphrase rule) are added to them, so a rule the profile's
+sections follow, such as leaving out sensitive personal information about
+individuals, holds for the list too. They cannot change the shape of the answer,
+which is checked as below. That call returns the meeting's action items as data,
+and each item has the following fields:
 
 | Field | Meaning |
 |---|---|
@@ -191,6 +201,10 @@ Every item is checked before it is stored:
 
 - An owner the meeting did not name is dropped rather than kept. A kept owner
   must be one of the meeting's speakers as named, or appear in what was said.
+  An owner that names no one person is dropped too, even when it was said: an
+  indefinite word ("someone", "anyone", "we"), a placeholder ("TBD"), or a
+  group ("the team", "the IT team", "the legal department"). A speaker's own
+  name is kept whatever it is.
 - A date that is not a real date is dropped, and its wording is kept.
 - A time outside the meeting is dropped.
 - The segment is found from the time rather than taken from the model.
@@ -203,7 +217,8 @@ when it was not.
 The items are stored on the meeting as `ActionItems`, with the summary they were
 listed with. The meeting page shows them below the summary as a table, with
 **No owner** and **No due date** flagged. A later summary from a profile without
-structured action items clears them. They are also in the
+structured action items clears them, as does a later summary from a
+[LAMBDA](#lambda-option) function that returns no `actionItems`. They are also in the
 [meeting export](meeting-export.md).
 
 ## BEDROCK Option (Default)
@@ -244,8 +259,8 @@ Each attribute's value contains the prompt template text that instructs the mode
 - Use the `{context}` placeholder for the meeting's [meeting context](meeting-context-and-checklist.md), as written, and `{checklist}` for its checklist, one line per item with its status (for example `1. [covered] (must, question) Who owns the budget? Evidence at 1:04.`). A section whose prompt names either is generated only for a meeting that has it. No shipped section uses them; see [In the summary](meeting-context-and-checklist.md#in-the-summary).
 - Use the `{slides}` placeholder (or `{screen_share}`, another name for it) where what was shared on screen should be inserted: each [key frame of the shared screen](meeting-video.md) with its time, a picture reference, its text and what was said while it was on screen. A section whose prompt names either is generated only for a meeting that has key frames. The shipped **SCREEN SHARE SUMMARY** section uses it; see [Screen share summary](meeting-video.md#screen-share-summary).
 - Use the `{timed_transcript}` placeholder for the transcript with the time of each line, and a line where the shared screen changed. The shipped **CHAPTERS** section uses it, and the meeting page reads that section's `- [MM:SS] Title` lines as the meeting's chapters; see [Chapters](meeting-video.md#chapters).
-- Use the `{chat}` placeholder for the messages typed in the meeting chat, which a [Virtual Participant](virtual-participant.md#meeting-chat-in-the-transcript) adds to the transcript: one `[MM:SS] <sender>: <message>` line per message, in the order sent. A section whose prompt names `{chat}` is generated only for a meeting whose transcript holds chat. The shipped **CHAT & SHARED LINKS** section uses it; see [Chat and Shared Links](#chat-and-shared-links).
-- Use the `{chat_links}` placeholder for the list of links shared in the chat, in the form shown under [Chat and Shared Links](#chat-and-shared-links), or *No links were shared in the chat.* It is likewise used only for a meeting with chat, and a section that names it is handled as a chat section.
+- Use the `{chat}` placeholder for the messages typed in the meeting chat, which a [Virtual Participant](virtual-participant.md#meeting-chat-in-the-transcript) adds to the transcript: one `[MM:SS] <sender>: <message>` line per message, in the order sent. A section whose prompt names `{chat}` is generated only for a meeting whose transcript holds chat. The shipped **CHAT, LINKS & FILES** section uses it; see [Chat, Links and Files](#chat-links-and-files).
+- Use the `{chat_links}` placeholder for the list of links shared in the chat, in the form shown under [Chat, Links and Files](#chat-links-and-files), or *No links were shared in the chat.* It is likewise used only for a meeting with chat, and a section that names it is handled as a chat section. A section whose prompt is `{chat_links}` and nothing else is written by code, with no model call; see [A section that lists the links](#a-section-that-lists-the-links).
 - Use `<br>` for newlines within the prompt template.
 
 In `{transcript}` and `{timed_transcript}`, each chat message also appears among the speech at the time the VP read it, as a line that begins `[chat]`: `[chat] Alice: the deck is on the team site`. Every shipped prompt that reads either of them says so: **SUMMARY**, **DETAILS**, **ACTIONS**, **AGENDA COVERAGE** and **CHAPTERS** in the default templates, and **SUMMARY**, **DETAILS**, **SOAP** and **BIRP** in the healthcare ones. A message's line breaks are written as ` / ` and its `<` and `>` as `‹` and `›`, so a message stays on its one line and cannot close the `<transcript>` or `<chat>` tags around it.
@@ -268,9 +283,11 @@ The earlier address, `/#/configuration/transcript-summary`, opens the same secti
 
 Saving requires membership of the **Admin** group, and each save records which account made it.
 
-### Chat and Shared Links
+### Chat, Links and Files
 
-A meeting whose transcript holds chat gets a **CHAT & SHARED LINKS** section (`7#CHAT & SHARED LINKS`): at most eight bullet points on what was discussed in the chat, followed by the links participants shared. A meeting without chat does not get the section and costs no model call for it. When the chat holds nothing beyond greetings or reactions, the section reads *Nothing of substance was discussed in the chat.*
+A meeting whose transcript holds chat gets a **CHAT, LINKS & FILES** section: at most eight bullet points on what was discussed in the chat, followed by the links participants shared and the files they shared. A meeting without chat does not get the section and costs no model call for it. When the chat holds nothing beyond greetings or reactions, the section reads *Nothing of substance was discussed in the chat.*
+
+The section's prompt is stored, and listed in the **Transcript Summary** section of the Configuration page, under the key it has always had, `7#CHAT & SHARED LINKS`, so a profile that changes the section's prompt or turns it off keeps doing so; the summary writes the section under the title **CHAT, LINKS & FILES**. A summary written before the section listed files keeps the title it was written with, **CHAT & SHARED LINKS**, and is shown and downloaded in the same place. A profile whose section is renamed on the Configuration page stores it under a new key, and the summary writes it under that name instead.
 
 The links are not written by the model. The model is asked not to write out any address, and what it returns for a section whose prompt names `{chat}` or `{chat_links}` then has every link taken out by code: a Markdown link or picture keeps only its text, an address written out (with any scheme, or starting `www.`, or a lower-case domain name followed by a path, such as `docs.example.com/page`, where the domain has at least two dots or ends in a common top-level domain such as `.com`, `.org`, `.io` or `.dev`) becomes `(link)`, while a name such as `Node.js/TypeScript` or a label such as `**File:**` is left as written, and HTML tags and reference-style link definitions are removed. The same is done to every other section of a meeting with chat, because the transcript those sections read holds the chat's `[chat]` lines; only a key-frame picture (`![…](keyframe:…)`, which names a frame of the shared screen rather than an address) is kept, with any address in its text removed. A meeting without chat keeps its sections as the model wrote them. So in a meeting with chat, the only addresses in its summary are the ones listed at the end of this section, as they were found in the stored messages:
 
@@ -282,7 +299,29 @@ The links are not written by the model. The model is asked not to write out any 
 
 or with *No links were shared in the chat.* Each address is listed once, under the person who shared it first and at that time, in code formatting so that it is shown as text to copy rather than as a link to follow. An address is found by these rules, which the meeting page applies to chat lines too: it starts `http://`, `https://` or `www.` (given `https://`); trailing punctuation (including curly quotes and backticks) and an unmatched closing bracket are not part of it; only `http` and `https` addresses with a host are kept, up to 2,048 characters; and a backtick inside it is written `%60`. Up to 50 links are listed, then the number of the rest. A link the VP added after a message as `(link: <address>)` is listed like one typed in the message.
 
+The files are not written by the model either. They are the [chat attachments](virtual-participant.md#chat-attachments) the Virtual Participant recorded for the meeting, listed from their stored records after the links, one line each in time order, and only when there is at least one:
+
+```markdown
+**Files shared**
+- [00:20] Alice: [deck.pdf](attachment:0000020000-1a2b3c4d): Q3 launch plan
+- [04:05] Bob: big-export.zip (not stored)
+```
+
+Each line gives the time and sender of the chat message that carried the file, the file's name and, once it has been read, its AI title. The name and the title come from the meeting, so they are written as text (Markdown punctuation is escaped, and an address in a title becomes `(link)`). On the meeting page a stored file's name is a download button that opens the attachment exactly as its chip under the chat line does: the page reads the attachment again through `getChatAttachments`, which checks that the viewer may read the meeting (its owner, the Users and Participants it is shared with, and Admins) and returns a download link signed for an hour. The `attachment:` reference is not an address; no browser can follow it, and every download of the summary (Markdown, Word, PDF, web page, plain text, email, and the meeting archive) writes the file's name alone. A file recorded by name only, which has no content to open, is marked *(not stored)*. Up to 50 files are listed, then the number of the rest. A summary written before a file's AI title was ready lists the file without one; **Regenerate** writes the list again.
+
 A stack deployed with the healthcare prompt domain does not include the section. Every other profile gets it as it gets any section a release adds: a profile is merged over the baseline when it is read, so a Custom profile that does not hold the section has it on. A Custom profile copied from the Healthcare summary Managed profile that some 0.4.0 pre-releases wrote may hold it turned off. Turn it off or on in the **Transcript Summary** section like any other. See [Named profiles](configuration-store.md#named-profiles).
+
+#### A section that lists the links
+
+A section whose prompt is the `{chat_links}` placeholder and nothing else is
+written by code, with no model call, for a meeting with chat: the links shared
+in the chat, one line each as above (or *No links were shared in the chat.*),
+then, when there are any, the files shared under **Files shared**. When a
+summary has such a section, every other section written from the chat keeps
+only its own text, with its links taken out as before, and no longer lists the
+links and files after it, so each is listed once. The shipped
+`engagement-full-record` profile's **LINKS SHARED** section is one. A prompt
+that names `{chat_links}` among other words is a model section, as before.
 
 ### Meeting Content Is Quoted Data
 
@@ -294,7 +333,7 @@ Each section of a summary is a separate model call, and the shipped **SUMMARY**,
 
 - Each prompt template is divided after its first placeholder, and after the closing tag that follows it if there is one (`</transcript>` in the shipped prompts). The part before that point, filled in for the meeting, is the section's prefix; the rest is its instruction.
 - When two or more sections of one summary have the same prefix, word for word, each of them is sent as the prefix, a cache point, and the instruction, as separate text blocks of the one user message. The first such section writes the prefix and the system prompt ahead of it to the cache, and the others read them.
-- A section whose prefix no other section shares is sent as one text block, as before, because a cache write is billed at 1.25 times the input price and nothing would read it. With the shipped prompts that is **CHAPTERS** (which quotes the timed transcript), **SCREEN SHARE SUMMARY** and **CHAT & SHARED LINKS**. So is a prompt with no placeholder, or with nothing after its first one.
+- A section whose prefix no other section shares is sent as one text block, as before, because a cache write is billed at 1.25 times the input price and nothing would read it. With the shipped prompts that is **CHAPTERS** (which quotes the timed transcript), **SCREEN SHARE SUMMARY** and **CHAT, LINKS & FILES**. So is a prompt with no placeholder, or with nothing after its first one.
 
 The model is asked exactly what it was asked before: the blocks carry the prompt's own text in its own order, and a custom prompt needs no change to benefit, provided it begins the same way as another section's. Caching applies to the summary models that take a cache point in the user message, which are the Claude 4 and later models; the Amazon Nova models are sent each prompt whole. A prefix shorter than the model's minimum cacheable length (from 512 to 4,096 tokens, depending on the model) is answered normally and nothing is cached.
 
@@ -309,7 +348,7 @@ The LAMBDA option lets you provide your own Lambda function to generate meeting 
 Configure the LAMBDA option by setting the **EndOfCallLambdaHookFunctionArn** CloudFormation parameter to the ARN of your Lambda function.
 
 Your Lambda function:
-- Receives the `CallId` in the event payload. When the run comes from the **Regenerate** button, the payload also carries `"RefreshConfiguration": true`, which asks the function to re-read any configuration it caches rather than use a cached copy. A function that caches nothing can ignore it, but one that validates its input against a fixed schema must allow the extra field, or every Regenerate will fail.
+- Receives the `CallId` in the event payload. When the run comes from the **Regenerate** button, the payload also carries `"RefreshConfiguration": true`, which asks the function to re-read any configuration it caches rather than use a cached copy. A function that caches nothing can ignore it, but one that validates its input against a fixed schema must allow the extra field, or every Regenerate will fail. The same payload carries `"RequestedBy"`, the username of the signed-in user who started the regeneration; the Bedrock summariser names them on the run's [metering records](meeting-cost-estimate.md#cost-by-person), and your function may ignore it.
 - Must return a JSON object with a `summary` key: `{"summary": "..."}`.
 - Receives `"SummaryProfile"` when a regeneration chose a
   [summary profile](#summary-profiles); the meeting's own is on the meeting
@@ -318,7 +357,9 @@ Your Lambda function:
   `actionItems` (a list of
   [structured action items](#structured-action-items), in the stored form) and
   `actionItemsStatus` (`generated` or `failed`) beside `summary`; a function
-  that returns the summary alone is handled as before.
+  that returns the summary alone is handled as before, except that action
+  items an earlier summary left on the meeting are cleared with it, so the
+  stored items always belong to the stored summary (as with **Regenerate**).
 - May return `{"summary": "Nothing to summarise: the meeting has no transcript"}` for a meeting with nothing to summarize. That exact text (compared ignoring case and a final full stop) is not stored as the summary; the meeting is shown as having nothing to summarise, as the Bedrock summarizer's own answer for such a meeting is.
 - The summary value supports Markdown formatting.
 
@@ -352,7 +393,7 @@ The function ARN is available in the stack output **FetchTranscriptLambdaArn**.
 | `CallId` | String | Yes | The unique identifier of the meeting/call. |
 | `ProcessTranscript` | Boolean | No | When `true`, condenses sequential utterances from the same speaker, removes filler words, and strips HTML tags. |
 | `TokenCount` | Integer | No | Trims the returned transcript to approximately N tokens. Useful for staying within model context limits. |
-| `IncludeChat` | Boolean | No | When `true`, the messages typed in the meeting chat are interleaved with the speech as `[chat] <sender>: <message>` lines (`[chat] <message>` without `IncludeSpeaker`), and the response also carries `chat`, one `[MM:SS] <sender>: <message>` line per message, and `chatLinks`, a list of `{"url", "sender", "time"}` for each link shared, `time` in seconds from the start of the meeting. Off by default, so a function that reads the transcript for what was said gets speech only. A message is cut at 1,000 characters, and past 100,000 characters of chat the later messages are left out of the text (and counted in the last line of `chat`); their links are still listed, up to 200. |
+| `IncludeChat` | Boolean | No | When `true`, the messages typed in the meeting chat are interleaved with the speech as `[chat] <sender>: <message>` lines (`[chat] <message>` without `IncludeSpeaker`), and the response also carries `chat`, one `[MM:SS] <sender>: <message>` line per message, `chatLinks`, a list of `{"url", "sender", "time"}` for each link shared, `time` in seconds from the start of the meeting, and `chatAttachments`, a list of `{"attachmentId", "fileName", "title", "stored", "sender", "time"}` for each [chat attachment](virtual-participant.md#chat-attachments) recorded, in time order, up to 200. Off by default, so a function that reads the transcript for what was said gets speech only. A message is cut at 1,000 characters, and past 100,000 characters of chat the later messages are left out of the text (and counted in the last line of `chat`); their links are still listed, up to 200. |
 | `IncludeSegments` | Boolean | No | When `true`, the response also carries `segments`, one `{"segmentId", "startTime", "endTime", "speaker"}` for each segment of speech (and of chat, with `IncludeChat`), with the speaker named as the transcript names it. The Bedrock summarizer reads it to place [structured action items](#structured-action-items) on the transcript. |
 
 **Example invocation payload:**

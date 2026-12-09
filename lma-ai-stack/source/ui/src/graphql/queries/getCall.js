@@ -95,15 +95,18 @@ export default /* GraphQL */ `
       PlaybookUpdatedAt
       TranscriptDeletionScheduledFor
       TranscriptDeletedAt
+      TranscriptDeletionScope
       TranscriptSegmentsDeleted
       TranscriptFilesDeleted
       RecordingDeletionScheduledFor
       RecordingsDeletedAt
       RecordingFilesDeleted
+      RecordingDeletionTrigger
       ExpiresAfter
       CreatedAt
       CustomerPhoneNumber
       Status
+      FailureReason
       SystemPhoneNumber
       UpdatedAt
       RecordingUrl

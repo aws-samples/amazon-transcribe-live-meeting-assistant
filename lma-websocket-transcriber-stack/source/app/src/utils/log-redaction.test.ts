@@ -235,8 +235,10 @@ test('the log line jwtVerifier emits for a real request contains no token substr
     // test is the message string the verifier composes, which is the same string
     // whatever logger receives it. The real pino path is covered separately below.
     //
-    // CognitoJwtVerifier.create() validates the user pool id at module load, so a
-    // syntactically valid placeholder has to be in place before the import. The
+    // jwt-verifier builds its Cognito verifier at load only when
+    // USERPOOL_CLIENT_IDS is set (a developer's .env may set it), and that
+    // verifier checks the format of the user pool id, so a placeholder pool id
+    // keeps the import working either way; nothing is verified against it. The
     // request below carries a malformed authorization value, which takes the
     // "no Bearer token" branch: that branch logs the same request description as
     // the success path and, unlike the success path, needs no network access to

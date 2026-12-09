@@ -18,6 +18,13 @@
  * docs/websocket-streaming-api.md, "6.1.5 Meeting Consent Frames").
  */
 
+import {
+  TokenProtocolSupport,
+  TranscriberTokens,
+  prepareTranscriberConnection,
+  tokenProtocolSupport,
+} from './transcriber-connection';
+
 export const CONSENT_MODE_OFF = 'off';
 export const CONSENT_MODE_NOTIFY = 'notify';
 export const CONSENT_MODE_OPT_IN = 'opt_in';
@@ -41,6 +48,8 @@ export type ConsentSettings = {
   supported?: boolean,
   reason?: string,
   noticeTemplate?: string,
+  /** What the notice's {retention} is filled with: the deployment's retention, in sentences. */
+  retentionText?: string,
   consentPhrase?: string,
   objectionPhrase?: string,
   clientsWithoutConsent?: string,
@@ -89,19 +98,27 @@ export const OBJECTION_NOT_SENT =
   + "Record the objection in the Consent section of the meeting's page in LMA.";
 
 
-/** The notice with its placeholders filled as the server fills them. */
+/**
+ * The notice with its placeholders filled as the server fills them. {retention}
+ * is the settings' retentionText; with none, it is removed with the space before it.
+ */
 export const renderNotice = (
   template: string | undefined,
-  { lmaUser, meeting, consentPhrase, objectionPhrase }: { lmaUser?: string, meeting?: string, consentPhrase?: string, objectionPhrase?: string },
+  { lmaUser, meeting, consentPhrase, objectionPhrase, retention }: {
+    lmaUser?: string, meeting?: string, consentPhrase?: string, objectionPhrase?: string, retention?: string,
+  },
 ): string => {
   const values: Record<string, string> = {
     '{LMA_USER}': lmaUser || 'The meeting organizer',
     '{meeting}': meeting || 'this meeting',
     '{consent_phrase}': consentPhrase || '',
     '{objection_phrase}': objectionPhrase || '',
+    '{retention}': retention || '',
   };
-  return (template || '')
-    .replace(/\{LMA_USER\}|\{meeting\}|\{consent_phrase\}|\{objection_phrase\}/g, (key) => values[key])
+  // Removed first when empty, so a name holding the placeholder's text is kept as written.
+  const text = retention ? template || '' : (template || '').replace(/ ?\{retention\}/g, '');
+  return text
+    .replace(/\{LMA_USER\}|\{meeting\}|\{consent_phrase\}|\{objection_phrase\}|\{retention\}/g, (key) => values[key])
     .slice(0, 2000);
 };
 
@@ -177,25 +194,31 @@ export const describeConsentState = (frame: Record<string, any> | null): { type:
   return { type: 'info', text: `Consent ${frame.status || 'pending'}: not recording or transcribing yet.` };
 };
 
-/** The transcriber's upgrade URL: a browser WebSocket cannot set headers. */
-export const transcriberUrl = (endpoint: string, tokens: { access_token?: string, id_token?: string, refresh_token?: string }): string => {
-  const query = `authorization=${encodeURIComponent(`Bearer ${tokens.access_token ?? ''}`)}`
-    + `&id_token=${encodeURIComponent(tokens.id_token ?? '')}&refresh_token=${encodeURIComponent(tokens.refresh_token ?? '')}`;
-  return `${endpoint}${endpoint.includes('?') ? '&' : '?'}${query}`;
-};
-
 /**
  * Ask the transcriber for its settings on a short-lived connection, before
  * capture starts. null when it gives no answer within `timeoutMs` (an older
  * transcriber, or no connection): the step is then not shown, and START
  * carries mode off, which an opt-in deployment refuses with a message.
+ *
+ * The tokens are offered as subprotocols, or in the query string only for a
+ * transcriber that answered that it does not read them
+ * (lib/transcriber-connection.ts). A connection that fails is not retried.
  */
 export const fetchConsentSettings = (
-  url: string,
-  { timeoutMs = 10000, WebSocketClass = WebSocket }: { timeoutMs?: number, WebSocketClass?: typeof WebSocket } = {},
+  endpoint: string,
+  tokens: TranscriberTokens,
+  {
+    timeoutMs = 10000,
+    WebSocketClass = WebSocket,
+    checkSupport = tokenProtocolSupport,
+  }: {
+    timeoutMs?: number,
+    WebSocketClass?: typeof WebSocket,
+    checkSupport?: (endpoint: string) => Promise<TokenProtocolSupport>,
+  } = {},
 ): Promise<ConsentSettings | null> => new Promise((resolve) => {
   let done = false;
-  let socket: WebSocket;
+  let socket: WebSocket | undefined;
   const finish = (value: ConsentSettings | null) => {
     if (done) return;
     done = true;
@@ -208,17 +231,26 @@ export const fetchConsentSettings = (
     resolve(value);
   };
   const timer = setTimeout(() => finish(null), timeoutMs);
-  try {
-    socket = new WebSocketClass(url);
-  } catch {
-    finish(null);
-    return;
-  }
-  socket.onopen = () => socket.send(JSON.stringify({ callEvent: 'CONSENT_SETTINGS', clientType: CLIENT_TYPE }));
-  socket.onmessage = (event: MessageEvent) => {
-    const frame = parseServerFrame(event.data);
-    if (frame?.event === 'CONSENT_SETTINGS') finish(frame as ConsentSettings);
-  };
-  socket.onerror = () => finish(null);
-  socket.onclose = () => finish(null);
+  prepareTranscriberConnection(endpoint, tokens, checkSupport).then((connection) => {
+    if (done) return;
+    let current: WebSocket;
+    try {
+      current = connection.protocols
+        ? new WebSocketClass(connection.url, connection.protocols)
+        : new WebSocketClass(connection.url);
+    } catch {
+      finish(null);
+      return;
+    }
+    socket = current;
+    current.onopen = () => {
+      current.send(JSON.stringify({ callEvent: 'CONSENT_SETTINGS', clientType: CLIENT_TYPE }));
+    };
+    current.onmessage = (event: MessageEvent) => {
+      const frame = parseServerFrame(event.data);
+      if (frame?.event === 'CONSENT_SETTINGS') finish(frame as ConsentSettings);
+    };
+    current.onerror = () => finish(null);
+    current.onclose = () => finish(null);
+  }, () => finish(null));
 });

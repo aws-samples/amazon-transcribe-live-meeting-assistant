@@ -5,8 +5,8 @@
  */
 
 /**
- * Download › Whiteboards (PDF), Meeting pack… and Summary › Email
- * participants…, through the Download menu: what is ticked, what is disabled
+ * Download › Whiteboards (PDF), Meeting pack… and Email participants…,
+ * through the Download menu: what is ticked, what is disabled
  * and why, progress and sizes, the size warning, the .eml draft, and the
  * mailto fallback.
  */
@@ -16,6 +16,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 
 import MeetingDownloadMenu from './MeetingDownloadMenu';
 import { NO_DECK_FRAMES, PartUnavailable } from './meeting-pack';
+import { NOTHING_TO_SEND } from './MeetingPackModal';
 import { DONE_STATUS, IN_PROGRESS_STATUS } from '../common/get-recording-status';
 
 const ITEM = {
@@ -56,13 +57,6 @@ const renderMenu = (props = {}) =>
   );
 
 const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Download' }));
-const expandGroup = (name) => {
-  [...document.body.children].forEach((child) => {
-    // eslint-disable-next-line no-param-reassign -- the test's own render container
-    child.style.overflow = 'hidden';
-  });
-  fireEvent.click(screen.getByRole('menuitem', { name }));
-};
 const choose = (name) => fireEvent.click(screen.getByRole('menuitem', { name }));
 const dialog = () => screen.getByRole('dialog');
 const part = (id) => screen.getByTestId(`pack-part-${id}`);
@@ -216,9 +210,13 @@ describe('Email participants', () => {
   const openEmail = (props) => {
     renderMenu(props);
     openMenu();
-    expandGroup('Summary');
-    choose('Summary: Email participants…');
+    choose('Email participants…');
   };
+
+  it('is a top-level entry that opens the dialog in email mode', () => {
+    openEmail();
+    expect(within(dialog()).getByRole('heading', { name: 'Email participants' })).toBeTruthy();
+  });
 
   it("lists the meeting's participants and ticks every file to attach", async () => {
     openEmail();
@@ -323,6 +321,35 @@ describe('Email participants', () => {
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Create email draft (.eml)' }));
     await waitFor(() => expect(saveFile).toHaveBeenCalledTimes(2));
     expect(await saveFile.mock.calls[1][0].text()).toContain('<bo@example.org>, carl@example.com');
+  });
+
+  it('holds the draft, and says why, with no file ticked and no summary to send', async () => {
+    const saveFile = vi.fn();
+    // A stored summary with no section in it: the draft's text would say only "Not available".
+    openEmail({ item: { ...ITEM, callSummaryText: '{}' }, saveFile });
+    const create = within(dialog()).getByRole('button', { name: 'Create email draft (.eml)' });
+    // Nor is there a summary for a message the mail app opens.
+    expect(within(dialog()).getByRole('button', { name: 'Open in mail app (no attachments)' }).disabled).toBe(true);
+    expect(screen.queryByTestId('nothing-to-send')).toBeNull();
+    fireEvent.click(checkbox('summary'));
+    fireEvent.click(checkbox('slides'));
+    fireEvent.click(checkbox('whiteboards'));
+    expect(screen.getByTestId('nothing-to-send').textContent).toBe(NOTHING_TO_SEND);
+    // A disabledReason keeps the button focusable, so it is aria-disabled.
+    expect(create.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(create);
+    expect(saveFile).not.toHaveBeenCalled();
+    fireEvent.click(checkbox('whiteboards'));
+    expect(screen.queryByTestId('nothing-to-send')).toBeNull();
+    await waitFor(() => expect(create.getAttribute('aria-disabled') ?? (create.disabled ? 'true' : null)).toBeNull());
+  });
+
+  it('offers a draft with no file ticked when the summary is its text', async () => {
+    openEmail();
+    ['summary', 'slides', 'whiteboards'].forEach((id) => fireEvent.click(checkbox(id)));
+    expect(screen.queryByTestId('nothing-to-send')).toBeNull();
+    const create = within(dialog()).getByRole('button', { name: 'Create email draft (.eml)' });
+    expect(create.getAttribute('aria-disabled') ?? (create.disabled ? 'true' : null)).toBeNull();
   });
 
   it('says so when no participant has an address', () => {

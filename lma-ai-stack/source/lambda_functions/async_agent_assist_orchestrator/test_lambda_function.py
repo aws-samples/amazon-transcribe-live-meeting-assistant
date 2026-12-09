@@ -269,10 +269,51 @@ def test_a_chat_question_names_the_person_its_answer_is_streamed_to(written):
     assert "Requester" not in request["transcript_segment_args"]
 
 
+ATTACHED = {
+    "ConversationId": "3f2c9a4e-1b7d-4c55-9a0e-6b1f2d3c4e5f",
+    "Attachments": [{"AttachmentId": "abc", "FileName": "plan.pdf"}],
+}
+
+
+def test_the_files_attached_to_a_chat_question_reach_the_meeting_assistant_only(written):
+    segments = written(
+        {**CHAT_QUESTION, "Requester": "sam@example.com", "AssistantAttachments": ATTACHED},
+        _meeting(0),
+    )
+    (request,) = REQUESTS
+    assert request["assistant_attachments"] == ATTACHED
+    # Never in what is written to the meeting's transcript.
+    assert "AssistantAttachments" not in request["transcript_segment_args"]
+    assert segments and not any("plan.pdf" in json.dumps(s) for s in segments)
+
+
+def test_files_named_by_a_participants_question_are_not_passed_on(written):
+    written(
+        {**PARTICIPANT_QUESTION, "Requester": "pat@example.com", "AssistantAttachments": ATTACHED},
+        _meeting(1_000),
+    )
+    assert "assistant_attachments" not in REQUESTS[0]
+
+
 def test_a_spoken_request_names_nobody_to_stream_its_answer_to(written):
     spoken = {"Channel": "AGENT_ASSISTANT", "StartTime": 1.0, "EndTime": 2.0}
     written({**spoken, "Requester": "sam@example.com"}, _meeting(0))
     assert "requester" not in REQUESTS[0]
+
+
+def test_the_person_who_asked_is_passed_on_for_the_metering_records(written):
+    written({**CHAT_QUESTION, "RequestedBy": "sam@example.com"}, _meeting(0))
+    (request,) = REQUESTS
+    assert request["requested_by"] == "sam@example.com"
+    # An MCP question names nobody to stream to, only who asked.
+    assert "requester" not in request
+    assert "RequestedBy" not in request["transcript_segment_args"]
+
+
+def test_a_spoken_request_is_metered_for_nobody(written):
+    spoken = {"Channel": "AGENT_ASSISTANT", "StartTime": 1.0, "EndTime": 2.0}
+    written({**spoken, "RequestedBy": "sam@example.com"}, _meeting(0))
+    assert "requested_by" not in REQUESTS[0]
 
 
 NAMED_ID = "mcp-1794240852-" + "0123456789abcdef" * 2

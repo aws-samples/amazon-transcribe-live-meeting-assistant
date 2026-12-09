@@ -27,6 +27,7 @@ export const CONTEXT_LABELS = {
   MeetingWhiteboards: 'Meeting whiteboards',
   SlideText: 'Slide text',
   ChatAttachments: 'Chat attachments',
+  VocabularySuggestions: 'Custom vocabulary suggestions',
   ConsentVerification: 'Consent evidence check',
   Sentiment: 'Sentiment analysis',
   PageAutomation: 'Page automation',

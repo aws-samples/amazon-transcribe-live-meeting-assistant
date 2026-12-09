@@ -18,6 +18,11 @@ Reachable two ways, both doing the same work:
 
 Either way an agenda is stored only if one was actually stated; see pure.py for
 how that is held. Segments are read straight from DynamoDB.
+
+An on-demand pass is counted against the caller's daily limit of meeting
+assistant, summary and agenda requests (the configuration layer's
+lma_request_limits) just before its model call, and its metering record names
+the caller (``RequestedBy``). The automatic pass is neither counted nor named.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ import os
 from datetime import datetime, timezone
 
 import boto3
+import lma_request_limits  # configuration layer
 import pure
 import requests
 from bedrock_compat import SUMMARY_MAX_TOKENS, build_inference_config, extract_text
@@ -138,6 +144,7 @@ _CALL_FIELDS = """
       }
       MeetingPlatform
       Status
+      FailureReason
       UpdatedAt
       CreatedAt
       CustomerPhoneNumber
@@ -294,8 +301,9 @@ def claim_automatic_pass(call_id, now_iso):
         raise
 
 
-def call_bedrock(prompt, call_id):
-    """One model call, metered against the meeting.
+def call_bedrock(prompt, call_id, requested_by=None):
+    """One model call, metered against the meeting (and ``requested_by``, the
+    signed-in user who pressed Derive agenda, where there is one).
 
     Temperature 0 where the model accepts it: this is extraction. Sized like a
     summary section, which reads a transcript of the same order. The model is the
@@ -322,6 +330,7 @@ def call_bedrock(prompt, call_id):
         bedrock_service(model_id),
         bedrock_usage(response.get("usage")),
         region=BEDROCK_REGION if BEDROCK_REGION != os.environ.get("AWS_REGION") else None,
+        requested_by=requested_by,
     )
     return extract_text(response)
 
@@ -373,9 +382,14 @@ def write_agenda(call_id, agenda, updated_by, only_if_unset):
 def derive(call_id, identity=None, automatic=False):
     """Run one pass. Returns a small result object for the caller."""
     meeting = read_meeting(call_id)
-    if meeting is None:
+    if meeting is None and caller_may_edit({}, identity):
+        # Only the backend and Admins, who may act on any meeting, are told
+        # that it does not exist.
         return {"ok": False, "reason": "no such meeting", "derived": False}
-    if not caller_may_edit(meeting, identity):
+    if meeting is None or not caller_may_edit(meeting, identity):
+        # Every other caller gets one answer whether the meeting does not exist
+        # or is not theirs to change; the log says which.
+        LOGGER.info("Refused an agenda pass for %s (meeting found: %s)", call_id, bool(meeting))
         return {"ok": False, "reason": "not permitted", "derived": False}
 
     if automatic:
@@ -393,7 +407,24 @@ def derive(call_id, identity=None, automatic=False):
     if not transcript:
         return {"ok": True, "reason": "nothing has been said in the meeting yet", "derived": False}
 
-    raw = call_bedrock(pure.build_prompt(transcript), call_id)
+    # An on-demand pass is counted against the caller's daily limit of meeting
+    # assistant, summary and agenda requests just before the model call, so a
+    # pass refused or ended above is not. The automatic pass has no caller.
+    username = (identity or {}).get("username") or (identity or {}).get("sub")
+    try:
+        reservation = lma_request_limits.reserve(
+            dynamodb,
+            EVENT_SOURCING_TABLE,
+            username,
+            "Admin" in ((identity or {}).get("groups") or []),
+        )
+    except lma_request_limits.DailyLimitReached as refused:
+        return {"ok": False, "reason": str(refused), "derived": False}
+    try:
+        raw = call_bedrock(pure.build_prompt(transcript), call_id, requested_by=username)
+    except Exception:
+        lma_request_limits.release(dynamodb, EVENT_SOURCING_TABLE, reservation)
+        raise
     items = pure.parse_model_response(raw, transcript)
     # The decision and its size, never the content: the transcript and the
     # agenda are meeting content.

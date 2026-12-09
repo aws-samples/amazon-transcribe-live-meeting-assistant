@@ -74,6 +74,9 @@ FIXED_INSTRUCTIONS = (
     "actor properties lines, and no style, "
     "classDef or linkStyle line that fetches "
     "anything (url( or @import).\n"
+    "- In a flowchart, write every node label, edge label and subgraph title in double "
+    'quotes, as A["Name (note)"] -->|"calls (v2)"| B, with a " inside one written as '
+    "#quot;.\n"
     f"- Your notes to yourself are at most {MAX_NOTES_CHARS} characters: what the next run "
     "needs to know about the meeting so far.\n"
     f"- Answer by calling the {TOOL_NAME} tool once."
@@ -407,6 +410,11 @@ def plan_panels(
             try:
                 content = rules.check_content(target["Kind"], operation.get("content"))
             except rules.WhiteboardError:
+                dropped += 1
+                continue
+            # A row's ID (FR-1, G-2, T-3) is what later runs and readers refer to:
+            # a rewrite that loses one is not applied, and the panel keeps its rows.
+            if rules.stable_ids_lost(board.get("Template"), panel_id, target["Content"], content):
                 dropped += 1
                 continue
             if content != target["Content"]:

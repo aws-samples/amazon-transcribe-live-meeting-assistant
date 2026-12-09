@@ -17,6 +17,12 @@ meeting that lists the account's address:
     At most :data:`MAX_SHORT_NAMES` names of at most
     :data:`MAX_SHORT_NAME_LENGTH` characters each: the other names the person
     shows in meetings ("Bob" for "Robert Smith").
+``PhoneNumbers``
+    At most :data:`lma_consent.phone_numbers.MAX_PHONE_NUMBERS` numbers the
+    person joins meetings from by phone, each its digits with the country code
+    (E.164 without the ``+``), matched to the phone label a platform shows for
+    a caller (:mod:`lma_consent.phone_numbers`). They are never written to a
+    search entry, so nobody finds an account by its number.
 
 Each name is trimmed; control characters, ``<`` and ``>`` are refused; a name
 repeated, compared ignoring case and spacing as attendees are matched, is kept
@@ -29,6 +35,7 @@ confirmed (``ConfirmedNames``, the names as they are compared, and
 ``ConfirmedAccountName`` for the user pool's ``name``). Names an Admin keeps
 are confirmed as they are kept; a person changing their own names keeps the
 confirmation of each name they kept and none for a name they added.
+Phone numbers follow the same rule (``ConfirmedPhoneNumbers``).
 Confirmation is of a name as it is compared, whichever field holds it: a
 confirmed short name made the display name stays confirmed. The name a
 meeting's participant list gives a person counts in that meeting whatever the
@@ -52,6 +59,7 @@ import time
 import unicodedata
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+from . import phone_numbers as phones
 from .rules import normalize_name
 
 MAX_DISPLAY_NAME_LENGTH = 100
@@ -68,7 +76,13 @@ MAX_SEARCH_RESULTS = 10
 SOURCE_LIST = "list"
 SOURCE_DISPLAY_NAME = "display_name"
 SOURCE_SHORT_NAME = "short_name"
-NAME_SOURCES: Tuple[str, ...] = (SOURCE_LIST, SOURCE_DISPLAY_NAME, SOURCE_SHORT_NAME)
+SOURCE_PHONE_NUMBER = phones.SOURCE_PHONE_NUMBER
+NAME_SOURCES: Tuple[str, ...] = (
+    SOURCE_LIST,
+    SOURCE_DISPLAY_NAME,
+    SOURCE_SHORT_NAME,
+    SOURCE_PHONE_NUMBER,
+)
 
 PROFILE_SK = "account-names"
 INDEX_PREFIX = "acn#"
@@ -137,6 +151,17 @@ def clean_names(display_name: Any, short_names: Any) -> Tuple[str, List[str]]:
     if len(shorts) > MAX_SHORT_NAMES:
         raise InvalidNames(f"At most {MAX_SHORT_NAMES} short names")
     return display, shorts
+
+
+def clean_phone_numbers(values: Any) -> List[str]:
+    """Typed phone numbers as they are kept (:func:`lma_consent.phone_numbers.clean_numbers`).
+
+    Raises :class:`InvalidNames` with the reason a number is refused.
+    """
+    try:
+        return phones.clean_numbers(values)
+    except phones.InvalidPhoneNumber as error:
+        raise InvalidNames(str(error)) from error
 
 
 def search_text(value: Any) -> str:
@@ -215,7 +240,9 @@ def account_names(
     were kept for that account (the same ``sub``). The display name is the
     profile's, or the account's ``name`` (:func:`pool_name`) when the profile
     has none. Every name, confirmed or not: what a search shows and finds.
-    ``unconfirmed`` lists those of them that do not count in a match.
+    ``unconfirmed`` lists those of them that do not count in a match;
+    ``phone_numbers`` the account's numbers, and ``unconfirmed_phone_numbers``
+    those of them that do not count yet.
     """
     if not account or not account.get("sub"):
         return None
@@ -226,10 +253,14 @@ def account_names(
     confirmed = confirmed_account_names(profile, account) or {}
     counted = {normalize_name(n) for n in [confirmed.get("display_name")] if n}
     counted |= {normalize_name(n) for n in confirmed.get("short_names") or []}
+    numbers = _numbers(mine.get("PhoneNumbers"))
+    counted_numbers = set(confirmed.get("phone_numbers") or [])
     return {
         "display_name": named,
         "short_names": shorts,
         "unconfirmed": [n for n in [named] + shorts if n and normalize_name(n) not in counted],
+        "phone_numbers": numbers,
+        "unconfirmed_phone_numbers": [n for n in numbers if n not in counted_numbers],
     }
 
 
@@ -242,7 +273,8 @@ def confirmed_account_names(
     a display name or short name whose compared form is in the profile's
     ``ConfirmedNames``, and the user pool's ``name`` only when it is the one
     an Admin confirmed (``ConfirmedAccountName``) and the profile has no
-    display name of its own.
+    display name of its own; and the ``phone_numbers`` in the profile's
+    ``ConfirmedPhoneNumbers``.
     """
     if not account or not account.get("sub"):
         return None
@@ -260,7 +292,13 @@ def confirmed_account_names(
         for s in mine.get("ShortNames") or []
         if isinstance(s, str) and normalize_name(s) in keys
     ]
-    return {"display_name": display, "short_names": shorts}
+    accepted_numbers = set(_numbers(mine.get("ConfirmedPhoneNumbers")))
+    numbers = [n for n in _numbers(mine.get("PhoneNumbers")) if n in accepted_numbers]
+    return {"display_name": display, "short_names": shorts, "phone_numbers": numbers}
+
+
+def _numbers(value: Any) -> List[str]:
+    return [str(n) for n in value or [] if isinstance(n, str) and n]
 
 
 # ── reads and writes ────────────────────────────────────────────────────────
@@ -277,6 +315,14 @@ def _profile_out(item: Mapping[str, Any]) -> Dict[str, Any]:
             v.get("S") for v in (item.get("ConfirmedNames") or {}).get("L") or [] if v.get("S")
         ],
         "ConfirmedAccountName": (item.get("ConfirmedAccountName") or {}).get("S") or "",
+        "PhoneNumbers": [
+            v.get("S") for v in (item.get("PhoneNumbers") or {}).get("L") or [] if v.get("S")
+        ],
+        "ConfirmedPhoneNumbers": [
+            v.get("S")
+            for v in (item.get("ConfirmedPhoneNumbers") or {}).get("L") or []
+            if v.get("S")
+        ],
         "ConfirmedBy": (item.get("ConfirmedBy") or {}).get("S") or "",
         "ConfirmedAt": (item.get("ConfirmedAt") or {}).get("S") or "",
         "UpdatedAt": (item.get("UpdatedAt") or {}).get("S") or "",
@@ -324,6 +370,7 @@ def save_profile(
     confirmed: bool = False,
     account_name: Any = None,
     unchanged: bool = False,
+    phone_numbers: Any = None,
 ) -> Dict[str, Any]:
     """Keep an account's names, replacing the ones kept before, with their search entries.
 
@@ -338,20 +385,33 @@ def save_profile(
     few times. With ``unchanged``, the names given must be the ones kept for
     the account now, or :class:`NamesChanged` is raised and nothing is
     written: confirming names someone saw never replaces newer ones.
+
+    ``phone_numbers`` replaces the account's phone numbers, confirmed with the
+    names; None keeps the ones kept for the account as they are, with the
+    confirmation each had, and leaves them out of the ``unchanged`` check.
     """
     display, shorts = clean_names(display_name, short_names)
+    numbers_given = phone_numbers is not None
+    given_numbers = clean_phone_numbers(phone_numbers) if numbers_given else []
     address = email.strip().casefold()
     kept_keys = [normalize_name(n) for n in [display] + shorts if n]
     key = profile_key(address)
     for _attempt in range(WRITE_ATTEMPTS):
         before = client.get_item(TableName=table, Key=key, ConsistentRead=True).get("Item")
         old = _profile_out(before) if before else None
+        # What was kept for this account, which only it can carry over.
+        prior = old if old and old.get("Subject") == subject else {}
+        numbers = given_numbers if numbers_given else list(prior.get("PhoneNumbers") or [])
         if unchanged:
-            kept = old if old and old.get("Subject") == subject else {}
-            if (str(kept.get("DisplayName") or ""), list(kept.get("ShortNames") or [])) != (
-                display,
-                shorts,
-            ):
+            seen: Tuple[Any, ...] = (display, shorts)
+            kept: Tuple[Any, ...] = (
+                str(prior.get("DisplayName") or ""),
+                list(prior.get("ShortNames") or []),
+            )
+            if numbers_given:
+                seen += (numbers,)
+                kept += (list(prior.get("PhoneNumbers") or []),)
+            if kept != seen:
                 raise NamesChanged("the names were changed since they were read; read them again")
         if before and "Version" in before:
             condition = {
@@ -370,18 +430,23 @@ def save_profile(
                 if (entry["PK"]["S"], entry["SK"]["S"]) not in new_keys:
                     stale.append({"PK": entry["PK"], "SK": entry["SK"]})
         items: List[Dict[str, Any]] = []
+        prior_numbers = set(prior.get("ConfirmedPhoneNumbers") or [])
+        if confirmed and numbers_given:
+            confirmed_numbers = list(numbers)
+        else:
+            # A number keeps the confirmation it had; one added waits for an Admin.
+            confirmed_numbers = [n for n in numbers if n in prior_numbers]
         if confirmed:
             confirmed_keys = list(dict.fromkeys(kept_keys))
             accepted = normalize_name(pool_name(account_name))
             confirmed_by, confirmed_at = updated_by[:256], now
         else:
             # Only what was confirmed for this account carries over, name by name.
-            prior = old if old and old.get("Subject") == subject else {}
             confirmed_keys = [k for k in prior.get("ConfirmedNames") or [] if k in kept_keys]
             accepted = str(prior.get("ConfirmedAccountName") or "")
             confirmed_by = str(prior.get("ConfirmedBy") or "")
             confirmed_at = str(prior.get("ConfirmedAt") or "")
-        if display or shorts or accepted:
+        if display or shorts or accepted or numbers:
             profile = {
                 **key,
                 "Email": {"S": address},
@@ -389,13 +454,15 @@ def save_profile(
                 "DisplayName": {"S": display},
                 "ShortNames": {"L": [{"S": s} for s in shorts]},
                 "ConfirmedNames": {"L": [{"S": k} for k in confirmed_keys]},
+                "PhoneNumbers": {"L": [{"S": n} for n in numbers]},
+                "ConfirmedPhoneNumbers": {"L": [{"S": n} for n in confirmed_numbers]},
                 "UpdatedAt": {"S": now},
                 "UpdatedBy": {"S": updated_by[:256]},
                 "Version": {"N": str((old or {}).get("Version", 0) + 1)},
             }
             if accepted:
                 profile["ConfirmedAccountName"] = {"S": accepted}
-            if confirmed_keys or accepted:
+            if confirmed_keys or accepted or confirmed_numbers:
                 profile["ConfirmedBy"] = {"S": confirmed_by or updated_by[:256]}
                 profile["ConfirmedAt"] = {"S": confirmed_at or now}
             items.append({"Put": {"TableName": table, "Item": profile, **condition}})
@@ -409,6 +476,8 @@ def save_profile(
             "Subject": subject,
             "ConfirmedNames": confirmed_keys,
             "ConfirmedAccountName": accepted,
+            "PhoneNumbers": numbers,
+            "ConfirmedPhoneNumbers": confirmed_numbers,
             "UpdatedAt": now,
         }
         if not items:
@@ -427,7 +496,7 @@ def save_profile(
 
 
 def delete_profile(client: Any, table: str, email: str) -> None:
-    """Remove the names kept for an address and their search entries."""
+    """Remove the names kept for an address, its phone numbers, and their search entries."""
     address = email.strip().casefold()
     before = client.get_item(TableName=table, Key=profile_key(address), ConsistentRead=True).get(
         "Item"

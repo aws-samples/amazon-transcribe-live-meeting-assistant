@@ -91,7 +91,7 @@ describe('MeetingParticipants', () => {
       ],
       { results: [{ email: 'bo@example.org', outcome: 'created', message: null }], created: 1, remainingToday: 24 },
     );
-    render(<MeetingParticipants participants={PEOPLE} virtualParticipantId="vp-1" canManage />);
+    render(<MeetingParticipants participants={PEOPLE} virtualParticipantId="vp-1" canManage isAdmin />);
     fireEvent.click(await screen.findByText('Create accounts for participants without one'));
     const dialog = screen.getByText(/Participant role will be created for 1 person/);
     expect(dialog.textContent).toContain('bo@example.org');
@@ -107,6 +107,23 @@ describe('MeetingParticipants', () => {
     });
     await waitFor(() => expect(screen.queryByText('No account')).toBeNull());
     expect(calls('getMeetingParticipantAccounts')).toHaveLength(1);
+  });
+
+  it('shows a User owner whether each person has an account, also after creating one, and no role', async () => {
+    answerWith(
+      () => [
+        { name: 'Ana Lima', email: 'ana@example.com', account: 'account' },
+        { name: '', email: 'bo@example.org', account: 'none' },
+      ],
+      { results: [{ email: 'bo@example.org', outcome: 'created', message: null }], created: 1, remainingToday: 24 },
+    );
+    render(<MeetingParticipants participants={PEOPLE} callId="c1" canManage isOwner />);
+    expect(await screen.findByText('Has an account')).toBeTruthy();
+    expect(screen.getByText('No account')).toBeTruthy();
+    fireEvent.click(screen.getByText('Create accounts for participants without one'));
+    fireEvent.click(screen.getByText('Create accounts'));
+    await waitFor(() => expect(screen.getAllByText('Has an account')).toHaveLength(2));
+    expect(screen.queryByText('No account')).toBeNull();
   });
 
   it('saves an edited list through onSave and refuses an invalid entry', async () => {

@@ -23,6 +23,7 @@ import {
     TEAMS_FAILED_MESSAGE_RETRY_SELECTOR,
     CHAT_COPY_WINDOW_MS,
     ChatCopyMerger,
+    comparableChatText,
     shortenedPrefix,
     TEAMS_FAILED_MARKER_SETTLE_MS,
     teamsChatSender,
@@ -181,7 +182,7 @@ test('teams.ts runs posts, the consent screenshots and the chat watch under one 
     assert.equal((source.match(/new AsyncLock\(\)/g) ?? []).length, 1);
     const send = source.slice(source.indexOf('private async sendMessages('), source.indexOf('private async sendMessagesNow('));
     assert.match(send, /return this\.chatLock\.run\(\(\) => this\.sendMessagesNow\(page, messages\)\);/);
-    assert.match(source, /screenshots: \(\) => this\.chatLock\.run\(\(\) => captureMeetingPanels\(page, \{/);
+    assert.match(source, /screenshots: \(focus\) => this\.chatLock\.run\(\(\) => captureMeetingPanels\(page, \{/);
     assert.match(source, /await this\.chatLock\.runIfFree\(async \(\) => \{\s+const readerInstalled/);
     // Nothing that runs under the lock takes it again (that would wait forever).
     const now = source.slice(source.indexOf('private async sendMessagesNow('), source.indexOf('private async clickSendButton('));
@@ -317,7 +318,7 @@ test('teams.ts passes the heading sender to the consent flow and the chat comman
     const source = teamsSource();
     const handle = source.slice(source.indexOf('private async handleIncomingMessage('), source.indexOf('private async isInMeeting('));
     assert.match(handle, /const sender = teamsChatSender\(row\);/);
-    assert.match(handle, /await meetingConsent\.handleChat\(sender, message\)/);
+    assert.match(handle, /await meetingConsent\.handleChat\(sender, message, undefined, \{ id: row\.id \?\? null, platformTime: row\.time \?\? null \}\)/);
     assert.match(handle, /startChatAnswer\(chatQuestion, sender, 'teams'/);
     assert.match(handle, /exitMessagesFor\(sender\)/);
     assert.ok(!handle.includes('handleChat(null'), 'consent replies are passed with their sender');
@@ -355,6 +356,24 @@ test('a message and the heading that repeats it with its sender are one message,
         heard('Great evening!', 'Strahan, Bob'),
     ]);
     assert.deepEqual(merger.merge([read('testing again by Strahan, Bob', 'Strahan, Bob'), read('testing again')]), [heard('testing again', 'Strahan, Bob')]);
+});
+
+test('a message holding a link and its heading, which writes the link as "Link …", are one message', () => {
+    // As a live meeting drew it: the body read with the link's text and its
+    // address, the heading with "Link " before the link and the sender.
+    const body = { ...read('Posting a message: www.google.com'), links: ['https://www.google.com/'] };
+    const merger = new ChatCopyMerger(() => 1000);
+    assert.deepEqual(merger.merge([read('Posting a message: Link www.google.com by Strahan, Bob', 'Strahan, Bob'), body]), [
+        { ...body, author: 'Strahan, Bob', authorFromHeading: true },
+    ]);
+    // In separate reads, and in either order.
+    let now = 1000;
+    const later = new ChatCopyMerger(() => now);
+    assert.equal(later.merge([body]).length, 1);
+    now += 2000;
+    assert.deepEqual(later.merge([read('Posting a message: Link www.google.com by Strahan, Bob', 'Strahan, Bob')]), []);
+    assert.equal(comparableChatText('see Link https://example.com/a and Link docs.example.org'), 'see https://example.com/a and docs.example.org');
+    assert.equal(comparableChatText('Link up with the team'), 'Link up with the team');
 });
 
 test('a heading read after its message, or before it, does not make a second message', () => {

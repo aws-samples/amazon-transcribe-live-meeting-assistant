@@ -127,6 +127,9 @@ export const AUDIO_DEFAULT_REASON =
   "Playing the audio recording, which lines up with the transcript. This Virtual Participant meeting's video has " +
   'no key frames to line it up with, and its video starts before transcription. Choose Video to watch it.';
 
+/** Said beside the player when a session's video could not be decoded and its audio recording plays instead. */
+export const VIDEO_FALLBACK_NOTICE = 'The video could not be played, so the audio recording is playing instead.';
+
 /**
  * Which recording the player starts on when the viewer has not chosen: the
  * video, except for a Virtual Participant meeting whose video has no key
@@ -333,17 +336,23 @@ const sessionOffsets = (meeting) => {
 };
 
 // Each session's link of one kind: the links paired with the sessions stored
-// beside them, the last link of a session winning (a redelivered write repeats
-// one). Links stored without their sessions -- only by pre-release builds of
-// the rejoin feature -- are paired in order when there is exactly one per
-// session.
-const linksBySession = (urls, tags, numbers) => {
+// beside them (a redelivered write repeats one). Without `current`, the last
+// link of a session wins, as for video, where each upload replaces
+// VideoRecordingUrl. With `current` (audio: RecordingUrl), a session can have
+// more than one link -- a further recording, stored when its stream
+// reconnected to another task, is listed after the session's own and never
+// replaces RecordingUrl -- so a session plays `current` when it is one of its
+// links, and otherwise its first. Links stored without their sessions -- only
+// by pre-release builds of the rejoin feature -- are paired in order when there
+// is exactly one per session.
+const linksBySession = (urls, tags, numbers, current) => {
   const links = new Map();
   if (!Array.isArray(urls) || !urls.length) return links;
   if (Array.isArray(tags) && tags.length === urls.length) {
     urls.forEach((url, i) => {
       const number = sessionNumberOf(tags[i]);
-      if (url && number) links.set(number, url);
+      if (!url || !number) return;
+      if (current === undefined || !links.has(number) || url === current) links.set(number, url);
     });
     return links;
   }
@@ -377,7 +386,12 @@ export const playbackSessions = (meeting) => {
   ];
   if (offsets.size < 2) return single;
   const numbers = [...offsets.keys()].sort((a, b) => a - b);
-  const audio = linksBySession(meeting?.recordingUrls, meeting?.recordingUrlSessions, numbers);
+  const audio = linksBySession(
+    meeting?.recordingUrls,
+    meeting?.recordingUrlSessions,
+    numbers,
+    meeting?.recordingUrl ?? null,
+  );
   const video = linksBySession(meeting?.videoRecordingUrls, meeting?.videoRecordingUrlSessions, numbers);
   const recorded = numbers
     .filter((number) => audio.has(number) || video.has(number))

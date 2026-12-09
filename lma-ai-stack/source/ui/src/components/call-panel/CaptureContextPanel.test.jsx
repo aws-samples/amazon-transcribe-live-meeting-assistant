@@ -59,6 +59,24 @@ describe('CaptureContextPanel', () => {
     expect(screen.getByText('Off for this Virtual Participant')).toBeTruthy();
   });
 
+  it('gives the join method of a Teams Virtual Participant, with the refusal it fell back from', () => {
+    renderPanel({
+      vp: { id: 'vp-7', joinMethod: 'browser:acs-refused:5723' },
+      platform: 'Microsoft Teams',
+    });
+    expect(screen.getByText('Join method')).toBeTruthy();
+    expect(
+      screen.getByText('Browser, after Teams refused the Azure Communication Services join (subCode 5723)'),
+    ).toBeTruthy();
+  });
+
+  it('shows no join method where the Virtual Participant has not recorded one', () => {
+    renderPanel({ vp: { id: 'vp-7' }, platform: 'Zoom' });
+    expect(screen.queryByText('Join method')).toBeNull();
+    renderPanel();
+    expect(screen.queryByText('Join method')).toBeNull();
+  });
+
   it('says when the source is read from the form of the Meeting ID', () => {
     const item = { ...ITEM, callId: 'TOH5 - 2026-08-14 12:12', remoteParticipantName: 'Others', systemLabel: 'System' };
     renderPanel({ item });
@@ -158,6 +176,27 @@ describe('CaptureContextPanel', () => {
     expect(screen.getByText(/A recording stored for the meeting afterwards is deleted when it arrives/)).toBeTruthy();
     expect(screen.getAllByText('Deleted after the summary')).toHaveLength(2);
     expect(screen.queryByText('Recorded')).toBeNull();
+  });
+
+  it('says recordings deleted with a meeting deletion went when the meeting was deleted', () => {
+    const deleted = {
+      ...ITEM,
+      recordingUrl: null,
+      recordingsDeletedAt: '2026-11-03T15:00:00Z',
+      recordingFilesDeleted: 2,
+      recordingDeletionTrigger: 'meeting-deleted',
+    };
+    const { unmount } = renderPanel({ item: deleted });
+    expect(screen.getByText(/Deleted when the meeting was deleted\. 2 recording files removed/)).toBeTruthy();
+    expect(screen.getAllByText('Deleted when the meeting was deleted')).toHaveLength(2);
+    expect(screen.queryByText('Deleted after the summary')).toBeNull();
+    expect(screen.queryByText(/Retention setting/)).toBeNull();
+    unmount();
+    renderPanel({ item: { ...deleted, recordingFilesDeleted: 0 } });
+    expect(screen.getByText('No recording to delete')).toBeTruthy();
+    expect(screen.getByText(/A deletion of this meeting found no recording stored for it/)).toBeTruthy();
+    expect(screen.queryByText(/Retention setting "Delete the recordings/)).toBeNull();
+    expect(screen.getAllByText('Not recorded')).toHaveLength(2);
   });
 
   it('says a meeting with no recording had nothing to delete, and keeps the reason on each row', () => {

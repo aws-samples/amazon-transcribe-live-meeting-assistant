@@ -244,9 +244,18 @@ def test_the_configuration_guide_lists_every_setting_the_presets_set() -> None:
     )
 
 
-@pytest.mark.parametrize("preset_id", ["team-hosted-external", "customer-account"])
+@pytest.mark.parametrize(
+    "preset_id",
+    [
+        "team-hosted-external",
+        "customer-account",
+        "engagement-full-record",
+        "engagement-full-record-transcript-deleted",
+    ],
+)
 def test_each_hosting_preset_table_matches_the_shipped_preset(preset_id: str) -> None:
-    title = _norm(PRESETS[preset_id]["title"]).split(" (")[0]
+    # The whole title: one preset's title can begin another's ("Full record").
+    title = _norm(PRESETS[preset_id]["title"])
     checked, wrong, unknown = 0, [], []
     for heading, header, rows in _tables(DOCS / "hosting-models.md"):
         if title not in _norm(heading) or "value" not in [_norm(h) for h in header]:

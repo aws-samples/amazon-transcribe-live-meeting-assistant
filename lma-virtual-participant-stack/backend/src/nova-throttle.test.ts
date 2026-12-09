@@ -254,7 +254,7 @@ test('a second wake phrase while a pre-connect is still in flight does not open 
         await Promise.all([preConnect, first, second]);
         assert.equal(sends(), 2, 'the refused pre-connect and one retry, and no session of the second activation');
         assert.equal(agent._isActivated, true);
-        assert.deepEqual(asked, ['what time is the launch'], 'the question of the later wake phrase is asked');
+        assert.deepEqual(asked, ['hey alex what time is the launch'], 'the question of the later wake phrase is asked');
     } finally {
         agent.stopped = true;
         agent.activationWindow.stop();

@@ -23,7 +23,7 @@ const CALL_ID = 'Weekly sync - 2026-11-19-10:00:00.000';
 const ENDPOINT = 'https://abc.appsync-api.us-east-1.amazonaws.com/graphql';
 
 const answering = (body: any, status = 200) =>
-  jest.fn(async () => ({ status, json: async () => body }) as unknown as Response);
+  vi.fn(async () => ({ status, json: async () => body }) as unknown as Response);
 
 describe('the meeting ID in what was pasted', () => {
   it.each([
@@ -79,7 +79,7 @@ describe('reopening a meeting', () => {
   });
 
   it('says when LMA cannot be reached', async () => {
-    const fetchFn = jest.fn(async () => {
+    const fetchFn = vi.fn(async () => {
       throw new Error('Failed to fetch');
     });
     expect((await reopenMeeting(ENDPOINT, 't', CALL_ID, fetchFn as unknown as typeof fetch)).error).toBe(
@@ -88,7 +88,7 @@ describe('reopening a meeting', () => {
   });
 
   it('says when the answer is not JSON', async () => {
-    const fetchFn = jest.fn(async () => ({ status: 502, json: async () => { throw new Error('x'); } }) as unknown as Response);
+    const fetchFn = vi.fn(async () => ({ status: 502, json: async () => { throw new Error('x'); } }) as unknown as Response);
     expect((await reopenMeeting(ENDPOINT, 't', CALL_ID, fetchFn)).error).toBe('LMA answered with HTTP 502.');
   });
 });

@@ -89,6 +89,24 @@ export class ConsentRoster {
         return key.length === 0 || this.own.has(key) || key === 'none' || key === 'unknown';
     }
 
+    /** Whether the name has been seen at any time in this meeting, before or since the count last changed. */
+    hasEverSeen(name: string | null | undefined): boolean {
+        if (!name) return false;
+        return this.sightings.has(normalizeParticipantName(cleanDisplayName(name)));
+    }
+
+    /**
+     * Whether a seat the count reports is not accounted for by any name now,
+     * or the count is not known: somebody present may still be unnamed.
+     */
+    get hasUnaccountedSeat(): boolean {
+        if (this.rosterIsComplete) return false;
+        const seats = this.seats;
+        // More names than seats means names gone stale (sightings are not reset
+        // by a departure while consent is granted), never a seat with no name.
+        return seats === null || this.present(false).length < seats;
+    }
+
     /**
      * A name shown as speaking or sending a chat message. Answers whether that
      * changes who is listed as present: a name not seen before, or not seen
@@ -96,7 +114,7 @@ export class ConsentRoster {
      */
     noteSeen(name: string | null | undefined): boolean {
         if (!name || this.isOwn(name) || isPlaceholder(name)) return false;
-        const display = name.replace(/\s+/g, ' ').trim().slice(0, 100);
+        const display = cleanDisplayName(name);
         const key = normalizeParticipantName(display);
         const previous = this.sightings.get(key);
         // Strictly after the floor even when the clock has not moved since it
@@ -202,6 +220,11 @@ export class ConsentRoster {
     }
 }
 
+/** A display name as the roster keeps it: spaces folded, at most 100 characters. */
+function cleanDisplayName(name: string): string {
+    return name.replace(/\s+/g, ' ').trim().slice(0, 100);
+}
+
 /**
  * Whether a display name reads as one of the list's placeholders. Such a name
  * is never listed from a sighting or a platform list: it would merge with the
@@ -215,7 +238,7 @@ function dedupe(names: string[]): string[] {
     const seen = new Set<string>();
     const out: string[] = [];
     for (const raw of names) {
-        const name = raw.replace(/\s+/g, ' ').trim().slice(0, 100);
+        const name = cleanDisplayName(raw);
         const key = normalizeParticipantName(name);
         if (!key || seen.has(key)) continue;
         seen.add(key);

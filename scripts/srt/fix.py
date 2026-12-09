@@ -31,9 +31,11 @@ def main():
     print(f"Issues DB: {issues_file}")
     print(
         "\nIn the dashboard you can suppress, resolve, or reopen findings.\n"
-        "After triaging, commit .srt/issues.json to share decisions with the team:\n"
-        '  git add .srt/issues.json\n'
-        '  git commit -m "chore(security): triage SRT findings"\n'
+        "After triaging, record the decisions in the tracked suppressions file and commit it\n"
+        "(.srt/issues.json itself is not tracked):\n"
+        "  make srt-save-suppressions\n"
+        '  git add .srt/suppressions.json\n'
+        '  git commit -m "chore(security): record SRT review decisions"\n'
     )
 
     # Try to open the dashboard. On headless systems, fall back to printing

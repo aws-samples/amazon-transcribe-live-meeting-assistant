@@ -102,15 +102,17 @@ GET /health/check
 This is the load balancer target group's health check, which the load balancer sends to each task directly; the
 CloudFront endpoint does not forward it, because the load balancer forwards only `/api/v1/*` to the tasks.
 It returns `200 OK` when the server is healthy, or `503` when CPU utilization exceeds the configured threshold.
-A `GET` of this exact path is the only request the server answers without an access token, apart from CORS
-preflight `OPTIONS` requests. Any other method on the path needs a token like every other request. Health
+A `GET` of this exact path and a `GET` of the capabilities document (`/api/v1/capabilities`, see
+[Option A](#option-a-websocket-subprotocols-recommended)) are the only requests the server answers without an
+access token, apart from CORS preflight `OPTIONS` requests. Any other method on either path needs a token like
+every other request. Health
 checks are not counted against the [request rate limit](#request-rate-limit).
 
 ---
 
 ## 4. Authentication
 
-The WebSocket server requires a valid **Amazon Cognito JWT access token** for authentication. The token is verified against the LMA Cognito User Pool before the WebSocket upgrade is completed. Every request is authenticated this way except `GET /health/check` (and CORS preflight `OPTIONS` requests); any other method on `/health/check` is authenticated too.
+The WebSocket server requires a valid **Amazon Cognito JWT access token** for authentication. The token is verified against the LMA Cognito User Pool before the WebSocket upgrade is completed, and must have been issued to the LMA web app client (the `CognitoUserPoolClientId` stack output), which the web UI, the browser extension and the Desktop Capture Apps all sign in through. Every request is authenticated this way except `GET /health/check`, `GET /api/v1/capabilities` (a fixed document naming the subprotocol the server answers with) and CORS preflight `OPTIONS` requests; any other method on either path is authenticated too.
 
 The server verifies the connection's token again when it receives a START, and accepts the START only when the token is still valid, carries a username, and names the same user as the upgrade did. The meeting a START creates is owned by that user. A START that fails this check is answered with a `CONSENT_STATE` frame with `captureAllowed: false` and code `CALLER_NOT_VERIFIED`, and the connection is closed with code `1008`. Reconnect with a fresh access token.
 
@@ -130,19 +132,43 @@ Authenticate against the LMA Cognito User Pool using any standard Cognito authen
 - **AWS SDK** — `InitiateAuth` or `AdminInitiateAuth` API calls
 - **Amplify** — `Auth.signIn()` 
 
-The User Pool ID and App Client ID are available from the LMA CloudFormation stack outputs.
+Sign in through the LMA web app client, whose id is the `CognitoUserPoolClientId` stack output; the User Pool ID is the last part of the `CognitoUserPoolTokenIssuerUrl` output. The server refuses, with 401, an access token issued to any other app client of the user pool, including one added to the pool after deployment. A client of your own that signs in through an app client of its own should sign in through the web app client instead.
 
 ### Passing Tokens to the Server
 
-Tokens can be provided in **either** HTTP headers or query string parameters on the WebSocket upgrade request. Both methods are supported; you may use whichever is more convenient for your client platform.
+Tokens can be provided as WebSocket subprotocols, as query string parameters, or as HTTP headers on the WebSocket upgrade request. The server reads the query string first, then the headers, then the subprotocols, and accepts a request that carries the tokens in any of them.
 
-#### Option A: HTTP Headers (recommended)
+#### Option A: WebSocket Subprotocols (recommended)
+
+Offer `lma-transcriber` and one subprotocol value per token:
 
 ```
-authorization: Bearer <access_token>
-id_token: <id_token>
-refresh_token: <refresh_token>
+Sec-WebSocket-Protocol: lma-transcriber, lma-transcriber.access-token.<access_token>, lma-transcriber.id-token.<id_token>, lma-transcriber.refresh-token.<refresh_token>
 ```
+
+In a browser, pass them as the second argument of the `WebSocket` constructor:
+
+```javascript
+const ws = new WebSocket(WS_URL, [
+  'lma-transcriber',
+  `lma-transcriber.access-token.${ACCESS_TOKEN}`,
+  `lma-transcriber.id-token.${ID_TOKEN}`,
+]);
+```
+
+The upgrade URL then carries no token; access logs record request URLs, not this header. `lma-transcriber` must be offered, and the server answers with it, never with a value that carries a token (a browser closes a connection whose answer is not one of the values it offered). The ID and refresh tokens are optional, as in the other options. Each value must be a valid HTTP token, which Cognito's tokens are: they consist of letters, digits, `-`, `_` and `.`. Only the subprotocols of the request's `Sec-WebSocket-Protocol` header are read, so a transcriber deployed before this option was added rejects such a request with `401`.
+
+A client that must also work with such a transcriber can ask first. `GET /api/v1/capabilities`, beside the WebSocket path (`https://<CLOUDFRONT_DOMAIN>/api/v1/capabilities`), is answered without a token:
+
+```
+HTTP/1.1 200 OK
+Cache-Control: no-store
+Access-Control-Allow-Origin: *
+
+{"tokenProtocol": "lma-transcriber"}
+```
+
+A transcriber deployed before the document was added has no such route and answers `401`, as it does every request without a token. Use the query string (Option B) only after that `401`. Every other outcome (a network error, a timeout, `429`, a `5xx` from the transcriber or from CloudFront) is no answer: keep offering the subprotocols, and ask again on a later connection. Do not switch to the query string because a connection that offered subprotocols failed: an expired token, the request rate limit, a dropped network or a CloudFront `502` fail a connection to a transcriber that reads subprotocols in the same way. The document is rate limited like every other request.
 
 #### Option B: Query String Parameters
 
@@ -150,7 +176,28 @@ refresh_token: <refresh_token>
 wss://<CLOUDFRONT_DOMAIN>/api/v1/ws?authorization=Bearer%20<access_token>&id_token=<id_token>&refresh_token=<refresh_token>
 ```
 
-> **Note:** Query string parameters are useful for browser-based clients where the native `WebSocket` API does not support custom headers.
+Every version of the transcriber accepts this form. The query string is part of the request URL, which access logs record; prefer Option A where the client allows.
+
+The LMA clients use Option A, and use this form only for a transcriber that does not read subprotocols:
+
+| Client | Uses the query string when |
+|--------|----------------------------|
+| Web UI (Stream Audio page) | never: the page is served by the same stack as its transcriber. A connection that does not open is retried with the subprotocols |
+| Browser extension | the capabilities document (Option A) answered `401`; the answer is kept for five minutes ([Browser extension](browser-extension.md)) |
+| Desktop Capture Apps (Windows and macOS) | the capabilities document answered `401`; the answer is kept for five minutes ([Desktop Capture App](desktop-capture-app.md)) |
+| Synthetic meeting kit (`scripts/synthetic_meetings`) and load simulator (`utilities/load-simulator`) | the upgrade that offered subprotocols is answered `401` |
+
+The web UI, the browser extension and the Desktop Capture Apps never put a token in the URL because a connection failed, and a token that a subprotocol value cannot carry (Cognito's tokens can always be carried) is not put in the URL either: only `lma-transcriber` is offered, and the transcriber refuses the connection.
+
+#### Option C: HTTP Headers
+
+```
+authorization: Bearer <access_token>
+id_token: <id_token>
+refresh_token: <refresh_token>
+```
+
+The server reads these headers, but the CloudFront distribution in front of it forwards only the headers its origin request policy names, and these are not among them. Use this option only for a client that connects to the transcriber's load balancer directly, as `utilities/websocket-client` does; through the CloudFront endpoint, use Option A or B.
 
 ### What the Server Records
 
@@ -175,18 +222,22 @@ PascalCase `AccessToken` / `IdToken` / `RefreshToken` used on the Kinesis record
 as `[REDACTED]`. Everything else about the frame is logged normally, so a frame that omits
 a field still shows as omitted.
 
+The `sec-websocket-protocol` header, which carries the tokens of Option A, is not on the
+allowlist, so it is counted with the other headers and never logged.
+
 This holds whichever option above you choose, so a client that passes tokens on the query
-string does not produce different log content than one using headers. It also holds at
+string does not produce different log content than one using subprotocols or headers. It also holds at
 every log level, including `LogLevel: DEBUG`.
 
 ### Authentication Failure
 
 If authentication fails, the server responds with **HTTP 401 Unauthorized** before the WebSocket upgrade completes, and the connection is rejected. Common failure reasons:
 
-- Missing `authorization` header/parameter
+- No access token: no `authorization` query parameter or header, and no `lma-transcriber.access-token.` subprotocol
 - Token not prefixed with `Bearer `
 - Expired or invalid JWT token
 - Token not issued by the expected Cognito User Pool
+- Token issued to another app client of the user pool than the web app client
 
 ### Request Rate Limit
 
@@ -309,7 +360,16 @@ Sent once at the beginning of a session to initialize the transcription.
 #### Who may start a meeting, or add to one
 
 A START whose `callId` names no meeting creates one, owned by the caller: the
-user the verified access token names.
+user the verified access token names. The meeting's files are stored under a
+file name made from its `callId`: every character other than an ASCII letter
+(A-Z, a-z), a digit (0-9), `_` or `.` becomes `_`, and leading and trailing
+`_` are dropped, so two `callId` values can give the same file name. One
+meeting at a time holds each file name. A START that would create a meeting
+whose file name another meeting holds is refused with `MEETING_NOT_OWNED`, the code a START naming another
+user's meeting gets, and a message saying that another meeting already uses
+this meeting name; start again with another meeting name. The file name is free
+again once the meeting that held it is deleted or expires (or, if deleting the
+meeting could not free it, once the item that holds it expires).
 
 A START whose `callId` names a meeting that already exists adds to that
 meeting, so the server accepts it only from that meeting's owner or an Admin
@@ -321,7 +381,7 @@ capturing and do not reconnect for that meeting.
 
 | `code` | Meaning |
 |---|---|
-| `MEETING_NOT_OWNED` | The meeting belongs to another user. Start again with another meeting name (another `callId`). |
+| `MEETING_NOT_OWNED` | The meeting belongs to another user, or another meeting holds the file name this `callId` gives. Start again with another meeting name (another `callId`). |
 | `MEETING_NOT_FOUND` | The START names a `sessionNumber`, but no meeting has this `callId`. |
 | `SESSION_NOT_ALLOWED` | The `sessionNumber` is not the session `reopenMeeting` last allowed on this meeting, or is not an integer from 2. Call `reopenMeeting` again. |
 | `TRANSCRIPT_DELETED` | The START names a `sessionNumber`, and the meeting's transcript has been deleted. |
@@ -383,7 +443,8 @@ MicroVM is given a MicroVM of its own. The session's first audio recording is
 stored as `<callId>_s<n>.wav` and linked on the meeting, replacing the earlier
 session's link, and the meeting record keeps every session's links. A
 reconnection within the session that reaches another task stores its audio
-beside that recording without linking it, as in a first session. The meeting stays as it is until the
+beside that recording and links it as a further recording of the session, as in
+a first session. The meeting stays as it is until the
 session's START event is processed; it is then shown as in progress again, and
 when the session ends the end-of-meeting work runs again, including the summary
 over the whole transcript. The details, and what is kept from the earlier
@@ -518,6 +579,7 @@ The server answers:
   "rule": "owner_attests",
   "supported": true,
   "noticeTemplate": "{LMA_USER} would like to record and transcribe this meeting ({meeting}) ...",
+  "retentionText": "",
   "consentPhrase": "I consent",
   "objectionPhrase": "I object",
   "clientsWithoutConsent": "accept_with_warning"
@@ -530,7 +592,8 @@ The server answers:
 | `mode` | `off`, `notify` or `opt_in`. With `off` no consent step is needed |
 | `rule` | For `opt_in`, `owner_attests`: the rule a streaming client's meeting runs under, met by the user's confirmation. `null` otherwise |
 | `supported` | `false` when the deployment's opt-in rule cannot be met by a streaming client, with the `reason`; the server refuses such a meeting |
-| `noticeTemplate` | The notice (notify) or consent request (opt-in) to show. Fill `{LMA_USER}` (the user, or "The meeting organizer"), `{meeting}` (the meeting's name, or "this meeting"), `{consent_phrase}` and `{objection_phrase}` (the two phrases below); leave other text in braces as written |
+| `noticeTemplate` | The notice (notify) or consent request (opt-in) to show. Fill `{LMA_USER}` (the user, or "The meeting organizer"), `{meeting}` (the meeting's name, or "this meeting"), `{consent_phrase}` and `{objection_phrase}` (the two phrases below), and `{retention}` with `retentionText`; leave other text in braces as written |
+| `retentionText` | What a notice's `{retention}` is filled with: what is kept, for how long, and what is deleted after the summary (see [The retention placeholder](meeting-consent.md#the-retention-placeholder)). Empty when the notice does not name it or the sentences could not be read; `{retention}` and the space before it are then left out |
 | `clientsWithoutConsent` | What the server does with a `START` that has no `consent` field: `accept_with_warning` or `reject` |
 | `videoAllowed` | Whether the client named by the request's `clientType` may send screen video; see [Screen Video](#616-screen-video) |
 
@@ -624,7 +687,7 @@ meeting owned by the signed-in user who sent `START`.
 | `status` | The record's status: `pending`, `granted`, `objected` or `not_required` |
 | `captureAllowed` | `false` only when the server has stopped, or will not start, capturing the meeting; the meeting is then ended and the connection closed. Stop capturing and do not reconnect for the same meeting, except after a `CONSENT_REQUIRED` refusal because the consent settings could not be read, which a new START may follow once they can be |
 | `code`, `message` | When something was refused or not recorded: `CONSENT_REQUIRED` (no consent step, and the deployment refuses such clients or its consent settings could not be read; in the second case a new START may be sent once they can be read), `CONSENT_NOT_CONFIRMED`, `CONSENT_RULE_UNSUPPORTED`, `CONSENT_NOT_RECORDED` (the record could not be written; in notify capture goes on), `NOTICE_NOT_RECORDED` (the notice was not recorded as posted; capture goes on), `MEETING_NOT_OWNED`, `MEETING_NOT_FOUND`, `SESSION_NOT_ALLOWED`, `TRANSCRIPT_DELETED`, `MEETING_NOT_CHECKED` (a START that is not accepted for the meeting it names; see [Who may start a meeting, or add to one](#who-may-start-a-meeting-or-add-to-one)), `CALLER_NOT_VERIFIED` (a START whose caller could not be verified; see [Authentication](#4-authentication)), `OBJECTION_RECEIVED`, `EVIDENCE_REFUSED`, `EVIDENCE_NOT_STORED`, `NO_MEETING` |
-| `evidence` | After an evidence image: `evidenceId`, `stored`, and once checked the `verdict` (`supports_consent`, `objection_found` or `inconclusive`) |
+| `evidence` | After an evidence image: `evidenceId`, `stored`, and once checked the `verdict`: `confirmed`, `not_visible` (not visible in the screenshot) or `contradicts`, comparing the image with the record (see [Checking evidence with a vision model](meeting-consent.md#checking-evidence-with-a-vision-model)). A stack from before these verdicts answers `supports_consent`, `objection_found` or `inconclusive` |
 
 A refused `START` is answered with a `CONSENT_STATE` frame and the connection is
 closed with code `1008`; no meeting is created.
@@ -990,7 +1053,7 @@ speaking on both channels therefore gets a different number on each.
 
 | Scenario | HTTP Status | Description |
 |----------|-------------|-------------|
-| Missing authorization | `401` | No `authorization` header or query parameter provided |
+| Missing authorization | `401` | No `authorization` query parameter or header, and no `lma-transcriber.access-token.` subprotocol |
 | Invalid Bearer format | `401` | Token is not in `Bearer <token>` format |
 | Expired/invalid JWT | `401` | Token failed Cognito verification |
 | Too many requests | `429` | The client address made more requests in the minute than the [request rate limit](#request-rate-limit) allows; retry after the `retry-after` seconds |
@@ -1085,7 +1148,14 @@ transcript starts again from zero (from the session's offset, for a
 [continued meeting](#continuing-an-existing-meeting)), and its audio recording is stored beside the
 session's first one (`<callId>_<timestamp>.wav` under the recordings prefix, or
 `<callId>_s<n>_<timestamp>.wav` within a continued session) rather than
-replacing it, while the meeting keeps the session's first recording. The same
+replacing it, while the meeting keeps the session's first recording as its
+recording (`RecordingUrl`). That file is linked on the meeting as a further
+recording of the session: it is added to the meeting's list of recordings
+(`RecordingUrls`, with its session in `RecordingUrlSessions`), so the meeting
+page's **Download** menu offers it (*Audio, part 2*, or *Audio, session 1, part
+2* for a meeting of more than one session) and deleting the meeting, or deleting
+its recordings under the Retention settings, deletes it with its raw audio. The
+player and the **Details** tab play the session's first recording. The same
 happens to a reconnection after the 60 seconds.
 
 ---
@@ -1113,14 +1183,13 @@ const CHUNK_SIZE = SAMPLE_RATE * CHANNELS * BYTES_PER_SAMPLE * (CHUNK_DURATION_M
 
 const callId = randomUUID();
 
-// 1. Connect with authentication headers
-const ws = new WebSocket(WS_URL, {
-  headers: {
-    authorization: `Bearer ${ACCESS_TOKEN}`,
-    id_token: ID_TOKEN,
-    refresh_token: REFRESH_TOKEN,
-  },
-});
+// 1. Connect with the tokens as subprotocols (section 4, Option A)
+const ws = new WebSocket(WS_URL, [
+  'lma-transcriber',
+  `lma-transcriber.access-token.${ACCESS_TOKEN}`,
+  `lma-transcriber.id-token.${ID_TOKEN}`,
+  `lma-transcriber.refresh-token.${REFRESH_TOKEN}`,
+]);
 
 ws.on('open', () => {
   console.log('Connected');
@@ -1175,7 +1244,7 @@ ws.on('error', (err) => {
 
 ### 10.2 JavaScript (Browser)
 
-Browser WebSocket does not support custom headers, so use query string authentication:
+Browser WebSocket does not support custom headers, so pass the tokens as subprotocols:
 
 ```javascript
 const WS_URL = 'wss://<CLOUDFRONT_DOMAIN>/api/v1/ws';
@@ -1185,9 +1254,13 @@ const REFRESH_TOKEN = '<cognito_refresh_token>';
 
 const SAMPLE_RATE = 16000;
 
-// 1. Connect with auth tokens in query string
-const wsUrl = `${WS_URL}?authorization=${encodeURIComponent('Bearer ' + ACCESS_TOKEN)}&id_token=${encodeURIComponent(ID_TOKEN)}&refresh_token=${encodeURIComponent(REFRESH_TOKEN)}`;
-const ws = new WebSocket(wsUrl);
+// 1. Connect with the tokens as subprotocols (section 4, Option A)
+const ws = new WebSocket(WS_URL, [
+  'lma-transcriber',
+  `lma-transcriber.access-token.${ACCESS_TOKEN}`,
+  `lma-transcriber.id-token.${ID_TOKEN}`,
+  `lma-transcriber.refresh-token.${REFRESH_TOKEN}`,
+]);
 
 const callId = crypto.randomUUID();
 
@@ -1289,13 +1362,15 @@ CHUNK_SIZE = SAMPLE_RATE * CHANNELS * BYTES_PER_SAMPLE * CHUNK_DURATION_MS // 10
 async def stream_audio(pcm_file_path: str):
     call_id = str(uuid.uuid4())
 
-    headers = {
-        "authorization": f"Bearer {ACCESS_TOKEN}",
-        "id_token": ID_TOKEN,
-        "refresh_token": REFRESH_TOKEN,
-    }
+    # The tokens as subprotocols (section 4, Option A).
+    subprotocols = [
+        "lma-transcriber",
+        f"lma-transcriber.access-token.{ACCESS_TOKEN}",
+        f"lma-transcriber.id-token.{ID_TOKEN}",
+        f"lma-transcriber.refresh-token.{REFRESH_TOKEN}",
+    ]
 
-    async with websockets.connect(WS_URL, extra_headers=headers) as ws:
+    async with websockets.connect(WS_URL, subprotocols=subprotocols) as ws:
         # Send START
         start_msg = json.dumps({
             "callEvent": "START",
@@ -1385,6 +1460,7 @@ These environment variables configure the server and are provided here for refer
 | `SERVERHOST` | `127.0.0.1` | Host the server binds to |
 | `AWS_REGION` | `us-east-1` | AWS region for Transcribe, S3, Kinesis |
 | `USERPOOL_ID` | — | Cognito User Pool ID for JWT verification |
+| `USERPOOL_CLIENT_IDS` | — | Comma-separated ids of the app clients whose access tokens are admitted. Set from the transcriber nested stack's `UserPoolClientIds` parameter, which the main stack sets to the web app client. When it is empty, no token is admitted, so a local run of the server needs it set as well as `USERPOOL_ID` |
 | `RECORDINGS_BUCKET_NAME` | — | S3 bucket for audio recordings |
 | `RECORDING_FILE_PREFIX` | `lma-audio-recordings/` | S3 key prefix for recordings |
 | `CONFIGURATION_TABLE_NAME` | — | The configuration table. The Amazon Transcribe options and the recording default are read from it as each meeting starts; the variables below are their fallbacks |
@@ -1410,7 +1486,7 @@ These environment variables configure the server and are provided here for refer
 ├─────────────────────────────────────────────────────────┤
 │ Endpoint:  wss://<CLOUDFRONT_DOMAIN>/api/v1/ws          │
 │ Auth:      Bearer <cognito_access_token>                │
-│            (header or query string)                     │
+│            (subprotocol, query string or header)        │
 │ Audio:     16-bit PCM, little-endian                    │
 │            8000 or 16000 Hz, mono or stereo             │
 │ Protocol:  Text frames = JSON control messages          │

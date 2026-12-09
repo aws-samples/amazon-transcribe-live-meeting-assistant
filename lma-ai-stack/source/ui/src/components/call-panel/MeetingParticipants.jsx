@@ -43,7 +43,7 @@ import {
 const client = generateClient();
 const logger = new ConsoleLogger('MeetingParticipants');
 
-/** The LMA account column's content for one address: "No account", or the account's role. */
+/** The LMA account column's content for one address: "No account", "Has an account", or (to an Admin) the role. */
 const accountCellContent = (accounts, accountsError, email) => {
   if (!accounts) return accountsError ? '-' : <StatusIndicator type="loading">Checking</StatusIndicator>;
   const account = accounts.get(email.toLowerCase());
@@ -252,6 +252,7 @@ const MeetingParticipants = ({
   virtualParticipantId = '',
   canManage = false,
   isOwner = false,
+  isAdmin = false,
   meetingName = '',
   owner = '',
   scheduledFor = '',
@@ -325,7 +326,8 @@ const MeetingParticipants = ({
       setAccounts((current) => {
         const next = new Map(current || []);
         (answer?.results || []).forEach((r) => {
-          if (r.outcome === 'created') next.set(r.email.toLowerCase(), 'Participant');
+          // As the server would answer this caller: the role to an Admin, presence to a User.
+          if (r.outcome === 'created') next.set(r.email.toLowerCase(), isAdmin ? 'Participant' : 'account');
         });
         return next;
       });
@@ -534,6 +536,8 @@ MeetingParticipants.propTypes = {
   // The meeting's owner, who alone sends the invitation to consent, from
   // their own mail client.
   isOwner: PropTypes.bool,
+  // Whether the signed-in user is an Admin, who is told each account's role.
+  isAdmin: PropTypes.bool,
   meetingName: PropTypes.string,
   owner: PropTypes.string,
   scheduledFor: PropTypes.string,

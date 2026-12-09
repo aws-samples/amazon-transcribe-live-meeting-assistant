@@ -77,6 +77,27 @@ query GetMeetingConsent($CallId: ID!) {
       }
       Evidence {
         EvidenceId
+        Kind
+        EventId
+        CapturedAt
+        Note
+        ImageDeletedAt
+        Verification {
+          Verdict
+          Explanation
+          VerifiedAt
+        }
+        ChatMessage {
+          Sender
+          Text
+          MessageId
+          PlatformTime
+          ReceivedAt
+          SnippetSource
+          SnippetSha256
+          SnippetLength
+          Snippet
+        }
       }
     }
   }
@@ -125,4 +146,4 @@ def execute(caller: Caller, meeting_id: Any) -> Dict[str, Any]:
         # The meeting row was read before getMeetingConsent, so a chat reply
         # recorded between the two reads is given without a speaker this once.
         state = with_stored_platform_ids(state, meeting.get("Consent"))
-    return meeting_consent_output(call_id, state, speakers)
+    return meeting_consent_output(call_id, state, speakers, include_evidence=True)

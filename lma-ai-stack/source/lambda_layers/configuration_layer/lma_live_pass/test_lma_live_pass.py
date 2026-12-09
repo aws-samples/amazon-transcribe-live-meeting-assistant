@@ -163,9 +163,15 @@ class GatedTable(FakeTable):
         self.gate_writes.append(kwargs)
         values = kwargs["ExpressionAttributeValues"]
         sets, removes = kwargs["UpdateExpression"][4:].split(" REMOVE ")
-        for assignment in sets.split(", "):
-            name, value = assignment.split(" = ")
-            self.gate[name] = values[value]
+        for assignment in re.split(r", (?=[A-Za-z]+ = )", sets):
+            name, value = assignment.split(" = ", 1)
+            counter = re.fullmatch(r"if_not_exists\((\w+), (:\w+)\) \+ (:\w+)", value)
+            if counter:
+                start = self.gate.get(counter.group(1), values[counter.group(2)])
+                total = _number(start) + _number(values[counter.group(3)])
+                self.gate[name] = {"N": str(int(total))}
+            else:
+                self.gate[name] = values[value]
         for name in removes.split(", "):
             self.gate.pop(name, None)
         return {}
@@ -190,6 +196,23 @@ def test_a_run_records_what_it_read_and_when_it_began_on_the_gate_row() -> None:
     assert table.gate_value("ReadSeen") == 12 and table.gate_value("RunAt") == 1000
     assert table.gate_value("QueuedAt") is None and table.gate_value("FollowUpAt") is None
     assert table.gate_value("Seen") == 14
+
+
+def test_each_run_that_counts_adds_one_to_the_runs_counted_on_the_gate_row() -> None:
+    table = GatedTable({"Seen": 12, "QueuedAt": 990})
+    lease = _gated(table)
+    state = lease.claim("c1", now=1000, interval_seconds=60, max_runs=60)
+    lease.release("c1", state["LeaseUntil"], ran=True, now=1000)
+    assert table.gate_value("RunsCounted") == 1
+    table.gate["QueuedAt"] = {"N": "1100"}
+    state = lease.claim("c1", now=1100, interval_seconds=60, max_runs=60)
+    lease.release("c1", state["LeaseUntil"], ran=True, now=1100)
+    assert table.gate_value("RunsCounted") == 2
+    # A run that did not count adds nothing.
+    table.gate["QueuedAt"] = {"N": "1200"}
+    state = lease.claim("c1", now=1200, interval_seconds=60, max_runs=60)
+    lease.release("c1", state["LeaseUntil"], ran=False, now=1200, unread=3)
+    assert table.gate_value("RunsCounted") == 2
 
 
 def test_a_run_that_found_too_few_keeps_the_interval_of_the_last_run_that_counted() -> None:
@@ -267,9 +290,16 @@ def test_a_segment_before_the_overlap_is_not_read_again() -> None:
     assert [s.segment_id for s in live_pass.new_segments(segments, 110, [])] == ["c"]
 
 
-def test_a_state_row_without_shown_ids_is_read_by_its_marker_alone() -> None:
+def test_a_segment_in_the_overlap_that_no_run_recorded_is_read() -> None:
+    """Every state row with a marker records ShownSegmentIds; an empty record rereads the overlap."""
     segments = [_segment("late", 95), _segment("c", 130)]
-    assert [s.segment_id for s in live_pass.new_segments(segments, 110, None)] == ["c"]
+    assert [s.segment_id for s in live_pass.new_segments(segments, 110)] == ["late", "c"]
+    assert [s.segment_id for s in live_pass.new_segments(segments, 110, [])] == ["late", "c"]
+
+
+def test_a_meeting_no_run_has_read_reads_every_segment() -> None:
+    segments = [_segment("a", 10), _segment("b", 200)]
+    assert live_pass.new_segments(segments, None) == segments
 
 
 def test_the_shown_ids_kept_are_those_near_the_marker() -> None:
@@ -283,14 +313,12 @@ def test_the_shown_ids_kept_are_those_near_the_marker() -> None:
     assert live_pass.shown_near(segments, ["old", "a", "b"], 110) == ["a", "b"]
 
 
-def test_after_a_row_without_shown_ids_what_its_marker_covered_is_not_read_again() -> None:
-    """A meeting running during a stack update: its earlier runs read up to the marker."""
+def test_the_next_run_reads_only_a_late_segment_the_last_one_did_not_record() -> None:
     segments = [_segment("a", 90), _segment("b", 110), _segment("c", 150)]
-    fresh = live_pass.new_segments(segments, 110, None)
+    fresh = live_pass.new_segments(segments, 110, ["a", "b"])
     assert [s.segment_id for s in fresh] == ["c"]
-    recorded = live_pass.shown_after_run(segments, 110, None, fresh)
+    recorded = live_pass.shown_after_run(segments, 110, ["a", "b"], fresh)
     assert recorded == ["a", "b", "c"]
-    # The next run, after a late segment ending inside the overlap, reads only that one.
     later = [*segments, _segment("late", 100), _segment("d", 200)]
     assert [s.segment_id for s in live_pass.new_segments(later, 150, recorded)] == ["late", "d"]
 
@@ -298,7 +326,7 @@ def test_after_a_row_without_shown_ids_what_its_marker_covered_is_not_read_again
 def test_a_first_run_records_its_segments_near_its_marker() -> None:
     segments = [_segment("a", 10), _segment("b", 200)]
     assert live_pass.next_marker(segments, None) == 200
-    assert live_pass.shown_after_run(segments, None, None, segments) == ["b"]
+    assert live_pass.shown_after_run(segments, None, [], segments) == ["b"]
 
 
 def test_the_marker_never_moves_back() -> None:

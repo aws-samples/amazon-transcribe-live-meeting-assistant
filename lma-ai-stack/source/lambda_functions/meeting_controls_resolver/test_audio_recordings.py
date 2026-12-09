@@ -42,6 +42,7 @@ def test_a_stored_url_outside_the_audio_recordings_is_not_followed(monkeypatch) 
     monkeypatch.setattr(index, "s3_client", s3)
     for url in (
         "https://other-bucket.s3.us-east-1.amazonaws.com/rec/x.wav",
+        "http://bucket.s3.us-east-1.amazonaws.com/rec/x.wav",
         _url("lma-video-recordings/x.mp4"),
         _url("rec/nested/x.wav"),
         _url("rec/"),
@@ -87,21 +88,28 @@ def test_deleting_a_meeting_deletes_the_audio_named_on_its_record(monkeypatch) -
     monkeypatch.setattr(index, "delete_keyframes", lambda callid: 0)
     monkeypatch.setattr(index, "delete_meeting_notifications", lambda callid: 0)
     monkeypatch.setattr(index, "delete_meeting_whiteboards", lambda callid: 0)
+    monkeypatch.setattr(index, "release_storage_name", lambda callid: False)
     # A meeting continued by a rejoin keeps one CallId, so its attachments
     # (keyed on the CallId) are deleted with every session's recordings.
     monkeypatch.setattr(
         index, "delete_chat_attachments", lambda callid: calls.append(("attachments", callid))
     )
     monkeypatch.setattr(index, "delete_consent_evidence", lambda callid: 0)
+    monkeypatch.setattr(index, "delete_assistant_attachments", lambda callid: 0)
     monkeypatch.setattr(
         index,
         "delete_video_recordings",
-        lambda callid, url, earlier: calls.append(("video", callid, url, earlier)),
+        lambda callid, url, earlier: calls.append(("video", callid, url, earlier)) or 2,
     )
     monkeypatch.setattr(
         index,
         "delete_audio_recording",
-        lambda callid, url, earlier: calls.append(("audio", callid, url, earlier)),
+        lambda callid, url, earlier: calls.append(("audio", callid, url, earlier)) or 3,
+    )
+    monkeypatch.setattr(
+        index,
+        "record_recordings_deleted",
+        lambda callid, files: calls.append(("stamped", callid, files)),
     )
 
     class _Field:
@@ -122,11 +130,13 @@ def test_deleting_a_meeting_deletes_the_audio_named_on_its_record(monkeypatch) -
             return {}
 
     index.delete_meeting(_Session(), _Field(), "m1", "cls#x", "x", "owner@example.com")
-    # The attachments go in the parallel preparation, the recordings after it.
+    # The attachments go in the parallel preparation, the recordings after it,
+    # and the record says they are deleted once both kinds are.
     assert calls == [
         ("attachments", "m1"),
         ("audio", "m1", audio_url, earlier_audio),
         ("video", "m1", video_url, earlier_video),
+        ("stamped", "m1", 5),
     ]
 
 
@@ -139,6 +149,20 @@ def test_every_sessions_audio_recording_is_deleted(monkeypatch) -> None:
     urls = [_url(first), _url(VP_FILE), _url(VP_FILE)]
     assert index.delete_audio_recording("m1", _url(VP_FILE), urls) == 2
     assert sorted(s3.deleted) == sorted([first, VP_FILE])
+
+
+def test_a_further_recording_of_a_session_is_deleted_with_its_raw_audio(monkeypatch) -> None:
+    """The transcriber's separately stored recording of a session (a later
+    connection's audio, ``<name>_<stamp>.wav``) is listed in RecordingUrls
+    only, never as RecordingUrl; it is deleted with its ``.raw``, and the
+    session's own recording with its own."""
+    own = "rec/Meeting_1.wav"
+    further = "rec/Meeting_1_2026-12-08T10-00-00-000Z.wav"
+    stored = [own, own[:-4] + ".raw", further, further[:-4] + ".raw"]
+    s3 = FakeS3(stored)
+    monkeypatch.setattr(index, "s3_client", s3)
+    assert index.delete_audio_recording("m1", _url(own), [_url(own), _url(further)]) == 4
+    assert sorted(s3.deleted) == sorted(stored)
 
 
 def test_a_meeting_without_the_list_still_has_its_audio_deleted(monkeypatch) -> None:

@@ -15,7 +15,7 @@ export const deleteVirtualParticipants = /* GraphQL */ `
 `;
 
 // Query to list Virtual Participants with VNC fields for CallPanel preview, and the
-// platform and video recording choice the meeting page shows
+// platform, join method and video recording choice the meeting page shows
 export const listVirtualParticipants = /* GraphQL */ `
   query ListVirtualParticipants {
     listVirtualParticipants {
@@ -33,11 +33,14 @@ export const listVirtualParticipants = /* GraphQL */ `
       meetingPlatform
       enableVideoRecording
       videoRecordingOffReason
+      joinMethod
     }
   }
 `;
 
-// Subscription for VNC preview updates
+// Subscription for VNC preview updates, and for the join method once the Virtual
+// Participant records it: only the write that records it carries `joinMethod`,
+// so every other update delivers it as null (see mergeMeetingVpUpdate).
 export const onUpdateVirtualParticipant = /* GraphQL */ `
   subscription OnUpdateVirtualParticipant {
     onUpdateVirtualParticipant {
@@ -53,6 +56,7 @@ export const onUpdateVirtualParticipant = /* GraphQL */ `
       manualActionStartTime
       Owner
       SharedWith
+      joinMethod
     }
   }
 `;

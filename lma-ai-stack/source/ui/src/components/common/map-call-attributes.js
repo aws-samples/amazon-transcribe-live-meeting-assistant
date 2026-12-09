@@ -13,7 +13,10 @@ import { getSentimentTrendLabel, getWeightedSentimentLabel } from './sentiment';
  * The deletion removes the links from the meeting record with the files, and a
  * recording stored afterwards is deleted when it arrives; this keeps a copy
  * read before the deletion, or one that has not caught up yet, from offering a
- * file that is gone. See docs/transcript-deletion.md.
+ * file that is gone. A meeting deletion that stopped after it deleted the
+ * recordings sets recordingsDeletedAt too (recordingDeletionTrigger
+ * 'meeting-deleted'), but keeps the links on the record; this is what hides
+ * them then. See docs/transcript-deletion.md.
  */
 export const withoutDeletedRecordings = (meeting) =>
   meeting?.recordingsDeletedAt
@@ -68,12 +71,14 @@ const mapCallsAttributes = (calls) => {
       PlaybookUpdatedAt: playbookUpdatedAt,
       TranscriptDeletionScheduledFor: transcriptDeletionScheduledFor,
       TranscriptDeletedAt: transcriptDeletedAt,
+      TranscriptDeletionScope: transcriptDeletionScope,
       TranscriptSegmentsDeleted: transcriptSegmentsDeleted,
       TranscriptFilesDeleted: transcriptFilesDeleted,
       // The same for the recordings, under their own Retention setting.
       RecordingDeletionScheduledFor: recordingDeletionScheduledFor,
       RecordingsDeletedAt: recordingsDeletedAt,
       RecordingFilesDeleted: recordingFilesDeleted,
+      RecordingDeletionTrigger: recordingDeletionTrigger,
       // When the meeting record expires (epoch seconds), by the deployment's
       // days to keep meeting records.
       ExpiresAfter: expiresAfter,
@@ -110,6 +115,9 @@ const mapCallsAttributes = (calls) => {
       // Whether transcription is paused from the meeting chat (LMA pause), as a
       // JSON string; read by TranscriptionPauseAlert.
       TranscriptionPause: transcriptionPause,
+      // Why an uploaded meeting could not be transcribed, one sentence; read by
+      // TranscriptionFailureAlert. Absent on every other meeting.
+      FailureReason: failureReason,
       TotalConversationDurationMillis: totalConversationDurationMillis = 0,
       Sentiment: storedSentiment = {},
       Owner: owner,
@@ -168,11 +176,13 @@ const mapCallsAttributes = (calls) => {
       playbookUpdatedAt,
       transcriptDeletionScheduledFor,
       transcriptDeletedAt,
+      transcriptDeletionScope,
       transcriptSegmentsDeleted,
       transcriptFilesDeleted,
       recordingDeletionScheduledFor,
       recordingsDeletedAt,
       recordingFilesDeleted,
+      recordingDeletionTrigger,
       expiresAfter,
       remoteParticipantName,
       systemLabel,
@@ -192,6 +202,7 @@ const mapCallsAttributes = (calls) => {
       transcriptionLanguage,
       speakerSeparation,
       transcriptionPause,
+      failureReason,
       detectedLanguages: Array.isArray(detectedLanguages) ? detectedLanguages.filter(Boolean) : [],
       totalConversationDurationMillis,
       conversationDurationTimeStamp: new Date(totalConversationDurationMillis).toISOString().substr(11, 8),
@@ -268,13 +279,17 @@ export const adoptMeetingCopy = (current, incoming) => {
     speakerSeparation: keep('speakerSeparation'),
     transcriptDeletionScheduledFor: keep('transcriptDeletionScheduledFor'),
     transcriptDeletedAt: keep('transcriptDeletedAt'),
+    transcriptDeletionScope: keep('transcriptDeletionScope'),
     transcriptSegmentsDeleted: keep('transcriptSegmentsDeleted'),
     transcriptFilesDeleted: keep('transcriptFilesDeleted'),
     recordingDeletionScheduledFor: keep('recordingDeletionScheduledFor'),
     recordingsDeletedAt: keep('recordingsDeletedAt'),
     recordingFilesDeleted: keep('recordingFilesDeleted'),
+    recordingDeletionTrigger: keep('recordingDeletionTrigger'),
     expiresAfter: keep('expiresAfter'),
     transcriptionPause: keep('transcriptionPause'),
+    // Not selected by the list query; never cleared once written.
+    failureReason: keep('failureReason'),
     // The session playback fields: every write published to onUpdateCall
     // selects them, but the meeting list's copy comes from listCallsDateRange,
     // which does not, and a Lambda or schema older than these fields publishes

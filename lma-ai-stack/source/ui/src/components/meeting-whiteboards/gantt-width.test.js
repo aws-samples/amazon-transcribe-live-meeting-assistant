@@ -25,7 +25,11 @@ describe('the diagram as it is drawn', () => {
 
   it('leaves another diagram as it is, but for the dark theme on a dark page', () => {
     expect(sourceToDraw('flowchart TD\n  a-->b', 800)).toBe('flowchart TD\n  a-->b');
-    expect(directive(sourceToDraw('flowchart TD\n  a-->b', 800, true))).toEqual({ theme: 'dark' });
+    // On a dark page, edge labels sit on the dark panel's colour (EDGE_LABEL_BACKGROUND).
+    expect(directive(sourceToDraw('flowchart TD\n  a-->b', 800, true))).toEqual({
+      theme: 'dark',
+      themeVariables: { edgeLabelBackground: '#161d26' },
+    });
   });
 
   it('draws a wide diagram at no less than its least scale, to scroll rather than shrink', () => {

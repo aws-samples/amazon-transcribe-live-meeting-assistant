@@ -32,6 +32,17 @@ import base64
 import json
 import requests
 
+# The token endpoint rules the OAuth sign-in applies, from the AI stack's
+# configuration layer: a token request is sent only to a token URL they accept,
+# through a session that checks the connected peer. Without the layer (this
+# stack deployed on its own) no token request is sent.
+try:
+    import lma_token_endpoint
+    from lma_token_endpoint.session import token_session
+except ImportError:
+    lma_token_endpoint = None
+    token_session = None
+
 logger = logging.getLogger(__name__)
 
 # Initialize AWS clients
@@ -204,6 +215,55 @@ def encrypt_token(token: str) -> str:
         raise
 
 
+#: Why no token request is sent where the configuration layer is not attached.
+TOKEN_RULES_UNAVAILABLE = (
+    "OAuth token requests need the AI stack's configuration layer, which this function lacks"
+)
+# The session token requests are sent with: https only, to public peers, with
+# no proxy from the environment.
+TOKEN_SESSION = token_session() if token_session else None
+
+
+class TokenRequestError(Exception):
+    """A token request that gave no token. Its text is fixed, and never the endpoint's answer."""
+
+
+def post_token_request(token_url: Any, data: Dict[str, str]) -> Dict[str, Any]:
+    """The token endpoint's answer to ``data``, holding an access token; TokenRequestError otherwise.
+
+    The token URL is checked with lma_token_endpoint.validate_token_url (its
+    host is resolved again for each request), the request goes through
+    TOKEN_SESSION and follows no redirect, and a refusal is reported as
+    lma_token_endpoint.token_refusal_message gives it.
+    """
+    if lma_token_endpoint is None or TOKEN_SESSION is None:
+        raise TokenRequestError(TOKEN_RULES_UNAVAILABLE)
+    try:
+        lma_token_endpoint.validate_token_url(token_url)
+    except lma_token_endpoint.TokenUrlError as exc:
+        # The rules' fixed text: TOKEN_URL_HELP, or TOKEN_URL_UNRESOLVED.
+        raise TokenRequestError(str(exc)) from None
+    try:
+        response = TOKEN_SESSION.post(
+            token_url,
+            data=data,
+            headers={'Content-Type': 'application/x-www-form-urlencoded'},
+            timeout=(5, 30),
+            allow_redirects=False,
+        )
+    except requests.RequestException:
+        raise TokenRequestError(lma_token_endpoint.TOKEN_REQUEST_UNREACHABLE) from None
+    if response.status_code != 200:
+        raise TokenRequestError(lma_token_endpoint.token_refusal_message(response))
+    try:
+        tokens = response.json()
+    except ValueError:
+        tokens = None
+    if not isinstance(tokens, dict) or not isinstance(tokens.get('access_token'), str):
+        raise TokenRequestError(lma_token_endpoint.TOKEN_ANSWER_WITHOUT_TOKEN)
+    return tokens
+
+
 def get_client_credentials_token(oauth_config: dict) -> str:
     """
     Get OAuth token using client credentials grant
@@ -231,17 +291,7 @@ def get_client_credentials_token(oauth_config: dict) -> str:
         if oauth_config.get('scopes'):
             token_data['scope'] = ' '.join(oauth_config['scopes'])
         
-        token_response = requests.post(
-            oauth_config['tokenUrl'],
-            data=token_data,
-            headers={'Content-Type': 'application/x-www-form-urlencoded'},
-            timeout=30
-        )
-        
-        if token_response.status_code != 200:
-            raise Exception(f"Token request failed: {token_response.text}")
-        
-        tokens = token_response.json()
+        tokens = post_token_request(oauth_config.get('tokenUrl'), token_data)
         return tokens['access_token']
         
     except Exception as e:
@@ -276,21 +326,14 @@ def refresh_oauth_token_inline(server_id: str, account_id: str, oauth_config: di
         refresh_token = decrypt_token(oauth_config['refreshToken'])
         
         # Request new tokens from OAuth provider
-        token_response = requests.post(
-            oauth_config['tokenUrl'],
-            data={
+        tokens = post_token_request(
+            oauth_config.get('tokenUrl'),
+            {
                 'grant_type': 'refresh_token',
                 'refresh_token': refresh_token,
                 'client_id': oauth_config['clientId'],
             },
-            headers={'Content-Type': 'application/x-www-form-urlencoded'},
-            timeout=30
         )
-        
-        if token_response.status_code != 200:
-            raise Exception(f"Token refresh failed: {token_response.text}")
-        
-        tokens = token_response.json()
         
         # Encrypt new tokens
         encrypted_access = encrypt_token(tokens['access_token'])

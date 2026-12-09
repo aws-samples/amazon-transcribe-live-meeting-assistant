@@ -29,6 +29,9 @@ function is invoked with the meeting's ``CallId`` and a ``Trigger``:
 ``scheduled``
     By the one-time EventBridge Scheduler schedule either of the above made.
     Deletes: the transcript, or with ``"Kind": "recordings"`` the recordings.
+    The schedule that checks the meeting once more after a deletion also
+    says ``"Sweep": true``. One made by an earlier version says nothing, so
+    it is run as a scheduled deletion and is followed by one more check.
 ``meeting-reopened``
     By the call event processor, with the ``SessionNumber``, when a rejoined
     session of the meeting has started and made it live again
@@ -48,6 +51,11 @@ A schedule is only ever moved earlier, so a redelivered END cannot postpone a
 deletion. After a deletion made on the spot, one more is scheduled
 ``SWEEP_MINUTES`` later, which removes anything written for the meeting after
 it: a late assistant answer, or a segment an engine corrected after the end.
+After a scheduled transcript deletion, one more is scheduled the same way, on
+a schedule of its own (sweep_schedule_name), since the schedule that ran
+deletes itself. Either check also removes a file attached to an assistant
+conversation through an upload link signed just before the deletion, since
+every such link has expired by then. The check itself schedules no other.
 
 What is deleted, for the meeting:
 
@@ -61,7 +69,14 @@ What is deleted, for the meeting:
 * the meeting's chat attachments, which belong to the chat lines of the
   transcript: their items (``att#<CallId>``) and every version of every file in
   the meeting's attachments folder (``lma-chat-attachments/<CallId>/``);
+* every version of every file people attached to their meeting assistant
+  conversations about the meeting (``lma-assistant-attachments/<CallId>/``),
+  which the bucket's lifecycle rule also deletes a day after each is written;
 * the transcript knowledge base's entries for those files;
+* every archive prepared for download from the meeting (the meeting archive
+  function's ``lma-meeting-archives/<CallId>/`` folder: each ZIP archive, meeting
+  export and status object, every version), since an archive may hold a copy of
+  the transcript and the chat attachments;
 * the meeting's notifications of the categories that may quote the transcript
   (``guidance``; ``lma_notifications.TRANSCRIPT_BOUND_CATEGORIES``), with
   their dedup pointers, and every row under ``gd#<CallId>``: the live guidance
@@ -69,9 +84,21 @@ What is deleted, for the meeting:
   and guidance rows a development build kept there. The meeting's other
   notifications are kept.
 
-The meeting record is then stamped with when its transcript was deleted, and
-how many segments and files were removed, which the meeting page shows. The
-summary, the meeting record, the recordings and the consent record are kept.
+That is the ``everything`` scope, the shipped choice of the Retention
+section's "What the transcript deletion removes" (``lma_config.deletion_scope``).
+With ``raw_content`` the chat attachments, the files attached to assistant
+conversations and the whiteboards are kept, and the links shared in the
+meeting chat are first kept as data on the meeting record (``ChatLinks``,
+lma_chat_links.kept_links), since the chat lines that held them are deleted
+with the transcript. The scope is read when a meeting's transcript is first
+deleted and recorded on the meeting (``TranscriptDeletionScope``), and every
+later run for the meeting, the check once more among them, follows it; a
+meeting deleted before the scope was recorded was deleted with everything.
+
+The meeting record is then stamped with when its transcript was deleted, with
+which scope, and how many segments and files were removed, which the meeting
+page shows. The summary, the meeting record, the recordings and the consent
+record are kept.
 
 The recordings, when their own setting says so (delete_recordings): every
 version of every audio and video recording file the meeting record links to,
@@ -93,6 +120,7 @@ import logging
 import os
 import re
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Any, Dict, Iterable, List, Optional
 from urllib.parse import unquote, urlparse
 
@@ -102,16 +130,26 @@ from botocore.config import Config as BotoCoreConfig
 from botocore.exceptions import BotoCoreError, ClientError
 
 # pylint: disable=import-error
+from lma_chat_links import KEPT_LINKS_FIELD, kept_links  # configuration layer
 from lma_config import (  # configuration layer
     SUMMARY_WAIT_MINUTES,
     TABLE_NAME_ENV_VAR,
+    TRANSCRIPT_SCOPE_EVERYTHING,
+    TRANSCRIPT_SCOPE_RAW_CONTENT,
     ConfigurationStore,
     deletion_delay_minutes,
+    deletion_scope,
+    recorded_scope,
     recording_deletion_delay_minutes,
 )
-from lma_consent import without_platform_ids  # configuration layer
+from lma_consent import (  # configuration layer
+    TRANSCRIPT_MESSAGE_FIELDS,
+    without_message_elements,
+    without_platform_ids,
+)
 from lma_meeting_preparation.rules import strip_quotes  # configuration layer
 from lma_notifications import TRANSCRIPT_BOUND_CATEGORIES  # configuration layer
+from lma_speakers.participants import final_segments, segment_kind  # configuration layer
 
 # pylint: enable=import-error
 
@@ -126,6 +164,10 @@ EVENT_SOURCING_TABLE = os.environ.get("EVENT_SOURCING_TABLE", "")
 RECORDINGS_BUCKET = os.environ.get("RECORDINGS_BUCKET", "")
 TRANSCRIPT_PREFIX = os.environ.get("TRANSCRIPT_PREFIX", "lma-transcripts/")
 ATTACHMENTS_PREFIX = os.environ.get("ATTACHMENTS_PREFIX", "lma-chat-attachments/")
+ARCHIVE_PREFIX = os.environ.get("ARCHIVE_PREFIX", "lma-meeting-archives/")
+ASSISTANT_ATTACHMENTS_PREFIX = os.environ.get(
+    "ASSISTANT_ATTACHMENTS_PREFIX", "lma-assistant-attachments/"
+)
 AUDIO_PREFIX = os.environ.get("AUDIO_PREFIX", "lma-audio-recordings/")
 VIDEO_PREFIX = os.environ.get("VIDEO_PREFIX", "lma-video-recordings/")
 VIDEO_CHUNKS_PREFIX = os.environ.get("VIDEO_CHUNKS_PREFIX", "lma-video-chunks/")
@@ -137,7 +179,10 @@ IS_TRANSCRIPT_SUMMARY_ENABLED = (
     os.environ.get("IS_TRANSCRIPT_SUMMARY_ENABLED", "true").lower() == "true"
 )
 
-#: Minutes after a deletion made on the spot at which the meeting is swept once more.
+#: Minutes after a deletion at which the meeting is swept once more: longer than
+#: an assistant attachment upload link lasts (the chat attachments resolver's
+#: UPLOAD_LINK_SECONDS, five minutes), so a file stored through a link signed
+#: just before the deletion is there to be removed.
 SWEEP_MINUTES = 10
 
 MEETING_ENDED = "meeting-ended"
@@ -221,6 +266,16 @@ def current_recording_delay() -> Optional[int]:
     return recording_deletion_delay_minutes(store=_fresh_store())
 
 
+def current_scope() -> str:
+    """What a transcript deletion removes, as saved now: ``everything`` or ``raw_content``.
+
+    Read when a meeting's transcript is first deleted, and recorded on the
+    meeting, which every later run for it follows. Without the table named,
+    everything.
+    """
+    return deletion_scope(store=_fresh_store())
+
+
 def delay_of(kind: str) -> Optional[int]:
     return current_recording_delay() if kind == RECORDINGS else current_delay()
 
@@ -274,6 +329,16 @@ def schedule_name(call_id: str, kind: str = TRANSCRIPT) -> str:
     return f"{KINDS[kind].what}-" + hashlib.sha256(call_id.encode("utf-8")).hexdigest()[:48]
 
 
+def sweep_schedule_name(call_id: str) -> str:
+    """The name of the check once more after a scheduled transcript deletion.
+
+    Apart from schedule_name: the schedule that ran the deletion deletes itself
+    once it has invoked this function, so the check is not written under its name.
+    """
+    digest = hashlib.sha256(call_id.encode("utf-8")).hexdigest()[:40]
+    return f"{KINDS[TRANSCRIPT].what}-sweep-{digest}"
+
+
 # ── the meeting record ──────────────────────────────────────────────────────
 
 
@@ -282,7 +347,7 @@ def read_meeting(call_id: str) -> Optional[Dict[str, Any]]:
         Key=meeting_key(call_id),
         ProjectionExpression=(
             "PK, #status, TranscriptDeletionScheduledFor, TranscriptDeletedAt, "
-            "RecordingDeletionScheduledFor, RecordingsDeletedAt"
+            "TranscriptDeletionScope, RecordingDeletionScheduledFor, RecordingsDeletedAt"
         ),
         ExpressionAttributeNames={"#status": "Status"},
         ConsistentRead=True,
@@ -304,14 +369,24 @@ def record_schedule(call_id: str, moment: datetime, kind: str = TRANSCRIPT) -> N
         LOGGER.info("meeting %s has no record; not recording its deletion time", call_id)
 
 
-def record_deletion(call_id: str, trigger: str, segments: int, files: int) -> None:
-    """Stamp the meeting with its deletion. The first time and trigger are kept; counts add up."""
+def record_deletion(
+    call_id: str,
+    trigger: str,
+    segments: int,
+    files: int,
+    scope: str = TRANSCRIPT_SCOPE_EVERYTHING,
+) -> None:
+    """Stamp the meeting with its deletion and its scope.
+
+    The first time, trigger and scope are kept; counts add up.
+    """
     try:
         _table().update_item(
             Key=meeting_key(call_id),
             UpdateExpression=(
                 "SET TranscriptDeletedAt = if_not_exists(TranscriptDeletedAt, :now), "
                 "TranscriptDeletionTrigger = if_not_exists(TranscriptDeletionTrigger, :trigger), "
+                "TranscriptDeletionScope = if_not_exists(TranscriptDeletionScope, :scope), "
                 "TranscriptDeletionLastRunAt = :now "
                 "ADD TranscriptSegmentsDeleted :segments, TranscriptFilesDeleted :files "
                 "REMOVE IssuesDetected, TranscriptDeletionScheduledFor"
@@ -320,6 +395,7 @@ def record_deletion(call_id: str, trigger: str, segments: int, files: int) -> No
             ExpressionAttributeValues={
                 ":now": _iso(_now()),
                 ":trigger": trigger,
+                ":scope": scope,
                 ":segments": segments,
                 ":files": files,
             },
@@ -399,21 +475,25 @@ def strip_checklist_quotes(call_id: str) -> int:
     )
 
 
-class ConsentPlatformIdsNotRemoved(RuntimeError):
-    """The consent record kept changing while its platform participant ids were removed."""
+class ConsentTranscriptContentNotRemoved(RuntimeError):
+    """The consent record kept changing while the transcript's content was removed from it."""
 
 
-def strip_consent_platform_ids(call_id: str) -> int:
-    """Remove the platform participant id from every consent reply's speaker link; the number removed.
+def strip_consent_transcript_content(call_id: str) -> int:
+    """Remove what the consent record holds of the transcript; the number of entries changed.
 
-    A chat reply linked to its transcript speaker by the platform's
-    participant id (docs/meeting-consent.md) holds that id, which the
-    transcript's segments also carried; it goes with them. The link keeps its
-    basis and time, and names no speaker. The write is conditional on the
-    record's version as read (the consent resolver's guard), and bumps it, so a
-    consent write racing this one is read again rather than restoring an id;
-    and once TranscriptDeletedAt is set, which record_deletion does first, the
-    resolver stores no new one.
+    That is the platform participant id on every consent reply's speaker link,
+    and the page element (``Snippet``) and the platform's message id on every
+    typed reply's message as read (docs/meeting-consent.md). A chat reply
+    linked to its transcript speaker by the platform's participant id holds
+    that id, which the transcript's segments also carried; it goes with them.
+    The link keeps its basis and time, and names no speaker. A message keeps
+    its sender and words as read, when it was read, the time the platform
+    showed with it, and its element's SHA-256 and length. The write is
+    conditional on the record's version as read (the consent resolver's
+    guard), and bumps it, so a consent write racing this one is read again
+    rather than restoring what was removed; and once TranscriptDeletedAt is
+    set, which record_deletion does first, the resolver stores none of it anew.
     """
     for _attempt in range(QUOTE_STRIP_ATTEMPTS):
         item = (
@@ -429,8 +509,9 @@ def strip_consent_platform_ids(call_id: str) -> int:
         record = (item or {}).get("Consent")
         if not isinstance(record, dict):
             return 0
-        stripped, changed = without_platform_ids(record)
-        if not changed:
+        stripped, links_changed = without_platform_ids(record)
+        stripped, messages_changed = without_message_elements(stripped)
+        if not links_changed and not messages_changed:
             return 0
         removed = sum(
             1
@@ -438,10 +519,25 @@ def strip_consent_platform_ids(call_id: str) -> int:
             if isinstance(event, dict)
             and isinstance(event.get("SpeakerLink"), dict)
             and "PlatformParticipantId" in event["SpeakerLink"]
+        ) + sum(
+            1
+            for entry in record.get("Evidence") or []
+            if isinstance(entry, dict)
+            and isinstance(entry.get("ChatMessage"), dict)
+            and any(field in entry["ChatMessage"] for field in TRANSCRIPT_MESSAGE_FIELDS)
         )
         version = int(record.get("Version") or 0)
-        names = {"#c": "Consent", "#e": "Events", "#v": "Version"}
-        values: Dict[str, Any] = {":events": stripped["Events"], ":next": version + 1}
+        names = {"#c": "Consent", "#v": "Version"}
+        values: Dict[str, Any] = {":next": version + 1}
+        sets = []
+        if links_changed:
+            names["#e"] = "Events"
+            values[":events"] = stripped["Events"]
+            sets.append("#c.#e = :events")
+        if messages_changed:
+            names["#ev"] = "Evidence"
+            values[":evidence"] = stripped["Evidence"]
+            sets.append("#c.#ev = :evidence")
         if version:
             condition = "#c.#v = :version"
             values[":version"] = version
@@ -450,7 +546,7 @@ def strip_consent_platform_ids(call_id: str) -> int:
         try:
             _table().update_item(
                 Key=meeting_key(call_id),
-                UpdateExpression="SET #c.#e = :events, #c.#v = :next",
+                UpdateExpression="SET " + ", ".join(sets + ["#c.#v = :next"]),
                 ConditionExpression=f"attribute_exists(PK) AND {condition}",
                 ExpressionAttributeNames=names,
                 ExpressionAttributeValues=values,
@@ -459,14 +555,15 @@ def strip_consent_platform_ids(call_id: str) -> int:
             if _error_code(error) != "ConditionalCheckFailedException":
                 raise
             LOGGER.info(
-                "the consent record of %s changed while removing its platform ids; reading it again",
+                "the consent record of %s changed while removing the transcript's content; "
+                "reading it again",
                 call_id,
             )
             continue
         return removed
     # Raised, so the invocation fails and is retried, as for the checklist.
-    raise ConsentPlatformIdsNotRemoved(
-        f"the consent record of {call_id} kept changing while removing its platform ids"
+    raise ConsentTranscriptContentNotRemoved(
+        f"the consent record of {call_id} kept changing while removing the transcript's content"
     )
 
 
@@ -486,6 +583,92 @@ def _transcript_items(call_id: str) -> Iterable[Dict[str, Any]]:
         if not page.get("LastEvaluatedKey"):
             return
         query["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
+def _chat_lines(call_id: str) -> List[Dict[str, Any]]:
+    """The meeting chat's final lines, in time order, with what the kept links need."""
+    query: Dict[str, Any] = {
+        "KeyConditionExpression": Key("PK").eq(f"trs#{call_id}"),
+        "ProjectionExpression": (
+            "PK, SK, Channel, Transcript, StartTime, Speaker, SegmentId, IsPartial"
+        ),
+        "ConsistentRead": True,
+    }
+    rows: List[Dict[str, Any]] = []
+    while True:
+        page = _table().query(**query)
+        rows.extend(page.get("Items", []))
+        if not page.get("LastEvaluatedKey"):
+            break
+        query["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+    return [dict(row) for row in final_segments(rows) if segment_kind(row) == "chat"]
+
+
+def _stored_number(value: float) -> Decimal:
+    return Decimal(str(round(float(value), 3)))
+
+
+def keep_chat_links(call_id: str) -> int:
+    """Keep the links shared in the meeting chat on the meeting record; how many it holds.
+
+    For a deletion with the ``raw_content`` scope, before the chat lines are
+    deleted: each address once, where it was first shared, with when and by
+    whom (lma_chat_links.kept_links). The links already kept come first, so a
+    run that follows one keeps them and adds what was written since. Nothing
+    is written when the chat shared no new link. A failure to keep them is
+    logged and does not stop the deletion: it keeps nothing, and the
+    transcript is deleted all the same.
+    """
+    try:
+        rows = _chat_lines(call_id)
+        meeting = (
+            _table()
+            .get_item(
+                Key=meeting_key(call_id),
+                ProjectionExpression="#links",
+                ExpressionAttributeNames={"#links": KEPT_LINKS_FIELD},
+                ConsistentRead=True,
+            )
+            .get("Item")
+            or {}
+        )
+        existing = meeting.get(KEPT_LINKS_FIELD) or []
+        links = kept_links(rows, existing)
+        if not links or len(links) == len(existing):
+            return len(links)
+        stored = [
+            {
+                "Url": link["Url"],
+                "StartTime": _stored_number(link["StartTime"]),
+                **({"SharedBy": link["SharedBy"]} if link["SharedBy"] else {}),
+            }
+            for link in links
+        ]
+        _table().update_item(
+            Key=meeting_key(call_id),
+            UpdateExpression="SET #links = :links",
+            ConditionExpression="attribute_exists(PK)",
+            ExpressionAttributeNames={"#links": KEPT_LINKS_FIELD},
+            ExpressionAttributeValues={":links": stored},
+        )
+    except ClientError as error:
+        if _error_code(error) == "ConditionalCheckFailedException":
+            LOGGER.info("meeting %s has no record; its chat links are not kept", call_id)
+        else:
+            LOGGER.warning(
+                "could not keep the chat links of meeting %s; deleting the transcript anyway: %s",
+                call_id,
+                _error_code(error),
+            )
+        return 0
+    except BotoCoreError as error:
+        LOGGER.warning(
+            "could not keep the chat links of meeting %s; deleting the transcript anyway: %s",
+            call_id,
+            type(error).__name__,
+        )
+        return 0
+    return len(links)
 
 
 def delete_segments(call_id: str) -> int:
@@ -639,6 +822,39 @@ def delete_attachments(call_id: str) -> int:
     return len(keys)
 
 
+def delete_archives(call_id: str) -> int:
+    """Delete every version of every file in the meeting's archive folder; the number of files.
+
+    The folder is the meeting archive function's: the CallId made safe as a
+    file name, with a trailing slash so one meeting's folder never matches
+    another whose id merely begins the same way. Meeting deletion removes the
+    same folder. Two CallIds that differ only in characters the file name
+    replaces share it, and both lose their archives, which are temporary
+    copies that can be prepared again.
+    """
+    if not RECORDINGS_BUCKET:
+        return 0
+    folder = f"{ARCHIVE_PREFIX}{posixify_filename(call_id)}/"
+    entries = _listed_versions(folder, lambda k: k.startswith(folder))
+    _delete_versions(entries, f"the download archives of {call_id}")
+    return len({e["Key"] for e in entries})
+
+
+def delete_assistant_attachments(call_id: str) -> int:
+    """Delete every version of the files attached to assistant conversations about the meeting.
+
+    The meeting's folder under ASSISTANT_ATTACHMENTS_PREFIX, with every person's
+    and conversation's files in it; a trailing slash as for the archives.
+    Returns the number of files that had any version.
+    """
+    if not RECORDINGS_BUCKET:
+        return 0
+    folder = f"{ASSISTANT_ATTACHMENTS_PREFIX}{posixify_filename(call_id)}/"
+    entries = _listed_versions(folder, lambda k: k.startswith(folder))
+    _delete_versions(entries, f"the assistant attachments of {call_id}")
+    return len({e["Key"] for e in entries})
+
+
 def _s3_data_sources() -> List[str]:
     """The ids of the transcript knowledge base's S3 data sources."""
     agent = _client("bedrock-agent")
@@ -698,39 +914,72 @@ def remove_from_knowledge_base(keys: List[str]) -> None:
         )
 
 
+def scope_for(call_id: str) -> str:
+    """The scope this run deletes with: the one recorded on the meeting, else the setting's.
+
+    A meeting whose transcript an earlier run deleted keeps that run's scope, so
+    the check once more after it removes what it removed and keeps what it
+    kept; one deleted before scopes were recorded was deleted with everything.
+
+    A scope that cannot be read is never guessed: the error is raised, as any
+    other failure of the run is, so the run deletes nothing and is tried again
+    (Lambda's retries of the invocation, then the dead-letter queue), and the
+    transcript segments' own expiry still applies. Guessing ``everything``
+    would delete what an Admin chose to keep, and guessing ``raw_content``
+    would keep what they chose to delete.
+    """
+    return recorded_scope(read_meeting(call_id)) or current_scope()
+
+
 def delete_transcript(call_id: str, trigger: str) -> Dict[str, Any]:
+    scope = scope_for(call_id)
+    everything = scope != TRANSCRIPT_SCOPE_RAW_CONTENT
+    # Before the chat lines go: the links shared in them are kept as data.
+    links = 0 if everything else keep_chat_links(call_id)
     segments = delete_segments(call_id)
     keys = delete_files(call_id)
     remove_from_knowledge_base(keys)
-    attachments = delete_attachments(call_id)
+    attachments = delete_attachments(call_id) if everything else 0
+    assistant_files = delete_assistant_attachments(call_id) if everything else 0
     notifications = delete_transcript_bound_notifications(call_id)
-    record_deletion(call_id, trigger, segments, len(keys) + attachments)
+    record_deletion(call_id, trigger, segments, len(keys) + attachments + assistant_files, scope)
     # After the record: the whiteboard resolver refuses every write once the
-    # meeting carries TranscriptDeletedAt, so nothing written to them can
-    # outlast this sweep, as for the checklist quotes below.
-    whiteboards = delete_whiteboards(call_id)
+    # meeting carries TranscriptDeletedAt with the everything scope, so nothing
+    # written to them can outlast this sweep, as for the checklist quotes
+    # below. The raw_content scope keeps them.
+    whiteboards = delete_whiteboards(call_id) if everything else 0
+    # After the record too: an archive build still running when the transcript
+    # is deleted reads the record again once its archive is written, finds
+    # TranscriptDeletedAt and removes the archive itself, so one written either
+    # side of this sweep is not kept.
+    archives = delete_archives(call_id)
     checklist_items = strip_checklist_quotes(call_id)
-    consent_ids = strip_consent_platform_ids(call_id)
+    consent_entries = strip_consent_transcript_content(call_id)
     LOGGER.info(
         json.dumps(
             {
                 "msg": "deleted the meeting's transcript",
                 "callId": call_id,
                 "trigger": trigger,
+                "scope": scope,
+                "chatLinksKept": links,
                 "segmentsDeleted": segments,
                 "filesDeleted": len(keys),
                 "attachmentFilesDeleted": attachments,
+                "assistantAttachmentFilesDeleted": assistant_files,
                 "checklistItemsWithQuotesRemoved": checklist_items,
-                "consentPlatformIdsRemoved": consent_ids,
+                "consentEntriesWithTranscriptContentRemoved": consent_entries,
                 "notificationRowsDeleted": notifications,
                 "whiteboardRowsDeleted": whiteboards,
+                "archiveFilesDeleted": archives,
             }
         )
     )
     return {
         "action": "deleted",
+        "scope": scope,
         "segmentsDeleted": segments,
-        "filesDeleted": len(keys) + attachments,
+        "filesDeleted": len(keys) + attachments + assistant_files,
     }
 
 
@@ -1001,9 +1250,18 @@ def _target_arn(context: Any) -> str:
 
 
 def schedule_deletion(
-    call_id: str, moment: datetime, context: Any, kind: str = TRANSCRIPT
+    call_id: str,
+    moment: datetime,
+    context: Any,
+    kind: str = TRANSCRIPT,
+    sweep: bool = False,
+    name: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Schedule the meeting's deletion of ``kind`` for ``moment``, unless one is due sooner."""
+    """Schedule the meeting's deletion of ``kind`` for ``moment``, unless one is due sooner.
+
+    ``sweep`` marks the run as the check once more after a deletion, which
+    schedules no other; ``name`` replaces the kind's schedule name.
+    """
     spec = KINDS[kind]
     meeting = read_meeting(call_id) or {}
     current = _parse_iso(meeting.get(spec.scheduled_field))
@@ -1017,7 +1275,7 @@ def schedule_deletion(
         return {"action": "unchanged", "scheduledFor": _iso(current)}
 
     definition = {
-        "Name": schedule_name(call_id, kind),
+        "Name": name or schedule_name(call_id, kind),
         "GroupName": SCHEDULE_GROUP_NAME,
         "ScheduleExpression": f"at({moment.astimezone(timezone.utc):%Y-%m-%dT%H:%M:%S})",
         "ScheduleExpressionTimezone": "UTC",
@@ -1034,6 +1292,7 @@ def schedule_deletion(
                     "CallId": call_id,
                     "Trigger": SCHEDULED,
                     **({"Kind": kind} if kind != TRANSCRIPT else {}),
+                    **({"Sweep": True} if sweep else {}),
                 }
             ),
             "RetryPolicy": {"MaximumEventAgeInSeconds": 86400, "MaximumRetryAttempts": 185},
@@ -1146,9 +1405,28 @@ def cancel_deletion(call_id: str, session: int, kind: str = TRANSCRIPT) -> Dict[
 
 def delete_now(call_id: str, trigger: str, context: Any, kind: str = TRANSCRIPT) -> Dict[str, Any]:
     outcome = delete_kind(call_id, trigger, kind)
-    outcome["sweep"] = schedule_deletion(
-        call_id, _now() + timedelta(minutes=SWEEP_MINUTES), context, kind
+    outcome["sweep"] = schedule_sweep(call_id, context, kind)
+    return outcome
+
+
+def schedule_sweep(
+    call_id: str, context: Any, kind: str, name: Optional[str] = None
+) -> Dict[str, Any]:
+    """Schedule the check once more, SWEEP_MINUTES after a deletion just made."""
+    return schedule_deletion(
+        call_id, _now() + timedelta(minutes=SWEEP_MINUTES), context, kind, sweep=True, name=name
     )
+
+
+def delete_scheduled(call_id: str, kind: str, sweep: bool, context: Any) -> Dict[str, Any]:
+    """Run a scheduled deletion and, after the transcript's unless it is the sweep, a sweep.
+
+    A recording stored after its deletion is deleted when it arrives
+    (recording_added), so the recordings need no sweep.
+    """
+    outcome = delete_kind(call_id, SCHEDULED, kind)
+    if kind == TRANSCRIPT and not sweep:
+        outcome["sweep"] = schedule_sweep(call_id, context, kind, sweep_schedule_name(call_id))
     return outcome
 
 
@@ -1190,7 +1468,7 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         kind = event.get("Kind", TRANSCRIPT)
         if kind not in KINDS:
             raise ValueError("expected a Kind of " + ", ".join(KINDS))
-        return delete_kind(call_id, trigger, kind)
+        return delete_scheduled(call_id, kind, event.get("Sweep") is True, context)
     if trigger == RECORDING_ADDED:
         return recording_added(call_id)
 

@@ -38,10 +38,20 @@ let conversationRestored = false;
 function saveConversation() {
     if (!conversationKey) return;
     try {
-        window.sessionStorage.setItem(conversationKey, JSON.stringify({
+        const record = {
             entries: shownConversation.slice(-MAX_SAVED_ENTRIES),
             history: conversationHistory,
-        }));
+        };
+        // The files attached to the conversation, by id and name only (never
+        // their content), with the conversation they were attached to.
+        if (conversationId) record.conversationId = conversationId;
+        const kept = attachedFiles.filter((file) => file.state === 'attached');
+        if (kept.length) {
+            record.attachments = kept.map(({ attachmentId, fileName, attachedAt }) => ({
+                attachmentId, fileName, attachedAt,
+            }));
+        }
+        window.sessionStorage.setItem(conversationKey, JSON.stringify(record));
     } catch (error) {
         // Storage full or unavailable: the conversation lasts for this page only.
     }
@@ -51,6 +61,235 @@ function remember(entry) {
     shownConversation.push(entry);
     if (shownConversation.length > MAX_SAVED_ENTRIES) shownConversation.shift();
     saveConversation();
+}
+
+// Files attached to this conversation (STRANDS_ATTACH_FILE), for the
+// assistant to read when a question needs them. Offered only when the page
+// says it can upload them (STRANDS_HOST_FEATURES `attachFiles`: the meeting
+// page, for Admins and Users). The page uploads each file for the signed-in
+// user and this conversation, and the assistant is given the attached files'
+// ids and names with each question; only the person who attached a file can
+// have it read, and only for ATTACHMENT_LIFETIME_MS after it was attached.
+// The types and limits are those the assistant reads chat attachments with,
+// copied from src/components/call-panel/assistant-attachments.js, which
+// assistant-attachments.test.js holds this copy equal to.
+const ATTACHMENT_TYPES = {
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    pdf: 'application/pdf',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    doc: 'application/msword',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    xls: 'application/vnd.ms-excel',
+    txt: 'text/plain',
+    csv: 'text/csv',
+    md: 'text/markdown',
+    markdown: 'text/markdown',
+};
+const MAX_IMAGE_BYTES = 3750000;
+const MAX_DOCUMENT_BYTES = 4500000;
+const MAX_ATTACHMENTS = 5;
+const ATTACHMENT_LIFETIME_MS = 24 * 60 * 60 * 1000;
+const MAX_FILE_NAME_CHARS = 200;
+// How long the page has to upload one file.
+const ATTACH_TIMEOUT_MS = 120000;
+const ATTACHMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+const CONVERSATION_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
+
+// The conversation's id, made when it is first needed and kept with it.
+let conversationId = null;
+// Each { localId, attachmentId, fileName, attachedAt, state, error }; state is
+// 'uploading', 'attached' or 'failed'.
+let attachedFiles = [];
+let nextLocalId = 1;
+
+const attachButton = document.getElementById('attachButton');
+const attachInput = document.getElementById('attachInput');
+const attachedFilesBox = document.getElementById('attachedFiles');
+const attachedFilesList = document.getElementById('attachedFilesList');
+
+function currentConversationId() {
+    if (!conversationId) {
+        conversationId = window.crypto && typeof window.crypto.randomUUID === 'function'
+            ? window.crypto.randomUUID()
+            : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+    }
+    return conversationId;
+}
+
+/** The stored type for a file name, or null when it is not accepted. */
+function attachmentType(fileName) {
+    const match = /\.([A-Za-z0-9]+)$/.exec(String(fileName || ''));
+    return (match && ATTACHMENT_TYPES[match[1].toLowerCase()]) || null;
+}
+
+/** Why a file cannot be attached, or null when it can. */
+function attachmentRefusal(fileName, size) {
+    const type = attachmentType(fileName);
+    if (!type) {
+        return /\.pptx?$/i.test(String(fileName || ''))
+            ? 'PowerPoint files cannot be read by the assistant'
+            : 'only images, PDF, Word, Excel, text, CSV and Markdown files can be attached';
+    }
+    if (!Number.isInteger(size) || size <= 0) return 'the file is empty';
+    const limit = type.startsWith('image/') ? MAX_IMAGE_BYTES : MAX_DOCUMENT_BYTES;
+    if (size > limit) {
+        return `${type.startsWith('image/') ? 'images' : 'documents'} can be at most ${limit / 1000000} MB`;
+    }
+    return null;
+}
+
+/** Drops the attached files whose time is up; true when any was dropped. */
+function dropExpiredAttachments(now = Date.now()) {
+    const before = attachedFiles.length;
+    attachedFiles = attachedFiles.filter((file) => file.state !== 'attached'
+        || now - file.attachedAt < ATTACHMENT_LIFETIME_MS);
+    return attachedFiles.length !== before;
+}
+
+/** The files the next question is sent with: attached, and still in their time. */
+function liveAttachments() {
+    if (dropExpiredAttachments()) {
+        renderAttachedFiles();
+        saveConversation();
+    }
+    return attachedFiles.filter((file) => file.state === 'attached');
+}
+
+function removeAttachment(localId) {
+    attachedFiles = attachedFiles.filter((file) => file.localId !== localId);
+    renderAttachedFiles();
+    saveConversation();
+}
+
+const ATTACHMENT_STATES = { uploading: 'attaching...', attached: 'attached' };
+
+function renderAttachedFiles() {
+    if (!attachedFilesBox) return;
+    attachedFilesList.replaceChildren();
+    attachedFiles.forEach((file) => {
+        const chip = document.createElement('li');
+        chip.className = `attached-file ${file.state}`;
+        const name = document.createElement('span');
+        name.className = 'attached-file-name';
+        name.textContent = file.fileName;
+        name.title = file.fileName;
+        const state = document.createElement('span');
+        state.className = 'attached-file-state';
+        state.textContent = file.state === 'failed'
+            ? `could not attach: ${file.error || 'try again'}`
+            : ATTACHMENT_STATES[file.state];
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'attached-file-remove';
+        remove.setAttribute('aria-label', `Remove ${file.fileName}`);
+        remove.textContent = '×';
+        remove.addEventListener('click', () => removeAttachment(file.localId));
+        chip.append(name, state, remove);
+        attachedFilesList.appendChild(chip);
+    });
+    attachedFilesBox.hidden = attachedFiles.length === 0;
+}
+
+/** Asks the page to upload one file for this conversation. */
+function requestUpload(file, contentType) {
+    return new Promise((resolve, reject) => {
+        const requestId = `attach-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        let timer = null;
+        const handler = (event) => {
+            if (!isFromParent(event)) return;
+            if (event.data?.type !== 'STRANDS_ATTACH_FILE_RESPONSE' || event.data.requestId !== requestId) return;
+            window.removeEventListener('message', handler);
+            clearTimeout(timer);
+            const { success, attachmentId, error } = event.data;
+            if (success && typeof attachmentId === 'string' && ATTACHMENT_ID_PATTERN.test(attachmentId)) {
+                resolve(attachmentId);
+            } else {
+                reject(new Error(typeof error === 'string' && error ? error : 'the file could not be uploaded'));
+            }
+        };
+        window.addEventListener('message', handler);
+        timer = setTimeout(() => {
+            window.removeEventListener('message', handler);
+            reject(new Error('the upload took too long'));
+        }, ATTACH_TIMEOUT_MS);
+        window.parent.postMessage({
+            type: 'STRANDS_ATTACH_FILE',
+            requestId,
+            callId,
+            conversationId: currentConversationId(),
+            fileName: String(file.name || 'file').slice(0, MAX_FILE_NAME_CHARS),
+            contentType,
+            file,
+        }, PARENT_ORIGIN);
+    });
+}
+
+/** Attaches one file chosen with the paperclip; a refusal is shown on its chip. */
+async function attachFile(file) {
+    if (!file) return;
+    dropExpiredAttachments();
+    const fileName = String(file.name || 'file').slice(0, MAX_FILE_NAME_CHARS);
+    const entry = { localId: nextLocalId++, attachmentId: null, fileName, attachedAt: 0, state: 'uploading', error: '' };
+    const counted = attachedFiles.filter((f) => f.state !== 'failed').length;
+    const refusal = counted >= MAX_ATTACHMENTS
+        ? `at most ${MAX_ATTACHMENTS} files can be attached to a conversation`
+        : attachmentRefusal(file.name, file.size);
+    attachedFiles.push(entry);
+    if (refusal) {
+        entry.state = 'failed';
+        entry.error = refusal;
+        renderAttachedFiles();
+        return;
+    }
+    renderAttachedFiles();
+    try {
+        entry.attachmentId = await requestUpload(file, attachmentType(file.name));
+        entry.attachedAt = Date.now();
+        entry.state = 'attached';
+    } catch (error) {
+        entry.state = 'failed';
+        entry.error = error.message;
+    }
+    // Removed while it was uploading: not shown again.
+    if (!attachedFiles.includes(entry)) return;
+    renderAttachedFiles();
+    saveConversation();
+}
+
+attachButton?.addEventListener('click', () => attachInput.click());
+attachInput?.addEventListener('change', () => {
+    const files = [...(attachInput.files || [])];
+    attachInput.value = '';
+    files.forEach((file) => attachFile(file));
+    messageInput.focus();
+});
+
+/** The attached files kept with the conversation, read back once on a reload. */
+function restoreAttachments(saved) {
+    if (attachedFiles.length) return;
+    if (typeof saved.conversationId === 'string' && CONVERSATION_ID_PATTERN.test(saved.conversationId)) {
+        conversationId = saved.conversationId;
+    }
+    if (!conversationId || !Array.isArray(saved.attachments)) return;
+    saved.attachments
+        .filter((file) => file && typeof file.attachmentId === 'string'
+            && ATTACHMENT_ID_PATTERN.test(file.attachmentId)
+            && typeof file.fileName === 'string' && Number.isFinite(file.attachedAt))
+        .slice(0, MAX_ATTACHMENTS)
+        .forEach((file) => attachedFiles.push({
+            localId: nextLocalId++,
+            attachmentId: file.attachmentId,
+            fileName: file.fileName.slice(0, MAX_FILE_NAME_CHARS),
+            attachedAt: file.attachedAt,
+            state: 'attached',
+            error: '',
+        }));
+    dropExpiredAttachments();
+    renderAttachedFiles();
 }
 
 // Filled by loadButtonConfiguration, which runs at the end of this script.
@@ -296,6 +535,8 @@ window.addEventListener('message', (event) => {
         hostFeatures.showInTranscript = event.data.showInTranscript === true;
         hostFeatures.pinToWhiteboard = event.data.pinToWhiteboard === true;
         hostFeatures.openWhiteboard = event.data.openWhiteboard === true;
+        // The paperclip, where the page can upload a file for this user.
+        if (attachButton) attachButton.hidden = event.data.attachFiles !== true;
         if (typeof event.data.conversationKey === 'string' && event.data.conversationKey) {
             conversationKey = event.data.conversationKey.slice(0, 500);
             restoreConversation();
@@ -346,8 +587,11 @@ function scrollToEnd() {
     chatMessages.scrollTop = chatMessages.scrollHeight;
 }
 
-/** A question as it is shown, and what it is about when the page attached something. */
-function renderQuestion(question, about) {
+/**
+ * A question as it is shown, what it is about when the page attached something,
+ * and the names of the files attached to the conversation when it was asked.
+ */
+function renderQuestion(question, about, files) {
     const messageDiv = document.createElement('div');
     messageDiv.className = 'message user';
     messageDiv.textContent = question;
@@ -356,6 +600,12 @@ function renderQuestion(question, about) {
         aboutSpan.className = 'message-context';
         aboutSpan.textContent = 'About: ' + about;
         messageDiv.appendChild(aboutSpan);
+    }
+    if (Array.isArray(files) && files.length) {
+        const filesSpan = document.createElement('span');
+        filesSpan.className = 'message-context message-files';
+        filesSpan.textContent = 'Files: ' + files.join(', ');
+        messageDiv.appendChild(filesSpan);
     }
     chatMessages.appendChild(messageDiv);
     return messageDiv;
@@ -391,7 +641,8 @@ function restoreConversation() {
         if (!entry || typeof entry.text !== 'string') return;
         shownConversation.push(entry);
         if (entry.role === 'user') {
-            renderQuestion(entry.text, typeof entry.about === 'string' ? entry.about : '');
+            const files = Array.isArray(entry.files) ? entry.files.filter((name) => typeof name === 'string') : [];
+            renderQuestion(entry.text, typeof entry.about === 'string' ? entry.about : '', files);
         } else if (entry.role === 'assistant') {
             const messageId = 'restored-' + index;
             if (Array.isArray(entry.boards) && entry.boards.length) {
@@ -414,6 +665,7 @@ function restoreConversation() {
             .slice(-MAX_HISTORY_MESSAGES)
             .forEach((item) => conversationHistory.push(item));
     }
+    restoreAttachments(saved);
     if (lastAnswer) followAnswer(lastAnswer);
     else scrollToEnd();
 }
@@ -665,12 +917,15 @@ function finalizeThinkingContainer(messageId) {
     }
 }
 
-function addMessage(text, type = 'assistant') {
+function addMessage(text, type = 'assistant', files = []) {
     // Markdown for the assistant's answers, plain text for questions and errors.
     let messageDiv;
     if (type === 'assistant') {
         messageDiv = renderAnswer(text);
         followAnswer(messageDiv);
+    } else if (type === 'user' && files.length) {
+        renderQuestion(text, '', files);
+        scrollToEnd();
     } else {
         messageDiv = document.createElement('div');
         messageDiv.className = 'message ' + type;
@@ -693,18 +948,20 @@ function addMessage(text, type = 'assistant') {
         }
     }
     // Saved last, so what is kept holds this message in the history too.
-    remember({ role: type, text });
+    remember(files.length ? { role: type, text, files } : { role: type, text });
 }
 
 /** A question asked about something on the page: the question, and what it is about. */
-function addContextQuestion(question, context, message) {
-    renderQuestion(question, context.label);
+function addContextQuestion(question, context, message, files = []) {
+    renderQuestion(question, context.label, files);
     scrollToEnd();
     conversationHistory.push({ role: 'user', content: message, timestamp: new Date().toISOString() });
     if (conversationHistory.length > MAX_HISTORY_MESSAGES) {
         conversationHistory.shift();
     }
-    remember({ role: 'user', text: question, about: context.label });
+    remember(files.length
+        ? { role: 'user', text: question, about: context.label, files }
+        : { role: 'user', text: question, about: context.label });
 }
 
 function addLoadingMessage() {
@@ -724,25 +981,86 @@ function removeLoadingMessage() {
     }
 }
 
-async function sendMessage() {
+// The questions whose answers are still coming: from the moment one is sent
+// until its answer is complete (or has failed). While any is, the row of
+// buttons at the composer is marked unavailable (setRowAnswering), so a button
+// pressed then says why rather than doing nothing.
+// Only the row waits: a question typed in the composer can still be sent
+// while an answer streams.
+let answersInProgress = 0;
+// An answer that has sent nothing for this long is taken to have ended, so a
+// stream that never completes does not leave the buttons unavailable for good.
+function answerIdleLimitMs() {
+    return 120000;
+}
+
+function answerStarted() {
+    answersInProgress += 1;
+    setRowAnswering(true);
+    let ended = false;
+    let idleTimer = null;
+    const end = () => {
+        if (ended) return;
+        ended = true;
+        clearTimeout(idleTimer);
+        answersInProgress = Math.max(0, answersInProgress - 1);
+        if (answersInProgress === 0) setRowAnswering(false);
+    };
+    const touch = () => {
+        if (ended) return;
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(end, answerIdleLimitMs());
+    };
+    touch();
+    return { end, touch };
+}
+
+// The question typed in the composer, or, with nothing typed, the question of
+// what the page asked about (Ask).
+function sendMessage() {
     const typed = messageInput.value.trim();
     const context = pendingContext;
-    // With something to ask about, sending nothing asks its question.
     const question = typed || (context && context.question) || '';
-    if (!question) return;
+    if (!question) return undefined;
+    // Refused here, before anything is cleared, so the question can be shortened.
+    if (questionTooLong(context ? withContext(question, context) : question)) return undefined;
+    if (context) setAskContext(null);
+    messageInput.value = '';
+    return askQuestion(question, context);
+}
+
+// The longest question sendChatMessage's Lambda (strands_chat_interface) accepts
+// (CHAT_LIMITS.MAX_MESSAGE_CHARS in src/hooks/use-strands-chat-bridge.js, which
+// use-strands-chat-bridge.limits.test.jsx holds equal to this copy).
+const MAX_QUESTION_CHARS = 16000;
+const QUESTION_TOO_LONG = `The question is longer than ${MAX_QUESTION_CHARS.toLocaleString('en-US')} characters; shorten it`;
+
+// Whether a question is too long to send; if so, says so in the chat. A
+// refused question is not added to the conversation, so it is never sent
+// later as history either.
+function questionTooLong(message) {
+    if (message.length <= MAX_QUESTION_CHARS) return false;
+    addMessage(QUESTION_TOO_LONG, 'error');
+    return true;
+}
+
+async function askQuestion(question, context) {
     const message = context ? withContext(question, context) : question;
+    if (questionTooLong(message)) return;
+    // The files attached to the conversation, sent with every question of it.
+    const attachments = liveAttachments().map(({ attachmentId, fileName }) => ({ attachmentId, fileName }));
+    const fileNames = attachments.map((file) => file.fileName);
 
     if (context) {
-        addContextQuestion(question, context, message);
-        setAskContext(null);
+        addContextQuestion(question, context, message, fileNames);
     } else {
-        addMessage(message, 'user');
+        addMessage(message, 'user', fileNames);
     }
-    messageInput.value = '';
     sendButton.disabled = true;
+    const progress = answerStarted();
 
     try {
-        const response = await callSendChatMessageAPI(message, callId);
+        const response = await callSendChatMessageAPI(message, callId, attachments);
 
         if (response?.data?.sendChatMessage) {
             const messageId = response.data.sendChatMessage.MessageId;
@@ -751,25 +1069,28 @@ async function sendMessage() {
             createThinkingContainer(messageId);
 
             // Subscribe to token stream (thinking steps come through here too)
-            subscribeToTokenStream(messageId);
+            subscribeToTokenStream(messageId, progress);
 
             // Fallback for non-streaming responses
             if (response.data.sendChatMessage.Response) {
                 finalizeThinkingContainer(messageId);
                 addMessage(response.data.sendChatMessage.Response, 'assistant');
                 appendAnswerActions(messageId, response.data.sendChatMessage.Response, null);
+                progress.end();
             }
         } else {
             addMessage('Unexpected response format', 'error');
+            progress.end();
         }
     } catch (error) {
         addMessage(`Error: ${error.message}`, 'error');
+        progress.end();
     }
 
     sendButton.disabled = false;
 }
 
-async function callSendChatMessageAPI(message, callId) {
+async function callSendChatMessageAPI(message, callId, attachments = []) {
     return new Promise((resolve, reject) => {
         const messageId = `strands-chat-${Date.now()}`;
 
@@ -784,13 +1105,18 @@ async function callSendChatMessageAPI(message, callId) {
         window.addEventListener('message', messageHandler);
 
         if (window.parent && window.parent !== window) {
-            window.parent.postMessage({
+            const request = {
                 type: 'STRANDS_CHAT_REQUEST',
                 messageId,
                 callId,
                 message,
                 conversationHistory: conversationHistory
-            }, PARENT_ORIGIN);
+            };
+            if (attachments.length) {
+                request.conversationId = currentConversationId();
+                request.attachments = attachments;
+            }
+            window.parent.postMessage(request, PARENT_ORIGIN);
 
             setTimeout(() => {
                 window.removeEventListener('message', messageHandler);
@@ -829,7 +1155,8 @@ function createAnswerAssembler() {
     };
 }
 
-function subscribeToTokenStream(messageId) {
+// `progress` (answerStarted) is told of each token and of the answer's end.
+function subscribeToTokenStream(messageId, progress) {
     const streamingMessageDiv = document.createElement('div');
     streamingMessageDiv.className = 'message assistant';
     streamingMessageDiv.id = `streaming-message-${messageId}`;
@@ -853,6 +1180,7 @@ function subscribeToTokenStream(messageId) {
             const token = event.data.token;
 
             if (token.MessageId === messageId) {
+                progress?.touch();
                 // Check if this token contains a thinking step
                 if (token.ThinkingStep) {
                     addThinkingStep(messageId, token.ThinkingStep);
@@ -907,6 +1235,7 @@ function subscribeToTokenStream(messageId) {
                     followAnswer(streamingMessageDiv);
 
                     window.removeEventListener('message', tokenHandler);
+                    progress?.end();
                 } else if (token.Token && !token.ThinkingStep) {
                     // Only accumulate if there's actual token text (not just thinking steps)
                     if (!answer.add(token)) return;
@@ -1013,12 +1342,33 @@ function playbookActionsFrom(data) {
     return { label: typeof data?.label === 'string' ? data.label.slice(0, 200) : '', actions };
 }
 
+// A button asks its own question only: what is typed in the composer, and
+// anything attached with Ask, stay there for the user's own question.
 function askButtonPrompt(prompt) {
     closeMoreMenu();
-    if (sendButton.disabled) return;
-    messageInput.value = prompt;
-    messageInput.focus();
-    sendMessage();
+    if (answersInProgress > 0) return;
+    askQuestion(prompt, null);
+}
+
+const ROW_ANSWERING_HINT = 'Available when the current answer has finished';
+
+// A button of the row, or an item of its More menu, while an answer is coming:
+// marked unavailable (aria-disabled, so it keeps its place for the keyboard)
+// with the reason as its tooltip; and as it was once the answer has finished.
+function markAnswering(button, answering) {
+    if (button.dataset.title === undefined) button.dataset.title = button.title;
+    if (answering) {
+        button.setAttribute('aria-disabled', 'true');
+        button.title = ROW_ANSWERING_HINT;
+    } else {
+        button.removeAttribute('aria-disabled');
+        button.title = button.dataset.title;
+    }
+}
+
+function setRowAnswering(answering) {
+    [...suggestionsContainer.querySelectorAll('.suggestion-button'), ...moreMenu.querySelectorAll('.more-menu-item')]
+        .forEach((button) => markAnswering(button, answering));
 }
 
 function rowButton(entry, quickAction) {
@@ -1028,6 +1378,7 @@ function rowButton(entry, quickAction) {
     button.setAttribute('data-prompt', entry.prompt);
     button.textContent = entry.label;
     button.title = quickAction && playbookActions.label ? `${playbookActions.label}: ${entry.prompt}` : entry.prompt;
+    markAnswering(button, answersInProgress > 0);
     button.addEventListener('click', () => askButtonPrompt(entry.prompt));
     return button;
 }
@@ -1135,7 +1486,8 @@ function openMoreMenu(focus = 'first') {
         item.setAttribute('role', 'menuitem');
         item.tabIndex = -1;
         item.textContent = button.textContent;
-        item.title = button.title;
+        item.title = button.dataset.title ?? button.title;
+        markAnswering(item, answersInProgress > 0);
         const prompt = button.getAttribute('data-prompt');
         item.addEventListener('click', () => askButtonPrompt(prompt));
         moreMenu.appendChild(item);

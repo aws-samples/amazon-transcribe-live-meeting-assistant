@@ -116,7 +116,12 @@ class FakeTable:
 
     # ── conditions ──
     def _meeting_ok(self, row, names, values) -> bool:
-        if row is None or "TranscriptDeletedAt" in row:
+        if row is None:
+            return False
+        if "TranscriptDeletedAt" in row and not (
+            ":keptScope" in values
+            and row.get("TranscriptDeletionScope") == values[":keptScope"]["S"]
+        ):
             return False
         caller = values.get(":accessCaller", {}).get("S")
         if caller is None:
@@ -224,7 +229,7 @@ def table(monkeypatch) -> FakeTable:
         }
     )
     monkeypatch.setattr(index, "DYNAMODB", fake)
-    monkeypatch.setattr(index, "transcript_expires_after", lambda: 1_900_000_000)
+    monkeypatch.setattr(index, "transcript_expires_after", lambda **_: 1_900_000_000)
     monkeypatch.setattr(index, "load_settings", lambda: rules.Settings())
     return fake
 
@@ -368,7 +373,7 @@ def test_a_change_that_changes_nothing_makes_no_version(table) -> None:
 def test_every_version_expires_with_its_whiteboard(table, monkeypatch) -> None:
     board = create()
     # Later in the transcript's retention, the transcript's expiry is later.
-    monkeypatch.setattr(index, "transcript_expires_after", lambda: 1_950_000_000)
+    monkeypatch.setattr(index, "transcript_expires_after", lambda **_: 1_950_000_000)
     panels = panels_of(board)
     panels[0]["Content"] = "- decided"
     update(board, panels)
@@ -381,7 +386,7 @@ def test_every_version_expires_with_its_whiteboard(table, monkeypatch) -> None:
 def test_the_count_of_whiteboards_outlives_every_whiteboard_it_counts(table, monkeypatch) -> None:
     create()
     # A whiteboard made later in the transcript's retention expires later.
-    monkeypatch.setattr(index, "transcript_expires_after", lambda: 1_950_000_000)
+    monkeypatch.setattr(index, "transcript_expires_after", lambda **_: 1_950_000_000)
     later = create()
     counter = table.plain(f"wb#{CALL}", "index")
     heads = [r for (pk, sk), r in table.rows.items() if sk.startswith("b#")]
@@ -546,6 +551,125 @@ def test_nothing_is_written_once_the_transcript_is_deleted(table) -> None:
     assert listed["Items"] == [] and listed["Writable"] is False
 
 
+def _transcript_deleted(table, scope=None) -> None:
+    row = table.rows[(f"c#{CALL}", f"c#{CALL}")]
+    row["TranscriptDeletedAt"] = "2026-11-20T11:00:00Z"
+    if scope:
+        row["TranscriptDeletionScope"] = scope
+
+
+def test_a_deletion_with_everything_recorded_leaves_no_whiteboard(table) -> None:
+    board = create()
+    _transcript_deleted(table, "everything")
+    with refused("WhiteboardTranscriptDeleted"):
+        update(board, panels_of(board))
+    with refused("WhiteboardTranscriptDeleted"):
+        create()
+    listed = call("listMeetingWhiteboards", user(OWNER), CallId=CALL)
+    assert listed["Items"] == [] and listed["Writable"] is False
+
+
+def test_a_transcript_deleted_with_raw_content_keeps_its_whiteboards_readable(table) -> None:
+    board = create(Title="Plan")
+    _transcript_deleted(table, "raw_content")
+    listed = call("listMeetingWhiteboards", user(SHARED), CallId=CALL)
+    assert [b["WhiteboardId"] for b in listed["Items"]] == [board["WhiteboardId"]]
+    assert listed["Writable"] is True
+    ids = {"CallId": CALL, "WhiteboardId": board["WhiteboardId"]}
+    assert call("getMeetingWhiteboard", user(OWNER), **ids)["Title"] == "Plan"
+    assert call("getMeetingWhiteboard", user(OWNER), Version=1, **ids)["Version"] == 1
+    versions = call("listMeetingWhiteboardVersions", user(OWNER), **ids)
+    assert [v["Version"] for v in versions["Items"]] == [1]
+
+
+def test_people_still_change_whiteboards_a_raw_content_deletion_kept(table) -> None:
+    board = create()
+    _transcript_deleted(table, "raw_content")
+    panels = panels_of(board)
+    panels[0]["Content"] = "- decided after the meeting"
+    changed = update(board, panels, user(SHARED))
+    assert changed["Version"] == 2
+    assert changed["Panels"][0]["Source"] == "user"
+    # A backend role acting for a person is a person's change.
+    panels = panels_of(changed)
+    panels[0]["Content"] = "- decided, and written down"
+    again = update(changed, panels, BACKEND, Source="user", UpdatedBy=SHARED)
+    assert again["Version"] == 3
+    made = create(Title="Follow-up")
+    assert made["Title"] == "Follow-up"
+    gone = call(
+        "deleteMeetingWhiteboard",
+        user(OWNER),
+        input={"CallId": CALL, "WhiteboardId": made["WhiteboardId"]},
+    )
+    assert gone["Deleted"] is True
+
+
+def test_the_assistant_writes_nothing_once_the_transcript_is_deleted_with_raw_content(
+    table,
+) -> None:
+    board = create()
+    _transcript_deleted(table, "raw_content")
+    panels = panels_of(board)
+    panels[0]["Content"] = "- from the transcript"
+    with refused("WhiteboardTranscriptDeleted"):
+        update(board, panels, BACKEND, Source="assistant")
+    with refused("WhiteboardTranscriptDeleted"):
+        create(BACKEND, Source="assistant")
+    # Nor can its updates be turned on or run on request: they need the transcript.
+    with refused("WhiteboardTranscriptDeleted"):
+        call(
+            "updateCallWhiteboards",
+            user(OWNER),
+            input={"CallId": CALL, "WhiteboardsEnabled": True},
+        )
+    with refused("WhiteboardTranscriptDeleted"):
+        call("requestWhiteboardUpdate", user(OWNER), CallId=CALL)
+
+
+def test_a_write_racing_a_deletion_with_everything_is_refused_at_the_write(
+    table, monkeypatch
+) -> None:
+    """Read while the transcript was kept, written after it was deleted with everything."""
+    board = create()
+    real = index.read_meeting
+
+    def deleted_after_read(call_id, **kwargs):
+        meeting = real(call_id, **kwargs)
+        _transcript_deleted(table, "everything")
+        return meeting
+
+    monkeypatch.setattr(index, "read_meeting", deleted_after_read)
+    panels = panels_of(board)
+    panels[0]["Content"] = "- late"
+    with refused("WhiteboardTranscriptDeleted"):
+        update(board, panels)
+
+
+@pytest.mark.parametrize("scope", [None, "everything", "raw_content"])
+def test_the_assistant_does_not_run_once_the_transcript_is_deleted(scope) -> None:
+    meeting = {"TranscriptDeletedAt": "2026-11-20T11:00:00Z", "WhiteboardsEnabled": True}
+    if scope:
+        meeting["TranscriptDeletionScope"] = scope
+    reason = index.why_not(meeting, rules.Settings(), "request")
+    assert reason == "the meeting's transcript is deleted"
+
+
+def test_no_whiteboard_or_version_is_read_once_the_transcript_is_deleted(table) -> None:
+    """Its rows are still there (the sweep has not reached them): none is answered."""
+    board = create()
+    table.rows[(f"c#{CALL}", f"c#{CALL}")]["TranscriptDeletedAt"] = "2026-11-20T11:00:00Z"
+    assert (f"wb#{CALL}", f"b#{board['WhiteboardId']}") in table.rows
+    ids = {"CallId": CALL, "WhiteboardId": board["WhiteboardId"]}
+    assert call("getMeetingWhiteboard", user(OWNER), **ids) is None
+    assert call("getMeetingWhiteboard", user(OWNER), Version=1, **ids) is None
+    versions = call("listMeetingWhiteboardVersions", user(OWNER), **ids)
+    assert versions == {"Items": [], "NextToken": None}
+    # Whatever token is sent: there is nothing to page through.
+    stale = call("listMeetingWhiteboardVersions", user(OWNER), NextToken="not-a-token", **ids)
+    assert stale == {"Items": [], "NextToken": None}
+
+
 def test_every_row_that_holds_content_takes_the_transcripts_expiry(table) -> None:
     create()
     # The write counters and the count of whiteboards hold no meeting content;
@@ -556,6 +680,24 @@ def test_every_row_that_holds_content_takes_the_transcripts_expiry(table) -> Non
         if pk == f"wb#{CALL}" and not r["SK"].startswith("r#") and r["SK"] != "index"
     ]
     assert rows and {r.get("ExpiresAfter") for r in rows} == {1_900_000_000}
+
+
+def test_a_whiteboard_s_expiry_follows_the_scope_recorded_on_the_meeting(monkeypatch) -> None:
+    seen = []
+    monkeypatch.setattr(
+        index, "transcript_expires_after", lambda **kw: seen.append(kw) or 1_900_000_000
+    )
+    index.expiry(
+        {
+            "TranscriptDeletedAt": "2026-12-05T20:59:37.000Z",
+            "TranscriptDeletionScope": "raw_content",
+        }
+    )
+    index.expiry({})
+    assert seen == [
+        {"drawn_content": True, "scope": "raw_content"},
+        {"drawn_content": True, "scope": None},
+    ]
 
 
 def test_the_meeting_switch_is_written_on_the_meeting_row(table) -> None:
@@ -579,9 +721,16 @@ class FakeLease:
         self.claims: List[Dict[str, Any]] = []
         self.releases: List[Dict[str, Any]] = []
         self.state: Dict[str, Any] = {}
+        # Set to refuse every claim, as while another run holds the lease.
+        self.refuse = False
+
+    def read(self, call_id):
+        return dict(self.state)
 
     def claim(self, call_id, **kwargs):
         self.claims.append(kwargs)
+        if self.refuse:
+            return None
         return {**self.state, "LeaseUntil": 1}
 
     def release(self, call_id, lease, **kwargs):
@@ -696,6 +845,38 @@ def test_segments_needed_follows_the_trigger_the_playbook_and_the_runs_so_far() 
     assert index.segments_needed(playbook, fewer, {}, "auto") == 3
     # A playbook asked for but not applied (no skill) is no playbook.
     assert index.segments_needed({"Playbook": {"Requested": "gone"}}, settings, {}, "auto") == 15
+
+
+def test_a_playbook_meeting_s_first_runs_wait_less_after_the_run_before() -> None:
+    settings = rules.Settings.from_raw({"intervalSeconds": 180})
+    playbook = {"Playbook": {"SkillId": "discovery-session"}}
+    assert index.interval_needed({}, settings, {}, "auto") == 180
+    assert index.interval_needed(playbook, settings, {}, "auto") == 45
+    assert index.interval_needed(playbook, settings, {"RunCount": 2}, "auto") == 45
+    assert index.interval_needed(playbook, settings, {"RunCount": 3}, "auto") == 180
+    assert index.interval_needed(playbook, settings, {}, "request") == index.REQUEST_GAP_SECONDS
+    # Even at the shortest interval a deployment can set (60 s), the early runs wait less.
+    often = rules.Settings.from_raw({"intervalSeconds": 60})
+    assert index.interval_needed(playbook, often, {}, "auto") == 45
+
+
+def test_an_early_playbook_run_claims_the_meeting_with_the_shorter_interval(table, running) -> None:
+    table.rows[(f"c#{CALL}", f"c#{CALL}")]["Playbook"] = {"SkillId": "retrospective"}
+    create(Template="retrospective")
+    running["lease"].state["RunCount"] = 1
+    _segments(table, 5)
+    index.run(CALL)
+    assert (
+        running["lease"].claims[-1]["interval_seconds"] == index.PLAYBOOK_EARLY_RUN_INTERVAL_SECONDS
+    )
+
+
+def test_a_run_without_a_playbook_claims_the_meeting_with_the_usual_interval(
+    table, running
+) -> None:
+    _segments(table, 20)
+    index.run(CALL)
+    assert running["lease"].claims[-1]["interval_seconds"] == index.load_settings().interval_seconds
 
 
 def test_a_run_makes_the_default_whiteboard_and_fills_it(table, running) -> None:
@@ -885,6 +1066,143 @@ def test_the_default_whiteboard_is_made_once_and_not_again_after_it_is_deleted(
     result = index.run(CALL)
     assert result == {"ran": False, "reason": "no whiteboard the assistant updates"}
     assert index.read_boards(CALL) == []
+
+
+def test_a_run_that_fails_after_making_the_default_whiteboard_records_it_as_made(
+    table, running
+) -> None:
+    _segments(table, 20)
+
+    def fail():
+        raise RuntimeError("model unavailable")
+
+    running["answers"].append(fail)
+    assert index.run(CALL) == {"ran": False, "reason": "the run failed"}
+    assert running["lease"].releases[-1]["DefaultMade"] == 1
+    board = index.read_boards(CALL)[0]
+    call(
+        "deleteMeetingWhiteboard",
+        user(OWNER),
+        input={"CallId": CALL, "WhiteboardId": board["WhiteboardId"]},
+    )
+    _segments(table, 20, start=100.0)
+    assert index.run(CALL) == {"ran": False, "reason": "no whiteboard the assistant updates"}
+    assert index.read_boards(CALL) == []
+
+
+def test_a_run_that_fails_before_the_default_is_decided_leaves_it_undecided(
+    table, running, monkeypatch
+) -> None:
+    _segments(table, 20)
+
+    def fail(call_id):
+        raise RuntimeError("throttled")
+
+    monkeypatch.setattr(index, "read_boards", fail)
+    assert index.run(CALL) == {"ran": False, "reason": "the run failed"}
+    assert "DefaultMade" not in running["lease"].releases[-1]
+
+
+class FakeScheduler:
+    def __init__(self, error: str = "") -> None:
+        self.made: List[Dict[str, Any]] = []
+        self.error = error
+
+    def create_schedule(self, **schedule):
+        if self.error:
+            raise ClientError({"Error": {"Code": self.error}}, "CreateSchedule")
+        self.made.append(schedule)
+
+
+WHITEBOARDS_ARN = "arn:aws:lambda:us-east-1:123456789012:function:stack-MeetingWhiteboards"
+
+
+@pytest.fixture
+def held(table, running, monkeypatch):
+    """The meeting has ended and another run holds its lease until 1,000,100."""
+    table.rows[(f"c#{CALL}", f"c#{CALL}")]["Status"] = "ENDED"
+    _segments(table, 20)
+    running["lease"].refuse = True
+    running["lease"].state.update({"LeaseUntil": 1_000_100, "RunCount": 3})
+    scheduler = FakeScheduler()
+    monkeypatch.setattr(index, "scheduler_client", lambda: scheduler)
+    monkeypatch.setattr(index, "FOLLOW_UP_SCHEDULE_GROUP", "follow-ups")
+    monkeypatch.setattr(index, "FOLLOW_UP_SCHEDULER_ROLE_ARN", "arn:aws:iam::123456789012:role/r")
+    monkeypatch.setattr(index.time, "time", lambda: 1_000_000.0)
+    return scheduler
+
+
+class _Context:
+    invoked_function_arn = WHITEBOARDS_ARN
+
+
+def test_the_run_at_the_end_is_tried_again_once_the_run_holding_the_meeting_is_done(
+    held, running
+) -> None:
+    result = index.handler({"CallId": CALL, "Trigger": "final"}, _Context())
+    assert result["ran"] is False and result["retryAt"] == 1_000_106
+    assert running["calls"] == []
+    (schedule,) = held.made
+    assert schedule["ScheduleExpression"] == "at(1970-01-12T13:48:26)"
+    assert schedule["GroupName"] == "follow-ups" and schedule["ActionAfterCompletion"] == "DELETE"
+    assert schedule["Target"]["Arn"] == WHITEBOARDS_ARN
+    assert json.loads(schedule["Target"]["Input"]) == {
+        "CallId": CALL,
+        "Trigger": "final",
+        "Retry": 1,
+    }
+    # The retry runs as the run at the end does: it takes the free lease and reads.
+    running["lease"].refuse = False
+    running["answers"].append({"whiteboards": [], "notes": ""})
+    assert index.handler(json.loads(schedule["Target"]["Input"]), _Context())["ran"] is True
+    assert running["lease"].claims[-1]["ignore_interval"] is True
+
+
+def test_the_retry_targets_the_function_without_a_qualifier(held) -> None:
+    class Aliased:
+        invoked_function_arn = WHITEBOARDS_ARN + ":live"
+
+    index.handler({"CallId": CALL, "Trigger": "final"}, Aliased())
+    assert held.made[0]["Target"]["Arn"] == WHITEBOARDS_ARN
+
+
+def test_a_lease_given_back_just_now_is_tried_again_after_a_short_delay(held, running) -> None:
+    running["lease"].state["LeaseUntil"] = 999_990
+    assert index.run(CALL, "final", WHITEBOARDS_ARN)["retryAt"] == 1_000_016
+
+
+def test_the_run_at_the_end_is_tried_again_at_most_twice(held) -> None:
+    result = index.handler({"CallId": CALL, "Trigger": "final", "Retry": 2}, _Context())
+    assert result == {"ran": False, "reason": "another run held the meeting at its end"}
+    assert held.made == []
+    index.handler({"CallId": CALL, "Trigger": "final", "Retry": 1}, _Context())
+    assert json.loads(held.made[0]["Target"]["Input"])["Retry"] == 2
+    # A count below zero is read as none, so the cap holds whatever arrives.
+    index.handler({"CallId": CALL, "Trigger": "final", "Retry": -5}, _Context())
+    assert json.loads(held.made[1]["Target"]["Input"])["Retry"] == 1
+
+
+def test_no_retry_once_the_meeting_has_used_its_runs(held, running) -> None:
+    running["lease"].state["RunCount"] = rules.Settings().max_runs_per_meeting
+    result = index.run(CALL, "final", WHITEBOARDS_ARN)
+    assert result == {"ran": False, "reason": "the meeting has used its runs"}
+    assert held.made == []
+
+
+def test_only_the_run_at_the_end_is_tried_again(held, table, running) -> None:
+    table.rows[(f"c#{CALL}", f"c#{CALL}")]["Status"] = "STARTED"
+    for trigger in ("auto", "pause"):
+        result = index.handler({"CallId": CALL, "Trigger": trigger, "Retry": 1}, _Context())
+        assert result["ran"] is False and "retryAt" not in result
+    assert len(running["lease"].claims) == 2 and held.made == []
+
+
+def test_a_retry_already_scheduled_counts_as_scheduled(held, monkeypatch) -> None:
+    monkeypatch.setattr(index, "scheduler_client", lambda: FakeScheduler("ConflictException"))
+    assert "retryAt" in index.run(CALL, "final", WHITEBOARDS_ARN)
+    monkeypatch.setattr(index, "scheduler_client", lambda: FakeScheduler("AccessDenied"))
+    result = index.run(CALL, "final", WHITEBOARDS_ARN)
+    assert result == {"ran": False, "reason": "another run held the meeting at its end"}
 
 
 def test_no_default_whiteboard_is_made_while_a_playbook_is_being_applied(table, running) -> None:
@@ -1129,3 +1447,71 @@ def test_an_addition_goes_to_the_panel_chosen_when_two_share_its_title(table) ->
     # A panel that is gone: the first of that title.
     result = append(result, "Pinned answers", "Again", PanelId="gone")
     assert [p["Content"] for p in result["Panels"]] == ["First\n\nAgain", "Second\n\nMine"]
+
+
+def test_a_run_reapplied_after_a_change_keeps_a_requirement_id_added_meanwhile() -> None:
+    def requirements(content: str) -> Dict[str, Any]:
+        panels = [dict(p, Source="assistant") for p in rules.TEMPLATES["requirements"]["panels"]]
+        panels[0]["Content"] = content
+        return {"Template": "requirements", "Panels": panels}
+
+    seen = requirements("| FR-1 | Export |")
+    fresh = requirements("| FR-1 | Export |\n| FR-2 | Import |")
+    wanted = [
+        {"PanelId": "requirements", "Content": "| FR-1 | Export as CSV |"},
+        {"PanelId": "open-questions", "Content": "- Which format?"},
+    ]
+    panels = index.reapply(fresh, seen, wanted)
+    assert [p["Content"] for p in panels] == [
+        "| FR-1 | Export |\n| FR-2 | Import |",
+        "- Which format?",
+    ]
+
+
+# ── a transaction another write cancelled ────────────────────────────────────
+
+
+def test_a_whiteboard_made_while_another_write_holds_the_count_is_stored_on_a_later_attempt(
+    table, monkeypatch
+) -> None:
+    monkeypatch.setattr(index.time, "sleep", lambda _s: None)
+    real = table.transact_write_items
+    calls = {"n": 0}
+
+    def conflicting_once(TransactItems):  # noqa: N803
+        calls["n"] += 1
+        if calls["n"] == 1:
+            _fail(["None", "TransactionConflict", "None", "None"])
+        return real(TransactItems=TransactItems)
+
+    monkeypatch.setattr(table, "transact_write_items", conflicting_once)
+    board = create()
+    assert board["WhiteboardId"] and calls["n"] == 2
+
+
+def test_a_whiteboard_that_keeps_conflicting_is_refused_as_a_conflict(table, monkeypatch) -> None:
+    monkeypatch.setattr(index.time, "sleep", lambda _s: None)
+    calls = {"n": 0}
+
+    def always(TransactItems):  # noqa: N803
+        calls["n"] += 1
+        _fail(["None", "TransactionConflict", "None", "None"])
+
+    monkeypatch.setattr(table, "transact_write_items", always)
+    with refused("WhiteboardConflict"):
+        create()
+    assert calls["n"] == index.TRANSACTION_ATTEMPTS
+
+
+def test_a_failed_condition_is_not_tried_again(table, monkeypatch) -> None:
+    monkeypatch.setattr(index.time, "sleep", lambda _s: None)
+    calls = {"n": 0}
+
+    def limit(TransactItems):  # noqa: N803
+        calls["n"] += 1
+        _fail(["None", "ConditionalCheckFailed", "None", "None"])
+
+    monkeypatch.setattr(table, "transact_write_items", limit)
+    with refused("WhiteboardLimit"):
+        create()
+    assert calls["n"] == 1

@@ -303,13 +303,14 @@ def _run_audio(args, stack, meeting, call_id, speed, stop, tokens) -> dict:
     say(f"Streaming {seconds:.0f}s of audio at {speed:g}x (about {seconds / speed:.0f}s)...")
     began = time.monotonic()
 
-    def connect(url: str):
-        return websockets.connect(url, max_size=None, open_timeout=25)
+    def connect(url: str, subprotocols: list[str] | None):
+        return websockets.connect(url, subprotocols=subprotocols, max_size=None, open_timeout=25)
 
     state = asyncio.run(
         delivery.stream_meeting(
             connect,
-            delivery.websocket_url(stack.outputs["LMAWebsocketEndpoint"], tokens),
+            stack.outputs["LMAWebsocketEndpoint"],
+            tokens,
             frame,
             list(kit.audio_chunks(stereo)),
             speed,

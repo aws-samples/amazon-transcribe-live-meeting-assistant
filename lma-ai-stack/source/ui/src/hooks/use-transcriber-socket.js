@@ -23,15 +23,46 @@ const useWebSocket =
 const logger = new ConsoleLogger('useTranscriberSocket');
 
 /**
- * The transcriber's upgrade URL. A browser WebSocket cannot set headers, so the
- * tokens go in the query string. The refresh token is not available from
- * Amplify v6 and the transcriber does not need it.
+ * The subprotocol a transcriber that accepts tokens as subprotocols answers
+ * with (docs/websocket-streaming-api.md, section 4). A browser WebSocket cannot
+ * set headers, but it can offer subprotocols, so the tokens are offered as
+ * subprotocol values and the upgrade URL carries none.
+ *
+ * The web UI is served by the same stack as its transcriber, so it never puts
+ * the tokens in the query string: a connection that does not open is retried
+ * the same way, with tokens fetched afresh.
  */
-export const transcriberUrl = (endpoint, accessToken, idToken) => {
-  const query =
-    `authorization=${encodeURIComponent(`Bearer ${accessToken}`)}` +
-    `&id_token=${encodeURIComponent(idToken)}&refresh_token=`;
-  return `${endpoint}${endpoint.includes('?') ? '&' : '?'}${query}`;
+export const TOKEN_PROTOCOL = 'lma-transcriber';
+
+// A subprotocol value must be an HTTP token; Cognito's JWTs are base64url
+// segments joined by dots, which are.
+const PROTOCOL_SAFE = /^[A-Za-z0-9._~-]+$/;
+
+/** The subprotocols that carry the tokens, or null when one cannot be carried that way. */
+export const transcriberProtocols = (accessToken, idToken) => {
+  if (!accessToken || !PROTOCOL_SAFE.test(accessToken) || (idToken && !PROTOCOL_SAFE.test(idToken))) {
+    return null;
+  }
+  const protocols = [TOKEN_PROTOCOL, `${TOKEN_PROTOCOL}.access-token.${accessToken}`];
+  if (idToken) protocols.push(`${TOKEN_PROTOCOL}.id-token.${idToken}`);
+  return protocols;
+};
+
+/**
+ * How to open a connection: `{ url, protocols }` for `new WebSocket`. The URL
+ * is the endpoint as it is. Without a token that can be carried as a
+ * subprotocol (no session yet), only `lma-transcriber` is offered: the
+ * transcriber refuses the connection, and the next one fetches the tokens again.
+ */
+export const transcriberConnection = (endpoint, accessToken, idToken) => ({
+  url: endpoint,
+  protocols: transcriberProtocols(accessToken, idToken) ?? [TOKEN_PROTOCOL],
+});
+
+/** A WebSocket to the transcriber, with the tokens offered as subprotocols. */
+export const openTranscriberSocket = (endpoint, accessToken, idToken, WebSocketClass = window.WebSocket) => {
+  const connection = transcriberConnection(endpoint, accessToken, idToken);
+  return new WebSocketClass(connection.url, connection.protocols);
 };
 
 /** 1 s, 2 s, 4 s, then every 5 s: soon enough that little audio is lost to a short drop. */
@@ -53,6 +84,8 @@ const useTranscriberSocket = ({ endpoint, session, onOpen, onMessage, onResumeEx
   sessionRef.current = session;
   const callbacks = useRef({});
   callbacks.current = { onOpen, onMessage, onResumeExpired };
+  // The connection getSocketUrl last made (transcriberConnection).
+  const connectionRef = useRef(null);
 
   const streamRef = useRef(null);
   if (streamRef.current === null) {
@@ -74,10 +107,22 @@ const useTranscriberSocket = ({ endpoint, session, onOpen, onMessage, onResumeEx
       logger.warn('Could not fetch a session for the transcriber connection; using the last one', error);
     }
     tokens = tokens || sessionRef.current?.tokens;
-    return transcriberUrl(endpoint, tokens?.accessToken?.toString() ?? '', tokens?.idToken?.toString() ?? '');
+    const connection = transcriberConnection(
+      endpoint,
+      tokens?.accessToken?.toString() ?? '',
+      tokens?.idToken?.toString() ?? '',
+    );
+    connectionRef.current = connection;
+    return connection.url;
   }, [endpoint]);
 
   useWebSocket(endpoint ? getSocketUrl : null, {
+    // Read by react-use-websocket when it creates each socket, right after
+    // getSocketUrl resolves, so each connection offers its own tokens without a
+    // change of options reopening the socket.
+    get protocols() {
+      return connectionRef.current?.protocols;
+    },
     onOpen: (event) => {
       logger.debug('Transcriber connection open');
       stream.opened(event.target);

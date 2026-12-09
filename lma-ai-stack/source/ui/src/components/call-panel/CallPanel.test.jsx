@@ -944,6 +944,71 @@ describe('the player kept in step with the transcript', () => {
     expect(media().tagName).toBe('VIDEO');
   });
 
+  describe('a video the browser cannot decode', () => {
+    const undecodable = (element) => {
+      Object.defineProperty(element, 'error', { configurable: true, value: { code: 3 } });
+      fireEvent(element, new Event('error'));
+    };
+    const audioLoaded = async () => {
+      await waitFor(() => expect(media()?.tagName).toBe('AUDIO'));
+      await waitFor(() => expect(media().getAttribute('src')).toBe('https://signed.example/x'));
+      loadMedia(media(), 1200);
+    };
+
+    it('plays the audio recording instead when the video cannot be decoded before it loads, and says so', async () => {
+      renderPage({ item: RECORDED, transcript: LINES, url: '/calls/m?tab=transcript' });
+      await waitFor(() => expect(media()?.getAttribute('src')).toBe('https://signed.example/x'));
+      expect(media().tagName).toBe('VIDEO');
+      sign.mockClear();
+      undecodable(media());
+      await audioLoaded();
+      expect(sign).toHaveBeenCalledWith(RECORDED.recordingUrl);
+      expect(screen.getByTestId('meeting-player-hint').textContent).toBe(
+        'The video could not be played, so the audio recording is playing instead.',
+      );
+      expect(screen.queryByText('The recording could not be loaded.')).toBeNull();
+      expect(media().currentTime).toBe(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+      expect(media().paused).toBe(false);
+    });
+
+    it('plays the audio recording on from the same place when the video stops decoding as it plays', async () => {
+      await openRecording();
+      fireEvent.click(screen.getByRole('button', { name: 'Play from 00:20.0' }));
+      act(() => {
+        media().currentTime = 33;
+        fireEvent(media(), new Event('timeupdate'));
+      });
+      undecodable(media());
+      await audioLoaded();
+      expect(media().currentTime).toBe(33);
+      expect(media().paused).toBe(false);
+      expect(screen.getByTestId('meeting-player-hint').textContent).toMatch(/audio recording is playing instead/);
+      // The video can be chosen again.
+      fireEvent.click(screen.getByRole('button', { name: 'Video' }));
+      await waitFor(() => expect(media()?.tagName).toBe('VIDEO'));
+      expect(screen.queryByTestId('meeting-player-hint')).toBeNull();
+    });
+
+    it('says the recording could not be loaded when the meeting has no audio recording', async () => {
+      renderPage({ item: { ...RECORDED, recordingUrl: '' }, transcript: LINES, url: '/calls/m?tab=transcript' });
+      await waitFor(() => expect(media()?.getAttribute('src')).toBe('https://signed.example/x'));
+      undecodable(media());
+      expect(await screen.findByText('The recording could not be loaded.')).toBeTruthy();
+      expect(document.querySelector('audio')).toBeNull();
+    });
+
+    it('signs the video link again for an error that is not a decoding one, and stays on the video', async () => {
+      await openRecording();
+      sign.mockClear();
+      Object.defineProperty(media(), 'error', { configurable: true, value: { code: 2 } });
+      fireEvent(media(), new Event('error'));
+      await waitFor(() => expect(sign).toHaveBeenCalledWith(RECORDED.videoRecordingUrl, { fresh: true }));
+      expect(media().tagName).toBe('VIDEO');
+      expect(screen.queryByTestId('meeting-player-hint')).toBeNull();
+    });
+  });
+
   it('plays the audio when that is the only recording', async () => {
     await openRecording({ item: { ...RECORDED, videoRecordingUrl: '' } });
     expect(media().tagName).toBe('AUDIO');
@@ -1546,6 +1611,7 @@ describe('the Download menu', () => {
     'Whiteboards (PDF)',
     'Chat attachments',
     'Meeting pack (PDF files)…',
+    'Email participants…',
     'Meeting export (.json)',
     'Everything (.zip)',
   ];
@@ -1561,13 +1627,7 @@ describe('the Download menu', () => {
     renderPage();
     openMenu();
     expandGroup('Summary');
-    expect(menuItems()).toEqual([
-      'Summary',
-      ...FORMATS,
-      'Copy to clipboard (Markdown)',
-      'Email participants…',
-      ...GROUPS.slice(1),
-    ]);
+    expect(menuItems()).toEqual(['Summary', ...FORMATS, 'Copy to clipboard (Markdown)', ...GROUPS.slice(1)]);
     expandGroup('Transcript');
     const shown = menuItems();
     const transcript = shown.slice(shown.indexOf('Transcript') + 1, shown.indexOf('Recordings'));
@@ -2156,7 +2216,7 @@ describe('the meeting preparation', () => {
     callsContext.value = { calls: [], sendUpdateMeetingPreparation: send, sendRequestMeetingDigest: vi.fn() };
     renderPage({ item: { ...ITEM, recordingStatusLabel: IN_PROGRESS_STATUS }, url: '/calls/m?tab=live' });
     fireEvent.click(
-      within(screen.getByTestId('live-guidance-panel')).getByRole('checkbox', { name: /for this meeting/ }),
+      within(screen.getByTestId('live-guidance-panel')).getByRole('switch', { name: /for this meeting/ }),
     );
     await waitFor(() => expect(send).toHaveBeenCalledWith(ITEM.callId, 'guidance', { GuidanceEnabled: true }));
   });
@@ -2331,7 +2391,7 @@ describe('the Participant mode', () => {
       .filter((name) => screen.queryByRole('button', { name }))
       .map(rowItem);
     expect(new Set(items).size).toBe(items.length);
-    expect(screen.getByRole('checkbox', { name: 'Translate' })).toBeTruthy();
+    expect(screen.getByRole('switch', { name: 'Translate' })).toBeTruthy();
     expect(screen.getByTestId('meeting-cost-chip')).toBeTruthy();
     expect(screen.getByTestId('meeting-context-panel')).toBeTruthy();
     expect(screen.getAllByTestId('checklist-panel').length).toBeGreaterThan(0);
@@ -2377,16 +2437,16 @@ describe('the Participant mode', () => {
     expect(selectedTab().textContent).toBe('Summary');
   });
 
-  it("renders the meeting page without the owner's controls but with Translate, and makes no request", async () => {
+  it("renders the page without the owner's controls, with Translate, reading only the chat attachments", async () => {
     renderMode(true);
     expect(tabLabels()).toEqual(['Summary', 'Transcript', 'Details']);
     expect(screen.getByText('Hello everyone.')).toBeTruthy();
-    expect(screen.getByRole('checkbox', { name: 'Auto-scroll' })).toBeTruthy();
+    expect(screen.getByRole('switch', { name: 'Auto-scroll' })).toBeTruthy();
     ['Share', 'Download', 'More actions', 'Name speakers'].forEach((name) =>
       expect(screen.queryByRole('button', { name })).toBeNull(),
     );
     // Translation is the viewer's own, with their identity pool credentials.
-    expect(screen.getByRole('checkbox', { name: 'Translate' })).toBeTruthy();
+    expect(screen.getByRole('switch', { name: 'Translate' })).toBeTruthy();
     expect(screen.queryByTestId('meeting-cost-chip')).toBeNull();
     expect(screen.queryByTestId('meeting-context-panel')).toBeNull();
     expect(screen.queryByTestId('checklist-panel')).toBeNull();
@@ -2406,7 +2466,61 @@ describe('the Participant mode', () => {
         setTimeout(resolve, 50);
       });
     });
-    expect(responses.requests).toEqual([]);
+    // The attachments of a meeting shared with them, read-only; nothing else.
+    expect(responses.requests.length).toBeGreaterThan(0);
+    expect(responses.requests.every((query) => query.includes('getChatAttachments'))).toBe(true);
+  });
+
+  it('shows a Participant the stored attachments of a chat line, with their AI title, to download', async () => {
+    responses.attachments = [
+      {
+        CallId: OWNED.callId,
+        AttachmentId: '0000028000-aa',
+        SegmentId: 'chat-file',
+        FileName: 'plan.pdf',
+        Status: 'STORED',
+        Title: 'Q3 plan',
+        Summary: 'The plan for the quarter.',
+        DownloadUrl: 'https://signed.example/plan.pdf',
+      },
+    ];
+    const transcript = {
+      [OWNED.callId]: {
+        ...TRANSCRIPT[OWNED.callId],
+        MEETING_CHAT: {
+          segments: [
+            {
+              segmentId: 'chat-file',
+              createdAt: '2026-11-03T14:05:28.000Z',
+              channel: 'MEETING_CHAT',
+              speaker: 'Bo Chen',
+              transcript: '(attachment: plan.pdf)',
+              startTime: 28,
+              endTime: 28,
+              isPartial: false,
+            },
+          ],
+        },
+      },
+    };
+    render(
+      <MemoryRouter initialEntries={['/calls/m?tab=transcript']}>
+        <CallPanel
+          item={OWNED}
+          callTranscriptPerCallId={transcript}
+          setToolsOpen={vi.fn()}
+          getCallDetailsFromCallIds={vi.fn()}
+          tabInUrl
+          participantMode
+          participantMeeting={PARTICIPANT_MEETING}
+        />
+      </MemoryRouter>,
+    );
+    const card = await screen.findByTestId('chat-attachment');
+    expect(card.textContent).toContain('plan.pdf');
+    expect(card.textContent).toContain('Q3 plan');
+    expect(within(card).getByRole('button', { name: 'Download plan.pdf' })).toBeTruthy();
+    expect(responses.requests.some((query) => query.includes('getChatAttachments'))).toBe(true);
   });
 });
 
@@ -2502,6 +2616,8 @@ describe('the Live panel', () => {
       expect.objectContaining({
         type: 'STRANDS_HOST_FEATURES',
         conversationKey: `lma-chat-conversation:alice:${LIVE.callId}`,
+        // The paperclip is offered on the page of the people running the meeting.
+        attachFiles: true,
       }),
       window.location.origin,
     );
@@ -2531,7 +2647,7 @@ describe('the Live panel', () => {
     fireEvent.click(part);
     expect(part.getAttribute('aria-expanded')).toBe('true');
     const popover = screen.getByTestId('live-status-popover-guidance');
-    fireEvent.click(within(popover).getByRole('checkbox', { name: /On for this meeting/ }));
+    fireEvent.click(within(popover).getByRole('switch', { name: /On for this meeting/ }));
     await waitFor(() => expect(send).toHaveBeenCalledWith(LIVE.callId, 'guidance', { GuidanceEnabled: false }));
     expect(selectedTab().textContent).toBe('Transcript');
     // Muting is the user's own, and the rest is a link to the Live tab.
@@ -2586,7 +2702,7 @@ describe('the Live panel', () => {
     // A shared user still turns live guidance on and off.
     fireEvent.click(within(screen.getByTestId('live-status')).getByRole('button', { name: /Guidance on/ }));
     expect(
-      within(screen.getByTestId('live-status-popover-guidance')).getByRole('checkbox', { name: /On for this meeting/ })
+      within(screen.getByTestId('live-status-popover-guidance')).getByRole('switch', { name: /On for this meeting/ })
         .disabled,
     ).toBe(false);
   });
@@ -2752,10 +2868,10 @@ describe('the Live tab', () => {
     fireEvent.click(await within(status).findByRole('button', { name: 'Whiteboards off' }));
     const popover = screen.getByTestId('live-status-popover-whiteboards');
     expect(within(popover).getByText('No whiteboards yet.')).toBeTruthy();
-    fireEvent.click(within(popover).getByRole('checkbox', { name: /Assistant keeps whiteboards updated/ }));
+    fireEvent.click(within(popover).getByRole('switch', { name: /Assistant keeps whiteboards updated/ }));
     await waitFor(() => expect(within(status).getByRole('button', { name: 'Whiteboards on' })).toBeTruthy());
     expect(responses.requests.some((query) => query.includes('updateCallWhiteboards'))).toBe(true);
-    const tabSwitch = within(tabPanel('Live')).getByRole('checkbox', { name: /Assistant keeps whiteboards updated/ });
+    const tabSwitch = within(tabPanel('Live')).getByRole('switch', { name: /Assistant keeps whiteboards updated/ });
     expect(tabSwitch.checked).toBe(true);
   });
 });

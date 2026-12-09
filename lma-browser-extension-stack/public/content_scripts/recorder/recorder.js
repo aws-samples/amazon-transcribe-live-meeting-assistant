@@ -3,17 +3,46 @@
  * This file is licensed under the MIT-0 License.
  * See the LICENSE file in the project root for full license information.
  */
-chrome.runtime.onMessage.addListener(async function (request, sender, sendResponse) {
+
+/*
+ * The recorder runs one capture at a time: the shared tab's audio and the
+ * microphone, mixed into two channels by an audio worklet at 8 kHz, and
+ * optionally the tab as screen video. Everything one capture holds (its audio
+ * context, its two media streams, its worklet node and its video recorder)
+ * belongs to its pipeline object, and every message it sends the side panel
+ * carries the capture's id (`captureId`, chosen by the panel in
+ * StartTranscription), so that the panel takes audio and video only from the
+ * capture it started.
+ *
+ * - A StartTranscription for a new capture ends the one running first, and a
+ *   start that is overtaken while it waits for the share or the microphone
+ *   releases what it was granted. The same StartTranscription delivered twice
+ *   starts one capture.
+ * - StopTranscription ends the capture it names (all of it, video included),
+ *   or the running capture when it names none.
+ * - The panel renews the capture's lease with CaptureKeepAlive. A capture
+ *   whose panel has sent nothing for longer than the lease (`leaseMs` in
+ *   StartTranscription), because the side panel was closed or reloaded, ends
+ *   here on its own.
+ * - Whenever a capture ends, for whatever reason, the panel is told
+ *   (TranscriptionStopped, with the capture's id and why).
+ *
+ * src/lib/recorder.test.ts runs this file against fake browser objects.
+ */
+chrome.runtime.onMessage.addListener(function (request) {
+  const captureId = request.captureId;
   if (request.action === "StartTranscription") {
-    console.log("Received recorder start streaming message", request);
-    startStreaming(request.video === true);
+    console.log("Received recorder start streaming message", request.action, captureId);
+    startStreaming(request.video === true, captureId, request.leaseMs);
   } else if (request.action === "StopTranscription") {
-    console.log("Received recorder stop streaming message", request);
-    stopStreaming();
+    console.log("Received recorder stop streaming message", request.action, captureId);
+    if (pipelineMatches(captureId)) endPipeline(pipeline, "stopped");
+  } else if (request.action === "CaptureKeepAlive") {
+    if (pipeline && pipeline.id === captureId) pipeline.lastSeen = Date.now();
   } else if (request.action === "StartVideo") {
-    startVideo();
+    if (pipelineMatches(captureId)) startVideo(pipeline);
   } else if (request.action === "StopVideo") {
-    stopVideo("stopped");
+    if (pipelineMatches(captureId)) stopVideo(pipeline, "stopped");
   }
 });
 
@@ -32,69 +61,82 @@ const VIDEO_RECORDER_OPTIONS = { videoKeyFrameIntervalDuration: 1800, videoBitsP
 const VIDEO_TIMESLICE_MS = 2000;
 const VIDEO_CONSTRAINTS = { frameRate: { ideal: 5, max: 5 }, width: { max: 1920 }, height: { max: 1920 } };
 
-let videoRecorder = null;
-let videoTrack = null;
-let videoStopReason = null;
-// Why the share is not recorded as video, when it is not (lmaMeetingTabCheck).
-let videoUnavailableReason = "not-meeting-tab";
-// Whether this recorder is capturing a meeting: set once its share is granted,
-// and cleared when the capture stops or its start fails.
-let capturing = false;
+/* How long a capture runs without hearing from its panel, unless StartTranscription says. */
+const DEFAULT_LEASE_MS = 30000;
+/* The shortest lease a StartTranscription may ask for. */
+const MIN_LEASE_MS = 1000;
+/* How often the lease is checked while no audio is flowing (each audio block checks it too). */
+const LEASE_CHECK_MS = 1000;
+
+/* The capture this recorder runs, or null. */
+let pipeline = null;
+/* Ids for a StartTranscription that names no capture. */
+let unnamedCaptures = 0;
+
+/* A message to the side panel; there may be none listening. */
+const tellPanel = (message) => {
+  try {
+    const sent = chrome.runtime.sendMessage(message);
+    if (sent && typeof sent.catch === "function") sent.catch(() => undefined);
+  } catch (error) {
+    // The extension was reloaded: there is no panel to tell.
+  }
+};
+
+const pipelineMatches = (captureId) => pipeline !== null && (captureId === undefined || captureId === pipeline.id);
+
+const stopTracks = (stream) => {
+  if (stream) stream.getTracks().forEach((track) => track.stop());
+};
 
 const pickVideoMimeType = () => {
   if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return null;
   return VIDEO_MIME_TYPES.find((type) => MediaRecorder.isTypeSupported(type)) || null;
 };
 
-const startVideo = () => {
+const startVideo = (p) => {
   // Only the recorder that is capturing this meeting answers.
-  if (videoRecorder || !capturing) return;
-  if (!videoTrack) {
+  if (p.ended || p.videoRecorder || !p.capturing) return;
+  if (!p.videoTrack) {
     // Told now, when the panel is ready for it: the share was not the meeting
     // tab, or this browser could not confirm that it was.
-    chrome.runtime.sendMessage({ action: "VideoUnavailable", reason: videoUnavailableReason });
+    tellPanel({ action: "VideoUnavailable", reason: p.videoUnavailableReason, captureId: p.id });
     return;
   }
   const mimeType = pickVideoMimeType();
   if (!mimeType) {
-    chrome.runtime.sendMessage({ action: "VideoUnavailable", reason: "unsupported" });
+    tellPanel({ action: "VideoUnavailable", reason: "unsupported", captureId: p.id });
     return;
   }
   try {
-    videoTrack.contentHint = 'detail';
+    p.videoTrack.contentHint = 'detail';
   } catch (error) {
     // not settable in this browser
   }
-  videoStopReason = null;
-  videoRecorder = new MediaRecorder(new MediaStream([videoTrack]), { mimeType, ...VIDEO_RECORDER_OPTIONS });
+  p.videoStopReason = null;
+  const recorder = new MediaRecorder(new MediaStream([p.videoTrack]), { mimeType, ...VIDEO_RECORDER_OPTIONS });
+  p.videoRecorder = recorder;
   let chain = Promise.resolve();
-  videoRecorder.ondataavailable = (event) => {
+  recorder.ondataavailable = (event) => {
     if (!event.data || !event.data.size) return;
     chain = chain.then(async () => {
       const data = await bytesToBase64DataUrl(await event.data.arrayBuffer(), "video/mp4");
-      chrome.runtime.sendMessage({ action: "VideoChunk", data });
+      tellPanel({ action: "VideoChunk", data, captureId: p.id });
     });
   };
-  videoRecorder.onstop = () => {
-    chain = chain.then(() => chrome.runtime.sendMessage({ action: "VideoStopped", reason: videoStopReason || "stopped" }));
-    videoRecorder = null;
+  recorder.onstop = () => {
+    chain = chain.then(() => tellPanel({ action: "VideoStopped", reason: p.videoStopReason || "stopped", captureId: p.id }));
+    if (p.videoRecorder === recorder) p.videoRecorder = null;
   };
-  videoRecorder.start(VIDEO_TIMESLICE_MS);
-  chrome.runtime.sendMessage({ action: "VideoStarted", mimeType });
+  recorder.start(VIDEO_TIMESLICE_MS);
+  tellPanel({ action: "VideoStarted", mimeType, captureId: p.id });
 };
 
-const stopVideo = (reason) => {
-  if (!videoRecorder) return;
-  if (videoStopReason === null) videoStopReason = reason;
-  if (videoRecorder.state !== 'inactive') videoRecorder.stop();
+const stopVideo = (p, reason) => {
+  if (!p.videoRecorder) return;
+  if (p.videoStopReason === null) p.videoStopReason = reason;
+  if (p.videoRecorder.state !== 'inactive') p.videoRecorder.stop();
 };
-
-/* globals */
-let audioProcessor = undefined;
-let samplingRate = 44100;
-let audioContext;
-let displayStream;
-let micStream;
 
 /* Helper funcs */
 const bytesToBase64DataUrl = async (bytes, type = "application/octet-stream") => {
@@ -107,17 +149,7 @@ const bytesToBase64DataUrl = async (bytes, type = "application/octet-stream") =>
   });
 }
 
-const pcmEncode = (input) => {
-  const buffer = new ArrayBuffer(input.length * 2);
-  const view = new DataView(buffer);
-  for (let i = 0; i < input.length; i += 1) {
-    const s = Math.max(-1, Math.min(1, input[i]));
-    view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
-  }
-  return buffer;
-};
-
-const convertToMono = (audioSource) => {
+const convertToMono = (audioContext, audioSource) => {
   const splitter = audioContext.createChannelSplitter(2);
   const merger = audioContext.createChannelMerger(1);
   audioSource.connect(splitter);
@@ -126,59 +158,93 @@ const convertToMono = (audioSource) => {
   return merger;
 };
 
-const stopStreaming = async () => {
-  console.log("recorder stop streaming");
-  // Cleared first, also for a start that failed before its audio was running,
-  // so that this recorder no longer answers the panel's video messages.
-  stopVideo("stopped");
-  capturing = false;
-  videoTrack = null;
-  if (audioProcessor && audioProcessor.port) {
-    audioProcessor.port.postMessage({
-      message: 'UPDATE_RECORDING_STATE',
-      setRecording: false,
-    });
-    audioProcessor.port.close();
-    audioProcessor.disconnect();
-    audioProcessor = null;
+const leaseExpired = (p) => Date.now() - p.lastSeen > p.leaseMs;
 
-    displayStream.getTracks().forEach((track) => {
-      track.stop();
-    });
-
-    micStream.getTracks().forEach((track) => {
-      track.stop();
-    });
-
-    if (audioContext) {
-      audioContext.close().then(() => {
-        chrome.runtime.sendMessage({ action: "TranscriptionStopped" });
-        console.log('AudioContext closed.');
-        audioContext = null;
-      });
+/*
+ * Ends a capture and releases everything it holds: the video recorder (whose
+ * last chunk and VideoStopped still go to the panel), the worklet, both media
+ * streams (which ends the browser's sharing indicator) and the audio context.
+ * Then the panel is told. Ending a capture twice does nothing.
+ */
+const endPipeline = (p, reason) => {
+  if (p.ended) return;
+  p.ended = true;
+  if (pipeline === p) pipeline = null;
+  console.log("recorder stop streaming", p.id, reason);
+  clearInterval(p.leaseTimer);
+  stopVideo(p, reason === "ended" ? "ended" : "stopped");
+  p.capturing = false;
+  p.videoTrack = null;
+  const node = p.audioProcessor;
+  p.audioProcessor = null;
+  if (node) {
+    try {
+      node.port.postMessage({ message: 'UPDATE_RECORDING_STATE', setRecording: false });
+      node.port.close();
+      node.disconnect();
+    } catch (error) {
+      // already torn down
     }
-  } else {
-    // A start that failed part-way: release whatever it had been granted.
-    [displayStream, micStream].forEach((stream) => {
-      if (stream) stream.getTracks().forEach((track) => track.stop());
-    });
-    displayStream = undefined;
-    micStream = undefined;
   }
-}
+  stopTracks(p.displayStream);
+  stopTracks(p.micStream);
+  p.displayStream = null;
+  p.micStream = null;
+  const stopped = () => tellPanel({ action: "TranscriptionStopped", captureId: p.id, reason });
+  const context = p.audioContext;
+  p.audioContext = null;
+  if (context && context.state !== 'closed') {
+    context.close().then(() => {
+      console.log('AudioContext closed.');
+      stopped();
+    }, stopped);
+  } else {
+    stopped();
+  }
+};
 
-const startStreaming = async (withVideo = false) => {
+const startStreaming = async (withVideo, captureId, leaseMs) => {
+  const id = typeof captureId === "string" && captureId ? captureId : `unnamed-${unnamedCaptures += 1}`;
+  if (pipeline && pipeline.id === id) {
+    // The same start, delivered again: one capture.
+    return;
+  }
+  if (pipeline) {
+    // A capture is already running here (its panel may have been closed): it
+    // ends first, so that only one capture's audio and video are ever sent.
+    endPipeline(pipeline, "replaced");
+  }
+  const p = {
+    id,
+    ended: false,
+    capturing: false,
+    lastSeen: Date.now(),
+    leaseMs: typeof leaseMs === "number" && leaseMs >= MIN_LEASE_MS ? leaseMs : DEFAULT_LEASE_MS,
+    leaseTimer: null,
+    audioContext: null,
+    displayStream: null,
+    micStream: null,
+    audioProcessor: null,
+    videoTrack: null,
+    videoRecorder: null,
+    videoStopReason: null,
+    // Why the share is not recorded as video, when it is not (lmaMeetingTabCheck).
+    videoUnavailableReason: "not-meeting-tab",
+  };
+  pipeline = p;
+  p.leaseTimer = setInterval(() => {
+    if (leaseExpired(p)) endPipeline(p, "lease");
+  }, LEASE_CHECK_MS);
   try {
-    audioContext = new window.AudioContext({
+    p.audioContext = new window.AudioContext({
       sampleRate: 8000
     });
-    videoTrack = null;
-    videoUnavailableReason = "not-meeting-tab";
     // Labelled before the share is asked for, so that the share can be checked
     // against the label (meeting-tab.js).
     const meetingTabLabel = withVideo ? await lmaLabelMeetingTab(window) : null;
+    if (p.ended) return;
     /* Get display media works */
-    displayStream = await navigator.mediaDevices.getDisplayMedia({
+    const displayStream = await navigator.mediaDevices.getDisplayMedia({
       preferCurrentTab: true,
       // Recorded as video only with the panel's switch on: 5 frames a second,
       // the long edge at most 1920, and no switching to another tab part-way
@@ -191,28 +257,34 @@ const startStreaming = async (withVideo = false) => {
         echoCancellation: true,
       }
     });
+    if (p.ended) {
+      // Overtaken while the share was being chosen.
+      stopTracks(displayStream);
+      return;
+    }
+    p.displayStream = displayStream;
 
-    capturing = true;
+    p.capturing = true;
     if (withVideo) {
       const [track] = displayStream.getVideoTracks();
       const reason = lmaMeetingTabCheck(track, meetingTabLabel);
       if (reason === null) {
-        videoTrack = track;
-        track.addEventListener("ended", () => stopVideo("ended"));
+        p.videoTrack = track;
+        track.addEventListener("ended", () => stopVideo(p, "ended"));
       } else {
         // Another tab, a window or the whole screen: the audio goes on, with
         // no video. The panel is told when it asks for the video (StartVideo).
-        videoUnavailableReason = reason;
+        p.videoUnavailableReason = reason;
         console.log("LMA: the shared surface is not recorded as video:", reason);
       }
     }
 
-    // hook up the stop streaming event
+    // The user stopped sharing from the browser's own controls.
     displayStream.getAudioTracks()[0].onended = () => {
-      stopStreaming();
+      endPipeline(p, "ended");
     };
 
-    micStream = await navigator.mediaDevices.getUserMedia({
+    const micStream = await navigator.mediaDevices.getUserMedia({
       video: false,
       audio: {
         noiseSuppression: true,
@@ -220,18 +292,20 @@ const startStreaming = async (withVideo = false) => {
         echoCancellation: true,
       }
     });
+    if (p.ended) {
+      stopTracks(micStream);
+      return;
+    }
+    p.micStream = micStream;
 
-    samplingRate = audioContext.sampleRate;
-    console.log("Sending sampling rate:", samplingRate);
-    chrome.runtime.sendMessage({ action: "SamplingRate", samplingRate: samplingRate });
+    const audioContext = p.audioContext;
+    const displayAudioSource = audioContext.createMediaStreamSource(displayStream);
+    const micAudioSource = audioContext.createMediaStreamSource(micStream);
 
-    let displayAudioSource = audioContext.createMediaStreamSource(displayStream);
-    let micAudioSource = audioContext.createMediaStreamSource(micStream);
+    const monoDisplaySource = convertToMono(audioContext, displayAudioSource);
+    const monoMicSource = convertToMono(audioContext, micAudioSource);
 
-    let monoDisplaySource = convertToMono(displayAudioSource);
-    let monoMicSource = convertToMono(micAudioSource);
-
-    let channelMerger = audioContext.createChannelMerger(2);
+    const channelMerger = audioContext.createChannelMerger(2);
     monoMicSource.connect(channelMerger, 0, 0);
     monoDisplaySource.connect(channelMerger, 0, 1);
 
@@ -240,35 +314,36 @@ const startStreaming = async (withVideo = false) => {
     } catch (error) {
       console.log(`Add module error ${error}`);
     }
+    if (p.ended) return;
 
-    audioProcessor = new AudioWorkletNode(audioContext, 'recording-processor');
+    const audioProcessor = new AudioWorkletNode(audioContext, 'recording-processor');
+    p.audioProcessor = audioProcessor;
     audioProcessor.port.onmessageerror = (error) => {
       console.log(`Error receving message from worklet ${error}`);
     };
 
     audioProcessor.port.onmessage = async (event) => {
+      if (p.ended) return;
+      // Checked on every block as well as by the timer, which a browser may
+      // slow down in a tab in the background.
+      if (leaseExpired(p)) {
+        endPipeline(p, "lease");
+        return;
+      }
       // this is pcm audio
-      //sendMessage(event.data);
-      let base64AudioData = await bytesToBase64DataUrl(event.data);
-      let payload = { action: "AudioData", audio: base64AudioData };
-      chrome.runtime.sendMessage(payload);
+      const base64AudioData = await bytesToBase64DataUrl(event.data);
+      if (!p.ended) tellPanel({ action: "AudioData", audio: base64AudioData, captureId: p.id });
     };
     channelMerger.connect(audioProcessor);
-    
 
-    // buffer[0] - display stream,  buffer[1] - mic stream
-    /*audioProcessor.port.onmessage = async (event) => {
-      let audioData = new Uint8Array(
-        interleave(event.data.buffer[0], event.data.buffer[1]),
-      );
-      let base64AudioData = await bytesToBase64DataUrl(audioData);
-      // send audio to service worker:
-      let payload = { action: "AudioData", audio: base64AudioData };
-      chrome.runtime.sendMessage(payload);
-    };*/
+    // Sent once the audio is running, so that the panel shows a capture only
+    // when there is one.
+    console.log("Sending sampling rate:", audioContext.sampleRate);
+    tellPanel({ action: "SamplingRate", samplingRate: audioContext.sampleRate, captureId: p.id });
   } catch (error) {
-    // console.error("Error in recorder", error);
-    await stopStreaming();
+    // The share or the microphone was refused, or the audio graph failed.
+    console.log("LMA: the capture could not start:", String(error));
+    endPipeline(p, "failed");
   }
 };
 

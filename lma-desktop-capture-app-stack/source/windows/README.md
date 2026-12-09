@@ -52,17 +52,21 @@ alongside the browser and the Node CLI.
 
 ## The wire protocol (unchanged from the browser / macOS client)
 
-1. `wss://<cloudfront-domain>/api/v1/ws` — **auth is via query params**, not an
-   `Authorization` header. The transcriber sits behind CloudFront whose
-   `OriginRequestPolicy` header whitelist does **not** include `Authorization`,
-   so a header is stripped → 401. We authenticate the browser's way:
-   `?authorization=Bearer%20<ACCESS_TOKEN>&id_token=<ID_TOKEN>`. (`refresh_token`
-   is deliberately **not** sent: the server has no consumer for it, and a real
-   one in the query string would persist a long-lived credential into
-   CloudFront/ALB access logs. The param is optional server-side.)
-   (The same values are also set as headers — harmless, and lets the client work
-   against the origin/ALB directly in future. **Do not "fix" back to header-only
-   auth.**)
+1. `wss://<cloudfront-domain>/api/v1/ws` — the tokens are offered as
+   **WebSocket subprotocols** (`lma-transcriber`,
+   `lma-transcriber.access-token.<ACCESS_TOKEN>`,
+   `lma-transcriber.id-token.<ID_TOKEN>`), and the server answers with
+   `lma-transcriber`; the URL carries no token. Not an `Authorization` header:
+   the transcriber sits behind CloudFront, whose origin request policy forwards
+   only a fixed list of headers, so a header is dropped → 401. The client
+   uses `?authorization=Bearer%20<ACCESS_TOKEN>&id_token=<ID_TOKEN>` instead
+   only when the transcriber's capabilities document (`/api/v1/capabilities`,
+   read without a token) answers 401, as a transcriber from before
+   subprotocols does; a connection that fails is not retried with the tokens
+   in the URL (`Engine/TranscriberAuth.cs`).
+   `refresh_token` is deliberately **not** sent: the server has no consumer for
+   it. The same values are also set as headers, which lets the client work
+   against the origin directly.
 2. One JSON text frame (START): `{callId, agentId, fromNumber, toNumber,
    samplingRate, callEvent:"START"}`.
 3. Raw **16-bit LE PCM, 2-channel interleaved**, ~100 ms binary frames.
@@ -426,6 +430,7 @@ bakes the deployment's real values into it; the checked-in copy is a placeholder
 | — | `--password` | `LMA_PASSWORD` | (prompted without echo if omitted) |
 | — | `--consent-method` | `LMA_CONSENT_METHOD` | CLI: in a Notify or Opt-in deployment, confirms that the printed notice was shared and how everyone agreed: `verbal`, `chat` or `invite_terms`. Required for Opt-in (exit 2 without it); a meeting the transcriber stops for consent exits 3 |
 | — | `--consent-note` | `LMA_CONSENT_NOTE` | CLI: optional note recorded with that confirmation |
+| — | `--auto-stop-silence` | `LMA_AUTO_STOP_SILENCE` | stop after this many minutes in which neither channel had sound (`0`/`off` = off, the default). With `--gui` it replaces the Settings choice for that run. See [docs/desktop-capture-app.md](../../../docs/desktop-capture-app.md#optional-stop-recording-automatically-after-silence) |
 
 ---
 

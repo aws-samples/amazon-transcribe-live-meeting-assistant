@@ -23,7 +23,8 @@ Reached two ways:
   playbooks.py and docs/meeting-playbooks.md.
 * **A run** of the assistant -- invoked asynchronously by the call event
   processor for a finished speech segment of a meeting whose
-  ``WhiteboardsEnabled`` is true, once more when the meeting ends, and on
+  ``WhiteboardsEnabled`` is true, once more when the meeting ends (tried again
+  by a one-time schedule when another run holds the meeting then), and on
   request. A run takes the meeting's lease (lma_live_pass, on ``wb#<CallId>`` /
   ``updater``), reads what was said since the last run, makes one model call for
   all the whiteboards it updates, and writes each change through the
@@ -38,11 +39,18 @@ of its versions (``v#<id>#<version>``), a count of the meeting's whiteboards
 drawn from the transcript, and the partition is deleted when the transcript is
 deleted after the summary and when the meeting is deleted. See
 docs/meeting-whiteboards.md.
+
+A transcript deleted with the Retention section's ``raw_content`` scope keeps the
+whiteboards (lma_config.drawn_content_deleted): they are still read, and people
+may still create, change and delete them. The assistant, which writes from the
+transcript, writes nothing more, and the assistant's updates can no longer be
+turned on, run on request or set up by a playbook.
 """
 
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -66,7 +74,15 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 
 # pylint: disable=import-error
-from lma_config import LANGUAGE_MODELS, MEETING_ASSIST, read_setting, resolve_model_id
+from lma_config import (
+    LANGUAGE_MODELS,
+    MEETING_ASSIST,
+    TRANSCRIPT_SCOPE_RAW_CONTENT,
+    drawn_content_deleted,
+    read_setting,
+    recorded_scope,
+    resolve_model_id,
+)
 from lma_live_pass import LivePass
 from lma_live_pass import segments as live_pass
 from lma_metering import MeteringWriter, bedrock_service, bedrock_usage
@@ -304,7 +320,8 @@ def read_meeting(call_id: str, *, full: bool = False) -> Optional[Dict[str, Any]
     }
     if not full:
         kwargs["ProjectionExpression"] = (
-            "CallId, #o, SharedWith, TranscriptDeletedAt, ExpiresAfter, WhiteboardsEnabled, #s"
+            "CallId, #o, SharedWith, TranscriptDeletedAt, TranscriptDeletionScope, "
+            "ExpiresAfter, WhiteboardsEnabled, #s"
         )
         kwargs["ExpressionAttributeNames"] = {"#o": "Owner", "#s": "Status"}
     return _from_item(DYNAMODB.get_item(**kwargs).get("Item"))
@@ -376,10 +393,48 @@ def load_for_read(caller: Mapping[str, Any], call_id: Any) -> Dict[str, Any]:
     return meeting
 
 
+def by_assistant(caller: Mapping[str, Any], data: Optional[Mapping[str, Any]]) -> bool:
+    """Whether a write is the assistant's: a backend role naming the assistant as its Source."""
+    return bool(caller["is_backend"]) and (
+        rules.check_source((data or {}).get("Source")) == rules.SOURCE_ASSISTANT
+    )
+
+
+def transcript_refusal(meeting: Mapping[str, Any], kept_for_people: bool) -> Optional[ApiError]:
+    """Why a write is refused because the meeting's transcript is deleted, or None.
+
+    ``kept_for_people`` is a person's create, change or delete of a whiteboard,
+    which a deletion with the raw_content scope still takes; it kept them.
+    """
+    if not meeting.get("TranscriptDeletedAt"):
+        return None
+    if drawn_content_deleted(meeting):
+        return refuse(
+            "WhiteboardTranscriptDeleted",
+            "The meeting's transcript is deleted, and its whiteboards with it",
+        )
+    if kept_for_people:
+        return None
+    return refuse(
+        "WhiteboardTranscriptDeleted",
+        "The meeting's transcript is deleted. Its whiteboards are kept, and only people change them.",
+    )
+
+
 def load_for_write(
-    caller: Mapping[str, Any], call_id: Any
+    caller: Mapping[str, Any],
+    call_id: Any,
+    data: Optional[Mapping[str, Any]] = None,
+    *,
+    whiteboard_change: bool = False,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """The meeting, and the ConditionCheck that restates what a write depends on."""
+    """The meeting, and the ConditionCheck that restates what a write depends on.
+
+    ``whiteboard_change`` is a create, change or delete of one whiteboard, with
+    the mutation's ``data``: by a person, it is taken after a transcript
+    deletion with the raw_content scope too. Every other write, and the
+    assistant's, is refused once the transcript is deleted.
+    """
     if not isinstance(call_id, str) or not call_id:
         raise refuse("BadRequest", "CallId is required")
     meeting = read_meeting(call_id)
@@ -388,13 +443,20 @@ def load_for_write(
             raise refuse("WhiteboardNotFound", f"There is no meeting {call_id}")
         raise refuse("Unauthorized", "Unauthorized: you may not change this meeting")
     condition, names, values = access_condition(caller, meeting)
-    if meeting.get("TranscriptDeletedAt"):
-        raise refuse(
-            "WhiteboardTranscriptDeleted",
-            "The meeting's transcript is deleted, and its whiteboards with it",
-        )
-    clauses = ["attribute_exists(PK)", "attribute_not_exists(#accessDeleted)"]
+    kept_for_people = whiteboard_change and not by_assistant(caller, data)
+    refusal = transcript_refusal(meeting, kept_for_people)
+    if refusal is not None:
+        raise refusal
     names = {**names, "#accessDeleted": "TranscriptDeletedAt"}
+    if kept_for_people:
+        # Written while the transcript is kept, or after it was deleted with
+        # the raw_content scope, which keeps the whiteboards.
+        names["#accessScope"] = "TranscriptDeletionScope"
+        values = {**(values or {}), ":keptScope": {"S": TRANSCRIPT_SCOPE_RAW_CONTENT}}
+        deleted_clause = "(attribute_not_exists(#accessDeleted) OR #accessScope = :keptScope)"
+    else:
+        deleted_clause = "attribute_not_exists(#accessDeleted)"
+    clauses = ["attribute_exists(PK)", deleted_clause]
     if condition:
         clauses.append(condition)
     check = {
@@ -427,7 +489,10 @@ def actor_and_source(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Tupl
 
 def expiry(meeting: Mapping[str, Any]) -> Optional[int]:
     """The transcript's expiry, capped at the meeting's: whiteboards follow the transcript."""
-    expires = transcript_expires_after()
+    # A transcript deletion with the raw_content scope keeps the whiteboards.
+    # Once the meeting's transcript was deleted, its recorded scope decides,
+    # not the setting as it is now.
+    expires = transcript_expires_after(drawn_content=True, scope=recorded_scope(meeting))
     meeting_expiry = meeting.get("ExpiresAfter")
     if isinstance(meeting_expiry, (int, float)) and meeting_expiry > 0:
         expires = min(expires, int(meeting_expiry)) if expires else int(meeting_expiry)
@@ -548,28 +613,51 @@ def _version_row(  # pylint: disable=too-many-arguments
     )
 
 
+#: Attempts in all at a transaction another write to the same items cancelled
+#: (TransactionConflict), and the pause before attempt n: n times this, in seconds.
+TRANSACTION_ATTEMPTS = 4
+TRANSACTION_BACKOFF_SECONDS = 0.15
+
+
 def _transact(items: List[Dict[str, Any]]) -> Optional[List[str]]:
-    """Write ``items`` together; None, or the cancellation reason code of each item."""
-    try:
-        DYNAMODB.transact_write_items(TransactItems=items)  # type: ignore[arg-type]
-    except ClientError as error:
-        if error.response.get("Error", {}).get("Code") != "TransactionCanceledException":
-            raise
-        reasons = error.response.get("CancellationReasons") or []
-        return [str((r or {}).get("Code") or "None") for r in reasons] or ["Unknown"]
-    return None
+    """Write ``items`` together; None, or the cancellation reason code of each item.
+
+    A transaction cancelled only because another write to the same items was in
+    progress (TransactionConflict, as when a playbook's whiteboards are made while
+    another call counts the meeting's whiteboards) wrote nothing, so it is tried
+    up to TRANSACTION_ATTEMPTS times in all. Any other reason is answered at once.
+    """
+    reasons: List[str] = []
+    for attempt in range(TRANSACTION_ATTEMPTS):
+        if attempt:
+            time.sleep(TRANSACTION_BACKOFF_SECONDS * attempt)
+        try:
+            DYNAMODB.transact_write_items(TransactItems=items)  # type: ignore[arg-type]
+        except ClientError as error:
+            if error.response.get("Error", {}).get("Code") != "TransactionCanceledException":
+                raise
+            cancelled = error.response.get("CancellationReasons") or []
+            reasons = [str((r or {}).get("Code") or "None") for r in cancelled] or ["Unknown"]
+            if "TransactionConflict" in reasons and all(
+                r in ("None", "TransactionConflict") for r in reasons
+            ):
+                continue
+            return reasons
+        return None
+    LOGGER.warning("A whiteboard transaction kept conflicting with other writes; not stored")
+    return reasons
 
 
-def _meeting_refusal(caller: Mapping[str, Any], call_id: str) -> ApiError:
+def _meeting_refusal(
+    caller: Mapping[str, Any], call_id: str, kept_for_people: bool = False
+) -> ApiError:
     """Why the meeting's condition failed, from the meeting as it is now."""
     meeting = read_meeting(call_id)
     if meeting is None:
         return refuse("WhiteboardNotFound", f"There is no meeting {call_id}")
-    if meeting.get("TranscriptDeletedAt"):
-        return refuse(
-            "WhiteboardTranscriptDeleted",
-            "The meeting's transcript is deleted, and its whiteboards with it",
-        )
+    refusal = transcript_refusal(meeting, kept_for_people)
+    if refusal is not None:
+        return refusal
     return refuse("Unauthorized", "Unauthorized: you may not change this meeting")
 
 
@@ -591,14 +679,14 @@ def list_whiteboards(caller: Mapping[str, Any], arguments: Mapping[str, Any]) ->
     call_id = required_call_id(arguments)
     meeting = load_for_read(caller, call_id)
     settings = load_settings()
-    items = [] if meeting.get("TranscriptDeletedAt") else read_boards(call_id)
+    items = [] if drawn_content_deleted(meeting) else read_boards(call_id)
     return {
         "CallId": call_id,
         "Items": [_answer(call_id, b, meeting) for b in items],
         "WhiteboardsEnabled": meeting.get("WhiteboardsEnabled") is True,
         "AssistantAvailable": settings.assistant_available,
         "MaxWhiteboards": settings.max_whiteboards,
-        "Writable": not meeting.get("TranscriptDeletedAt"),
+        "Writable": not drawn_content_deleted(meeting),
     }
 
 
@@ -608,6 +696,11 @@ def get_whiteboard(
     call_id = required_call_id(arguments)
     meeting = load_for_read(caller, call_id)
     whiteboard_id = rules_id(arguments.get("WhiteboardId"))
+    # A meeting whose transcript is deleted with everything has no
+    # whiteboards, as in list_whiteboards, also before the sweep of its rows
+    # has reached them.
+    if drawn_content_deleted(meeting):
+        return None
     version = arguments.get("Version")
     if version is None:
         board = read_board(call_id, whiteboard_id)
@@ -662,6 +755,10 @@ def list_versions(caller: Mapping[str, Any], arguments: Mapping[str, Any]) -> Di
         "ProjectionExpression": "PK, SK, WhiteboardId, #v, Title, #s, ChangedPanels, UpdatedBy, UpdatedAt",
         "ExpressionAttributeNames": {"#s": "Source", "#v": "Version"},
     }
+    # No versions once the meeting's transcript is deleted with everything, as
+    # in get_whiteboard.
+    if drawn_content_deleted(meeting):
+        return {"Items": [], "NextToken": None}
     start = _decode_token(arguments.get("NextToken"), call_id, whiteboard_id)
     if start:
         kwargs["ExclusiveStartKey"] = start
@@ -682,7 +779,7 @@ def rules_id(value: Any) -> str:
 
 def create_whiteboard(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:
     call_id = required_call_id(data)
-    meeting, check = load_for_write(caller, call_id)
+    meeting, check = load_for_write(caller, call_id, data, whiteboard_change=True)
     actor, source = actor_and_source(caller, data)
     settings = load_settings()
     try:
@@ -751,7 +848,7 @@ def create_whiteboard(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dic
     )
     if reasons:
         if reasons[0] == "ConditionalCheckFailed":
-            raise _meeting_refusal(caller, call_id)
+            raise _meeting_refusal(caller, call_id, not by_assistant(caller, data))
         if reasons[1] == "ConditionalCheckFailed":
             raise refuse(
                 "WhiteboardLimit", f"A meeting has at most {settings.max_whiteboards} whiteboards"
@@ -833,7 +930,7 @@ def _append_input(data: Mapping[str, Any]) -> Optional[Tuple[str, str, bool, str
 
 def update_whiteboard(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:
     call_id = required_call_id(data)
-    meeting, check = load_for_write(caller, call_id)
+    meeting, check = load_for_write(caller, call_id, data, whiteboard_change=True)
     actor, source = actor_and_source(caller, data)
     whiteboard_id = rules_id(data.get("WhiteboardId"))
     board = read_board(call_id, whiteboard_id)
@@ -951,7 +1048,7 @@ def _write_update(  # pylint: disable=too-many-arguments
     )
     if reasons:
         if reasons[0] == "ConditionalCheckFailed":
-            raise _meeting_refusal(caller, call_id)
+            raise _meeting_refusal(caller, call_id, not by_assistant(caller, data))
         if read_board(call_id, whiteboard_id) is None:
             raise refuse("WhiteboardNotFound", "The whiteboard was deleted")
         raise refuse("WhiteboardConflict", "The whiteboard changed while this change was made")
@@ -960,7 +1057,7 @@ def _write_update(  # pylint: disable=too-many-arguments
 
 def delete_whiteboard(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:
     call_id = required_call_id(data)
-    meeting, check = load_for_write(caller, call_id)
+    meeting, check = load_for_write(caller, call_id, data, whiteboard_change=True)
     whiteboard_id = rules_id(data.get("WhiteboardId"))
     board = read_board(call_id, whiteboard_id)
     if board is None:
@@ -989,7 +1086,7 @@ def delete_whiteboard(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dic
     )
     if reasons:
         if reasons[0] == "ConditionalCheckFailed":
-            raise _meeting_refusal(caller, call_id)
+            raise _meeting_refusal(caller, call_id, not by_assistant(caller, data))
         raise refuse("WhiteboardNotFound", "The whiteboard was already deleted")
     delete_rows(call_id, f"v#{whiteboard_id}#")
     LOGGER.info("Whiteboard %s deleted from %s", whiteboard_id, call_id)
@@ -1183,6 +1280,7 @@ SUBSCRIBED_CALL_FIELDS = """
       }
       MeetingPlatform
       Status
+      FailureReason
       UpdatedAt
       CreatedAt
       CustomerPhoneNumber
@@ -1232,10 +1330,15 @@ REQUEST_GAP_SECONDS = 30
 #: nothing in them, so its first runs need only this many new segments (or
 #: New transcript segments a run needs, when that is lower) rather than the
 #: usual number: the whiteboards fill in the first minute of a short meeting
-#: instead of waiting until it ends. Each still waits Seconds between runs and
-#: counts against Runs per meeting at most. See docs/meeting-whiteboards.md.
+#: instead of waiting until it ends. Each waits at most
+#: PLAYBOOK_EARLY_RUN_INTERVAL_SECONDS after the run before it, or Seconds
+#: between runs when that is shorter, so an early run that found nothing to
+#: write (greetings, say) does not hold the next one off for the whole
+#: interval; each counts against Runs per meeting at most. See
+#: docs/meeting-whiteboards.md.
 PLAYBOOK_EARLY_RUNS = 3
 PLAYBOOK_EARLY_RUN_SEGMENTS = 5
+PLAYBOOK_EARLY_RUN_INTERVAL_SECONDS = 45
 
 
 def segments_needed(
@@ -1249,6 +1352,28 @@ def segments_needed(
     if isinstance(playbook, Mapping) and playbook.get("SkillId") and runs < PLAYBOOK_EARLY_RUNS:
         return min(settings.min_new_segments, PLAYBOOK_EARLY_RUN_SEGMENTS)
     return settings.min_new_segments
+
+
+def is_early_playbook_run(meeting: Mapping[str, Any], state: Mapping[str, Any]) -> bool:
+    """Whether this is one of the first runs of a meeting that runs a playbook."""
+    playbook = meeting.get("Playbook")
+    runs = int(live_pass.seconds(state.get("RunCount")))
+    return (
+        isinstance(playbook, Mapping)
+        and bool(playbook.get("SkillId"))
+        and runs < PLAYBOOK_EARLY_RUNS
+    )
+
+
+def interval_needed(
+    meeting: Mapping[str, Any], settings: rules.Settings, state: Mapping[str, Any], trigger: str
+) -> float:
+    """Seconds this run waits after the meeting's last run."""
+    if trigger == "request":
+        return REQUEST_GAP_SECONDS
+    if is_early_playbook_run(meeting, state):
+        return min(settings.interval_seconds, PLAYBOOK_EARLY_RUN_INTERVAL_SECONDS)
+    return settings.interval_seconds
 
 
 def rereads_whole_transcript(meeting: Mapping[str, Any], trigger: str) -> bool:
@@ -1431,6 +1556,13 @@ def reapply(
             replacement
             and panel["PanelId"] in editable
             and replacement.get("Content") != panel.get("Content")
+            # An ID added to the panel meanwhile is kept, as plan_panels keeps one.
+            and not rules.stable_ids_lost(
+                fresh.get("Template"),
+                panel["PanelId"],
+                panel.get("Content"),
+                replacement.get("Content"),
+            )
         ):
             entry["Content"] = replacement.get("Content")
             changed = True
@@ -1520,36 +1652,141 @@ def ensure_default_board(call_id: str, boards: List[Dict[str, Any]]) -> List[Dic
     return [created] if created else read_boards(call_id)
 
 
-def run(call_id: str, trigger: str = "auto") -> Dict[str, Any]:
-    """One run of the assistant over a meeting's whiteboards."""
+#: The run at a meeting's end that found another run holding the meeting is
+#: tried again by a one-time schedule (the live passes' follow-up group and role,
+#: as the call event processor's follow-ups), at most this many times.
+FINAL_RETRIES = 2
+FOLLOW_UP_SCHEDULE_GROUP = os.environ.get("FOLLOW_UP_SCHEDULE_GROUP", "")
+FOLLOW_UP_SCHEDULER_ROLE_ARN = os.environ.get("FOLLOW_UP_SCHEDULER_ROLE_ARN", "")
+#: Seconds after the other run's lease ends that the retry runs.
+FINAL_RETRY_SLACK_SECONDS = 5
+#: The least delay of a retry, for a lease that was given back just now.
+FINAL_RETRY_MIN_DELAY_SECONDS = 15
+_SCHEDULER: List[Any] = []
+
+
+def scheduler_client() -> Any:
+    if not _SCHEDULER:
+        _SCHEDULER.append(boto3.client("scheduler", config=CLIENT_CONFIG))
+    return _SCHEDULER[0]
+
+
+def unqualified_arn(arn: Any) -> str:
+    """The function's ARN without a version or alias, which the follow-up role may invoke."""
+    return ":".join(str(arn or "").split(":")[:7])
+
+
+def final_retry_schedule(
+    function_arn: str, call_id: str, at: float, attempt: int
+) -> Dict[str, Any]:
+    """The one-time schedule that tries the run at a meeting's end again at ``at``.
+
+    Named for the meeting and the attempt, so a second request for the same try
+    is a ConflictException. It deletes itself once it has run, and the
+    Scheduler does not retry it.
+    """
+    when = datetime.fromtimestamp(int(at) + 1, tz=timezone.utc)
+    meeting = hashlib.sha256(call_id.encode("utf-8")).hexdigest()[:20]
+    return {
+        "Name": f"wf-{meeting}-r{attempt}",
+        "GroupName": FOLLOW_UP_SCHEDULE_GROUP,
+        "ScheduleExpression": f"at({when:%Y-%m-%dT%H:%M:%S})",
+        "ScheduleExpressionTimezone": "UTC",
+        "FlexibleTimeWindow": {"Mode": "OFF"},
+        "ActionAfterCompletion": "DELETE",
+        "Target": {
+            "Arn": function_arn,
+            "RoleArn": FOLLOW_UP_SCHEDULER_ROLE_ARN,
+            "Input": json.dumps({"CallId": call_id, "Trigger": "final", "Retry": attempt}),
+            "RetryPolicy": {"MaximumRetryAttempts": 0, "MaximumEventAgeInSeconds": 300},
+        },
+    }
+
+
+def final_run_refused(
+    call_id: str, settings: rules.Settings, function_arn: str, retry: int, now: float
+) -> Dict[str, Any]:
+    """The run at a meeting's end could not take the meeting: try it again once
+    the run that holds it is done, unless the meeting has used its runs.
+
+    The run at the end ignores the interval, so its claim is refused only while
+    another run holds the lease or once the meeting has used Runs per meeting at
+    most. The retry is scheduled just after that lease ends; a run that ends
+    sooner gives it back sooner, and the retry finds it free.
+    """
+    state = LIVE.read(call_id)
+    if int(live_pass.seconds(state.get("RunCount"))) >= settings.max_runs_per_meeting:
+        return {"ran": False, "reason": "the meeting has used its runs"}
+    held_until = live_pass.seconds(state.get("LeaseUntil"))
+    at = max(now + FINAL_RETRY_MIN_DELAY_SECONDS, held_until + FINAL_RETRY_SLACK_SECONDS)
+    scheduled = False
+    if retry < FINAL_RETRIES and function_arn and FOLLOW_UP_SCHEDULE_GROUP:
+        try:
+            scheduler_client().create_schedule(
+                **final_retry_schedule(function_arn, call_id, at, retry + 1)
+            )
+            scheduled = True
+        except ClientError as error:
+            scheduled = error.response.get("Error", {}).get("Code") == "ConflictException"
+            if not scheduled:
+                LOGGER.warning("The end-of-meeting run of %s not rescheduled: %s", call_id, error)
+    if not scheduled:
+        LOGGER.warning(
+            "The whiteboards' run at the end of %s did not happen: another run held the meeting",
+            call_id,
+        )
+        return {"ran": False, "reason": "another run held the meeting at its end"}
+    return {
+        "ran": False,
+        "reason": "another run holds the meeting; the run at its end is tried again after it",
+        # This invocation's time; one already scheduled (a ConflictException) keeps its own.
+        "retryAt": int(at) + 1,
+    }
+
+
+def run(
+    call_id: str, trigger: str = "auto", function_arn: str = "", retry: int = 0
+) -> Dict[str, Any]:
+    """One run of the assistant over a meeting's whiteboards.
+
+    ``function_arn`` is this function's, which a retry of the run at the
+    meeting's end invokes; ``retry`` counts those retries.
+    """
     settings = load_settings()
     meeting = read_meeting(call_id, full=True)
     reason = why_not(meeting, settings, trigger)
     if reason or meeting is None:
         return {"ran": False, "reason": reason}
     now = time.time()
+    # Only a playbook meeting's early runs wait less, so only they read the state first.
+    # The read is outside the claim, so a run finishing in between can leave the
+    # count one short; Runs per meeting at most still bounds the runs.
+    before = LIVE.read(call_id) if meeting.get("Playbook") else {}
     state = LIVE.claim(
         call_id,
         now=now,
-        interval_seconds=(
-            REQUEST_GAP_SECONDS if trigger == "request" else settings.interval_seconds
-        ),
+        interval_seconds=interval_needed(meeting, settings, before, trigger),
         max_runs=settings.max_runs_per_meeting,
         expires=expiry(meeting),
         # The run at the meeting's end waits for nothing but the lease.
         ignore_interval=trigger == "final",
     )
+    if state is None and trigger == "final":
+        return final_run_refused(call_id, settings, function_arn, retry, now)
     if state is None:
         return {
             "ran": False,
             "reason": "another run holds the meeting, ran recently, or used its runs",
         }
     lease = state["LeaseUntil"]
+    # What the run has settled before it failed, kept on the state row as a run
+    # that finishes keeps it: that the meeting's default whiteboard was decided.
+    settled: Dict[str, Any] = {}
     try:
-        return _update(call_id, meeting, settings, state, now, trigger)
+        return _update(call_id, meeting, settings, state, now, trigger, settled)
     except Exception:  # pylint: disable=broad-except
         LOGGER.exception("Whiteboards run failed for %s; the next one waits an interval", call_id)
-        LIVE.release(call_id, lease, ran=True, now=now)
+        LIVE.release(call_id, lease, ran=True, now=now, **settled)
         return {"ran": False, "reason": "the run failed"}
 
 
@@ -1569,15 +1806,18 @@ def _update(  # pylint: disable=too-many-arguments,too-many-locals
     state: Mapping[str, Any],
     now: float,
     trigger: str,
+    settled: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
+    """The run under its lease. ``settled`` is filled with what the state row is
+    to keep should the run fail after it (``DefaultMade``)."""
+    settled = {} if settled is None else settled
     lease = state["LeaseUntil"]
     rows = _segment_rows(call_id)
     segments = updater.final_segments(
         rows, meeting.get("SpeakerIdentities"), meeting.get("CustomerPhoneNumber")
     )
     last_marker = state.get("LastSegmentEndTime")
-    # A state row from before ShownSegmentIds was recorded is read by its marker alone.
-    shown = _json_list(state.get("ShownSegmentIds")) if "ShownSegmentIds" in state else None
+    shown = _json_list(state.get("ShownSegmentIds"))
     # Update now on a meeting that has ended reads its whole transcript (the
     # most recent part when long, as any run's): the run at its end has read
     # everything already, and a whiteboard added, given new instructions or
@@ -1601,6 +1841,9 @@ def _update(  # pylint: disable=too-many-arguments,too-many-locals
             return {"ran": False, "reason": "a playbook is being applied"}
         if held is None:
             boards = ensure_default_board(call_id, boards)
+    # Decided from here on, as every release below records: a run that fails
+    # after making the default does not leave it to be made again.
+    settled["DefaultMade"] = 1
     # A whiteboard whose panels are all a user's is still a target: the
     # assistant may add a panel to it.
     targets = [b for b in boards if b.get("AssistantUpdates") is not False]
@@ -1669,7 +1912,8 @@ def _update(  # pylint: disable=too-many-arguments,too-many-locals
 
 
 def handler(event: Dict[str, Any], _context: Any) -> Any:
-    """AppSync (meetingWhiteboards.request.vtl), an asynchronous run ({CallId, Trigger}),
+    """AppSync (meetingWhiteboards.request.vtl), an asynchronous run ({CallId, Trigger},
+    and Retry for a retry of the run at a meeting's end),
     or a playbook to apply to a new meeting ({PlaybookApply}; see playbooks.py)."""
     info = event.get("info")
     if not isinstance(info, Mapping) and isinstance(event.get("PlaybookApply"), Mapping):
@@ -1685,7 +1929,13 @@ def handler(event: Dict[str, Any], _context: Any) -> Any:
         )
         if not isinstance(call_id, str) or not call_id:
             return {"ran": False, "reason": "no CallId"}
-        result = run(call_id, trigger)
+        retry = event.get("Retry") if trigger == "final" else 0
+        result = run(
+            call_id,
+            trigger,
+            function_arn=unqualified_arn(getattr(_context, "invoked_function_arn", "")),
+            retry=max(0, retry) if isinstance(retry, int) and not isinstance(retry, bool) else 0,
+        )
         LOGGER.info("Whiteboards run for %s: %s", call_id, result.get("reason") or "done")
         return result
     field = str(info.get("fieldName") or "")

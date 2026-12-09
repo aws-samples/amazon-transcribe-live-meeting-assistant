@@ -207,6 +207,35 @@ describe('the conversation kept for the browser session', () => {
   });
 });
 
+describe('a question longer than the assistant accepts', () => {
+  const requests = (frame) =>
+    frame.posted.filter(({ message }) => message?.type === 'STRANDS_CHAT_REQUEST').map(({ message }) => message);
+
+  it('is refused in the chat, kept in the composer, and never sent, then or later as history', () => {
+    const frame = loadFrame();
+    frame.fromPage({ type: 'STRANDS_HOST_FEATURES', conversationKey: KEY });
+    const { document } = frame.window;
+    const input = document.getElementById('messageInput');
+    const limit = frame.window.eval('MAX_QUESTION_CHARS');
+    const tooLong = 'q'.repeat(limit + 1);
+    input.value = tooLong;
+    document.getElementById('sendButton').click();
+    expect(requests(frame)).toEqual([]);
+    expect(input.value).toBe(tooLong);
+    expect(frame.messages().pop()).toEqual(['message error', frame.window.eval('QUESTION_TOO_LONG')]);
+    // The next question carries no trace of it.
+    input.value = 'q'.repeat(limit);
+    document.getElementById('sendButton').click();
+    const [sent] = requests(frame);
+    expect(sent.message).toHaveLength(limit);
+    expect(sent.conversationHistory.map((item) => item.content.length)).toEqual([limit]);
+    const saved = JSON.parse(frame.window.sessionStorage.getItem(KEY));
+    expect(saved.history.map((item) => item.content.length)).toEqual([limit]);
+    expect(frame.errors).toEqual([]);
+    frame.dom.window.close();
+  });
+});
+
 describe("the playbook's quick actions in the row of chat buttons", () => {
   const CONFIG = {
     '1#SUMMARIZE': 'Summarize this meeting',
@@ -280,6 +309,103 @@ describe("the playbook's quick actions in the row of chat buttons", () => {
     frame.fromPage(QUICK);
     row(frame).querySelector('.quick-action').click();
     expect(chatRequests(frame)).toEqual(['Compare the scope with the capacity.']);
+    frame.dom.window.close();
+  });
+
+  // The page's answer to the frame's last chat request: the message id the answer streams under.
+  const acceptLastRequest = async (frame, messageId) => {
+    const request = frame.posted.filter(({ message }) => message?.type === 'STRANDS_CHAT_REQUEST').pop().message;
+    frame.fromPage({
+      type: 'STRANDS_CHAT_RESPONSE',
+      messageId: request.messageId,
+      success: true,
+      result: { data: { sendChatMessage: { MessageId: messageId } } },
+    });
+    await new Promise((done) => {
+      setTimeout(done, 0);
+    });
+  };
+  const completeAnswer = (frame, messageId, text) =>
+    frame.fromPage({ type: 'STRANDS_TOKEN_MESSAGE', token: { MessageId: messageId, IsComplete: true, Token: text } });
+  const rowButtons = (frame) => [...row(frame).querySelectorAll('.suggestion-button')];
+
+  it('are unavailable, with the reason, while an answer is coming, and ask nothing when pressed then', async () => {
+    const frame = await withButtons();
+    frame.fromPage(QUICK);
+    const [scope, summary] = rowButtons(frame);
+    scope.click();
+    expect(rowButtons(frame).every((b) => b.getAttribute('aria-disabled') === 'true')).toBe(true);
+    expect(summary.title).toBe('Available when the current answer has finished');
+    await acceptLastRequest(frame, 'answer-1');
+    // The answer is streaming: a press now is not sent, and not kept for later either.
+    frame.fromPage({ type: 'STRANDS_TOKEN_MESSAGE', token: { MessageId: 'answer-1', Token: 'Part', Sequence: 1 } });
+    summary.click();
+    expect(chatRequests(frame)).toEqual(['Compare the scope with the capacity.']);
+    completeAnswer(frame, 'answer-1', 'The answer.');
+    expect(rowButtons(frame).some((b) => b.hasAttribute('aria-disabled'))).toBe(false);
+    expect(summary.title).toBe('Sprint planning: Summarize the sprint plan.');
+    summary.click();
+    expect(chatRequests(frame)).toEqual(['Compare the scope with the capacity.', 'Summarize the sprint plan.']);
+    frame.dom.window.close();
+  });
+
+  it('are unavailable in the More menu too while an answer is coming', async () => {
+    const frame = await withButtons();
+    frame.fromPage(QUICK);
+    sizeRow(frame, 160);
+    rowButtons(frame)[0].click();
+    frame.window.document.getElementById('moreButton').click();
+    const items = [...frame.window.document.querySelectorAll('#moreMenu [role="menuitem"]')];
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((item) => item.getAttribute('aria-disabled') === 'true')).toBe(true);
+    items[0].click();
+    expect(chatRequests(frame)).toHaveLength(1);
+    frame.dom.window.close();
+  });
+
+  it('are available again when the question fails, or when its answer goes quiet', async () => {
+    const frame = await withButtons();
+    frame.fromPage(QUICK);
+    rowButtons(frame)[0].click();
+    const request = frame.posted.filter(({ message }) => message?.type === 'STRANDS_CHAT_REQUEST').pop().message;
+    frame.fromPage({ type: 'STRANDS_CHAT_RESPONSE', messageId: request.messageId, success: false, error: 'Busy' });
+    await new Promise((done) => {
+      setTimeout(done, 0);
+    });
+    expect(rowButtons(frame).some((b) => b.hasAttribute('aria-disabled'))).toBe(false);
+
+    // A stream that never completes: the buttons come back after the idle limit.
+    frame.window.answerIdleLimitMs = () => 5;
+    rowButtons(frame)[1].click();
+    await acceptLastRequest(frame, 'answer-2');
+    expect(rowButtons(frame)[0].getAttribute('aria-disabled')).toBe('true');
+    await new Promise((done) => {
+      setTimeout(done, 30);
+    });
+    expect(rowButtons(frame).some((b) => b.hasAttribute('aria-disabled'))).toBe(false);
+    frame.dom.window.close();
+  });
+
+  it('leave a draft in the composer, and what is attached with Ask, for the question they belong to', async () => {
+    const frame = await withButtons();
+    frame.fromPage(QUICK);
+    const { document } = frame.window;
+    frame.fromPage({ type: 'STRANDS_ASK_WITH_CONTEXT', label: 'Risk: vendor delay', text: 'The vendor may slip.' });
+    const input = document.getElementById('messageInput');
+    input.value = 'What is the fallback if';
+    rowButtons(frame)[0].click();
+    expect(chatRequests(frame)).toEqual(['Compare the scope with the capacity.']);
+    expect(input.value).toBe('What is the fallback if');
+    expect(document.getElementById('askContext').hidden).toBe(false);
+    await acceptLastRequest(frame, 'answer-1');
+    completeAnswer(frame, 'answer-1', 'The answer.');
+    // The draft, sent, goes with what it was asked about.
+    input.value = 'What is the fallback if the vendor slips?';
+    document.getElementById('sendButton').click();
+    const sent = chatRequests(frame)[1];
+    expect(sent.startsWith('What is the fallback if the vendor slips?')).toBe(true);
+    expect(sent).toContain('Risk: vendor delay');
+    expect(input.value).toBe('');
     frame.dom.window.close();
   });
 

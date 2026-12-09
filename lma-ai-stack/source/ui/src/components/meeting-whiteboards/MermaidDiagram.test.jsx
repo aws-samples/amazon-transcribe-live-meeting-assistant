@@ -9,6 +9,8 @@
  * DOMPurify; one outside the subset, or one Mermaid cannot draw, is shown as
  * its source.
  */
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
@@ -23,7 +25,7 @@ vi.mock('mermaid', () => ({ default: mermaid }));
 vi.mock('dompurify', () => ({ default: purify }));
 
 // eslint-disable-next-line import/first
-import MermaidDiagram from './MermaidDiagram';
+import MermaidDiagram, { SCROLL_NOTE } from './MermaidDiagram';
 
 afterEach(() => {
   mermaid.render.mockReset();
@@ -47,6 +49,10 @@ describe('MermaidDiagram', () => {
       flowchart: { htmlLabels: false },
       // A diagram that cannot be drawn throws rather than drawing an error picture.
       suppressErrorRendering: true,
+      // Edge labels on an opaque background the colour of a light panel, so the
+      // arrow stops at the label rather than running through its text.
+      themeVariables: { edgeLabelBackground: '#ffffff' },
+      themeCSS: '.edgeLabel rect { opacity: 1 !important; }',
     });
     expect(purify.sanitize).toHaveBeenCalled();
     expect(purify.sanitize.mock.calls[0][1]).toEqual({
@@ -66,6 +72,39 @@ describe('MermaidDiagram', () => {
     render(<MermaidDiagram text={'flowchart TD\n  a-->'} />);
     expect(await screen.findByText(/could not be drawn/)).toBeTruthy();
     expect(screen.getByText(/a-->/)).toBeTruthy();
+  });
+
+  it('draws a flowchart that fails as written with its node and edge labels quoted', async () => {
+    // Stands in for Mermaid 12: an unquoted label with punctuation does not parse.
+    mermaid.render.mockImplementation(async (id, source) => {
+      if (source.includes('[Registry (draft)]')) throw new Error('Parse error');
+      return { svg: '<svg/>' };
+    });
+    purify.sanitize.mockReturnValue(SANITIZED);
+    render(<MermaidDiagram text={'flowchart LR\n  A[Registry (draft)] -->|reads| B'} />);
+    await screen.findByTestId('whiteboard-diagram');
+    expect(mermaid.render).toHaveBeenCalledTimes(2);
+    expect(mermaid.render.mock.calls[1][1]).toBe('flowchart LR\n  A["Registry (draft)"] -->|"reads"| B');
+    // The second drawing goes through the same sanitizing.
+    expect(purify.sanitize.mock.calls.at(-1)).toEqual([
+      '<svg/>',
+      expect.objectContaining({ FORBID_TAGS: ['image', 'feImage', 'a'] }),
+    ]);
+  });
+
+  it('shows the source as written when the quoted flowchart cannot be drawn either', async () => {
+    mermaid.render.mockRejectedValue(new Error('Parse error'));
+    render(<MermaidDiagram text={'flowchart LR\n  A[Registry (draft)] --> B'} />);
+    expect(await screen.findByText(/could not be drawn/)).toBeTruthy();
+    expect(mermaid.render).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(/A\[Registry \(draft\)\] --> B/)).toBeTruthy();
+  });
+
+  it('tries a diagram that is not a flowchart only once', async () => {
+    mermaid.render.mockRejectedValue(new Error('Parse error'));
+    render(<MermaidDiagram text={'sequenceDiagram\n  A->>B: hi (x'} />);
+    expect(await screen.findByText(/could not be drawn/)).toBeTruthy();
+    expect(mermaid.render).toHaveBeenCalledTimes(1);
   });
 
   it('leaves nothing of a diagram that failed at the foot of the page', async () => {
@@ -123,6 +162,52 @@ describe('MermaidDiagram', () => {
     act(() => observers[0].callback([{ contentRect: { width: 1210 } }]));
     await vi.waitFor(() => expect(mermaid.render.mock.calls.at(-1)[1]).toMatch(/"useWidth":1200/));
     vi.unstubAllGlobals();
+  });
+
+  describe('a diagram wider than its panel', () => {
+    const widths = (scrollWidth, clientWidth) => {
+      vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(scrollWidth);
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(clientWidth);
+    };
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it('scrolls sideways with its scrollbar shown, says so, and can be scrolled from the keyboard', async () => {
+      // jsdom lays nothing out: the widths stand in for a drawing wider than its panel.
+      widths(1761, 858);
+      mermaid.render.mockResolvedValue({ svg: '<svg viewBox="0 0 2070 400"/>' });
+      purify.sanitize.mockReturnValue('<svg viewBox="0 0 2070 400"/>');
+      render(<MermaidDiagram text={'flowchart LR\n  a-->b'} />);
+      const drawn = await screen.findByTestId('whiteboard-diagram');
+      await screen.findByText(SCROLL_NOTE);
+      expect(drawn.classList.contains('whiteboard-diagram-scrolls')).toBe(true);
+      expect(drawn.getAttribute('tabindex')).toBe('0');
+      expect(drawn.getAttribute('role')).toBe('region');
+      expect(drawn.getAttribute('aria-label')).toMatch(/scrolls sideways/);
+      // Drawn at no less than 85% of its own width, not shrunk to the panel.
+      expect(drawn.style.getPropertyValue('--whiteboard-diagram-least-width')).toBe('1760px');
+    });
+
+    it('says nothing of scrolling for a diagram that fits', async () => {
+      widths(600, 858);
+      mermaid.render.mockResolvedValue({ svg: '<svg viewBox="0 0 600 400"/>' });
+      purify.sanitize.mockReturnValue('<svg viewBox="0 0 600 400"/>');
+      render(<MermaidDiagram text={'flowchart LR\n  a-->b'} />);
+      const drawn = await screen.findByTestId('whiteboard-diagram');
+      expect(screen.queryByText(SCROLL_NOTE)).toBeNull();
+      expect(drawn.classList.contains('whiteboard-diagram-scrolls')).toBe(false);
+      expect(drawn.getAttribute('tabindex')).toBeNull();
+    });
+  });
+
+  it('keeps the scrollbar of a wide diagram always shown, in the light and dark themes', () => {
+    // jsdom applies no scrollbar styles; the rules are read from the style sheet.
+    const css = readFileSync(join(__dirname, 'WhiteboardsTab.css'), 'utf8');
+    expect(css).toMatch(/\.whiteboard-diagram-scrolls::-webkit-scrollbar\s*\{\s*height: 10px;/);
+    expect(css).toMatch(/\.whiteboard-diagram-scrolls::-webkit-scrollbar-thumb\s*\{\s*background: #8c8c94;/);
+    expect(css).toMatch(/\.awsui-dark-mode \.whiteboard-diagram-scrolls::-webkit-scrollbar-track/);
+    expect(css).toMatch(/scrollbar-color: #8c8c94 #f3f3f7;/);
+    expect(css).toMatch(/\.whiteboard-diagram\s*\{\s*overflow-x: auto;/);
   });
 
   it('says when there is no diagram yet', () => {

@@ -13,10 +13,12 @@ What it does, in order:
 3. Loads it into Playwright's Chromium (``lma-browser-extension-stack/e2e``) and signs
    in through the extension's Login button. The button calls
    ``chrome.identity.launchWebAuthFlow``, whose window Playwright cannot drive, so the
-   same Cognito hosted sign-in page is opened in a tab, filled in, and its redirect
+   sign-in address the panel passes it, with the panel's own PKCE code challenge, is
+   opened in a tab and filled in, and its redirect
    (``https://<extension id>.chromiumapp.org/?code=...``) is handed to the panel as
    ``launchWebAuthFlow``'s answer. Everything after that is the extension's own code:
-   the code exchange at the token endpoint, the stored tokens, the signed-in panel.
+   the code exchange at the token endpoint with the panel's code verifier, the
+   stored tokens, the signed-in panel.
 4. Opens a local stand-in meeting page that plays one channel of a recorded call,
    while Chromium's fake microphone plays the other, and clicks Start Listening and
    Agree in the panel. ``--auto-accept-this-tab-capture`` answers the tab-share
@@ -51,10 +53,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 import boto3
+import transcriber_auth
 import ws_stream_probe
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -248,16 +250,14 @@ def serve(directory: Path) -> tuple[str, Any]:
 
 
 def hosted_sign_in(
-    context: Any, config: dict[str, str], extension_id: str, email: str, password: str
+    context: Any, sign_in_url: str, extension_id: str, email: str, password: str
 ) -> str:
-    """Sign in on the Cognito hosted page the Login button opens; return its redirect."""
+    """Sign in on the Cognito hosted page the Login button asked for; return its redirect.
+
+    ``sign_in_url`` is the address the panel passed to ``launchWebAuthFlow``, so
+    the code the redirect carries is bound to the panel's own PKCE code challenge.
+    """
     callback = f"https://{extension_id}.chromiumapp.org/"
-    query = (
-        urlencode(
-            {"response_type": "code", "client_id": config["clientId"], "redirect_uri": callback}
-        )
-        + "&scope=email+openid+profile"
-    )
     redirects: list[str] = []
     page = context.new_page()
     try:
@@ -268,7 +268,7 @@ def hosted_sign_in(
                 route.fulfill(status=200, body="signed in"),
             ),
         )
-        page.goto(f"{config['cognitoDomain']}/login?{query}")
+        page.goto(sign_in_url)
         page.locator("input[name=username]:visible").fill(email)
         page.locator("input[name=password]:visible").fill(password)
         page.locator("input[name=signInSubmitButton]:visible").click()
@@ -294,6 +294,13 @@ class Result:
     call_id: str = ""
     start_frame: dict[str, Any] = field(default_factory=dict)
     audio_frames: int = 0
+    # Bytes of audio sent between START and END, and when each was sent
+    # (time.monotonic()), to compare the audio's length with the capture's.
+    audio_bytes: int = 0
+    start_frames: int = 0
+    end_frames: int = 0
+    started_at: float | None = None
+    ended_at: float | None = None
     transcribing: bool = False
     meeting: dict[str, Any] | None = field(default=None, repr=False)
     segments: list[dict[str, Any]] = field(default_factory=list, repr=False)
@@ -319,7 +326,6 @@ def stream_from_extension(
     result = Result() if result is None else result
     served = download_served_extension(stack, workdir / "served")
     staged, result.served_version = stage_for_chrome(served, workdir / "extension")
-    config = json.loads((staged / "lma_config.json").read_text())
 
     media = workdir / "meeting"
     media.mkdir(exist_ok=True)
@@ -340,10 +346,6 @@ def stream_from_extension(
                 playwright, staged, workdir / "profile", extra_args=args, headless=headless
             )
             try:
-                redirect = hosted_sign_in(
-                    context, config, result.extension_id, user["email"], user["password"]
-                )
-
                 meeting = context.new_page()
                 meeting.goto(f"{origin}/meeting.html?audio={remote.name}")
                 expect(meeting.locator("iframe#permissionsIFrame")).to_have_count(1, timeout=15_000)
@@ -355,7 +357,10 @@ def stream_from_extension(
                     # Counted as each frame is sent, so a run that fails part-way still reports its audio.
                     if not isinstance(payload, str):
                         result.audio_frames += 1
+                        if result.started_at is not None and result.ended_at is None:
+                            result.audio_bytes += len(payload)
                     record_start(result, payload)
+                    record_capture_frame(result, payload, time.monotonic())
 
                 def on_socket(ws: Any) -> None:
                     ws.on("framesent", on_frame)
@@ -363,11 +368,27 @@ def stream_from_extension(
                 panel.on("websocket", on_socket)
                 panel.goto(eb.panel_url(result.extension_id))
                 expect(panel.get_by_role("button", name="Login")).to_be_visible(timeout=15_000)
+                # The panel's sign-in request is held until the hosted sign-in, made at
+                # the address it names (with its PKCE code challenge), answers.
                 panel.evaluate(
-                    "(redirect) => { chrome.identity.launchWebAuthFlow = async () => redirect; }",
-                    redirect,
+                    """() => {
+                      window.__lmaAuthUrl = null;
+                      chrome.identity.launchWebAuthFlow = (details) => new Promise((resolve) => {
+                        window.__lmaFinishAuth = resolve;
+                        window.__lmaAuthUrl = details.url;
+                      });
+                    }"""
                 )
                 panel.get_by_role("button", name="Login").click()
+                panel.wait_for_function("() => window.__lmaAuthUrl !== null", timeout=15_000)
+                redirect = hosted_sign_in(
+                    context,
+                    panel.evaluate("window.__lmaAuthUrl"),
+                    result.extension_id,
+                    user["email"],
+                    user["password"],
+                )
+                panel.evaluate("(redirect) => window.__lmaFinishAuth(redirect)", redirect)
                 start = panel.get_by_role("button", name="Start Listening")
                 expect(start).to_be_visible(timeout=30_000)
                 result.signed_in = True
@@ -415,6 +436,37 @@ def record_start(result: Result, payload: Any) -> None:
     if isinstance(message, dict) and message.get("callEvent") == "START":
         result.start_frame = message
         result.call_id = str(message.get("callId") or "")
+
+
+def record_capture_frame(result: Result, payload: Any, at: float) -> None:
+    """Count the START and END frames the panel sent, and note when the first of each was."""
+    if not isinstance(payload, str):
+        return
+    try:
+        message = json.loads(payload)
+    except ValueError:
+        return
+    if not isinstance(message, dict):
+        return
+    if message.get("callEvent") == "START":
+        result.start_frames += 1
+        if result.started_at is None:
+            result.started_at = at
+    elif message.get("callEvent") == "END":
+        result.end_frames += 1
+        if result.ended_at is None:
+            result.ended_at = at
+
+
+#: Bytes a second of the extension's audio: 8 kHz, two channels of 16-bit samples.
+AUDIO_BYTES_PER_SECOND = 8000 * 2 * 2
+
+
+def audio_seconds_per_capture_second(result: Result) -> float | None:
+    """How many seconds of audio the panel sent per second of capture; 1.0 for one capture."""
+    if result.started_at is None or result.ended_at is None or result.ended_at <= result.started_at:
+        return None
+    return result.audio_bytes / AUDIO_BYTES_PER_SECOND / (result.ended_at - result.started_at)
 
 
 def wait_for_transcript(
@@ -493,10 +545,7 @@ def stream_session(
     """A further session over the streaming API, as the Desktop Capture App sends it."""
     import websockets
 
-    url = (
-        f"{stack.outputs['LMAWebsocketEndpoint']}?authorization=Bearer%20"
-        f"{tokens['access']}&id_token={tokens['id']}&refresh_token={quote(tokens['refresh'])}"
-    )
+    endpoint = stack.outputs["LMAWebsocketEndpoint"]
 
     async def run() -> dict[str, Any]:
         replies: list[str] = []
@@ -504,7 +553,7 @@ def stream_session(
             rate = wav.getframerate()
             chunk = int(rate * 0.2)
             wav.setpos(int(rate * 60))  # a different stretch of the call from session 1
-            async with websockets.connect(url, max_size=None, open_timeout=25) as ws:
+            async with transcriber_auth.connect(endpoint, tokens, max_size=None, open_timeout=25) as ws:
                 await ws.send(
                     json.dumps(
                         {

@@ -649,6 +649,19 @@ test('long text is cut, and links the text did not show are added after it', () 
     assert.equal(chatTranscript('see https://example.com/a', ['https://example.com/a']), 'see https://example.com/a');
 });
 
+test('a link the text already shows without its scheme is not added again', () => {
+    // As a Teams message drew it: the text "www.example.com", the link's address "https://www.example.com/".
+    assert.equal(chatTranscript('test www.example.com', ['https://www.example.com/']), 'test www.example.com');
+    assert.equal(chatTranscript('see example.com.', ['https://example.com/']), 'see example.com.');
+    assert.equal(chatTranscript('docs at (www.example.com/docs)', ['https://www.example.com/docs']), 'docs at (www.example.com/docs)');
+    // A different address than the one shown is still added.
+    assert.equal(
+        chatTranscript('see example.com/docs', ['https://example.com/']),
+        'see example.com/docs (link: https://example.com/)',
+    );
+    assert.equal(chatTranscript('click here', ['https://example.com/x']), 'click here (link: https://example.com/x)');
+});
+
 test('the capture logs no message text and no sender name, even at debug', () => {
     setLogLevel('debug');
     const captured = captureLogs();

@@ -257,6 +257,17 @@ export function shortenedPrefix(text: string): string | null {
     return m && m[1].length >= 20 ? m[1] : null;
 }
 
+/**
+ * A message's text as the two copies are compared. Teams writes a link in the
+ * heading copy as "Link <link text>", while the body copy is read with the
+ * link's own text (its address is kept apart), so "Link " before a link is
+ * left out of the comparison. Seen in a live meeting, where a message holding
+ * www.google.com reached the transcript twice.
+ */
+export function comparableChatText(text: string): string {
+    return text.replace(/\bLink\s+(?=(?:https?:\/\/|www\.|[\w-]+\.[a-z]{2,}\b))/gi, '').replace(/\s+/g, ' ').trim();
+}
+
 /** How long a message's other copy is looked for in a later read. */
 export const CHAT_COPY_WINDOW_MS = 15_000;
 
@@ -306,7 +317,7 @@ export class ChatCopyMerger {
         const expired = this.shortened.filter((h) => now - h.at > CHAT_COPY_WINDOW_MS);
         this.shortened = this.shortened.filter((h) => now - h.at <= CHAT_COPY_WINDOW_MS);
         const take = (list: Array<{ text: string; at: number }>, text: string): boolean => {
-            const at = list.findIndex((entry) => entry.text === text);
+            const at = list.findIndex((entry) => comparableChatText(entry.text) === comparableChatText(text));
             if (at < 0) return false;
             list.splice(at, 1);
             return true;
@@ -323,7 +334,8 @@ export class ChatCopyMerger {
         items.forEach((item, index) => {
             if (!item.heading) return;
             const prefix = shortenedPrefix(item.heading.body);
-            const matches = (text: string) => (prefix ? text.startsWith(prefix) : text === item.heading?.body);
+            const want = comparableChatText(prefix ?? item.heading.body);
+            const matches = (text: string) => (prefix ? comparableChatText(text).startsWith(want) : comparableChatText(text) === want);
             // Its body was passed on in an earlier read.
             const earlier = this.bodies.findIndex((b) => matches(b.text));
             if (earlier >= 0) {
@@ -356,7 +368,9 @@ export class ChatCopyMerger {
             if (item.done) return;
             // Its heading was passed on as the message in an earlier read.
             if (!item.message.author && take(this.headings, item.message.text)) return;
-            const short = item.message.author ? -1 : this.shortened.findIndex((h) => item.message.text.startsWith(h.text));
+            const short = item.message.author
+                ? -1
+                : this.shortened.findIndex((h) => comparableChatText(item.message.text).startsWith(comparableChatText(h.text)));
             if (short >= 0) {
                 item.message.author = this.shortened[short].sender;
                 item.message.authorFromHeading = true;

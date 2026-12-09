@@ -209,13 +209,8 @@ the tabs, on every tab; see [The Live panel](#the-live-panel).
     (.docx)**, **PDF (.pdf)**, **Web page (.html)**, **Markdown (.md)** and
     **Plain text (.txt)**, the transcript also as **Excel (.xlsx)**, and each
     copied to the clipboard as Markdown (**Copy to clipboard (Markdown)**; the
-    header confirms the copy). **Summary › Email participants…** prepares an
-    email to the addresses on the meeting's
-    [participant list](virtual-participant.md#participant-list), with the
-    meeting's PDF files attached; see
-    [Meeting pack and Email participants](#meeting-pack-and-email-participants).
-    The transcript's entries are disabled, with the reason,
-    once the Retention settings have deleted it.
+    header confirms the copy). The transcript's entries are disabled, with the
+    reason, once the Retention settings have deleted it.
   - **Recordings** — the **Audio** and **Video** recordings, one entry per
     session for a meeting the Virtual Participant joined again
     ([Join again](virtual-participant.md#join-again)). Each opens through a link the server issues when it is chosen, as
@@ -231,6 +226,12 @@ the tabs, on every tab; see [The Live panel](#the-live-panel).
   - **Meeting pack (PDF files)…** — the Summary, Slides and Whiteboards PDFs
     together, as one .zip or as separate files; see
     [Meeting pack and Email participants](#meeting-pack-and-email-participants).
+  - **Email participants…** — the same dialog, which prepares an email to the
+    addresses on the meeting's
+    [participant list](virtual-participant.md#participant-list), with those PDF
+    files attached and the summary as its text; see
+    [Meeting pack and Email participants](#meeting-pack-and-email-participants).
+    It is disabled, with the reason, until the meeting has a summary.
   - **Meeting export (.json)** — the [meeting export](meeting-export.md), one
     structured record of the meeting, prepared on the server like the archives
     and offered as a link valid for ten minutes.
@@ -354,7 +355,13 @@ Once a meeting has ended and its recording has been stored, a player sits above
 the transcript. It plays the video recording when the meeting has one (the video
 file carries the meeting's audio as well) and otherwise the audio recording; a
 meeting with both has a **Video** / **Audio only** switch, which keeps the
-place. During a live meeting there is no player, because neither recording
+place. When the browser cannot decode a video recording, which happens with
+some screen recordings made by the browser extension in Chrome on macOS, the
+player switches to that capture session's audio recording at the same place,
+playing if the video was, and says *"The video could not be played, so the audio
+recording is playing instead."* **Video** can still be chosen again. A video
+with no audio recording beside it says the recording could not be loaded.
+During a live meeting there is no player, because neither recording
 exists until the meeting ends. The player stays at the top of the window when
 the page is scrolled.
 
@@ -718,9 +725,9 @@ meeting assistant chat.
   final pass raises, such as an action agreed in the last minute with no owner,
   are shown first, under an **After the meeting** heading, and the cards raised
   while the meeting was in progress follow under **During the meeting**.
-- **A card** shows its kind (**Question to ask**, **Fact check**, **Lookup**,
-  **Time check**, and so on, or **Note** for one an AI assistant pushed), how
-  long ago it arrived, its title and its text, with an edge in the colour of
+- **A card** shows its kind (**Question to ask**, **Next question**, **Fact
+  check**, **Lookup**, **Time check**, and so on, or **Note** for one an AI
+  assistant pushed), how long ago it arrived, its title and its text, with an edge in the colour of
   its severity. A long card is cut to three lines until **Show more**. A card
   that arrives while the page is open is marked **New** for two minutes. A fact
   check is headed by what the sources say (for example *A Lambda function runs
@@ -769,7 +776,12 @@ panel; see [Meeting Notifications](meeting-notifications.md#on-the-meeting-page)
   meeting playbook's quick actions. The row stays on one line: the buttons that
   do not fit the panel's width are listed in the **More** menu at its end (the
   chat buttons go there first, the quick actions last, under the playbook's
-  name). They are not repeated under the answers.
+  name). They are not repeated under the answers. While an answer is still
+  arriving the row's buttons are dimmed, with **Available when the current
+  answer has finished** as their tooltip, and pressing one does nothing; they
+  are available again when the answer finishes. A button sends its own
+  question only: what you have typed in the box, and anything attached with
+  **Ask**, are left there for you to send.
 - **The newest answer is shown from its start.** As an answer arrives the chat
   follows it down, but never past its first line, so a long answer is read from
   the top; what was asked before is a scroll up. At 1440x900 a short answer is
@@ -831,6 +843,10 @@ as a deck. See [Meeting Video and Key Frames](meeting-video.md#on-the-meeting-pa
     the Virtual Participant), *Stream Audio/Video*, *Browser extension*, *Desktop
     Capture App*, *Uploaded recording*, or another client of the streaming API,
     as the meeting recorded it when it started.
+  - **Join method** — for a Teams Virtual Participant once it is admitted:
+    *Azure Communication Services*, *Browser*, or *Browser, after Teams refused
+    the Azure Communication Services join (subCode …)* when it fell back to the
+    browser join (see [Teams ACS SDK Join](teams-acs-sdk.md#which-method-joined)).
   - **Transcription engine** — *Amazon Transcribe* or *ASR MicroVM* (a meeting
     that fell back from the MicroVM to Amazon Transcribe shows Amazon
     Transcribe), and **Transcription language** — the language code, Amazon
@@ -926,7 +942,8 @@ page, plain text and email) put the sections in this order:
 5. **CHAPTERS**
 6. **SCREEN SHARE SUMMARY** (**SLIDES PRESENTED** in a summary written by a
    0.4.0 pre-release)
-7. **CHAT & SHARED LINKS**
+7. **CHAT, LINKS & FILES** (**CHAT & SHARED LINKS** in a summary written
+   before it listed the files shared in the chat)
 8. Any other section, such as one from a custom prompt template, in the order
    of the prompt templates
 
@@ -1001,10 +1018,19 @@ Each archive being built is one asynchronous invocation of the
 1 GB of memory. The function has no reserved concurrency, so builds share the
 account's unreserved Lambda concurrency with LMA's other functions: many
 archives prepared at once use as many concurrent executions, and a build that
-Lambda throttles is retried from its asynchronous queue.
+Lambda throttles is retried from its asynchronous queue. A build that has not
+finished 16 minutes after it was asked for is shown as failed, even if a
+throttled one finishes later; choosing the download again starts a new one. A
+build that fails is not retried. To cap how many archives are built at once,
+an operator can set reserved concurrency on the function in the Lambda console;
+builds past the cap are throttled and wait in that queue. The stack does not
+set it, so check that it is still in place after a stack update.
 
-The archive is a temporary copy: it is deleted a day after it was written, and
-when the meeting is deleted. See
+The archive is a temporary copy: it is deleted a day after it was written, when
+the meeting is deleted, and when its transcript is deleted under the Retention
+settings (**Delete the transcript after the summary**). An archive that one of
+those deletions overtakes while it is being built is removed when the build
+finishes. See
 [Privacy and Data Handling](privacy-and-data-handling.md#copies-that-follow-their-own-lifetime).
 
 The meeting pack's PDF files are not in the archive either, since they are built
@@ -1012,9 +1038,9 @@ in the browser; use **Download › Meeting pack (PDF files)…**.
 
 ### Meeting pack and Email participants
 
-**Download › Meeting pack (PDF files)…** and **Download › Summary › Email
-participants…** put the meeting's PDF files together, built in your browser from
-what the meeting page shows:
+**Download › Meeting pack (PDF files)…** and **Download › Email
+participants…**, directly below it, put the meeting's PDF files together, built
+in your browser from what the meeting page shows:
 
 | File | What it is |
 |---|---|
@@ -1070,6 +1096,9 @@ or the chapters, a whiteboard).
 
     Other mail apps can usually turn a message received into a new one to send
     in the same way (for example **Edit as New Message** in Thunderbird).
+
+    With no file ticked and no summary to put in the body, the button is
+    unavailable, and the dialog says to tick a file to attach.
   - **Open in mail app (no attachments)** opens your mail app with a new
     message to the same recipients, with the subject *<meeting name> summary* (it
     was the Meeting ID) and the summary as its body. A message opened this way cannot carry

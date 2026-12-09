@@ -7,7 +7,7 @@
 /**
  * Every summary download holds every section of the summary, in one reading
  * order: SUMMARY, ACTIONS, AGENDA COVERAGE, DETAILS, CHAPTERS, SCREEN SHARE
- * SUMMARY, CHAT & SHARED LINKS, then any custom section in its configured
+ * SUMMARY, CHAT, LINKS & FILES, then any custom section in its configured
  * order. Checked for each format the Download menu offers (Markdown and its
  * copy, Word and PDF, the web page, plain text, email) and for the Summary tab.
  */
@@ -35,7 +35,7 @@ const READING_ORDER = [
   'DETAILS',
   'CHAPTERS',
   'SCREEN SHARE SUMMARY',
-  'CHAT & SHARED LINKS',
+  'CHAT, LINKS & FILES',
   'RISKS',
   'CUSTOMER QUOTES',
 ];
@@ -51,7 +51,7 @@ const STORED = JSON.stringify({
   'SCREEN SHARE SUMMARY': '**[00:30] Budget**\n\n![Slide at 00:30](keyframe:0000030000-ab12cd)\n\nQ3 numbers.',
   CHAPTERS: '- [00:00] Welcome\n- [02:10] Budget',
   'CUSTOMER QUOTES': '- "Ship it."',
-  'CHAT & SHARED LINKS': '- **Docs**: shared the plan.',
+  'CHAT, LINKS & FILES': '- **Docs**: shared the plan.',
 });
 const MEETING = {
   callId: 'Weekly sync-2026-11-03-14-05-09-123',
@@ -67,7 +67,7 @@ const BODY_MARKERS = {
   DETAILS: 'The backfill moves to Q3.',
   CHAPTERS: 'Welcome',
   'SCREEN SHARE SUMMARY': 'Q3 numbers.',
-  'CHAT & SHARED LINKS': 'shared the plan.',
+  'CHAT, LINKS & FILES': 'shared the plan.',
   RISKS: 'Backfill may slip a sprint.',
   'CUSTOMER QUOTES': 'Ship it.',
 };
@@ -115,6 +115,8 @@ describe('the reading order', () => {
       'Customer quotes',
     ]);
     expect(sectionOrderKey('Chat & Shared Links')).toBe(sectionOrderKey('CHAT AND SHARED LINKS'));
+    // A summary written before the section listed the files shared keeps its title, in the same place.
+    expect(summarySectionRank('CHAT & SHARED LINKS')).toBe(summarySectionRank('CHAT, LINKS & FILES'));
     expect(summarySectionRank('Screen-share summary')).toBe(summarySectionRank('SCREEN SHARE SUMMARY'));
   });
 
@@ -257,5 +259,29 @@ describe("the meeting's facts at the top of the summary downloads", () => {
   it('leave the participants out when the page has none to give', () => {
     expect(summaryDownloadMarkdown(MEETING)).not.toContain('Participants');
     expect(getTextFileFormattedMeetingDetails(MEETING)).not.toContain('Participants');
+  });
+});
+
+describe('the files the chat section lists', () => {
+  const FILES = JSON.stringify({
+    SUMMARY: 'Plan agreed.',
+    'CHAT, LINKS & FILES':
+      '- **Docs**: shared.\n\n**Files shared**\n- [00:20] Alice: [deck\\_v2.pdf](attachment:0000020000-aa): Q3 plan',
+  });
+  const meeting = { ...MEETING, callSummaryText: FILES };
+
+  it('are named by their text, with no attachment link, in every download', async () => {
+    const downloads = [
+      summaryDownloadMarkdown(meeting),
+      decodeURIComponent(getEmailFormattedSummary(FILES)),
+      getTextFileFormattedMeetingDetails(meeting),
+      JSON.stringify(await summaryDocBlocks(meeting, null, { loadThumbnails: noThumbnails })),
+      await summaryDownloadHtml(meeting, null, { loadThumbnails: noThumbnails, loadRenderer: async () => htmlExport }),
+    ];
+    downloads.forEach((text) => {
+      expect(text).not.toContain('attachment:');
+      expect(text).toContain('deck');
+      expect(text).toContain('Q3 plan');
+    });
   });
 });

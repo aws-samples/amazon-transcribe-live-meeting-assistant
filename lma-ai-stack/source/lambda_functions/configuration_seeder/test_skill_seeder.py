@@ -341,6 +341,7 @@ EXPECTED_DEFAULT_SKILLS = [
     "follow-up-email",
     "incident-review",
     "next-meeting-prep",
+    "requirements-and-risks",
     "retrospective",
     "sprint-planning",
 ]
@@ -350,6 +351,7 @@ EXPECTED_PLAYBOOKS = {
     "architecture-review": ["architecture", "decision_log", "decisions"],
     "customer-discovery": ["blank", "comparison"],
     "incident-review": ["timeline", "decisions", "blank"],
+    "requirements-and-risks": ["requirements", "gaps", "stride"],
     "retrospective": ["retrospective"],
     "sprint-planning": ["user_stories", "gantt", "risks"],
 }

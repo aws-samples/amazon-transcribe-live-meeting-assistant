@@ -502,7 +502,7 @@ test('nova: a wake phrase while the translator is paused leaves for assistant mo
     for (let i = 0; i < 5; i++) await flush();
     assert.equal(requests.length, 1);
     assert.equal(requests[0].meetingMode, 'normal');
-    assert.deepEqual(asked, ['did you stop translating']);
+    assert.deepEqual(asked, ['hey alex did you stop translating']);
     assert.ok(logs.some((l) => l.endsWith('route=transcript why=wake-phrase-while-paused')));
 });
 

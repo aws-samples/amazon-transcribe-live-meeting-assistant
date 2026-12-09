@@ -32,6 +32,10 @@ import CryptoKit
 ///                (or LMA_GRAPHQL_ENDPOINT; baked into lma-config.json as
 ///                graphqlEndpoint) — the AppSync API "Continue an existing
 ///                meeting…" asks to reopen the meeting
+///   --auto-stop-silence 10  (or LMA_AUTO_STOP_SILENCE) — stop the recording
+///                after this many minutes in which neither channel had sound
+///                (0 or "off" turns it off). In the menu-bar app (--gui) it
+///                overrides the Settings choice for that run only.
 ///   --config     /path/to/lma-config.json  (override config-file location)
 struct Config {
     var endpoint: String
@@ -50,6 +54,13 @@ struct Config {
     /// LMA's AppSync GraphQL endpoint, for reopenMeeting. Empty in packages
     /// built before "Continue an existing meeting…", which then cannot offer it.
     var graphqlEndpoint: String = ""
+    /// Auto-stop after this many minutes of silence (SilenceAutoStop.swift), from
+    /// --auto-stop-silence / LMA_AUTO_STOP_SILENCE; 0 = off. nil when the launch
+    /// did not set it, so the menu-bar app's own Settings choice applies.
+    var autoStopSilenceMinutes: Int?
+    /// The launch value as given, so validate() can reject one that is not a
+    /// number of minutes.
+    var autoStopSilenceRaw: String = ""
     var agentId: String
     var fromNumber: String
     var toNumber: String
@@ -237,6 +248,8 @@ struct Config {
             appVersion: value("app-version", "LMA_APP_VERSION", "appVersion")
         )
         config.graphqlEndpoint = value("graphql-endpoint", "LMA_GRAPHQL_ENDPOINT", "graphqlEndpoint")
+        config.autoStopSilenceRaw = value("auto-stop-silence", "LMA_AUTO_STOP_SILENCE")
+        config.autoStopSilenceMinutes = SilenceAutoStop.parseMinutes(config.autoStopSilenceRaw)
         return config
     }
 
@@ -286,6 +299,9 @@ struct Config {
         if endpoint.isEmpty { return "Missing --endpoint (or LMA_WS_ENDPOINT)." }
         if !endpoint.hasPrefix("wss://") && !endpoint.hasPrefix("ws://") {
             return "Endpoint must start with wss:// (got: \(endpoint))."
+        }
+        if !autoStopSilenceRaw.isEmpty && autoStopSilenceMinutes == nil {
+            return "--auto-stop-silence must be a whole number of minutes, or 0 / off (got: \(autoStopSilenceRaw))."
         }
         // Either a pasted access token OR SRP login credentials are required.
         if accessToken.isEmpty {

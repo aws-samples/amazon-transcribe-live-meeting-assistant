@@ -162,4 +162,17 @@ test('a first session\'s audio recording link names no session, as before', asyn
     await writeCallRecordingEvent(callMetaData, 'https://b/a.wav', fakeServer);
     assert.equal(events.length, 1);
     assert.equal('SessionNumber' in events[0], false);
+    assert.equal('AdditionalRecording' in events[0], false, 'the session\'s own recording replaces RecordingUrl');
+});
+
+test('a further recording of a session is linked as an additional recording of it', async (t) => {
+    const events = capturedEvents(t);
+    await writeCallRecordingEvent({ ...callMetaData, sessionNumber: 2 }, 'https://b/a_s2_stamp.wav', fakeServer, {
+        additional: true,
+    });
+    assert.equal(events.length, 1);
+    assert.equal(events[0]['EventType'], 'ADD_S3_RECORDING_URL');
+    assert.equal(events[0]['RecordingUrl'], 'https://b/a_s2_stamp.wav');
+    assert.equal(events[0]['SessionNumber'], 2);
+    assert.equal(events[0]['AdditionalRecording'], true);
 });

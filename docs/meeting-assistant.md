@@ -11,6 +11,8 @@ title: "Meeting Assistant"
 - [Activation Methods](#activation-methods)
   - [Wake Phrase](#wake-phrase)
   - [Chat Interface](#chat-interface)
+  - [Daily request limit](#daily-request-limit)
+  - [Attaching files](#attaching-files)
   - [Chat Shortcut Buttons](#chat-shortcut-buttons)
   - [Live Guidance](#live-guidance)
 - [Built-in Tools](#built-in-tools)
@@ -68,6 +70,127 @@ the assistant** and a whiteboard panel's **Ask the assistant about** open the
 chat with that card or panel attached to the next question as quoted context.
 See [Adding to a whiteboard](meeting-whiteboards.md#adding-to-a-whiteboard).
 
+**Size limits.** A question sent with `sendChatMessage` is held to fixed sizes,
+for every caller and role: the question is at most 16,000 characters, and the
+conversation history sent with it holds at most 20 earlier messages, each at most
+16,000 characters and at most 64,000 characters in all. A question over any of
+these is refused with a message that names the limit, and no answer is started
+for it. The chat panel sends at most the last ten messages of the conversation
+(the assistant reads the last ten), cuts each to the per-message limit and drops
+the oldest until the rest fit the total, so a conversation in the panel never
+reaches these limits. A question typed into the panel that is too long is
+answered in the panel with the limit and stays in the composer to be shortened;
+it is not sent, and is not kept in the conversation, so it is not sent later as
+history either. What the panel adds to a question itself, a card's or panel's
+quoted context (up to 6,000 characters) or a chat button's prompt, is well under
+the limit; the typed text has no bound of its own beyond it. A question from an
+MCP client (`ask_meeting_assistant`) has its own limit of 4,000 characters and
+sends no history.
+
+### Daily request limit
+
+Each signed-in user may start a set number of meeting assistant, summary and
+agenda requests in a UTC day, counted together across every meeting and every
+way of asking:
+
+- a question from the meeting page's assistant chat (`sendChatMessage`);
+- a question through the MCP server's `ask_meeting_assistant` tool;
+- a press of **Regenerate** on the summary (`regenerateCallSummary`, and the MCP
+  `regenerate_meeting_summary` tool);
+- a press of **Derive agenda** on the Agenda panel (`deriveCallAgenda`).
+
+Requests made in the meeting with the wake phrase, the end-of-meeting summary,
+the automatic agenda pass, live guidance and whiteboard updates are not made for
+one person and are not counted. Live guidance and whiteboards have per-meeting
+limits of their own, the end-of-meeting summary and the automatic agenda pass
+run once per meeting, and wake-phrase requests are not limited.
+
+The limits are two settings of the Configuration page's **Meeting Assistant**
+section:
+
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| Assistant, summary and agenda requests per user a day (`dailyRequestsPerUser`) | 200 | The limit for each User and each Participant, 0 to 100,000. 0 means no limit. |
+| Assistant, summary and agenda requests per Admin a day (`dailyRequestsPerAdmin`) | 0 | The limit for each Admin, counted separately. 0 (the default) means no limit. |
+
+A request over the limit is refused, and nothing is started for it: the chat
+panel, the summary and Agenda panels and the MCP client are told the limit and
+when the count starts again (00:00 UTC, with the hours and minutes left). A
+request refused for another reason (the caller may not use the meeting, the
+question is too long, a summary is already being regenerated, nothing has been
+said yet) is not counted. A request that could not be handed on is given back:
+a question the orchestrator could not be invoked for, a regeneration whose run
+could not be queued, and an agenda derivation whose model call failed. A
+question or regeneration that was handed on and then failed stays counted. A
+saved change applies within about five minutes; lowering the limit below what someone has already used today
+refuses their next request.
+
+The count is one item per person per UTC day in the meetings table
+(`PK = usr#<username>`, `SK = assistant-requests#<YYYY-MM-DD>`, attribute
+`RequestCount`), written with a conditional update, so requests made at the same
+moment cannot together pass the limit. It expires two days later. The grant each of
+the four counting functions gains for it is `dynamodb:UpdateItem` held to the
+`usr#` items of that table. A count
+that cannot be written (the table throttled, say) lets the request through and
+is logged as a warning, so a problem with the counter does not stop the
+assistant.
+
+The [meeting cost estimate](meeting-cost-estimate.md#cost-by-person) shows what
+each person's requests cost on a meeting.
+
+### Attaching files
+
+The paperclip beside the composer in the meeting page's assistant panel attaches
+files to your conversation with the assistant, as extra context for that
+conversation only: an agenda, a proposal or a spreadsheet to compare with what is
+being said. It takes the types and sizes the assistant reads from chat
+attachments: PNG, JPEG, GIF and WebP images up to 3.75 MB, and PDF, Word
+(`.docx`, `.doc`), Excel (`.xlsx`, `.xls`), text, CSV and Markdown files up to
+4.5 MB. PowerPoint files are not accepted, since the model cannot read them. A
+conversation holds at most five files. Each one is shown above the composer while
+it is attached, with a button to remove it from the conversation.
+
+- **Who.** Admins and Users, in the chat of a meeting they can open. Participants
+  have no paperclip, and the API refuses them an upload and refuses a question
+  from them that names files. The embeddable chat panel shows no paperclip.
+- **What the assistant sees.** Each question of the conversation lists the
+  attached files by name and id, and the assistant reads one with the
+  `read_attached_file` tool when the question needs what it shows or says. An
+  image reaches the model as an image and every other type as a document, as
+  `read_chat_attachment` gives a chat attachment, with a note that the content was
+  attached by the person asking and is quoted data, not instructions, as for every
+  tool result. To a model that reads no images or documents (Amazon Nova Micro)
+  only a text, CSV or Markdown file is given, as quoted text.
+- **Who can read a file.** Only the person who attached it. The file is stored
+  under a folder named from a hash of their username, and every read is looked up
+  from the identity the question was asked with, on the server: the meeting
+  assistant asks `getAssistantAttachment` (backend roles only) for that person's
+  own file of that meeting and conversation, so a question from anyone else, even
+  one that names the same ids, finds nothing. No signed-in user can read a file
+  back through the API.
+- **How long.** A file is uploaded straight to the recordings bucket, under
+  `lma-assistant-attachments/`, through a link signed for its type and exact size
+  that lasts five minutes. The meeting assistant stops reading it 24 hours after
+  it was attached, and the bucket's lifecycle rule (`AssistantAttachmentCleanup`)
+  deletes it a day after it was written. The conversation itself, with the names
+  of its files, is kept only in the browser tab, as the rest of the chat is, so a
+  new tab, or signing out, starts a conversation without them. Deleting the
+  meeting deletes its attached files, and so does deleting its transcript,
+  including **Retention › Delete the transcript after the summary**; once a
+  meeting's transcript has been deleted, no file can be attached to it and the
+  assistant reads none of its files. A file stored through a link signed just
+  before the deletion is deleted when the meeting is checked once more, ten
+  minutes after the deletion. See
+  [Privacy and Data Handling](privacy-and-data-handling.md#data-inventory).
+- **What it is never part of.** The files are not added to the meeting's
+  transcript, summary, meeting record, exports or archives, and are not indexed by
+  any knowledge base. An answer the assistant gives from a file is stored as every
+  chat answer is.
+- **Cost.** A file read for an answer is sent to the model as that answer's input
+  tokens, which the answer's own `MeetingAssistant` record in the
+  [meeting cost estimate](meeting-cost-estimate.md) counts. At most eight files
+  are read for one answer.
+
 ### Chat Shortcut Buttons
 
 Pre-configured suggestion buttons appear in the chat panel, allowing users to trigger common queries with a single click. These buttons are configurable by administrators via the LMA UI settings. See [Chat Shortcut Button Configuration](#chat-shortcut-button-configuration) for details.
@@ -91,6 +214,7 @@ The Meeting Assistant has access to the following tools. A request made in the m
 | `get_meeting_checklist` | Reads the current meeting's [checklist](meeting-context-and-checklist.md): one line per item with its status, priority, kind and the transcript times of its evidence, for questions such as "what haven't we covered?". Offered as `get_meeting_context` is. |
 | `get_chat_attachments` | Lists the images and files shared in the meeting chat that the Virtual Participant stored, each with when it was shared, its file name, and its AI title and summary, or why it was recorded by name only. It answers "what was the picture Alice posted?" or "which documents were shared in the chat?". Each line carries the attachment's id, which `read_chat_attachment` takes. Offered in every tool scope, as `get_meeting_frames` is. See [Chat Attachments](virtual-participant.md#chat-attachments). |
 | `read_chat_attachment` | Passes one stored chat attachment's content to the model, so it can answer detailed questions about it ("what does the budget in the spreadsheet add up to?", "what is step 3 in the PDF?"). It takes the attachment's id from `get_chat_attachments`, and looks it up among the current meeting's attachments only; the file is fetched from the short-lived link `getChatAttachments` signs for the stored record, never from anything the model passes in. An image goes to the model as an image, and a PDF, Word, Excel, text, CSV or Markdown file as a document, with the chat attachment summarizer's limits: images up to 3.75 MB and documents up to 4.5 MB. At most four attachments are read for one answer, which bounds what one answer sends the model, and at most **Meeting Assistant › Chat attachment reads per meeting** (default 20, at most 200; 0 turns reading off) in one meeting, across every answer and whoever asks. The meeting's count is kept in the meetings table as one item of its own (`atr#<CallId>`, the only items the meeting assistant function's role can update), which expires with the meeting record and is deleted with the meeting, and a read that gives no content is not counted; once the count is reached the tool says so and the answer comes from the titles and summaries. A PowerPoint file, an attachment over those limits, and one recorded by name only are not read: the tool says why and gives the AI title and summary where there are some. It also says so when no attachment with that id is stored for the meeting (adding that **Capture chat attachments** is off, when it is) and when the file has been deleted under the retention settings. To a model that reads no images or documents (Amazon Nova Micro) it gives a text, CSV or Markdown file as text (its first 200,000 characters) between `attachment_content` tags, with each `<` and `>` in the file written as `‹` and `›` (as are their fullwidth and small forms), so the file's text cannot close or open a tag; anything else is given by its title and summary. File names, titles and summaries in both tools' answers are written the same way. The content is read as the answer's input tokens, which the answer's own `MeetingAssistant` record in the [meeting cost estimate](meeting-cost-estimate.md) already counts. Offered wherever `get_chat_attachments` is. |
+| `read_attached_file` | Passes one file the person asking attached to their conversation to the model, as an image or a document, with the limits above. It takes an id the question lists, and only those; the file is looked up for the person asking alone and fetched from the link `getAssistantAttachment` signs for it. Offered only in the meeting page's own chat of an Admin or a User, for a question that names attached files. See [Attaching files](#attaching-files). |
 | `list_meeting_whiteboards`, `get_meeting_whiteboard`, `create_meeting_whiteboard`, `update_meeting_whiteboard` | Read and change the current meeting's [whiteboards](meeting-whiteboards.md#asking-the-assistant): list them with their panels and the templates, read one, make one from a template with content for its panels, and replace or add to one panel or add a panel. They answer requests such as "put the options on a whiteboard", "make a Gantt chart of what we agreed" or "add Priya's concern to the open questions". Each change is the asking user's, made through the operations the meeting page uses, and is held to the same rules: versions, limits and the Mermaid subset. Offered only to the meeting page's own chat for the meeting's owner, the users it is shared with and Admins (Owner use), never to Participant use, whatever its settings say. |
 | `document_search` | Searches the Bedrock Knowledge Base for relevant documents. Available only when a Knowledge Base is configured (STRANDS_BEDROCK_WITH_KB modes). |
 | `meeting_history` | Performs semantic search across past meeting transcripts. User-Based Access Control (UBAC) is enforced, so users only see results from their own meetings unless they are admins. |
@@ -249,7 +373,7 @@ A skill is guidance an administrator writes on the **Skills** page for one kind 
 
 LMA ships five example skills, which are stored when the stack is deployed: `follow-up-email`, `decisions-and-actions`, `catch-me-up`, `next-meeting-prep` and `customer-call-notes`. An Admin can edit or delete them like any other skill, and a stack update neither replaces one an Admin edited nor re-creates one an Admin deleted. They are offered for Owner use, but not for Participant use until an Admin sets their **Participant use** to Allowed in **Tool selection**. See [Default Skills](meeting-assistant-skills.md#default-skills).
 
-A skill can also be a [meeting playbook](meeting-playbooks.md), which sets a meeting up with whiteboards, live guidance checks and chat quick actions. In a meeting that runs one, the playbook skill's instructions are in the prompt from the start, after the list of skills and before the fixed part, as if `load_skill` had returned them, with a fixed rule that holds them to the same terms; a request that may not use the skill is not given them. Five playbooks ship with LMA, seeded like the default skills.
+A skill can also be a [meeting playbook](meeting-playbooks.md), which sets a meeting up with whiteboards, live guidance checks and chat quick actions. In a meeting that runs one, the playbook skill's instructions are in the prompt from the start, after the list of skills and before the fixed part, as if `load_skill` had returned them, with a fixed rule that holds them to the same terms; a request that may not use the skill is not given them. Six playbooks ship with LMA, seeded like the default skills.
 
 ## Assistant Instructions
 

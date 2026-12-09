@@ -36,9 +36,9 @@ from lma_config import (  # configuration layer
 from lma_meeting_preparation.rules import render_checklist  # configuration layer
 from lma_metering import MeteringWriter, bedrock_service, bedrock_usage  # configuration layer
 from lma_summary_profiles import (  # configuration layer
-    ACTION_ITEMS_PROMPT,
     DEFAULT_PROFILE,
     MalformedActionItems,
+    action_items_prompt,
     normalize_profile_name,
     profile_entries,
     profile_prompts,
@@ -106,8 +106,8 @@ TIMED_TRANSCRIPT_PLACEHOLDER = "{timed_transcript}"
 # each, and the links shared in it as code lists them. A prompt naming either is
 # run only for a meeting whose transcript holds chat, and what the model writes
 # for it is never trusted with a link: every address is taken out of it, and the
-# links shared are appended as code found them (see chat_section). See
-# docs/transcript-summarization.md.
+# links and the files shared are appended as code found them (see chat_section).
+# See docs/transcript-summarization.md.
 CHAT_PLACEHOLDER = "{chat}"
 CHAT_LINKS_PLACEHOLDER = "{chat_links}"
 
@@ -129,6 +129,22 @@ MAX_LISTED_LINKS = 50
 
 #: What a chat section ends with when nobody shared a link.
 NO_LINKS_SHARED = "No links were shared in the chat."
+
+#: The most files a chat section lists; the rest are counted.
+MAX_LISTED_FILES = 50
+
+#: The link a listed file opens with: the meeting page reads the attachment
+#: again for a fresh signed link (SummaryMarkdown.jsx), as the chip under its
+#: chat line does, and every download writes the file name alone.
+ATTACHMENT_SCHEME = "attachment:"
+ATTACHMENT_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+#: The shipped chat section's stored key (7#CHAT & SHARED LINKS), kept as it was
+#: first shipped so that a profile which changes the section or turns it off
+#: keeps doing so, and the title the summary writes it under.
+CHAT_SECTION_KEY = "CHAT & SHARED LINKS"
+CHAT_SECTION_TITLE = "CHAT, LINKS & FILES"
+SECTION_TITLES = {CHAT_SECTION_KEY: CHAT_SECTION_TITLE}
 
 # The answer for a meeting with nothing to summarise: no speech, no chat and no
 # text read from the shared screen. Returned without calling the model. The
@@ -195,6 +211,11 @@ CONFIG_STORE = ConfigurationStore()
 # Token usage of each model call, recorded against the meeting for its cost
 # estimate. Inert when METERING_TABLE_NAME is unset.
 METERING = MeteringWriter(source="bedrock-summary")
+
+# The signed-in user who started this run (a regeneration's RequestedBy), named
+# on its metering records; None for the end-of-meeting summary. Set by the
+# handler at the start of every invocation, so nothing carries over.
+REQUESTED_BY = None
 
 bedrock = boto3.client(
     service_name="bedrock-runtime",
@@ -305,11 +326,13 @@ class ProfileChoice:
     meeting's action items as data.
     """
 
-    def __init__(self, templates, name=None, structured=False, fallback=None):
+    def __init__(self, templates, name=None, structured=False, fallback=None, entry=None):
         self.templates = templates
         self.name = name
         self.structured = structured
         self.fallback = fallback
+        # The profile's entry, for its structured action items' instructions.
+        self.entry = entry or {}
 
 
 def select_profile(requested, refresh_configuration=False):
@@ -341,7 +364,7 @@ def select_profile(requested, refresh_configuration=False):
         )
         return ProfileChoice(get_templates_from_dynamodb(None, False), fallback=name)
     print(f"Summary profile {name}: {len(templates)} section(s), fingerprint={section.fingerprint}")
-    return ProfileChoice(templates, name, entry.get("structuredActionItems") is True)
+    return ProfileChoice(templates, name, entry.get("structuredActionItems") is True, entry=entry)
 
 
 def get_transcripts(callId):
@@ -371,7 +394,8 @@ def get_transcripts(callId):
     print(
         f"Fetched transcript: {len(transcript_json.get('transcript') or '')} characters, "
         f"{len(transcript_json.get('keyframes') or [])} key frame(s), "
-        f"{len(transcript_json.get('chatLinks') or [])} chat link(s)"
+        f"{len(transcript_json.get('chatLinks') or [])} chat link(s), "
+        f"{len(transcript_json.get('chatAttachments') or [])} chat attachment(s)"
     )
     return transcript_json
 
@@ -473,6 +497,7 @@ def call_bedrock(prompt_data, call_id=None, model_id=None):
         bedrock_service(modelId),
         bedrock_usage(response.get("usage")),
         region=BEDROCK_REGION if BEDROCK_REGION != os.environ.get("AWS_REGION") else None,
+        requested_by=REQUESTED_BY,
     )
     generated_text = get_generated_text(response)
     logger.debug("Bedrock response: %s", json.dumps(generated_text))
@@ -629,6 +654,39 @@ def links_list(chat_links):
     return "\n".join(lines)
 
 
+def files_list(chat_attachments):
+    """The files shared in the chat, one line each, or "".
+
+    "- [MM:SS] <sender>: [<file name>](attachment:<AttachmentId>): <AI title>"
+    for a stored file, which the meeting page opens; "<file name> (not stored)"
+    for one the VP recorded by name only. The name and the title come from the
+    meeting, so they are Markdown escaped, and the title has its addresses
+    taken out as the model's text does.
+    """
+    lines = []
+    for entry in chat_attachments or []:
+        if not isinstance(entry, dict):
+            continue
+        attachment_id = entry.get("attachmentId")
+        if not isinstance(attachment_id, str) or not ATTACHMENT_ID.match(attachment_id):
+            continue
+        name = listed_sender(entry.get("fileName")) if entry.get("fileName") else "attachment"
+        if entry.get("stored") is True:
+            line = f"[{name}]({ATTACHMENT_SCHEME}{attachment_id})"
+        else:
+            line = f"{name} (not stored)"
+        title = " ".join(strip_links(str(entry.get("title") or "")).split())
+        if title:
+            line += ": " + MARKDOWN_PUNCTUATION.sub(r"\\\1", title)
+        lines.append(
+            f"- {format_elapsed(entry.get('time'))} {listed_sender(entry.get('sender'))}: {line}"
+        )
+    if len(lines) > MAX_LISTED_FILES:
+        more = len(lines) - MAX_LISTED_FILES
+        lines = lines[:MAX_LISTED_FILES] + [f"- and {more} more"]
+    return "\n".join(lines)
+
+
 def without_links(text):
     """A section's text with every link and address taken out, key-frame pictures kept.
 
@@ -659,15 +717,44 @@ def without_links(text):
     return re.sub(r"\x00(\d+)\x00", restore, stripped)
 
 
-def chat_section(text, links_text):
-    """A section written from the chat, with its links as code found them.
+def lists_links_only(prompt):
+    """Whether a section's prompt is the {chat_links} placeholder and nothing else.
+
+    Such a section is written by code, with no model call: the links shared in
+    the chat, then the files shared, as chat_section lists them. A summary with
+    one lists them there alone, so the other sections written from the chat
+    keep only their prose and each link is listed once.
+    """
+    return isinstance(prompt, str) and prompt.strip() == CHAT_LINKS_PLACEHOLDER
+
+
+def links_section(links_text, files_text=""):
+    """The section whose prompt is only {chat_links} (lists_links_only), written by code.
+
+    The links shared in the chat, one line each, or NO_LINKS_SHARED, and the
+    files shared under "Files shared" when there are any.
+    """
+    text = links_text or NO_LINKS_SHARED
+    if files_text:
+        text += f"\n\n**Files shared**\n{files_text}"
+    return text
+
+
+def chat_section(text, links_text, files_text="", listed_elsewhere=False):
+    """A section written from the chat, with its links and files as code found them.
 
     The model's text keeps no address, link or picture; the links shared are
     appended under "Links shared", so every address a reader sees in the section
-    is one a participant typed, unchanged.
+    is one a participant typed, unchanged, and the files shared, when there are
+    any, under "Files shared". With ``listed_elsewhere`` -- the summary has a
+    section that lists them (links_section) -- only the prose is kept.
     """
     prose = without_links(text).strip()
+    if listed_elsewhere:
+        return prose
     tail = f"**Links shared**\n{links_text}" if links_text else NO_LINKS_SHARED
+    if files_text:
+        tail += f"\n\n**Files shared**\n{files_text}"
     return f"{prose}\n\n{tail}" if prose else tail
 
 
@@ -761,6 +848,7 @@ def generate_summary(
     meeting_context=None,
     checklist=None,
     templates=None,
+    chat_attachments=None,
 ):
     # first check to see if this is one prompt, or many prompts as a json; or the
     # sections of the meeting's summary profile, already chosen (select_profile)
@@ -777,6 +865,7 @@ def generate_summary(
     slides_text = None
     chat_text = (chat or "").strip() if isinstance(chat, str) else ""
     links_text = links_list(chat_links)
+    files_text = files_list(chat_attachments)
     # The sections to write, after the ones with nothing to write from are left out.
     sections = []
     for item in templates:
@@ -805,6 +894,10 @@ def generate_summary(
             print(f"Skipping summary section '{key}': nothing was typed in the meeting chat.")
             continue
         sections.append((key, prompt))
+    # A section that is only {chat_links} is written by code, below; the others
+    # are written by the model.
+    listed_by_code = any(lists_links_only(prompt) for _key, prompt in sections)
+    model_sections = [(key, prompt) for key, prompt in sections if not lists_links_only(prompt)]
 
     values = {
         "{transcript}": transcript,
@@ -826,14 +919,26 @@ def generate_summary(
     # A cache point goes in the user message, so only a model that takes one
     # there is sent one (bedrock_compat.prompt_cache_sections).
     caching = PROMPT_CACHE_MESSAGES in prompt_cache_sections(model_id)
-    requests = section_requests(sections, render, caching)
+    requests = section_requests(model_sections, render, caching)
     print(
-        f"Summary sections: {len(requests)}, of which "
-        f"{sum(isinstance(prompt, list) for prompt in requests)} carry a prompt cache point"
+        f"Summary sections: {len(requests)} written by the model, of which "
+        f"{sum(isinstance(prompt, list) for prompt in requests)} carry a prompt cache point; "
+        f"{len(sections) - len(model_sections)} listing the chat's links"
     )
+    pending = iter(requests)
     result = {}
-    for (key, template), prompt in zip(sections, requests):
+    keys = {key for key, _template in sections}
+    for key, template in sections:
         from_chat = CHAT_PLACEHOLDER in template or CHAT_LINKS_PLACEHOLDER in template
+        # The section's title in the summary: its key, or the shipped chat
+        # section's current title unless another section already has that name.
+        title = SECTION_TITLES.get(key, key)
+        if title != key and title in keys:
+            title = key
+        if lists_links_only(template):
+            result[title] = links_section(links_text, files_text)
+            continue
+        prompt = next(pending)
         # The prompt carries the whole transcript, so it is logged at DEBUG only.
         logger.debug("Prompt: %s", prompt)
         response = call_bedrock(prompt, call_id, model_id)
@@ -841,12 +946,14 @@ def generate_summary(
         if SLIDES_PLACEHOLDER in template or SCREEN_SHARE_PLACEHOLDER in template:
             response = restore_picture_references(response, slides_text)
         if from_chat:
-            result[key] = chat_section(response, links_text)
+            result[title] = chat_section(
+                response, links_text, files_text, listed_elsewhere=listed_by_code
+            )
         elif chat_text:
             # The transcript this section read holds the chat's "[chat]" lines.
-            result[key] = without_links(response)
+            result[title] = without_links(response)
         else:
-            result[key] = response
+            result[title] = response
     if len(result.keys()) == 1:
         # there's only one summary in here, so let's return just that.
         # this may contain json or a string.
@@ -972,6 +1079,11 @@ def write_to_s3(callId, metadata, transcript, summary, keyframes=None):
     Both files are kept for TranscriptionExpirationInDays by the recordings
     bucket's lifecycle rule on S3_PREFIX. The summary file is written only when
     the stack deploys the transcript knowledge base (TRANSCRIPT_KB_ID).
+
+    Each file is named from the CallId by posixify_filename, which two meeting
+    ids can share, so each is written only for the meeting its metadata file
+    names (claim_document). A file whose name another meeting holds is left as
+    it is; the summary is still stored on the meeting record.
     """
     s3 = boto3.client("s3")
     filename = posixify_filename(f"{callId}")
@@ -979,29 +1091,59 @@ def write_to_s3(callId, metadata, transcript, summary, keyframes=None):
     transcript_file_key = f"{S3_PREFIX}{filename}-TRANSCRIPT.txt"
     kbMetadata = getKBMetadata(metadata)
     print(f"KB Metadata: {kbMetadata}")
-    if TRANSCRIPT_KB_ID:
-        summary = format_summary(summary, metadata)
-        logger.debug("KB Summary: %s", summary)
-        s3.put_object(Bucket=S3_BUCKET_NAME, Key=summary_file_key, Body=summary)
-        print(f"Wrote summary to S3: s3://{S3_BUCKET_NAME}/{summary_file_key}")
-        s3.put_object(
-            Bucket=S3_BUCKET_NAME, Key=f"{summary_file_key}.metadata.json", Body=kbMetadata
-        )
-        print(
-            f"Wrote summary metadata to S3: s3://{S3_BUCKET_NAME}/{summary_file_key}.metadata.json"
-        )
+    if not claim_document(s3, transcript_file_key, callId, kbMetadata):
+        return
     s3.put_object(
         Bucket=S3_BUCKET_NAME,
         Key=transcript_file_key,
         Body=(transcript or "") + shared_screen_section(keyframes),
     )
     print(f"Wrote transcript to S3: s3://{S3_BUCKET_NAME}/{transcript_file_key}")
-    s3.put_object(
-        Bucket=S3_BUCKET_NAME, Key=f"{transcript_file_key}.metadata.json", Body=kbMetadata
-    )
-    print(
-        f"Wrote transcript metadata to S3: s3://{S3_BUCKET_NAME}/{transcript_file_key}.metadata.json"
-    )
+    if TRANSCRIPT_KB_ID and claim_document(s3, summary_file_key, callId, kbMetadata):
+        summary = format_summary(summary, metadata)
+        logger.debug("KB Summary: %s", summary)
+        s3.put_object(Bucket=S3_BUCKET_NAME, Key=summary_file_key, Body=summary)
+        print(f"Wrote summary to S3: s3://{S3_BUCKET_NAME}/{summary_file_key}")
+
+
+def _error_code(error):
+    return (getattr(error, "response", None) or {}).get("Error", {}).get("Code")
+
+
+def document_call_id(s3, key):
+    """The CallId a stored document's ``.metadata.json`` names, or None if it names none."""
+    try:
+        body = s3.get_object(Bucket=S3_BUCKET_NAME, Key=f"{key}.metadata.json")["Body"].read()
+        attributes = json.loads(body).get("metadataAttributes") or {}
+    except (ClientError, ValueError, AttributeError) as error:
+        logger.warning("Could not read the metadata of %s: %s", key, _error_code(error) or error)
+        return None
+    call_id = attributes.get("CallId")
+    return call_id if isinstance(call_id, str) else None
+
+
+def claim_document(s3, key, call_id, kb_metadata):
+    """Write the metadata file of the document at ``key`` for ``call_id``; whether it may be written.
+
+    The metadata file is created only if there is none (``IfNoneMatch``). If
+    there is one, it is replaced, and the document may be written, only when it
+    names this very meeting; a metadata file that names another meeting, or that
+    cannot be read, keeps that document and its metadata as they are.
+    """
+    metadata_key = f"{key}.metadata.json"
+    try:
+        s3.put_object(Bucket=S3_BUCKET_NAME, Key=metadata_key, Body=kb_metadata, IfNoneMatch="*")
+    except ClientError as error:
+        if _error_code(error) not in ("PreconditionFailed", "ConditionalRequestConflict"):
+            raise
+        if document_call_id(s3, key) != call_id:
+            logger.warning(
+                "%s holds the document of another meeting; it is not written for %s", key, call_id
+            )
+            return False
+        s3.put_object(Bucket=S3_BUCKET_NAME, Key=metadata_key, Body=kb_metadata)
+    logger.info("Wrote metadata to S3: s3://%s/%s", S3_BUCKET_NAME, metadata_key)
+    return True
 
 
 def has_content(transcript_json):
@@ -1039,17 +1181,19 @@ def get_segments(call_id):
     return segments if isinstance(segments, list) else []
 
 
-def list_action_items(call_id, transcript_json):
+def list_action_items(call_id, transcript_json, entry=None):
     """The meeting's action items as data, checked: one more model call.
 
-    Raises MalformedActionItems when the model's answer is not a JSON list.
+    ``entry`` is the summary profile's, whose ``actionItemsInstructions`` are
+    added to the call's instructions (action_items_prompt). Raises
+    MalformedActionItems when the model's answer is not a JSON list.
     """
     timed = (transcript_json.get("timedTranscript") or "").strip()
     if not timed:
         return []
     segments = get_segments(call_id)
     names = sorted({str(s.get("speaker")) for s in segments if s.get("speaker")})
-    prompt = ACTION_ITEMS_PROMPT.replace("{timed_transcript}", timed, 1)
+    prompt = action_items_prompt(entry).replace("{timed_transcript}", timed, 1)
     answer = call_bedrock(prompt, call_id, summary_model_id())
     if transcript_json.get("chat"):
         answer = without_links(answer)
@@ -1065,8 +1209,11 @@ def requested_profile(event, metadata):
 
 
 def handler(event, context):
+    global REQUESTED_BY  # pylint: disable=global-statement -- see its definition
     print("Received event: ", json.dumps(event))
     callId = event["CallId"]
+    requested_by = event.get("RequestedBy")
+    REQUESTED_BY = requested_by if isinstance(requested_by, str) and requested_by else None
     result = {}
     try:
         transcript_json = get_transcripts(callId)
@@ -1106,6 +1253,7 @@ def handler(event, context):
             timed_transcript=transcript_json.get("timedTranscript"),
             chat=transcript_json.get("chat"),
             chat_links=transcript_json.get("chatLinks"),
+            chat_attachments=transcript_json.get("chatAttachments"),
             meeting_context=(metadata or {}).get("MeetingContext"),
             checklist=(metadata or {}).get("Checklist"),
             templates=choice.templates if choice else None,
@@ -1118,7 +1266,7 @@ def handler(event, context):
             # the answer says the list could not be made.
             try:
                 result["actionItems"] = stored_action_items(
-                    list_action_items(callId, transcript_json)
+                    list_action_items(callId, transcript_json, choice.entry)
                 )
                 result["actionItemsStatus"] = "generated"
             except MalformedActionItems as error:

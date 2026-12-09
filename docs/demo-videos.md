@@ -115,13 +115,13 @@ https://github.com/user-attachments/assets/a390741e-67f4-4bb8-866d-0bb6e4a54259
 **Related Documentation**: [User-based Access Control](./user-based-access-control.md), [Meeting Sharing](./user-based-access-control.md#meeting-sharing), [Participant list](./virtual-participant.md#participant-list), [User Management](./user-management.md)
 
 ### Meeting consent and compliance
-For compliance, privacy and legal teams. An administrator's Meeting Consent settings and their three modes; a Participant who agrees in advance, on My consents, to the meetings one organizer holds, and an administrator who confirms the names she goes by in meetings; then a live Google Meet under opt-in, where LMA records nothing until everyone present has agreed, keeps each reply, acts on an objection at once, recognises the attendee whose consent was given in advance, and stops again when she withdraws it during the meeting. Afterwards come the meeting's consent record with its evidence and timeline, and the administrator's view of every consent given in advance, with its export and a permanent delete that leaves an audit entry.
+For compliance, privacy and legal teams. An administrator's Meeting Consent settings: the three modes, uploaded recordings, and spoken replies read from the meeting's captions. A Participant agrees in advance, on My consents, to the meetings one organizer holds, and adds the short name and the phone number she joins with, which an administrator confirms. Then a live Google Meet under opt-in, where LMA records nothing until its request is posted and everyone present has agreed: one person consents aloud, read from the meeting's own captions, another types it, then objects and agrees again, and the attendee whose consent was given in advance is recognised and later withdraws it during the meeting. Afterwards comes the meeting's consent record, where each reply keeps its own evidence: an image of the caption line for the spoken reply, a screenshot and the message as read for each typed one, and a model check of each image against the record. Last, the administrator's view of every consent given in advance, with its export and a permanent delete that leaves an audit entry.
 
 **Duration**: ~5 minutes
 
-https://github.com/user-attachments/assets/3ff9af54-b2ce-465b-90fd-7ccbbe6d7848
+https://github.com/user-attachments/assets/f53fc582-c04d-4dc5-9330-dd2c5254f200
 
-**Related Documentation**: [Meeting Consent](./meeting-consent.md), [Consent given in advance](./meeting-consent.md#consent-given-in-advance), [Privacy and Data Handling Controls](./privacy-and-data-handling.md), [User Management](./user-management.md)
+**Related Documentation**: [Meeting Consent](./meeting-consent.md), [Replies read from the meeting's captions](./meeting-consent.md#replies-read-from-the-meetings-captions), [Evidence for each typed reply](./meeting-consent.md#evidence-for-each-typed-reply), [Consent given in advance](./meeting-consent.md#consent-given-in-advance), [Attendees who join by phone](./meeting-consent.md#attendees-who-join-by-phone), [Privacy and Data Handling Controls](./privacy-and-data-handling.md)
 
 ### Configuration and administration
 How an administrator sets LMA up. Configuration profiles keep different settings side by side, presets start a profile from a known setup, and two profiles or two revisions can be compared. Live guidance and research settings, with the caps that limit their cost; skills and playbooks; MCP servers that give the assistant other systems' tools; and user management.
@@ -136,7 +136,7 @@ https://github.com/user-attachments/assets/024cf70a-2b91-4219-9df7-d8d56afad6ac
 
 ## Recording a new demo
 
-The repository includes a recorder that turns a browser session against a deployed stack into a narrated, captioned mp4 with title, chapter and takeaway cards. The procedure, from proposing a storyboard to drafting the entry for this page, is the [product demo skill](https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant/blob/develop/.claude/skills/product-demo.md) (`.claude/skills/product-demo.md`), and the recorder is `scripts/ux_recorder.py`.
+The repository includes a recorder that turns a browser session against a deployed stack into a narrated, captioned mp4 with title, chapter and takeaway cards. The procedure, from proposing a storyboard to drafting the entry for this page, is the [product demo skill](https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant/blob/develop/.claude/skills/product-demo/SKILL.md) (`.claude/skills/product-demo/SKILL.md`), and the recorder is `scripts/ux_recorder.py`.
 
 Videos on this page are attached as GitHub assets: drag the mp4 into a comment on a pull request or issue in this repository, then paste the resulting `https://github.com/user-attachments/assets/...` URL into the entry. Record against a disposable stack with synthetic or shipped audio; a recording shows whatever is on screen, unredacted. Upload only the mp4: the rest of its session directory, which logs clicks with text from the page, is never committed or uploaded.
 

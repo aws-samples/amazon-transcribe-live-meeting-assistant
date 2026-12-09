@@ -90,10 +90,13 @@ def test_deleting_a_meeting_empties_its_transcript_partition(monkeypatch) -> Non
     monkeypatch.setattr(index, "delete_metering_records", lambda callid: 0)
     monkeypatch.setattr(index, "delete_keyframes", lambda callid: 0)
     monkeypatch.setattr(index, "delete_chat_attachments", lambda callid: 0)
+    monkeypatch.setattr(index, "delete_assistant_attachments", lambda callid: 0)
     monkeypatch.setattr(index, "delete_meeting_notifications", lambda callid: 0)
     monkeypatch.setattr(index, "delete_meeting_whiteboards", lambda callid: 0)
+    monkeypatch.setattr(index, "release_storage_name", lambda callid: False)
     monkeypatch.setattr(index, "delete_consent_evidence", lambda callid: 0)
     monkeypatch.setattr(index, "delete_video_recordings", lambda callid, url, _earlier: 0)
+    monkeypatch.setattr(index, "record_recordings_deleted", lambda callid, files: True)
     monkeypatch.setattr(index, "dsl_gql", lambda *a: None)
     monkeypatch.setattr(index, "DSLMutation", lambda *a: None)
 

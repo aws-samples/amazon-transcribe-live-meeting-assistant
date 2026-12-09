@@ -18,8 +18,15 @@
 # Bucket basename differs by region: the AWS ML Blog buckets exist only in
 # us-east-1 and us-west-2, so Tokyo and Ireland publish to the Big Data Blog
 # replica buckets (as ap-southeast-2 did).
+#
+# `make release` (scripts/release.py) runs this script, reads each Region's
+# command from the `set -x` trace to report progress, and deploys the
+# documentation site itself once the GitHub Release is verified, so this script
+# publishes the templates only. `set -e` stops at the first Region that fails.
+set -e
+set -x
+
 ./publish.sh aws-ml-blog artifacts/lma us-east-1 public
 ./publish.sh aws-ml-blog artifacts/lma us-west-2 public
 ./publish.sh aws-bigdata-blog-replica artifacts/lma ap-northeast-1 public
 ./publish.sh aws-bigdata-blog-replica artifacts/lma eu-west-1 public
-make docs-deploy

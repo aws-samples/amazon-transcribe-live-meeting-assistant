@@ -351,6 +351,26 @@ GUIDANCE_DEFAULT_MIN_SEGMENTS = 10
 #: PLAYBOOK_EARLY_RUN_SEGMENTS).
 WHITEBOARD_DEFAULT_MIN_SEGMENTS = 15
 WHITEBOARD_PLAYBOOK_MIN_SEGMENTS = 5
+#: The longest a meeting running a playbook waits between its first whiteboard
+#: runs, and how many runs that is: meeting_whiteboards'
+#: PLAYBOOK_EARLY_RUN_INTERVAL_SECONDS and PLAYBOOK_EARLY_RUNS, which
+#: test_graphql_response_handling holds these to.
+WHITEBOARD_PLAYBOOK_INTERVAL_SECONDS = 45
+WHITEBOARD_PLAYBOOK_EARLY_RUNS = 3
+
+
+def whiteboard_interval(interval: float, has_playbook: bool, runs: Optional[float] = None) -> float:
+    """Seconds the gate waits between whiteboard runs of a meeting.
+
+    ``runs`` is how many runs of the meeting's whiteboards have counted, as the
+    runs write it on the shared gate row (``RunsCounted``), or None where it is
+    not known. A meeting running a playbook waits less only for its first runs.
+    """
+    if not has_playbook or (runs is not None and runs >= WHITEBOARD_PLAYBOOK_EARLY_RUNS):
+        return interval
+    return min(interval, WHITEBOARD_PLAYBOOK_INTERVAL_SECONDS)
+
+
 #: The most meetings one execution environment keeps a gate for.
 MAX_GATES = 5000
 

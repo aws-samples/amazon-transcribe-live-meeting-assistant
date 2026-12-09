@@ -31,9 +31,9 @@ Participant) and each acting on the caller's own records only:
                                     in LMA, the people who see the meeting's
                                     participant list that they asked to be added.
                                     Nothing about consent is recorded.
-``updateMyAccountNames``            The caller's display name and short names, by
-                                    which a meeting's attendees are matched to
-                                    them on its participant list
+``updateMyAccountNames``            The caller's display name, short names and
+                                    phone numbers, by which a meeting's attendees
+                                    are matched to them on its participant list
                                     (lma_consent.account_names).
 =================================== ==============================================
 
@@ -95,12 +95,15 @@ from botocore.exceptions import BotoCoreError, ClientError
 # pylint: disable=import-error
 from lma_config import (  # configuration layer
     MEETING_CONSENT,
+    RETENTION,
+    VIRTUAL_PARTICIPANT,
     ConfigurationError,
     ConfigurationStore,
     ConfigurationTableNotConfigured,
     offered_settings,
 )
 from lma_consent import account_names, administration, advance  # configuration layer
+from lma_consent import retention as retention_rules  # configuration layer
 from lma_consent import rules as consent  # configuration layer
 
 # pylint: enable=import-error
@@ -230,6 +233,43 @@ def consent_settings() -> Dict[str, Any]:
         LOGGER.exception("could not read the meeting consent settings")
         raise BadRequest("the meeting consent settings could not be read; try again") from error
     return consent.effective_settings(offered_settings(MEETING_CONSENT.name, values))
+
+
+def chat_attachments_captured() -> bool:
+    """Virtual Participant › Capture chat attachments: whether shared files are kept at all.
+
+    Not known (the section cannot be read) reads as off, so the consent texts
+    never promise files that may not be captured.
+    """
+    try:
+        store = _STORE if _STORE is not None else ConfigurationStore()
+        values = store.get_section(VIRTUAL_PARTICIPANT.name).values
+    except (ConfigurationTableNotConfigured, ClientError, BotoCoreError, ConfigurationError):
+        return False
+    return values.get("captureChatAttachments") is True
+
+
+def retention_for(template: Any) -> str:
+    """The sentences the consent text's ``{retention}`` is filled with, when it has one.
+
+    From the Retention section and the stack's retention periods
+    (lma_consent.retention), as the meeting notices are filled. Empty for a
+    text without the placeholder, and when the section cannot be read: the
+    placeholder is then removed rather than the page refused over it.
+    """
+    if not isinstance(template, str) or retention_rules.PLACEHOLDER not in template:
+        return ""
+    global _STORE  # pylint: disable=global-statement
+    try:
+        if _STORE is None:
+            _STORE = ConfigurationStore()
+        values = _STORE.get_section(RETENTION.name).values
+    except ConfigurationTableNotConfigured:
+        values = {}
+    except (ClientError, BotoCoreError, ConfigurationError):
+        LOGGER.warning("could not read the retention settings; {retention} is left empty")
+        return ""
+    return retention_rules.retention_text_from(values, shared_files=chat_attachments_captured())
 
 
 # ── the meeting a link names ────────────────────────────────────────────────
@@ -535,6 +575,7 @@ def proposed(
             until=until if scope == advance.SCOPE_ORGANIZER else None,
             label=label,
         ),
+        retention=retention_for(template),
     )
     return {
         "Scope": scope,
@@ -579,6 +620,7 @@ def proposed_standing(arguments: Mapping[str, Any], settings: Mapping[str, Any],
         meeting_name="",
         scope=advance.scope_phrase(scope, until=until, label=label),
         standing=True,
+        retention=retention_for(template),
     )
     return {
         "Scope": scope,
@@ -624,6 +666,8 @@ def names_out(profile: Optional[Mapping[str, Any]], attributes: Mapping[str, Any
         "ShortNames": list(mine.get("ShortNames") or []),
         "AccountName": account_names.pool_name(attributes.get("name")) or None,
         "UnconfirmedNames": list(every.get("unconfirmed") or []),
+        "PhoneNumbers": list(mine.get("PhoneNumbers") or []),
+        "UnconfirmedPhoneNumbers": list(every.get("unconfirmed_phone_numbers") or []),
         "UpdatedAt": mine.get("UpdatedAt") or None,
     }
 
@@ -644,12 +688,14 @@ def list_my_advance_consents(caller: Mapping[str, Any], _arguments: Mapping[str,
 
 
 def update_my_account_names(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict:
-    """Keep the caller's display name and short names, replacing the ones before.
+    """Keep the caller's display name, short names and phone numbers, replacing the ones before.
 
-    Each is optional; with neither, the names are removed and the user pool's
-    ``name``, when set, is the display name again. A name kept as it was keeps
-    its confirmation; one added or changed waits for an Admin to confirm it
-    before it counts in a match (lma_consent.account_names).
+    Each is optional; with neither name, the names are removed and the user
+    pool's ``name``, when set, is the display name again. ``PhoneNumbers``
+    omitted keeps the numbers kept as they are; an empty list removes them. A
+    name or number kept as it was keeps its confirmation; one added or changed
+    waits for an Admin to confirm it before it counts in a match
+    (lma_consent.account_names).
     """
     attributes = account_attributes(caller)
     try:
@@ -659,13 +705,18 @@ def update_my_account_names(caller: Mapping[str, Any], data: Mapping[str, Any]) 
             email=attributes["email"],
             display_name=data.get("DisplayName"),
             short_names=data.get("ShortNames"),
+            phone_numbers=data.get("PhoneNumbers"),
             subject=caller["sub"],
             updated_by=caller["username"],
             now=advance.iso(datetime.now(timezone.utc)),
         )
     except (account_names.InvalidNames, account_names.NamesChanged) as error:
         raise BadRequest(str(error)) from error
-    LOGGER.info("account names updated by their owner")
+    # Neither the names nor the numbers are logged, only how many numbers are kept.
+    LOGGER.info(
+        "account names updated by their owner (%d phone number(s))",
+        len(profile.get("PhoneNumbers") or []),
+    )
     return names_out(profile, attributes)
 
 

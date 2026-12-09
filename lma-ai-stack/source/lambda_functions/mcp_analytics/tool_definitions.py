@@ -42,6 +42,9 @@ WHITEBOARD_TEMPLATES = [
     "risks",
     "decision_log",
     "retrospective",
+    "requirements",
+    "gaps",
+    "stride",
     "blank",
 ]
 
@@ -185,7 +188,11 @@ WHITEBOARD_PANELS = {
             "kind": {
                 "type": "string",
                 "enum": ["markdown", "mermaid"],
-                "description": "markdown (at most 8000 characters) or mermaid (at most 6000)",
+                "description": (
+                    "markdown (at most 8000 characters) or mermaid (at most 6000; in a "
+                    "flowchart, every node label, edge label and subgraph title in double "
+                    'quotes: A["x (y)"] -->|"z (w)"| B)'
+                ),
             },
             "content": {"type": "string"},
             "source": {
@@ -467,9 +474,9 @@ MEETING_TOOLS: List[Dict[str, Any]] = [
         "name": "create_meeting_whiteboard",
         "description": (
             "Make a whiteboard on a meeting, from a template (decisions, process, architecture, "
-            "comparison, timeline, gantt, user_stories, raci, risks, decision_log, retrospective "
-            "or blank) or with the panels given. Panels you give are recorded as "
-            "yours (source user), so the assistant does not change them; give a panel source "
+            "comparison, timeline, gantt, user_stories, raci, risks, decision_log, retrospective, "
+            "requirements, gaps, stride or blank) or with the panels given. Panels you give are "
+            "recorded as yours (source user), so the assistant does not change them; give a panel source "
             "assistant to let it. Requires a read-write API key."
         ),
         "inputSchema": {
@@ -483,7 +490,9 @@ MEETING_TOOLS: List[Dict[str, Any]] = [
                     "description": (
                         "decisions (the default), process, architecture, comparison, timeline, "
                         "gantt (a project plan as a Gantt chart), user_stories, raci, risks (a "
-                        "risk register), decision_log, retrospective or blank"
+                        "risk register), decision_log, retrospective, requirements (with "
+                        "stable IDs), gaps (with the next agenda), stride (a threat model) "
+                        "or blank"
                     ),
                 },
                 "instructions": {
@@ -542,7 +551,7 @@ MEETING_TOOLS: List[Dict[str, Any]] = [
             "speakerLinkedAt, matchBasis, matchedNameSource and givenInAdvance). A "
             "pre_meeting event is a consent given in advance, counted for an attendee whose "
             "display name matched the participant list (matchBasis display_name; "
-            "matchedNameSource list, display_name or short_name, which of the listed "
+            "matchedNameSource list, display_name, short_name or phone_number, which of the listed "
             "person's names it was), or the objection recorded when "
             "it was withdrawn during the meeting; givenInAdvance gives its scope, times and "
             "text hash, never the address. A reply said aloud while the meeting was transcribed is "
@@ -552,8 +561,13 @@ MEETING_TOOLS: List[Dict[str, Any]] = [
             "participant id (speakerLinkBasis platform_identity; the id is not returned). "
             "speakerId is then that speaker's id in get_meeting_export's participants "
             "while the transcript confirms the link; otherwise speakerId is null. A name is "
-            "never matched to a speaker. hasEvidence says whether evidence exists; the "
-            "evidence images are not returned."
+            "never matched to a speaker. hasEvidence says whether evidence exists, and evidence "
+            "lists each evidence entry without its image: the event it was taken for (eventId), "
+            "when, the vision check's verdict and explanation (check), and, for the chat "
+            "screenshot taken for one typed reply, the message it was taken for as read from "
+            "the meeting chat (message: sender, text, messageId and platformTime where the "
+            "platform gives them, receivedAt, and the message's page element as snippetSha256 "
+            "with a bounded snippet). The evidence images are not returned."
         ),
         "inputSchema": {
             "type": "object",

@@ -27,6 +27,13 @@ runs a batch job, and the resulting transcript and Bedrock-generated summary
 appear on the normal meeting detail page — indistinguishable from a
 live-streamed meeting.
 
+LMA cannot ask the people in a recording made outside it for their consent, so
+an upload relies on the consent obtained when the recording was made. The
+Upload Audio page says so above the file picker: *By uploading a recording, you confirm that everyone in it agreed to being recorded when it was made, and that it may be transcribed and summarized.* A deployment whose
+**Meeting Consent › Uploaded recordings** setting is **Refuse uploads** refuses
+every upload with *Uploading a recording is turned off on this deployment (Meeting Consent › Uploaded recordings: Refuse uploads).* See
+[Uploaded recordings](meeting-consent.md#uploaded-recordings).
+
 ## When to Use Upload Audio
 
 - You recorded a meeting locally (Zoom cloud recording, Chime download,
@@ -155,6 +162,12 @@ used, and the Configuration page's settings are neither read nor checked. The re
 `transcriptionLanguage` is the applied language: a language code, or
 `identify-language` / `identify-multiple-languages`.
 
+Every upload is given a new meeting ID by LMA: the meeting topic, the time and
+a random suffix, such as `Weekly-Sync-20250102T030405-1a2b3c4d`. The response's
+`callId` is that ID; use it to open, read or delete the meeting. A `callId` in
+the request is not used. If the upload cannot be started, the mutation answers
+*The upload could not be started. Try again.*
+
 ## What Happens After the Upload
 
 ```
@@ -185,9 +198,17 @@ The entire server-side pipeline is shared with live Stream Audio/Video meetings 
 only thing that differs is that the transcript comes from Transcribe's batch
 API instead of the streaming API.
 
+When the transcription job cannot be started, or fails, the processor or the
+finalizer emits END with a short reason instead, and the meeting page shows that
+the meeting could not be transcribed and why (see
+[Troubleshooting](#troubleshooting)).
+
 ## Limits & Best Practices
 
 - **Max file size: 5 GB.** Enforced client-side and by the presigned S3 PUT.
+  Amazon Transcribe transcribes files of at most 2 GB: a larger file is
+  uploaded, then the meeting ends with the reason that the file is larger than
+  Amazon Transcribe accepts.
 - **Presigned URL TTL: 15 minutes.** Start the upload promptly after clicking
   the button; for very large files on slow networks, consider splitting or
   re-running.
@@ -210,16 +231,36 @@ failure on `updateCallStatus`. If the Transcribe batch job completed but the
 finalizer never ran, verify the EventBridge rule
 `<stack>-UploadMeetingFinalizer` is enabled.
 
-**The meeting ends right after the upload, with no transcript.**  
-The transcription job could not be started. A throttling, quota (such as the
-account's concurrent transcription jobs) or service error is retried twice,
-about a minute and then two minutes later; any other error, or one that is still
-there on the last attempt, ends the meeting at once. The meeting page does not
-show the reason yet. It is in the `UploadMeetingProcessor` Lambda logs, and in
-the `ErrorMessage` of the meeting's `uj#<callId>` item in the event-sourcing
-table, whose `Status` is `FAILED`.
+**The meeting page says "This meeting could not be transcribed".**  
+The meeting ended without a transcript, either because Amazon Transcribe could
+not start the transcription job or because the job failed after it started. A
+throttling, quota (such as the account's concurrent transcription jobs) or
+service error at the start is retried twice, about a minute and then two minutes
+later; any other error, or one that is still there on the last attempt, ends the
+meeting at once. The page gives the reason as one of these sentences, stored as
+the meeting record's `FailureReason`:
 
-**Transcription job fails with "Unable to access the S3 URI".**  
+| Reason shown | What to do |
+|---|---|
+| The file is not in an audio or video format Amazon Transcribe supports, or it is damaged. | Check that the file plays, re-encode it to a supported format (for example MP3, MP4, WAV or FLAC), and upload it again. |
+| The file is larger than Amazon Transcribe accepts (2 GB). | Split or compress the recording, then upload the parts. |
+| The recording is too short or too long for Amazon Transcribe (at most 4 hours). | Upload a recording of at most four hours, split if needed. |
+| The transcription language could not be used for this file. Check the language settings and upload the file again. | Check **Amazon Transcribe › Language** and **Language options** on the Configuration page, or the `languageCode` the request set. |
+| Amazon Transcribe could not identify the language spoken in the file. Choose its language and upload the file again. | Set the language instead of identifying it, or add the spoken language to the **Language options**. |
+| Amazon Transcribe could not read the uploaded file. An administrator can find the details in the upload functions' logs. | An administrator checks the recordings bucket policy (see the next entry). |
+| Amazon Transcribe was too busy to start transcribing the file. Upload the file again later. | Upload it again later; an administrator can ask for a higher concurrent transcription job quota. |
+| The transcript could not be read once transcription had finished. | Upload the file again; an administrator can find the details in the `UploadMeetingFinalizer` logs. |
+| Amazon Transcribe could not start transcribing the file. | An administrator can find the details in the `UploadMeetingProcessor` logs. |
+| Amazon Transcribe could not transcribe the file. | An administrator can find the details in the `UploadMeetingFinalizer` logs. |
+
+The page never shows the service's own error text. For an administrator it is in
+the `UploadMeetingProcessor` (job not started) or `UploadMeetingFinalizer` (job
+failed) Lambda logs, and in the `ErrorMessage` of the meeting's `uj#<callId>`
+item in the event-sourcing table, whose `Status` is `FAILED`. A meeting uploaded
+before this reason was recorded, or one that failed on a deployment that does not
+record it, ends without the message.
+
+**Amazon Transcribe could not read the uploaded file ("Unable to access the S3 URI" in the logs).**  
 Confirm that both the `AllowTranscribeRead` and `AllowTranscribeWrite`
 statements are present in the recordings bucket policy (they are installed by
 `lma-main.yaml` on deploy). Deploys older than v0.3.2 did not include these;

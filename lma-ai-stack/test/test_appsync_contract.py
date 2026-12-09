@@ -197,6 +197,11 @@ ADMIN_ONLY_FIELDS = [
     # The price table behind every meeting's cost estimate.
     ("Mutation", "updateCallPricing"),
     ("Query", "getCallPricing"),
+    # Custom vocabulary suggestions: an accept changes the Amazon Transcribe
+    # custom vocabulary every meeting is transcribed with.
+    ("Query", "listVocabularySuggestions"),
+    ("Mutation", "acceptVocabularySuggestions"),
+    ("Mutation", "rejectVocabularySuggestions"),
     # The configuration history: who changed the account-wide configuration and
     # what it held, and putting an earlier state of it back.
     ("Query", "listConfigurationRevisions"),
@@ -239,7 +244,9 @@ ADMIN_ONLY_FIELDS = [
 #   group. test_skills_manager.py pins the open read.
 # * getMeetingConsentDefaults -- the Create Virtual Participant form reads the
 #   deployment's consent mode, rule and per-meeting-choice switch to show which
-#   consent choices apply. It returns those three values only.
+#   consent choices apply. It returns those three values and the retention
+#   sentences a consent notice's {retention} is filled with, which describe the
+#   deployment's Retention settings and no meeting.
 # * listSummaryProfiles -- the forms that choose a meeting's summary profile list
 #   the profiles a meeting may name: each one's name, label, description and
 #   whether it lists structured action items. Never its prompts.
@@ -287,6 +294,9 @@ OTHER_FIELDS = [
     # from the meeting in the resolver.
     ("Mutation", "publishMeetingNotification"),
     ("Mutation", "addChatToken"),
+    # A signed upload for the caller's own meeting assistant conversation about one
+    # meeting, authorized in the resolver by getCall's rule (Admins and Users only).
+    ("Mutation", "createAssistantAttachmentUpload"),
     # One meeting at a time, authorized per meeting by the resolver against its
     # owner and share list rather than by group.
     ("Mutation", "updateSpeakerIdentities"),
@@ -436,6 +446,9 @@ OTHER_FIELDS = [
     ("Query", "getVideoKeyframes"),
     # One meeting's chat attachments, authorized in the resolver by getCall's rule.
     ("Query", "getChatAttachments"),
+    # A file of one requester's meeting assistant conversation, for the meeting
+    # assistant: backend roles only (@aws_iam alone).
+    ("Query", "getAssistantAttachment"),
     # One meeting's consent record, authorized in the resolver by getCall's rule.
     ("Query", "getMeetingConsent"),
     # One meeting's notifications, after meetingAccess.js applies getCall's rule.

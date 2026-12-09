@@ -1494,3 +1494,133 @@ def test_the_segment_list_gives_each_segment_its_id_times_and_speaker() -> None:
         {"segmentId": "c", "startTime": 5.0, "endTime": 5.0, "speaker": "Sam Lee"},
         {"segmentId": "b", "startTime": 12.5, "endTime": 14.0, "speaker": "Priya Shah"},
     ]
+
+
+# ── the files shared in the chat ─────────────────────────────────────────────
+
+
+def attachment_record(attachment_id, segment_id, timestamp, name, status="STORED", **extra):
+    return {
+        "PK": f"att#{CALL_ID}",
+        "SK": f"a#{attachment_id}",
+        "AttachmentId": attachment_id,
+        "SegmentId": segment_id,
+        "Timestamp": Decimal(str(timestamp)),
+        "FileName": name,
+        "Status": status,
+        **extra,
+    }
+
+
+def test_the_files_shared_are_listed_in_time_order_with_their_sender(monkeypatch) -> None:
+    records = [
+        attachment_record("0000065000-b", "s-bob", 65, "notes.md", Title="Launch notes"),
+        attachment_record("0000020000-a", "s-alice", 20, "deck.pdf", Title="Q3 plan"),
+        attachment_record("0000070000-c", "s-gone", 70, "big.zip", status="NOT_STORED"),
+    ]
+    monkeypatch.setattr(index, "get_chat_attachment_records", lambda callid: records)
+    response, _ = run(
+        monkeypatch,
+        items=[
+            chat("(attachment: deck.pdf)", 20, SegmentId="s-alice"),
+            chat("(attachment: notes.md)", 65, sender="Bob", SegmentId="s-bob"),
+        ],
+        IncludeChat=True,
+    )
+    assert response["chatAttachments"] == [
+        {
+            "attachmentId": "0000020000-a",
+            "fileName": "deck.pdf",
+            "title": "Q3 plan",
+            "stored": True,
+            "sender": "Alice",
+            "time": 20.0,
+        },
+        {
+            "attachmentId": "0000065000-b",
+            "fileName": "notes.md",
+            "title": "Launch notes",
+            "stored": True,
+            "sender": "Bob",
+            "time": 65.0,
+        },
+        {
+            "attachmentId": "0000070000-c",
+            "fileName": "big.zip",
+            "title": "",
+            "stored": False,
+            "sender": "Unknown sender",
+            "time": 70.0,
+        },
+    ]
+
+
+def test_a_file_name_and_title_are_cleaned_as_a_chat_message_is() -> None:
+    [entry] = index.chat_attachments(
+        [attachment_record("0000001000-a", "s", 1, "a\n<b>.txt", Title="line one\nline two")],
+        [],
+    )
+    assert entry["fileName"] == "a / ‹b›.txt"
+    assert entry["title"] == "line one / line two"
+
+
+def test_an_attachment_with_an_unexpected_id_is_left_out() -> None:
+    assert index.chat_attachments([attachment_record("../x", "s", 1, "x.txt")], []) == []
+
+
+def test_the_attachments_are_read_only_for_a_meeting_with_chat(monkeypatch) -> None:
+    asked = []
+    monkeypatch.setattr(
+        index, "get_chat_attachment_records", lambda callid: asked.append(callid) or []
+    )
+    response, _ = run(monkeypatch, items=[segment("hello", 1)], IncludeChat=True)
+    assert response["chatAttachments"] == [] and asked == []
+    response, _ = run(monkeypatch, items=[segment("hello", 1)])
+    assert "chatAttachments" not in response
+
+
+class AttachmentTable:
+    """A table that answers the attachments partition only, one item a page."""
+
+    def __init__(self, records, error=None):
+        self.records = records
+        self.error = error
+        self.queries = []
+
+    def query(self, **kwargs):
+        self.queries.append(kwargs)
+        if self.error is not None:
+            raise self.error
+        start = 0
+        if "ExclusiveStartKey" in kwargs:
+            resume = kwargs["ExclusiveStartKey"]["SK"]
+            start = next(i for i, r in enumerate(self.records) if r["SK"] == resume) + 1
+        page = self.records[start : start + 1]
+        response = {"Items": page}
+        if start + 1 < len(self.records):
+            response["LastEvaluatedKey"] = {"PK": page[-1]["PK"], "SK": page[-1]["SK"]}
+        return response
+
+
+def test_the_attachment_records_are_read_from_the_meetings_partition_page_by_page(
+    monkeypatch,
+) -> None:
+    table = AttachmentTable(
+        [
+            attachment_record("0000001000-a", "s", 1, "a.txt"),
+            attachment_record("0000002000-b", "s", 2, "b.txt"),
+        ]
+    )
+    monkeypatch.setattr(index, "ddbTable", table)
+    records = index.get_chat_attachment_records(CALL_ID)
+    assert [r["AttachmentId"] for r in records] == ["0000001000-a", "0000002000-b"]
+    assert len(table.queries) == 2
+    condition = table.queries[0]["KeyConditionExpression"].get_expression()
+    assert condition["values"][1] == f"att#{CALL_ID}"
+
+
+def test_the_chat_is_returned_without_its_attachments_when_they_cannot_be_read(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(index, "ddbTable", AttachmentTable([], error=table_error()))
+    assert index.get_chat_attachment_records(CALL_ID) == []

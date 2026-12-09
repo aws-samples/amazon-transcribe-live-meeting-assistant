@@ -74,6 +74,7 @@ from lma_config import (  # noqa: E402
     MEETING_AGENDA,
     MEETING_ASSIST,
     MEETING_PROCESSING,
+    TRANSCRIPTION,
     read_setting,
     shipped_setting_defaults,
 )
@@ -111,6 +112,7 @@ from pure import (  # noqa: E402
     session_number_of,
     shared_gate_step,
     transcription_pause_state,
+    whiteboard_interval,
     whiteboard_settings,
 )
 
@@ -154,6 +156,10 @@ LIVE_GUIDANCE_ANALYZER_ARN = getenv("LIVE_GUIDANCE_ANALYZER_ARN", "")
 # WhiteboardsEnabled is true, and once more at each meeting's end. See
 # meeting_whiteboards and docs/meeting-whiteboards.md.
 MEETING_WHITEBOARDS_ARN = getenv("MEETING_WHITEBOARDS_ARN", "")
+# Custom vocabulary suggestions, queued once at each meeting's end while
+# Amazon Transcribe > Suggest custom vocabulary terms is on. See
+# vocabulary_suggestions and docs/transcription-and-translation.md.
+VOCABULARY_SUGGESTIONS_ARN = getenv("VOCABULARY_SUGGESTIONS_ARN", "")
 # Where each pass's follow-up is made: a one-time EventBridge Scheduler schedule
 # an interval ahead, in this group and run as this role, so what was said
 # before a pause is read then (live_run_gate). Either empty, none is made.
@@ -168,7 +174,7 @@ FOLLOW_UP_SLACK_SECONDS = 5
 # speech segment for each pass on, and a second when a run or a follow-up is
 # queued. Empty, each environment gates on its own (live_run_gate).
 LIVE_PASS_GATE_TABLE_NAME = getenv("LIVE_PASS_GATE_TABLE_NAME", "")
-LIVE_PASS_GATE_SK = "gate"
+LIVE_PASS_GATE_SK = "gate"  # nosec B105 - a DynamoDB sort-key value, not a credential
 GUIDANCE_GATE_PREFIX = "gd#"
 WHITEBOARD_GATE_PREFIX = "wb#"
 #: How long a gate row outlives the meeting's last finished speech segment.
@@ -381,10 +387,18 @@ def _gate_attributes(values: Dict[str, float]) -> Dict[str, Dict[str, str]]:
     return {name: {"N": repr(float(value))} for name, value in values.items()}
 
 
-def shared_live_run_gate(
-    prefix: str, call_id: str, interval: float, min_segments: int, expires: Any = None
-) -> Optional[str]:
-    """Count a meeting's finished speech segment on its shared gate row; what it queues.
+def shared_live_run_gate(  # pylint: disable=too-many-arguments
+    prefix: str,
+    call_id: str,
+    interval: float,
+    min_segments: int,
+    expires: Any = None,
+    interval_for: Optional[Callable[[Optional[float]], float]] = None,
+) -> Tuple[Optional[str], float]:
+    """Count a meeting's finished speech segment on its shared gate row.
+
+    Returns what it queues and the interval it gated with, which a follow-up
+    it queues waits for, so the follow-up arrives when the run's claim allows.
 
     The row expires LIVE_PASS_GATE_TTL_SECONDS after the segment, or with the
     segment (``expires``) if that is sooner, so it never outlives the transcript.
@@ -415,9 +429,14 @@ def shared_live_run_gate(
         .get("Attributes", {})
     )
     plain = {name: value.get("N") for name, value in row.items() if isinstance(value, dict)}
+    if interval_for is not None:
+        # The interval can follow how many runs have counted, which the runs
+        # write on this row (lma_live_pass, RunsCounted).
+        counted = plain.get("RunsCounted")
+        interval = interval_for(float(counted) if counted is not None else 0.0)
     step: Optional[SharedGateStep] = shared_gate_step(plain, now, interval, min_segments)
     if step is None:
-        return None
+        return None, interval
     try:
         gate_client().update_item(
             TableName=LIVE_PASS_GATE_TABLE_NAME,
@@ -429,9 +448,9 @@ def shared_live_run_gate(
     except Exception as error:  # pylint: disable=broad-except
         code = getattr(error, "response", {}).get("Error", {}).get("Code")
         if code == "ConditionalCheckFailedException":
-            return None
+            return None, interval
         raise
-    return step.decision
+    return step.decision, interval
 
 
 def queue_live_pass(  # pylint: disable=too-many-arguments
@@ -443,6 +462,7 @@ def queue_live_pass(  # pylint: disable=too-many-arguments
     function_arn: str,
     gate_prefix: str = "",
     expires: Any = None,
+    interval_for: Optional[Callable[[Optional[float]], float]] = None,
 ) -> Optional[str]:
     """Queue what the meeting's gate decides for its finished speech segment.
 
@@ -454,7 +474,9 @@ def queue_live_pass(  # pylint: disable=too-many-arguments
     shared = bool(LIVE_PASS_GATE_TABLE_NAME and gate_prefix and call_id)
     if shared:
         try:
-            decision = shared_live_run_gate(gate_prefix, call_id, interval, min_segments, expires)
+            decision, interval = shared_live_run_gate(
+                gate_prefix, call_id, interval, min_segments, expires, interval_for
+            )
         except Exception as error:  # pylint: disable=broad-except
             LOGGER.warning(
                 "Could not count the segment on the meeting's gate row; gating here - error: [%s]",
@@ -539,6 +561,34 @@ def queue_whiteboard_run(call_id: str, trigger: str = "auto") -> None:
     except Exception:  # pylint: disable=broad-except
         LOGGER.exception(
             "Could not queue a whiteboard run; continuing", extra=dict(call_id=call_id)
+        )
+
+
+def vocabulary_suggestions_on() -> bool:
+    """Amazon Transcribe > Suggest custom vocabulary terms after each meeting.
+
+    Read when a meeting ends, on the section's immediate tier. A read that fails
+    is off: the suggestions are an enhancement, and the function checks the
+    setting again before its model call.
+    """
+    try:
+        return bool(read_setting(TRANSCRIPTION.name, "vocabularySuggestions", default=False))
+    except Exception:  # pylint: disable=broad-except
+        LOGGER.warning("Could not read the vocabulary suggestions setting; not queueing a pass")
+        return False
+
+
+def queue_vocabulary_suggestions(call_id: str) -> None:
+    """Queue the vocabulary pass for an ended meeting, fire-and-forget, as queue_whiteboard_run."""
+    try:
+        LAMBDA_HOOK_CLIENT.invoke(
+            FunctionName=VOCABULARY_SUGGESTIONS_ARN,
+            InvocationType="Event",
+            Payload=json.dumps({"CallId": call_id, "Trigger": "meeting-end"}),
+        )
+    except Exception:  # pylint: disable=broad-except
+        LOGGER.exception(
+            "Could not queue the vocabulary suggestions; continuing", extra=dict(call_id=call_id)
         )
 
 
@@ -1394,9 +1444,27 @@ async def get_call_state(
     capture session that last started (``SessionStartedNumber``; 1 when the
     meeting was never rejoined, or could not be read).
     """
+    status, started_session, _whiteboards = await get_call_end_state(message, appsync_session)
+    return status, started_session
+
+
+async def get_call_end_state(
+    message: Dict[str, Any],
+    appsync_session: AppsyncAsyncClientSession,
+) -> Tuple[Optional[str], int, bool]:
+    """:func:`get_call_state`, and whether the meeting has the whiteboards'
+    assistant on (``WhiteboardsEnabled``), which the END handler reads to decide
+    whether to queue the whiteboards' run at the meeting's end.
+
+    The switch is True only when the meeting says so; a meeting that could not
+    be read is taken to have it on, as the fail-open contract below treats an
+    unknown status, so the run's own check of the meeting decides. An API
+    schema that does not declare the field reads as off: no meeting under it
+    can have the switch on.
+    """
     call_id = message.get("CallId")
     if not call_id or not appsync_session.client.schema:
-        return None, 1
+        return None, 1, True
 
     schema = DSLSchema(appsync_session.client.schema)
     query = dsl_gql(
@@ -1405,6 +1473,7 @@ async def get_call_state(
                 schema.Call.CallId,
                 schema.Call.Status,
                 schema.Call.SessionStartedNumber,
+                *whiteboards_field(schema),
             )
         )
     )
@@ -1425,7 +1494,7 @@ async def get_call_state(
             describe_exception(error),
             extra=dict(frames=traceback_frames(error)),
         )
-        return None, 1
+        return None, 1, True
 
     # Optional, not required: a null getCall or a response without one leaves the
     # status unknown, and an unknown status is what the fail-open contract above
@@ -1439,7 +1508,9 @@ async def get_call_state(
         "current call status",
         extra=dict(call_id=call_id, status=status, started_session=started_session),
     )
-    return status, started_session
+    # A meeting row that could not be read (no getCall) is taken to have it on.
+    whiteboards = call.get("WhiteboardsEnabled") is True if isinstance(call, dict) else True
+    return status, started_session, whiteboards
 
 
 async def execute_get_transcript_segments_query(
@@ -2110,7 +2181,8 @@ async def execute_add_chat_attachment_mutation(
             message,
             owner=None,
             shared_with=None,
-            expires_after=get_transcription_ttl(),
+            # Kept by a transcript deletion with the raw_content scope.
+            expires_after=get_transcription_ttl(drawn_content=True),
         )
     except AttachmentEventError as error:
         LOGGER.error(
@@ -2192,6 +2264,49 @@ def queue_attachment_summary(attachment: Mapping[str, Any]) -> None:
         )
 
 
+async def meeting_holds_action_items(
+    message: Mapping[str, Any],
+    appsync_session: AppsyncAsyncClientSession,
+) -> bool:
+    """Whether the meeting holds action items an earlier summary listed.
+
+    Read only for a summary that came without a list. False when the API's
+    schema has no Call.ActionItems or the meeting cannot be read: the summary is
+    then stored as before, and its items, if any, stay until the next summary
+    or Regenerate.
+    """
+    call_id = message.get("CallId")
+    schema_document = appsync_session.client.schema
+    if not call_id or not schema_document:
+        return False
+    schema = DSLSchema(schema_document)
+    if "ActionItems" not in schema.Call._type.fields:
+        return False
+    query = dsl_gql(
+        DSLQuery(
+            schema.Query.getCall.args(CallId=call_id).select(
+                schema.Call.CallId,
+                schema.Call.ActionItems.select(schema.ActionItem.Text),
+            )
+        )
+    )
+    try:
+        result = await execute_gql_query_with_retries(
+            query, client_session=appsync_session, logger=LOGGER
+        )
+    except Exception as error:  # pylint: disable=broad-except
+        LOGGER.warning(
+            "ADD_SUMMARY: could not read the meeting's action items; the summary is "
+            "stored without clearing them - error: [%s]",
+            describe_exception(error),
+            extra=dict(call_id=call_id),
+        )
+        return False
+    call = result.get("getCall") if isinstance(result, dict) else None
+    items = call.get("ActionItems") if isinstance(call, dict) else None
+    return isinstance(items, list) and len(items) > 0
+
+
 async def execute_add_call_summary_text_mutation(
     message: Dict[str, Any],
     appsync_session: AppsyncAsyncClientSession,
@@ -2214,6 +2329,16 @@ async def execute_add_call_summary_text_mutation(
     inputs = {key: value for key, value in message.items() if key != "ActionItems"}
     if call_summary_text and isinstance(message.get("ActionItems"), list):
         inputs["ActionItems"] = message["ActionItems"]
+    elif call_summary_text and await meeting_holds_action_items(message, appsync_session):
+        # A summary that came with no list (a summary function that lists none,
+        # such as a custom one under the LAMBDA option) clears a list an earlier
+        # summary left, as Regenerate does (summary_regenerator.outcome_extras).
+        # A meeting that holds none is written no list, so it stays without one.
+        # The Bedrock summarizer already answers [] for a meeting that holds
+        # items, so for it this read finds none; the record does not say which
+        # summary function answered, so the read is made for every summary
+        # without a list (one getCall per meeting end).
+        inputs["ActionItems"] = []
 
     if not appsync_session.client.schema:
         raise ValueError("invalid AppSync schema")
@@ -2907,7 +3032,7 @@ async def _process_event_api_mutation(
         # onwards is redelivered; the summary orchestrator is not idempotent, so
         # invoking it again would produce a second summary and a second
         # ADD_SUMMARY write for the same meeting.
-        current_status, started_session = await get_call_state(
+        current_status, started_session, whiteboards_on = await get_call_end_state(
             message=message, appsync_session=appsync_session
         )
         was_already_ended = current_status == "ENDED"
@@ -2968,10 +3093,10 @@ async def _process_event_api_mutation(
         # the retry schedules it. The function is idempotent, and returns at
         # once while the Retention section leaves transcripts alone.
         # The whiteboards' last run, so they include the meeting's last minutes.
-        # Queued for every meeting that ends: the function reads the meeting's
-        # WhiteboardsEnabled and returns at once, with no model call, when the
-        # assistant's updates are off.
-        if MEETING_WHITEBOARDS_ARN and not was_already_ended:
+        # Queued only for a meeting whose WhiteboardsEnabled is on, as read
+        # above (or that could not be read); the function checks the meeting
+        # again, and returns at once, with no model call, when it is off.
+        if MEETING_WHITEBOARDS_ARN and not was_already_ended and whiteboards_on:
             queue_whiteboard_run(message.get("CallId"), "final")
 
         # Live guidance's run at the end: a final pass over what no run read,
@@ -2981,6 +3106,12 @@ async def _process_event_api_mutation(
         # makes none when nothing is left to read or research.
         if LIVE_GUIDANCE_ANALYZER_ARN and not was_already_ended:
             queue_guidance_run(message.get("CallId"), "meeting-ended")
+
+        # Custom vocabulary suggestions: one pass over the finished meeting, for
+        # an Admin to review. Queued only while the setting is on, so a
+        # deployment with it off pays for no invoke at all.
+        if VOCABULARY_SUGGESTIONS_ARN and not was_already_ended and vocabulary_suggestions_on():
+            queue_vocabulary_suggestions(message.get("CallId"))
 
         if TRANSCRIPT_DELETION_FUNCTION_ARN and not was_already_ended:
             LAMBDA_HOOK_CLIENT.invoke(
@@ -3253,15 +3384,24 @@ async def _process_event_api_mutation(
             ):
                 _default_on, interval, available = meeting_whiteboards_settings()
                 if available:
+                    has_playbook = payload.get("HasPlaybook") is True
                     queue_live_pass(
                         normalized_message["CallId"],
                         WHITEBOARD_RUN_QUEUED,
-                        interval,
+                        # This environment's own gate, which knows no run count, so
+                        # it keeps the short wait for the whole meeting. After the
+                        # early runs the whiteboards' claim refuses what it queues
+                        # within the full interval: extra invocations, no extra run.
+                        whiteboard_interval(interval, has_playbook),
                         meeting_whiteboards_min_segments(payload.get("HasPlaybook") is True),
                         queue_whiteboard_run,
                         MEETING_WHITEBOARDS_ARN,
                         WHITEBOARD_GATE_PREFIX,
                         normalized_message.get("ExpiresAfter"),
+                        # The shared gate row does: the short wait ends with the early runs.
+                        lambda runs, base=interval, playbook=has_playbook: whiteboard_interval(
+                            base, playbook, runs
+                        ),
                     )
             if analyses.agent_assist:
                 LAMBDA_HOOK_CLIENT.invoke(

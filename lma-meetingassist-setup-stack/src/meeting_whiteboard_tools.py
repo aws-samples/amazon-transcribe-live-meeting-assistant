@@ -118,10 +118,13 @@ INSTRUCTIONS = (
     "panel over a new whiteboard. Make a whiteboard from the template that fits the request "
     "(a Gantt chart: gantt; components and how they connect: architecture; options: "
     "comparison; stories: user_stories; RACI: raci; risks: risks; decisions: decision_log; "
-    "a retrospective: retrospective), and fill its panels in the same call."
+    "a retrospective: retrospective; requirements with IDs: requirements; open gaps and the "
+    "next agenda: gaps; a threat model: stride), and fill its panels in the same call."
     "\n- To fill or check a whiteboard from what was said, read the whole meeting "
     "(current_meeting_transcript with mode \"full\"), not only its last lines."
     "\n- Write what was said: do not invent owners, dates or numbers. Keep panels short."
+    "\n- In a flowchart, write every node label, edge label and subgraph title in double "
+    'quotes, as A["Name (note)"] -->|"calls (v2)"| B, with a " inside one written as #quot;.'
     "\n- After a change, say in one sentence what you put where (the whiteboard and panel), "
     "rather than repeating the content."
 )

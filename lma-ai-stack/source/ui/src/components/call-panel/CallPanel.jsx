@@ -111,6 +111,7 @@ import { participantListRequests } from './participant-list-requests';
 import ConsentPanel from './ConsentPanel';
 import ConsentPauseAlert from './ConsentPauseAlert';
 import TranscriptionPauseAlert from './TranscriptionPauseAlert';
+import TranscriptionFailureAlert from './TranscriptionFailureAlert';
 import MeetingNotificationsInline from '../meeting-notifications/MeetingNotificationsInline';
 import CaptureContextPanel, { CONSENT_SETTING_ID } from './CaptureContextPanel';
 import { consentEnforced, hasRecordings } from '../common/meeting-context';
@@ -141,6 +142,7 @@ import { formatDurationClock, meetingDurationMillis, platformLabel } from '../co
 import { frameIdSeconds, scrollTranscriptToTime } from '../common/video-keyframes';
 import {
   SEEK_STEP_SECONDS,
+  VIDEO_FALLBACK_NOTICE,
   chooseMeetingMedia,
   defaultMediaPreference,
   currentSegmentId,
@@ -154,6 +156,7 @@ import {
   sessionClock,
   sessionLabel,
   toRecordingSeconds,
+  toTranscriptSeconds,
   withinSession,
 } from '../meeting-player/playback-sync';
 import { usePlaybackSelector, usePlaybackStore } from '../meeting-player/playback-store';
@@ -184,6 +187,7 @@ import awsExports from '../../aws-exports';
 import useCallsContext from '../../contexts/calls';
 import VNCViewer from '../virtual-participant-layout/VNCViewer';
 import { listVirtualParticipants, onUpdateVirtualParticipant } from '../../graphql/queries/virtualParticipantQueries';
+import { mergeMeetingVpUpdate } from '../virtual-participant-layout/vp-details';
 import useChatKeyframeLinks from '../../hooks/use-chat-keyframe-links';
 import { isSharedWith } from '../common/shared-with';
 import useStrandsChatBridge from '../../hooks/use-strands-chat-bridge';
@@ -1328,7 +1332,6 @@ const CallInProgressTranscript = ({
   playback = null,
   onSeek = null,
   onSaveSpeakerIdentities = undefined,
-  participantMode = false,
   controls = null,
 }) => {
   const containerRef = useRef();
@@ -1366,8 +1369,9 @@ const CallInProgressTranscript = ({
         .map((s) => s.segmentId),
     [chatSegments],
   );
-  // Not read on a Participant's page: the chat attachments are the owner's.
-  const chatAttachments = useChatAttachments(participantMode ? null : callId, segmentIdsWithAttachments);
+  // Read on a Participant's page too, for a meeting shared with them: the
+  // cards are read-only, and every download is a link the server signs.
+  const chatAttachments = useChatAttachments(callId, segmentIdsWithAttachments);
 
   const getSegments = () => {
     const currentTurnByTurnSegments = transcriptChannels
@@ -1873,7 +1877,6 @@ const CallTranscriptContainer = ({
   playback = null,
   onSeek = null,
   onSaveSpeakerIdentities = undefined,
-  participantMode = false,
 }) => {
   // Auto-scroll follows the newest line while the meeting runs, and the line
   // being heard once it has ended and there is a recording to play; it is on
@@ -1908,12 +1911,14 @@ const CallTranscriptContainer = ({
         <h2 className="meeting-assistant-visually-hidden">Transcript</h2>
         <TranscriptDeletionNotice
           deletedAt={item.transcriptDeletedAt}
+          scope={item.transcriptDeletionScope}
           scheduledFor={item.transcriptDeletionScheduledFor}
         />
         <RecordingDeletionNotice
           deletedAt={item.recordingsDeletedAt}
           scheduledFor={item.recordingDeletionScheduledFor}
           filesDeleted={item.recordingFilesDeleted ?? null}
+          trigger={item.recordingDeletionTrigger}
           hasRecordings={hasRecordings(item)}
         />
         <CallInProgressTranscript
@@ -1933,7 +1938,6 @@ const CallTranscriptContainer = ({
           playback={playback}
           onSeek={onSeek}
           onSaveSpeakerIdentities={onSaveSpeakerIdentities}
-          participantMode={participantMode}
           controls={
             // The transcript's downloads are in the page header's Download menu.
             <SpaceBetween direction="horizontal" size="m" alignItems="center">
@@ -2524,10 +2528,15 @@ export const CallPanel = ({
   // viewer chooses another or plays on, or a seek lands in another session.
   // A meeting never continued is one session at 0.
   const [chosenSession, setChosenSession] = useState(null);
+  // The video recordings the browser could not decode (onUndecodable): their
+  // sessions play the audio recording instead, unless the viewer chooses the
+  // video again.
+  const [undecodableVideos, setUndecodableVideos] = useState([]);
   useEffect(() => {
     setClockAnchors([]);
     setChosenMedia(null);
     setChosenSession(null);
+    setUndecodableVideos([]);
   }, [item.callId]);
   const sessions = useMemo(
     () => playbackSessions(item),
@@ -2558,13 +2567,16 @@ export const CallPanel = ({
     framesLoaded: keyframes.loaded,
     hasAnchors: anchorsOfSession.length > 0,
   });
+  const videoUndecodable = Boolean(session?.videoRecordingUrl && undecodableVideos.includes(session.videoRecordingUrl));
   const media = chooseMeetingMedia({
     recordingUrl: session?.recordingUrl,
     videoRecordingUrl: session?.videoRecordingUrl,
     isLive,
-    prefer: chosenMedia || mediaDefault.prefer,
+    prefer: chosenMedia || (videoUndecodable ? 'audio' : mediaDefault.prefer),
   });
-  const audioDefaultReason = !chosenMedia && media?.kind === 'audio' ? mediaDefault.reason : null;
+  let audioDefaultReason = null;
+  if (media?.kind === 'audio' && videoUndecodable) audioDefaultReason = VIDEO_FALLBACK_NOTICE;
+  else if (!chosenMedia && media?.kind === 'audio') audioDefaultReason = mediaDefault.reason;
   const mediaKind = media?.kind || null;
   const canPlayRecording = Boolean(media);
   const playerRef = useRef(null);
@@ -2745,6 +2757,19 @@ export const CallPanel = ({
     if (pending) seekPlayer({ transcriptSeconds: pending.seconds, frame: pending.frame, play: pending.playing });
   }, [media?.url]);
 
+  // The session's video could not be decoded: its audio recording, from the
+  // same place on the transcript, playing if the video was. A viewer's choice
+  // of the video gives way, and can be made again.
+  const playAudioInstead = useCallback((at) => {
+    const url = sessionRef.current?.videoRecordingUrl;
+    if (!url) return;
+    pendingSwitchRef.current = at
+      ? { seconds: toTranscriptSeconds(clockRef.current, at.seconds), playing: at.playing }
+      : null;
+    setUndecodableVideos((previous) => (previous.includes(url) ? previous : [...previous, url]));
+    setChosenMedia((previous) => (previous === 'video' ? null : previous));
+  }, []);
+
   // The session selector: that session's recording, from its start, playing
   // if the player was.
   const selectSession = useCallback(
@@ -2843,10 +2868,7 @@ export const CallPanel = ({
       next: (message) => {
         const updated = message?.data?.onUpdateVirtualParticipant;
         if (updated && updated.id === meetingVp.id) {
-          setMeetingVp((prev) => ({
-            ...prev,
-            ...updated,
-          }));
+          setMeetingVp((prev) => mergeMeetingVpUpdate(prev, updated));
           logger.info('VP updated:', updated);
         }
       },
@@ -3358,6 +3380,7 @@ export const CallPanel = ({
               sessionId={session ? String(session.number) : null}
               onSessionChange={selectSession}
               onEnded={playNextSession}
+              onUndecodable={playAudioInstead}
               sign={signRecording}
             />
           ) : null
@@ -3374,7 +3397,6 @@ export const CallPanel = ({
         readOnly={speakerNamesReadOnly}
         scrollRequest={transcriptScrollRequest}
         active={activeTab === TAB_TRANSCRIPT}
-        participantMode={participantMode}
       />
     </SpaceBetween>
   );
@@ -3397,7 +3419,7 @@ export const CallPanel = ({
       </Container>
       {showConsentRecordPanel ? (
         <div id={CONSENT_RECORD_ID}>
-          <ConsentPanel state={meetingConsent} />
+          <ConsentPanel state={meetingConsent} transcriptDeleted={!!item.transcriptDeletedAt} />
         </div>
       ) : (
         <Container header={<Header variant="h4">Consent</Header>}>
@@ -3437,6 +3459,7 @@ export const CallPanel = ({
         callId={item.callId}
         canManage={!!isAdminUser || (!!user?.username && item.owner === user.username)}
         isOwner={!!user?.username && item.owner === user.username}
+        isAdmin={!!isAdminUser}
         owner={item.owner}
         requests={listRequests}
         onSave={
@@ -3464,6 +3487,7 @@ export const CallPanel = ({
             canEdit={!speakerNamesReadOnly}
             isOwner={!!user?.username && item.owner === user.username}
             isAdmin={!!isAdminUser}
+            transcriptDeleted={!!item.transcriptDeletedAt}
           />
         </div>
       )}
@@ -3663,6 +3687,7 @@ export const CallPanel = ({
           onShowRecord={showConsentRecordPanel ? showConsent : undefined}
         />
         <TranscriptionPauseAlert isLive={isLive} transcriptionPause={item.transcriptionPause} />
+        <TranscriptionFailureAlert failureReason={item.failureReason} />
         {notificationsInline && livePanelEnabled && <MeetingNotificationsInline notifications={otherNotifications} />}
         {whiteboardNotice && (
           <Alert

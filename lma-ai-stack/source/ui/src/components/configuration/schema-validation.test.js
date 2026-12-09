@@ -135,6 +135,18 @@ describe('schema-validation', () => {
     table.refused.forEach((value) => expect(check(displayName, value).length, value).toBeGreaterThan(0));
   });
 
+  it('accepts for the Introduction message one line of bounded length, or nothing, as the server does', () => {
+    const table = JSON.parse(readFileSync(join(AI_STACK, '..', 'test-fixtures', 'intro-message-values.json'), 'utf8'));
+    const { introMessage } = SCHEMAS.virtual_participant.properties;
+    expect(introMessage.maxLength).toBe(table.maxLength);
+    [...table.accepted, 'x'.repeat(table.maxLength)].forEach((value) =>
+      expect(check(introMessage, value), value).toEqual([]),
+    );
+    [...table.refused, 'x'.repeat(table.maxLength + 1)].forEach((value) =>
+      expect(check(introMessage, value).length, value).toBeGreaterThan(0),
+    );
+  });
+
   it('compares as JSON does', () => {
     expect(deepEqual({ a: [1, { b: 2 }] }, { a: [1, { b: 2 }] })).toBe(true);
     expect(deepEqual({ a: 1 }, { a: 1, b: undefined })).toBe(false);

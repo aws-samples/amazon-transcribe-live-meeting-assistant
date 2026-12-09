@@ -150,16 +150,19 @@ def test_deleting_a_meeting_deletes_the_row_its_created_at_names(monkeypatch) ->
         "delete_keyframes",
         "delete_consent_evidence",
         "delete_chat_attachments",
+        "delete_assistant_attachments",
         "delete_meeting_notifications",
         "delete_meeting_whiteboards",
+        "release_storage_name",
     ):
         monkeypatch.setattr(index, step, lambda callid: 0)
     created = "2026-11-29T01:30:00+02:00"
     monkeypatch.setattr(
         index, "get_call_details", lambda *a: {"getCall": {"CreatedAt": created, "Owner": OWNER}}
     )
-    monkeypatch.setattr(index, "delete_audio_recording", lambda callid, url, _earlier: None)
-    monkeypatch.setattr(index, "delete_video_recordings", lambda callid, url, _earlier: None)
+    monkeypatch.setattr(index, "delete_audio_recording", lambda callid, url, _earlier: 0)
+    monkeypatch.setattr(index, "delete_video_recordings", lambda callid, url, _earlier: 0)
+    monkeypatch.setattr(index, "record_recordings_deleted", lambda callid, files: True)
     monkeypatch.setattr(index, "dsl_gql", lambda *a: None)
     monkeypatch.setattr(index, "DSLMutation", lambda *a: None)
     order = []

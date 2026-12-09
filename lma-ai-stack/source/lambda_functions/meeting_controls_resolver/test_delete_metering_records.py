@@ -120,13 +120,16 @@ def test_deleting_a_meeting_deletes_its_notifications(monkeypatch) -> None:
         "delete_keyframes",
         "delete_consent_evidence",
         "delete_chat_attachments",
+        "delete_assistant_attachments",
     ):
         monkeypatch.setattr(index, step, lambda callid: 0)
     monkeypatch.setattr(index, "get_call_details", lambda *a: {"getCall": {}})
-    monkeypatch.setattr(index, "delete_audio_recording", lambda callid, url, _earlier: None)
-    monkeypatch.setattr(index, "delete_video_recordings", lambda callid, url, _earlier: None)
+    monkeypatch.setattr(index, "delete_audio_recording", lambda callid, url, _earlier: 0)
+    monkeypatch.setattr(index, "delete_video_recordings", lambda callid, url, _earlier: 0)
+    monkeypatch.setattr(index, "record_recordings_deleted", lambda callid, files: True)
     monkeypatch.setattr(index, "delete_meeting_notifications", deleted.append)
     monkeypatch.setattr(index, "delete_meeting_whiteboards", lambda callid: 0)
+    monkeypatch.setattr(index, "release_storage_name", lambda callid: False)
     monkeypatch.setattr(index, "dsl_gql", lambda *a: None)
     monkeypatch.setattr(index, "DSLMutation", lambda *a: None)
 
@@ -179,13 +182,19 @@ def test_deleting_a_meeting_deletes_its_whiteboards(monkeypatch) -> None:
         "delete_keyframes",
         "delete_consent_evidence",
         "delete_chat_attachments",
+        "delete_assistant_attachments",
         "delete_meeting_notifications",
+        "release_storage_name",
     ):
         monkeypatch.setattr(index, step, lambda callid: 0)
     monkeypatch.setattr(index, "get_call_details", lambda *a: {"getCall": {}})
-    monkeypatch.setattr(index, "delete_audio_recording", lambda callid, url, _earlier: None)
-    monkeypatch.setattr(index, "delete_video_recordings", lambda callid, url, _earlier: None)
-    monkeypatch.setattr(index, "delete_meeting_whiteboards", deleted.append)
+    monkeypatch.setattr(index, "delete_audio_recording", lambda callid, url, _earlier: 0)
+    monkeypatch.setattr(index, "delete_video_recordings", lambda callid, url, _earlier: 0)
+    monkeypatch.setattr(index, "record_recordings_deleted", lambda callid, files: True)
+    monkeypatch.setattr(
+        index, "delete_meeting_whiteboards", lambda callid: deleted.append(("sweep", callid))
+    )
+    monkeypatch.setattr(index, "delete_listed_row", lambda *a: False)
     monkeypatch.setattr(index, "dsl_gql", lambda *a: None)
     monkeypatch.setattr(index, "DSLMutation", lambda *a: None)
 
@@ -202,6 +211,16 @@ def test_deleting_a_meeting_deletes_its_whiteboards(monkeypatch) -> None:
         def select(self, *a):
             return self
 
-    session = types.SimpleNamespace(execute=lambda *_a: None)
+    session = types.SimpleNamespace(execute=lambda *_a: deleted.append(("deleteCall", None)))
     index.delete_meeting(session, Schema(), "m-1", "cls#x", "ts#x", "owner")
-    assert deleted == ["m-1"]
+    # Once beside the other steps, and once more after deleteCall has removed
+    # the meeting row, from when no whiteboard write can be committed.
+    assert deleted == [("sweep", "m-1"), ("deleteCall", None), ("sweep", "m-1")]
+
+
+def test_a_failed_second_whiteboard_sweep_does_not_fail_the_deletion(monkeypatch) -> None:
+    def refuse(callid):
+        raise RuntimeError("throttled")
+
+    monkeypatch.setattr(index, "delete_meeting_whiteboards", refuse)
+    assert index.sweep_meeting_whiteboards_again("m-1") is None
