@@ -42,7 +42,6 @@ import {
     noteSpokenUtterance,
     singleSpeakerLine,
     spokenReplyAttribution,
-    spokenReplySpeaker,
     type UtteranceLine,
 } from './spoken-replies.js';
 import type { HeardResult, ListenerEngines, ListeningSession } from './consent-listener.js';
@@ -1155,10 +1154,15 @@ export class TranscriptionService {
             // closes the row its partials opened. The row is the reply's own
             // line of the transcript, named as it is stored, so a reply read
             // from it is linked to the row's speaker.
-            const line = singleSpeakerLine([
-                { segmentId: meetingSegmentId(segment.segmentId), channel: REMOTE_CHANNEL, speaker: speaker ?? '' },
-            ]);
-            noteSpokenUtterance({ speaker: spokenReplySpeaker(line), text: segment.text, line });
+            // Where the platform held one participant steadily over the row,
+            // the reply is theirs, as the fusion names the row.
+            const line = { segmentId: meetingSegmentId(segment.segmentId), channel: REMOTE_CHANNEL, speaker: speaker ?? '' };
+            const held = this.speakerFusion.heldSteadily(
+                segment.startSec,
+                this.rosterTimeline.steadySpeaker(segment.endSec, lag),
+                [segment.speaker],
+            );
+            noteSpokenUtterance({ ...spokenReplyAttribution([line], null, held), text: segment.text });
         }
         this.trackSegmentSend(sendAsrTranscriptSegment({
             channel: REMOTE_CHANNEL,
@@ -1560,7 +1564,9 @@ export class TranscriptionService {
 
     /**
      * One final participant result of the live Amazon Transcribe stream, for
-     * the consent flow, with the lines it is written as. The reply is
+     * the consent flow, with the lines it is written as. Where the platform
+     * held one participant steadily over it (SpeakerFusion.heldSteadily), the
+     * reply is theirs, as its rows are. Otherwise it is
      * attributed as its lines are named, so the consent record and the
      * transcript name the same person (spokenReplyAttribution): written as one
      * speaker's lines, it is theirs and linked to its line; written under
@@ -1583,7 +1589,9 @@ export class TranscriptionService {
         const end = sessionOffsetSeconds + (result.EndTime ?? result.StartTime ?? 0);
         // Before anybody is shown, the participant last reported, as rows are named then.
         const shownMost = this.rosterNameFor(start, end) ?? fallbackSpeaker;
-        noteSpokenUtterance({ ...spokenReplyAttribution(lines, shownMost), text });
+        const labels = (result.Alternatives?.[0]?.Items ?? []).map((item: any) => item?.Speaker);
+        const held = kinesisStreamManager.pageHeldSteadily(start, end, labels);
+        noteSpokenUtterance({ ...spokenReplyAttribution(lines, shownMost, held), text });
     }
 
     // ─── Listening for spoken consent replies ────────────────────────────────
@@ -1824,12 +1832,6 @@ export class TranscriptionService {
     }
 
     /**
-     * The platform shows `speaker` as the active speaker. `platformId` is the
-     * platform's own id for them, from the same report, on the joins whose
-     * platform gives one (Teams through Azure Communication Services, the Zoom
-     * Meeting SDK); it is carried on the rows named after them.
-     */
-    /**
      * The platform showed the VP itself as speaking, on a join that does not
      * report that through speakerChange (the Zoom Meeting SDK filters its own
      * name out). Nothing else follows from it: no participant was shown then,
@@ -1839,6 +1841,12 @@ export class TranscriptionService {
         this.rosterTimeline.record(this.rosterClockSeconds(), 'none');
     }
 
+    /**
+     * The platform shows `speaker` as the active speaker. `platformId` is the
+     * platform's own id for them, from the same report, on the joins whose
+     * platform gives one (Teams through Azure Communication Services, the Zoom
+     * Meeting SDK); it is carried on the rows named after them.
+     */
     async speakerChange(speaker: string, platformId?: string | null): Promise<void> {
         // Update global current speaker
         currentSpeaker = speaker;

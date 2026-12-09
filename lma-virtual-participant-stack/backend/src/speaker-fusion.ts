@@ -380,11 +380,10 @@ export class SpeakerFusion {
     }
 
     /**
-     * The other name a row is shown as when the page held it steadily: shown
-     * without a change from at least `steadyPageLeadSeconds` before the row
-     * until its end, with no other voice heard in that lead. Only for a label
-     * proven to somebody else; an unproven label's row is named by the page
-     * anyway. Kept in step with the copy in the WebSocket transcriber's calleventdata/speaker-fusion.ts.
+     * The other name a row is shown as when the page held it steadily
+     * (heldSteadily). Only for a label proven to somebody else; an unproven
+     * label's row is named by the page anyway. Kept in step with the copy in
+     * the WebSocket transcriber's calleventdata/speaker-fusion.ts.
      */
     private steadyPageName(label: string, row: RowToName): string | undefined {
         const owner = this.ownerOf(label);
@@ -392,15 +391,41 @@ export class SpeakerFusion {
         if (owner === undefined || steadyPage === undefined || startSec === undefined || endSec === undefined) {
             return undefined;
         }
-        if (steadyPage.name === owner || !Number.isFinite(steadyPage.sinceSec) || !Number.isFinite(startSec)) {
+        if (steadyPage.name === owner) {
+            return undefined;
+        }
+        return this.heldSteadily(startSec, steadyPage, [label]);
+    }
+
+    /**
+     * The name the page held steadily over speech starting at `startSec`:
+     * `steadyPage` (RosterTimeline.steadySpeaker at the speech's end) shown
+     * without a change from at least `steadyPageLeadSeconds` before it, with
+     * no voice other than `ownLabels` (the speech's own labels, as the engine
+     * reports them) heard in that lead. Undefined otherwise. The consent flow
+     * names a spoken reply by it (scribe.ts), as the rows the rule names are.
+     */
+    heldSteadily(
+        startSec: number,
+        steadyPage: { name: string; sinceSec: number } | undefined,
+        ownLabels: Iterable<string | null | undefined> = [],
+    ): string | undefined {
+        if (steadyPage === undefined || !Number.isFinite(steadyPage.sinceSec) || !Number.isFinite(startSec)) {
             return undefined;
         }
         const leadStart = startSec - this.thresholds.steadyPageLeadSeconds;
         if (steadyPage.sinceSec > leadStart) {
             return undefined;
         }
+        const own = new Set<string>();
+        for (const raw of ownLabels) {
+            const label = normaliseLabel(raw);
+            if (label !== undefined) {
+                own.add(label);
+            }
+        }
         for (const [other, heardUntil] of this.lastHeard) {
-            if (other !== label && heardUntil > leadStart) {
+            if (!own.has(other) && heardUntil > leadStart) {
                 return undefined;
             }
         }

@@ -33,6 +33,8 @@ as its transcript row is (docs/meeting-consent.md#spoken-replies).
 With one scripted voice this checks the wiring end to end, not the naming of
 two people's merged voices, which only the unit tests replay
 (lma-virtual-participant-stack/backend/src/spoken-reply-attribution.test.ts).
+It runs on Google Meet only; the other joins, including the Zoom Meeting SDK's
+report of the VP shown speaking, are covered by those unit tests alone.
 
 The engine is whichever one the deployment's Transcription Engine section
 requests for Virtual Participant meetings; the test prints it and does not

@@ -907,9 +907,15 @@ A reply said aloud can still be missed when the engine mis-hears it in another
 way, which is why every notice also gives the form to type in the chat. Only
 final results are read, never the engine's partial results.
 
-**Who said it.** A reply heard while capture runs is attributed to the
+**Who said it.** A reply heard while capture runs is attributed, on both
+engines, to the participant the platform held steadily over it, when it did:
+shown without a change from at least 3 s before the reply until its end, with
+no other voice heard in those 3 s. The transcript names the reply's row by the
+same rule (see the short-row rule in
+[Naming rows from the voice as well](virtual-participant.md#naming-rows-from-the-voice-as-well)),
+so the two agree. Otherwise the reply is attributed to the
 participant its transcript row is named after, without the engine's voice label
-(`spk_0`), which is not a name, on both engines. The row's name is the
+(`spk_0`), which is not a name. The row's name is the
 Virtual Participant's one attribution of that audio, from the platform's
 active speaker and, with voice separation on, the voice label (see
 [Naming rows from the voice as well](virtual-participant.md#naming-rows-from-the-voice-as-well)),

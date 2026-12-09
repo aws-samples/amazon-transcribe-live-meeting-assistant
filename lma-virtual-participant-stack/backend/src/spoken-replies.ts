@@ -73,6 +73,12 @@ export function spokenReplySpeaker(line: UtteranceLine | undefined): string | nu
  * The participant a spoken reply written as `lines` is attributed to, and the
  * line it is linked by.
  *
+ * When the platform held one participant steadily over the reply
+ * (`heldSteadily`, SpeakerFusion.heldSteadily: shown unchanged from at least
+ * 3 s before it until its end, no other voice heard meanwhile), it is that
+ * participant's: the transcript fusion names the reply's row after them by
+ * the same rule. Otherwise:
+ *
  * Written as one speaker's lines, it is that speaker's, linked to the first
  * line (singleSpeakerLine, spokenReplySpeaker); written as lines of one name,
  * some with the voice id and some without, it is that name's, unlinked.
@@ -93,8 +99,14 @@ export function spokenReplySpeaker(line: UtteranceLine | undefined): string | nu
 export function spokenReplyAttribution(
     lines: readonly UtteranceLine[],
     shownMost: string | null | undefined,
+    heldSteadily?: string | null,
 ): { speaker: string | null; line?: UtteranceLine } {
     const line = singleSpeakerLine(lines);
+    const steady = (heldSteadily ?? '').trim();
+    // The page held one participant steadily over the reply: theirs. The
+    // fusion names the reply's row by the same rule, so the two agree; the
+    // consent flow links the reply to its line only where they do.
+    if (steady) return line ? { speaker: steady, line } : { speaker: steady };
     if (line) return { speaker: spokenReplySpeaker(line), line };
     const shown = (shownMost ?? '').trim();
     if (lines.length === 0) return { speaker: shown || null };

@@ -803,6 +803,22 @@ class KinesisStreamManager {
   }
 
   /**
+   * The participant the platform held steadily over speech starting at
+   * `absoluteStart` (SpeakerFusion.heldSteadily), judged against the voices
+   * this engine session has heard. Only with voice separation on: without it
+   * no voice is tracked, and a result the page held steadily is written as
+   * one row under the page's name anyway.
+   */
+  pageHeldSteadily(
+    absoluteStart: number,
+    absoluteEnd: number,
+    labels: Iterable<string | null | undefined>,
+  ): string | undefined {
+    if (!this.diarize || !this.rosterSteadySpeaker) return undefined;
+    return this.voiceLabels.heldSteadily(absoluteStart, this.rosterSteadySpeaker(absoluteEnd), labels);
+  }
+
+  /**
    * Whether a result is still in progress.
    *
    * Derived once and shared, because the places that used to decide it

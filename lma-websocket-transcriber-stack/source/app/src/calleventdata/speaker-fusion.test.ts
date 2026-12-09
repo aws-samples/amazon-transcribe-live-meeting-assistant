@@ -266,6 +266,21 @@ describe('a short row the page held steadily on somebody else', () => {
         assert.equal(fusion.attribute(steadyRow('spk_0', 67, 68.5, ANA, 30)).speaker, `${SAM} (spk_0)`);
     });
 
+    it('is the same condition the consent flow names a spoken reply by', () => {
+        const fusion = new SpeakerFusion();
+        samProven(fusion);
+        fusion.attribute(steadyRow('spk_1', 31.0, 31.8, ANA, 31.0));
+        // Too soon after the switch, and Ana's own label heard just before.
+        assert.equal(fusion.heldSteadily(33.5, { name: ANA, sinceSec: 31.0 }, ['spk_0']), undefined);
+        // Held: 9.1 s on Ana, nobody else heard in the lead. Bare indices are voice ids too.
+        assert.equal(fusion.heldSteadily(40.1, { name: ANA, sinceSec: 31.0 }, ['0']), ANA);
+        // The speech's own label is not another voice; any other is.
+        fusion.attribute(steadyRow('spk_1', 44, 45, ANA, 31.0));
+        assert.equal(fusion.heldSteadily(46.1, { name: ANA, sinceSec: 31.0 }, ['spk_1']), ANA);
+        assert.equal(fusion.heldSteadily(46.1, { name: ANA, sinceSec: 31.0 }, ['spk_0']), undefined);
+        assert.equal(fusion.heldSteadily(46.1, undefined), undefined);
+    });
+
     it('is named as before when the caller passes no row times or page report', () => {
         const fusion = new SpeakerFusion();
         samProven(fusion);

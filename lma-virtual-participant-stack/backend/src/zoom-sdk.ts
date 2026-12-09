@@ -482,7 +482,11 @@ export default class ZoomSdk {
                     await transcriptionService.speakerChange(snap.speaker, snap.speakerId || null).catch(() => {});
                 } else {
                     // Not a participant, but the attendee before is no longer shown.
-                    transcriptionService.noteOwnIdentityShown();
+                    try {
+                        transcriptionService.noteOwnIdentityShown();
+                    } catch {
+                        /* attribution must never break the meeting loop */
+                    }
                 }
             }
 

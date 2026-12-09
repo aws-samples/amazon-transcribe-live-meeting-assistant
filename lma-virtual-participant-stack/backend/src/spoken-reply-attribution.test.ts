@@ -189,6 +189,20 @@ describe('on Amazon Transcribe, a spoken reply is attributed as its row is named
             assert.deepEqual(recordedFor(reply), { name: bare(rows[i][0]), linked: true }, rows[i][1]);
             assert.equal(reply.line?.speaker, rows[i][0]);
         });
+        // The page held Ana steadily over the second and third objections
+        // (9.1 s and 15.1 s, nobody else heard): the record takes the page's
+        // name, which is also the row's.
+        for (const i of [3, 4]) {
+            assert.deepEqual(recordedFor(replies[i]), { name: ANA, linked: true });
+            assert.equal(rows[i][0], ANA);
+        }
+        // Not held steadily: the first objection (the page on Ana for 2.5 s,
+        // Ana's own label heard 1.7 s before) and Sam's answer are named by
+        // their rows, after Sam's proven voice, as before this rule.
+        for (const i of [1, 2]) {
+            assert.deepEqual(recordedFor(replies[i]), { name: SAM, linked: true });
+            assert.equal(rows[i][0], `${SAM} (spk_0)`);
+        }
     });
 
     for (const diarize of [true, false]) {
@@ -286,6 +300,20 @@ describe('a short reply just after the VP has spoken', () => {
         const row = sent.filter((r) => r.EventType === 'ADD_TRANSCRIPT_SEGMENT').pop();
         assert.equal(row?.Speaker, `${SAM} (spk_0)`);
         assert.deepEqual(recordedFor(heard[0]), { name: SAM, linked: true });
+    });
+});
+
+describe('a reply the page held steadily', () => {
+    it('is named by the page; one it did not hold steadily is named by its row', () => {
+        const line = (speaker: string) => ({ segmentId: 'r1-r0', channel: 'REMOTE', speaker });
+        // Held steadily: the page's name, linked where the row agrees.
+        assert.deepEqual(spokenReplyAttribution([line(ANA)], SAM, ANA), { speaker: ANA, line: line(ANA) });
+        assert.deepEqual(spokenReplyAttribution([line(ANA), line(SAM)], SAM, ANA), { speaker: ANA });
+        // Not held steadily: the row's name, as before.
+        assert.deepEqual(spokenReplyAttribution([line(`${SAM} (spk_0)`)], ANA, undefined), {
+            speaker: SAM,
+            line: line(`${SAM} (spk_0)`),
+        });
     });
 });
 
