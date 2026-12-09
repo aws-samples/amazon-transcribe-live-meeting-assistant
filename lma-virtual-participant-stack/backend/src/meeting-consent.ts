@@ -57,6 +57,8 @@ import {
     classifySpokenReply,
     isConsentMode,
     isConsentRule,
+    isSpokenReplyCandidate,
+    MAX_LOGGED_CANDIDATE_LENGTH,
     noticeChatMessages,
     normalizeParticipantName,
     normalizeReplyText,
@@ -1800,6 +1802,10 @@ export class MeetingConsentFlow {
      * when it cannot name one). Read as a chat message is, the whole utterance
      * being the reply (classifySpokenReply). Answers the decision read in it,
      * or null for ordinary speech, which is dropped here: not kept, not logged.
+     * At DEBUG only, the text of an utterance that was not read as a reply but
+     * is close to one (isSpokenReplyCandidate: "LMA" or a near miss of it, or
+     * a reply phrase) is logged, cut to MAX_LOGGED_CANDIDATE_LENGTH
+     * characters, so a missed reply can be diagnosed; caption text never is.
      *
      * An objection stops capture before this returns, so the caller can rely
      * on nothing after it being captured.
@@ -1819,7 +1825,15 @@ export class MeetingConsentFlow {
         // A named speaker is somebody present, as one shown speaking is.
         if (speaker && this.roster.noteSeen(speaker)) this.scheduleRosterSync();
         const decision = classifySpokenReply(text, this.settings.consentPhrases, this.settings.objectionPhrases);
-        if (!decision) return null;
+        if (!decision) {
+            // Caption text is never logged (consent-captions.ts reads its own lines).
+            const { consentPhrases, objectionPhrases } = this.settings;
+            if (signal !== 'captions' && log.isLevelEnabled('debug') && isSpokenReplyCandidate(text, consentPhrases, objectionPhrases)) {
+                const said = JSON.stringify(text.trim().slice(0, MAX_LOGGED_CANDIDATE_LENGTH));
+                log.debug(`[consent] a spoken utterance close to a reply was not read as one: ${said}`);
+            }
+            return null;
+        }
         // The same reply, already acted on when the other signal heard it.
         const heard = this.heardBefore(speaker, decision, signal);
         if (heard) {

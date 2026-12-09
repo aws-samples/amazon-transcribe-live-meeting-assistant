@@ -2688,6 +2688,41 @@ test('a spoken objection phrase not addressed to LMA does not stop capture', asy
     h.flow.stop();
 });
 
+test('at DEBUG only, a spoken utterance close to a reply that is not read as one is logged, cut short', async () => {
+    const lines: string[] = [];
+    setLogSink((line) => lines.push(line));
+    try {
+        for (const level of ['info', 'debug'] as const) {
+            lines.length = 0;
+            setLogLevel(level);
+            const h = await harness({ deployment: OPT_IN_EACH });
+            h.flow.noteAttendeeCount(2);
+            const long = `LMA, I can sent ${'x'.repeat(300)}`;
+            assert.equal(h.flow.handleSpeech('Bo Chen', 'EMA, I contend.'), null);
+            assert.equal(h.flow.handleSpeech('Bo Chen', long), null);
+            assert.equal(h.flow.handleSpeech('Bo Chen', 'The acquisition closes on Friday.'), null);
+            assert.equal(h.flow.handleSpeech('Bo Chen', 'LMA, I can send.'), 'consent');
+            await h.settle();
+            const logged = lines.filter((line) => line.includes('close to a reply was not read as one'));
+            if (level === 'info') {
+                assert.deepEqual(logged, [], 'nothing heard is logged at INFO');
+            } else {
+                assert.equal(logged.length, 2, logged.join('\n'));
+                assert.ok(logged[0].includes('EMA, I contend.'), logged[0]);
+                assert.ok(logged[1].includes(long.slice(0, 200)) && !logged[1].includes(long.slice(0, 201)), 'cut to 200 characters');
+            }
+            for (const line of lines) {
+                assert.ok(!line.includes('acquisition'), 'ordinary speech is not logged');
+                assert.ok(!line.includes('I can send'), 'a reply read as one is not logged as a miss');
+            }
+            h.flow.stop();
+        }
+    } finally {
+        setLogSink(null);
+        setLogLevel(undefined);
+    }
+});
+
 test('a spoken consent phrase not addressed to LMA is not recorded', async () => {
     const h = await harness({ deployment: OPT_IN_EACH });
     h.flow.noteAttendeeCount(2);
