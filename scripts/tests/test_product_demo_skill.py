@@ -132,7 +132,9 @@ class TestStoryboardsFile:
         for board in _storyboards():
             # No upper bound: the skill's five-to-eight advice is guidance for
             # the story's shape, not a rule a longer feature tour should fail on.
-            assert len(board["chapters"]) >= 3, f"{board['id']}: a demo needs at least three chapters"
+            assert len(board["chapters"]) >= 3, (
+                f"{board['id']}: a demo needs at least three chapters"
+            )
             for chapter in board["chapters"]:
                 assert chapter.get("label") and chapter.get("say") and chapter.get("do"), (
                     f"{board['id']}: chapter {chapter.get('label')!r} is incomplete"
