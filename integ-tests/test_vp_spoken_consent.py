@@ -394,6 +394,7 @@ def _check_objection_named_as_its_row(
         if i.get("SegmentId") == link["SegmentId"] and not i.get("IsPartial")
     ]
     assert rows, f"no final transcript row {link['SegmentId']} for the objection's link"
+    # The voice id, stripped as spoken-replies.ts (VOICE_ID_SUFFIX) strips it.
     row_name = re.sub(r"\s*\(spk_\d+\)$", "", str(rows[-1].get("Speaker") or "")).strip()
     assert row_name == event["ParticipantName"], (
         f"the objection is recorded for {event['ParticipantName']!r}, "

@@ -314,7 +314,8 @@ platform showed while that voice was speaking:
   no evidence against a proven voice on its own, because the indicator's hold and
   flickers are about that long. The platform still names such a row when it had
   been showing one other attendee, without a change, from at least 3 s before the
-  row began until the row ended, and no other voice was heard in those 3 s. The
+  row began until the row ended, and no other voice was heard in those 3 s (the
+  platform showing the Virtual Participant itself, or nobody, is a change). The
   indicator is then past its hold, and it is not holding a previous speaker,
   whose voice would have been heard, so it is showing whoever this voice is. That
   is what one person's short interjections given another person's voice label

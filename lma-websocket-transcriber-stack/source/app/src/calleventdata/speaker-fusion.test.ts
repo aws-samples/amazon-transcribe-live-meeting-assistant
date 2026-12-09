@@ -378,6 +378,12 @@ describe('the page\'s speaker changes on the meeting\'s audio clock', () => {
         assert.deepEqual(timeline.steadySpeaker(8.5, 1), { name: ANA, sinceSec: 8 });
         timeline.record(20, ANA);
         assert.deepEqual(timeline.steadySpeaker(21), { name: ANA, sinceSec: 20 });
+        // A report of nobody: nobody shown, though naming carries Ana over.
+        timeline.record(30, 'n/a');
+        assert.equal(timeline.speakerFor(30, 31), ANA);
+        assert.equal(timeline.steadySpeaker(31), undefined);
+        timeline.record(33, ANA);
+        assert.deepEqual(timeline.steadySpeaker(34), { name: ANA, sinceSec: 33 });
     });
 
     it('credit time before the first report to nobody', () => {

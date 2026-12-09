@@ -216,6 +216,8 @@ describe('on Amazon Transcribe, a spoken reply is attributed as its row is named
         assert.deepEqual(spokenReplyAttribution(rows, SAM), { speaker: SAM });
         // One speaker's rows: theirs, linked to the first.
         assert.deepEqual(spokenReplyAttribution([rows[0]], ANA), { speaker: SAM, line: rows[0] });
+        // Rows of one name, with and without the voice id: that name's, unlinked.
+        assert.deepEqual(spokenReplyAttribution([rows[0], line('r1-r1', SAM)], ANA), { speaker: SAM });
         // No rows written: the name shown, as before rows were read.
         assert.deepEqual(spokenReplyAttribution([], ANA), { speaker: ANA });
         assert.deepEqual(spokenReplyAttribution([], undefined), { speaker: null });
@@ -246,6 +248,35 @@ describe('on the on-demand engine, a spoken reply is attributed as its row is na
         assert.equal(row?.Speaker, ANA);
         assert.equal(heard.length, 1);
         assert.deepEqual(recordedFor(heard[0]), { name: ANA, linked: true });
+    });
+});
+
+describe('a short reply just after the VP has spoken', () => {
+    it("keeps its proven voice's name: the page showing the VP is a change of who was shown", async () => {
+        service.rosterTimeline.record(0, SAM);
+        const final = (id: string, startSec: number, endSec: number, speaker: string): void =>
+            service.handleMeetingAsrSegment({
+                segmentId: id,
+                startSec,
+                endSec,
+                text: 'LMA, I consent.',
+                isPartial: false,
+                speaker,
+                session: 'r0-g0',
+            });
+        for (let t = 0; t < 30; t += 6) final(`o${t}`, t, t + 5, 'spk_0');
+        service.rosterTimeline.record(30, ANA);
+        for (let t = 30; t < 40; t += 5) final(`a${t}`, t, t + 4.5, 'spk_1');
+        // The VP speaks from 40 s to 46 s (its own voice is on its own session),
+        // then Sam replies briefly before the page switches to him.
+        service.rosterTimeline.record(40, 'LMA (user@example.com)');
+        heard.length = 0;
+        sent.length = 0;
+        final('s1', 46.5, 48.0, 'spk_0');
+        await new Promise((resolve) => setImmediate(resolve));
+        const row = sent.filter((r) => r.EventType === 'ADD_TRANSCRIPT_SEGMENT').pop();
+        assert.equal(row?.Speaker, `${SAM} (spk_0)`);
+        assert.deepEqual(recordedFor(heard[0]), { name: SAM, linked: true });
     });
 });
 

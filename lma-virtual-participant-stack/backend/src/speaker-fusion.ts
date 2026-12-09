@@ -384,7 +384,7 @@ export class SpeakerFusion {
      * without a change from at least `steadyPageLeadSeconds` before the row
      * until its end, with no other voice heard in that lead. Only for a label
      * proven to somebody else; an unproven label's row is named by the page
-     * anyway.
+     * anyway. Kept in step with the copy in the WebSocket transcriber's calleventdata/speaker-fusion.ts.
      */
     private steadyPageName(label: string, row: RowToName): string | undefined {
         const owner = this.ownerOf(label);

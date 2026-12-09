@@ -88,4 +88,15 @@ test('the participant shown at a point, and since when, for the steady-page chec
     // A repeated report of the same name is a new one: time shown is never overstated.
     timeline.record(20, 'B');
     assert.deepEqual(timeline.steadySpeaker(21), { name: 'B', sinceSec: 20 });
+    // The VP shown, or nobody, is no participant shown, though naming carries B over.
+    timeline.record(30, VP);
+    assert.equal(timeline.speakerAt(31), 'B');
+    assert.equal(timeline.steadySpeaker(31), undefined);
+    assert.deepEqual(timeline.steadySpeaker(30), { name: 'B', sinceSec: 20 });
+    timeline.record(35, 'B');
+    assert.deepEqual(timeline.steadySpeaker(36), { name: 'B', sinceSec: 35 });
+    timeline.record(40, 'none');
+    assert.equal(timeline.steadySpeaker(41), undefined);
+    assert.deepEqual(timeline.steadySpeaker(37, 2), { name: 'B', sinceSec: 33 });
+    assert.equal(timeline.steadySpeaker(38.5, 2), undefined, 'moved back by the lag too');
 });

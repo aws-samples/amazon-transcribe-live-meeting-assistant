@@ -344,7 +344,7 @@ export class SpeakerFusion {
      * without a change from at least `steadyPageLeadSeconds` before the row
      * until its end, with no other voice heard in that lead. Only for a label
      * proven to somebody else; an unproven label's row is named by the page
-     * anyway.
+     * anyway. Kept in step with the copy in the Virtual Participant's speaker-fusion.ts.
      */
     private steadyPageName(label: string, row: RowToName): string | undefined {
         const owner = this.ownerOf(label);
@@ -439,13 +439,38 @@ export class SpeakerFusion {
  */
 const NOBODY = new Set(['none', 'n/a']);
 
+/** The index of the last of the ascending `times` before `limit`, or -1. */
+const lastBefore = (times: readonly number[], limit: number): number => {
+    let lo = 0;
+    let hi = times.length;
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (times[mid] < limit) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo - 1;
+};
+
 export class PageSpeakerTimeline {
     private readonly times: number[] = [];
     private readonly names: string[] = [];
 
+    // When the page reported nobody: not an entry (the last person shown
+    // carries on for naming), but the page then showed nobody, which
+    // steadySpeaker must not miss.
+    private readonly interruptions: number[] = [];
+
     record(atSeconds: number, name: string | undefined): void {
         const trimmed = (name ?? '').trim();
         if (trimmed.length === 0 || NOBODY.has(trimmed.toLowerCase())) {
+            if (Number.isFinite(atSeconds)) {
+                const lastInterruption =
+                    this.interruptions.length > 0 ? this.interruptions[this.interruptions.length - 1] : -Infinity;
+                this.interruptions.push(Math.max(atSeconds, lastInterruption));
+            }
             return;
         }
         const last = this.times.length > 0 ? this.times[this.times.length - 1] : -Infinity;
@@ -479,21 +504,20 @@ export class PageSpeakerTimeline {
      * The name shown at `endSec` and when the page reported it, with the same
      * lag: the latest report before `endSec`. Undefined before the first
      * report. As the VP's RosterTimeline.steadySpeaker, a repeated report of
-     * the name already shown counts as a new one.
+     * the name already shown counts as a new one, and the answer is undefined
+     * when the latest report before `endSec` was of nobody.
      */
     steadySpeaker(endSec: number, lagSeconds = 0): { name: string; sinceSec: number } | undefined {
-        let lo = 0;
-        let hi = this.times.length;
-        while (lo < hi) {
-            const mid = (lo + hi) >> 1;
-            if (this.times[mid] - lagSeconds < endSec) {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
+        const latest = lastBefore(this.times, endSec + lagSeconds);
+        if (latest < 0) {
+            return undefined;
         }
-        const latest = lo - 1;
-        return latest < 0 ? undefined : { name: this.names[latest], sinceSec: this.times[latest] - lagSeconds };
+        const interrupted = lastBefore(this.interruptions, endSec + lagSeconds);
+        if (interrupted >= 0 && this.interruptions[interrupted] > this.times[latest]) {
+            // The platform's latest report was of the VP or of nobody: it shows no participant now.
+            return undefined;
+        }
+        return { name: this.names[latest], sinceSec: this.times[latest] - lagSeconds };
     }
 
     /** Seconds of the span each name was shown for. Time before the first report belongs to nobody. */

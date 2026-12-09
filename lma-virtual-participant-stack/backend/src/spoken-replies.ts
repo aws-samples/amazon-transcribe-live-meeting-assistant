@@ -74,7 +74,9 @@ export function spokenReplySpeaker(line: UtteranceLine | undefined): string | nu
  * line it is linked by.
  *
  * Written as one speaker's lines, it is that speaker's, linked to the first
- * line (singleSpeakerLine, spokenReplySpeaker). Written under several names --
+ * line (singleSpeakerLine, spokenReplySpeaker); written as lines of one name,
+ * some with the voice id and some without, it is that name's, unlinked.
+ * Written under several names --
  * on Amazon Transcribe the rows of one result are cut where the platform's
  * active speaker changes, whether or not voice separation is on -- it is
  * attributed to `shownMost`, the participant the platform showed for most of
@@ -93,6 +95,12 @@ export function spokenReplyAttribution(
     if (line) return { speaker: spokenReplySpeaker(line), line };
     const shown = (shownMost ?? '').trim();
     if (lines.length === 0) return { speaker: shown || null };
+    // Rows under one name, some with the voice id and some without: that name's.
+    const names = new Set(lines.map((each) => spokenReplySpeaker(each)));
+    if (names.size === 1) {
+        const [only] = names;
+        if (only) return { speaker: only };
+    }
     if (shown && lines.some((each) => spokenReplySpeaker(each) === shown)) return { speaker: shown };
     return { speaker: null };
 }
