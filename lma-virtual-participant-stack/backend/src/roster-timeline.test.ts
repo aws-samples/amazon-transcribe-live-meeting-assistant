@@ -73,3 +73,30 @@ test('overlap attribution has the same edges as the start-time lookup', () => {
     timeline.record(6, 'LMA');
     assert.equal(timeline.speakerFor(5, 9, 0), 'Alice');
 });
+
+test('the participant shown at a point, and since when, for the steady-page check', () => {
+    const timeline = new RosterTimeline([VP]);
+    assert.equal(timeline.steadySpeaker(3), undefined, 'nobody before the first report');
+    timeline.record(5, 'A');
+    timeline.record(9, 'B');
+    assert.deepEqual(timeline.steadySpeaker(8), { name: 'A', sinceSec: 5 });
+    // A report exactly at the point is not yet in effect there.
+    assert.deepEqual(timeline.steadySpeaker(9), { name: 'A', sinceSec: 5 });
+    assert.deepEqual(timeline.steadySpeaker(12), { name: 'B', sinceSec: 9 });
+    // Moved back by the lag, as every other lookup is.
+    assert.deepEqual(timeline.steadySpeaker(8.5, 1), { name: 'B', sinceSec: 8 });
+    // A repeated report of the same name is a new one: time shown is never overstated.
+    timeline.record(20, 'B');
+    assert.deepEqual(timeline.steadySpeaker(21), { name: 'B', sinceSec: 20 });
+    // The VP shown, or nobody, is no participant shown, though naming carries B over.
+    timeline.record(30, VP);
+    assert.equal(timeline.speakerAt(31), 'B');
+    assert.equal(timeline.steadySpeaker(31), undefined);
+    assert.deepEqual(timeline.steadySpeaker(30), { name: 'B', sinceSec: 20 });
+    timeline.record(35, 'B');
+    assert.deepEqual(timeline.steadySpeaker(36), { name: 'B', sinceSec: 35 });
+    timeline.record(40, 'none');
+    assert.equal(timeline.steadySpeaker(41), undefined);
+    assert.deepEqual(timeline.steadySpeaker(37, 2), { name: 'B', sinceSec: 33 });
+    assert.equal(timeline.steadySpeaker(38.5, 2), undefined, 'moved back by the lag too');
+});

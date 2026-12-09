@@ -23,6 +23,19 @@ consent is granted, on the same engine.
     get a final speech segment, from the guest's later replies, within
     ``TRANSCRIPT_AFTER_GRANT_S``. Both waits print how long they took.
 
+With ``LMA_TEST_SPOKEN_OBJECTION=1`` as well, the guest's
+``OBJECTION_AT``-th reply is *"LMA, I object."* instead, said while the meeting
+is captured, and it says nothing after it. The meeting's consent record must
+then show a voice objection from the guest, linked to a transcript row
+(``SpeakerLink``), and the row it is linked to must be named after the same
+participant: a reply heard while the meeting is captured is attributed exactly
+as its transcript row is (docs/meeting-consent.md#spoken-replies).
+With one scripted voice this checks the wiring end to end, not the naming of
+two people's merged voices, which only the unit tests replay
+(lma-virtual-participant-stack/backend/src/spoken-reply-attribution.test.ts).
+It runs on Google Meet only; the other joins, including the Zoom Meeting SDK's
+report of the VP shown speaking, are covered by those unit tests alone.
+
 The engine is whichever one the deployment's Transcription Engine section
 requests for Virtual Participant meetings; the test prints it and does not
 change it. The Virtual Participant can still listen on Amazon Transcribe (when
@@ -60,6 +73,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import os
+import re
 import sys
 import time
 import wave
@@ -81,6 +95,9 @@ SPOKEN_ENABLED = os.environ.get("LMA_TEST_SPOKEN_CONSENT", "") not in ("", "0", 
 # the caption line stored (Meeting Consent > Read spoken replies from the
 # meeting's captions, on by default).
 CAPTIONS_REQUIRED = os.environ.get("LMA_TEST_CAPTION_CONSENT", "") not in ("", "0", "false")
+# Also object aloud while the meeting is captured, and check the objection is
+# attributed as its transcript row is.
+OBJECTION_REQUIRED = os.environ.get("LMA_TEST_SPOKEN_OBJECTION", "") not in ("", "0", "false")
 
 pytestmark = [
     pytest.mark.external_meeting,
@@ -96,6 +113,12 @@ GUEST_LEAD_IN_S = 540.0
 REPLY = "LMA, I consent."
 REPLY_EVERY_S = 20.0
 REPLIES = 30
+OBJECTION = "LMA, I object."
+# The reply said as an objection with LMA_TEST_SPOKEN_OBJECTION: late enough
+# for consent to be granted and transcription to have started by then (each
+# can take up to its two-minute wait).
+OBJECTION_AT = 20
+OBJECTION_AFTER_SPEECH_S = OBJECTION_AT * REPLY_EVERY_S + 120.0
 # From the latest moment the guest's speech can have begun to the consent on
 # the record: a few replies, each of which the engine should finalise within
 # seconds of its end.
@@ -108,7 +131,9 @@ GET_CONSENT = """
 query Consent($CallId: ID!) {
   getMeetingConsent(CallId: $CallId) {
     Consent {
-      Mode Status Events { EventId ParticipantName Decision Source Signals }
+      Mode Status Events {
+        EventId ParticipantName Decision Source Signals SpeakerLink { SegmentId Speaker }
+      }
       Evidence { EventId S3Key Verification { Verdict } }
     }
   }
@@ -130,15 +155,26 @@ def _load_meeting_guest():
     return module
 
 
-def _replies_wav(polly: Any, rate: int = 16000) -> bytes:
-    """Lead-in silence, then the reply every REPLY_EVERY_S seconds, as a mono WAV."""
-    spoken = polly.synthesize_speech(
-        Text=REPLY, VoiceId="Matthew", Engine="neural", OutputFormat="pcm", SampleRate=str(rate)
-    )["AudioStream"].read()
-    gap = max(0, int(rate * REPLY_EVERY_S) * 2 - len(spoken))
+def _replies_wav(polly: Any, rate: int = 16000, object_at: int | None = None) -> bytes:
+    """Lead-in silence, then the reply every REPLY_EVERY_S seconds, as a mono WAV.
+
+    With ``object_at``, that reply is the objection and nothing is said after it.
+    """
+
+    def say(text: str) -> bytes:
+        return polly.synthesize_speech(
+            Text=text, VoiceId="Matthew", Engine="neural", OutputFormat="pcm", SampleRate=str(rate)
+        )["AudioStream"].read()
+
+    spoken = say(REPLY)
+    slot = int(rate * REPLY_EVERY_S) * 2
     pcm = bytearray(b"\x00\x00" * int(rate * GUEST_LEAD_IN_S))
-    for _ in range(REPLIES):
-        pcm += spoken + b"\x00" * gap
+    for index in range(REPLIES):
+        if object_at is not None and index == object_at:
+            objection = say(OBJECTION)
+            pcm += objection + b"\x00" * max(0, slot - len(objection))
+            break
+        pcm += spoken + b"\x00" * max(0, slot - len(spoken))
     out = io.BytesIO()
     with wave.open(out, "wb") as w:
         w.setnchannels(1)
@@ -195,7 +231,9 @@ def test_a_spoken_consent_starts_an_opt_in_meeting(
     guest_tool = _load_meeting_guest()
     session = boto3.session.Session(region_name=region) if region else boto3.session.Session()
     table = _event_table(session, stack_name)
-    audio = _replies_wav(session.client("polly"))
+    audio = _replies_wav(
+        session.client("polly"), object_at=OBJECTION_AT if OBJECTION_REQUIRED else None
+    )
     guest = None
     vp_id: str | None = None
     try:
@@ -314,6 +352,8 @@ def test_a_spoken_consent_starts_an_opt_in_meeting(
         print(
             f"first transcript segment {time.monotonic() - granted_at:.0f}s after consent ({engine})"
         )
+        if OBJECTION_REQUIRED:
+            _check_objection_named_as_its_row(client, session, table, meeting, speech_by, engine)
     finally:
         if guest is not None:
             try:
@@ -325,3 +365,41 @@ def test_a_spoken_consent_starts_an_opt_in_meeting(
                 client.vp.end(vp_id, reason="integ-test spoken consent cleanup")
             except Exception as exc:  # noqa: BLE001 - cleanup must not mask the test's failure
                 print(f"cleanup: could not end Virtual Participant {vp_id}: {type(exc).__name__}")
+
+
+def _check_objection_named_as_its_row(
+    client: LMAClient, session: Any, table: str, meeting: str, speech_by: float, engine: str
+) -> None:
+    """The guest's spoken objection is on the record under the name its transcript row has."""
+    from test_meet_end_to_end import _transcript_items
+
+    def objected() -> dict[str, Any] | None:
+        record = _consent(client, meeting)
+        spoken = [
+            e
+            for e in record.get("Events") or []
+            if e.get("Decision") == "objection" and e.get("Source") == "voice"
+        ]
+        return spoken[0] if spoken else None
+
+    event = _wait(objected, speech_by - time.monotonic() + OBJECTION_AFTER_SPEECH_S)
+    assert event, (
+        f"no spoken objection on the record {int(OBJECTION_AFTER_SPEECH_S)}s after the guest's "
+        f"replies began at the latest ({engine}): {_consent(client, meeting).get('Events')}"
+    )
+    assert event.get("ParticipantName") == GUEST_NAME, f"the objection was attributed to {event}"
+    link = event.get("SpeakerLink") or {}
+    assert link.get("SegmentId"), f"the objection was not linked to its transcript row: {event}"
+    rows = [
+        i
+        for i in _transcript_items(session, table, meeting)
+        if i.get("SegmentId") == link["SegmentId"] and not i.get("IsPartial")
+    ]
+    assert rows, f"no final transcript row {link['SegmentId']} for the objection's link"
+    # The voice id, stripped as spoken-replies.ts (VOICE_ID_SUFFIX) strips it.
+    row_name = re.sub(r"\s*\(spk_\d+\)$", "", str(rows[-1].get("Speaker") or "")).strip()
+    assert row_name == event["ParticipantName"], (
+        f"the objection is recorded for {event['ParticipantName']!r}, "
+        f"its row is named {rows[-1].get('Speaker')!r}"
+    )
+    print(f"spoken objection recorded for the same participant as its transcript row ({engine})")

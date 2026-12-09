@@ -21,7 +21,9 @@
  * a clear majority, its rows are named after that name whatever the page
  * shows at the moment, so a short reply is not named after whoever the page
  * is still showing. Until then, and once a label starts to carry a second
- * person, rows are named by the page. An enrolled voice's name always wins.
+ * person, rows are named by the page. So is a short row of a proven label
+ * that the page had been showing as somebody else since well before it began,
+ * with no other voice heard meanwhile. An enrolled voice's name always wins.
  *
  * Pure: reads no environment at import time, so it stays importable by the
  * offline unit tests (same constraint as diarization.ts).
@@ -58,6 +60,12 @@ export type FusionThresholds = {
     contradictionHalfLifeSeconds: number;
     /** Contradicting seconds (decayed) at which a proven label is demoted. */
     demoteContradictionSeconds: number;
+    /**
+     * Seconds before a row starts that the page must already have shown one
+     * other name, with no other voice heard meanwhile, for the page to name a
+     * row its proven label does not (see DEFAULT_FUSION_THRESHOLDS).
+     */
+    steadyPageLeadSeconds: number;
 };
 
 /**
@@ -82,6 +90,36 @@ export type FusionThresholds = {
  * wrong rows to about the page indicator's own count. The worst a false
  * demotion can do is therefore return that label to page naming, which is
  * how every row was named before this module.
+ *
+ * The steady-page lead is 3 s for the same reason as the shortest
+ * contradicting row: the Zoom speaker view held every switch for about 2.7 s,
+ * so a name shown for longer than that before a row began is past any hold or
+ * flicker. On a two-person Zoom meeting on Amazon Transcribe, one person said
+ * a 1.6-1.8 s objection three times under the other person's proven label
+ * while the page showed the speaker throughout. The page had been showing
+ * them for 2.5 s, 9.1 s and 15.1 s when the three rows began; the last two
+ * are named by the page, and the first, which began 1.7 s after a row under
+ * another label ended, keeps its label's name. Any lead from 2 s to 5 s named
+ * the same rows on that meeting and on the 58-minute replay, where it renamed
+ * one row: a fragment of one person's sentence that the engine had given the
+ * other person's voice (docs/virtual-participant.md).
+ *
+ * The check that no other voice was heard in the lead is what keeps a short
+ * reply named by its voice when the page has not switched to it yet: the page
+ * is then holding the previous speaker, whose voice was heard just before.
+ * Dropping that condition, the 58-minute replay renamed three more fragments
+ * correctly, but the same rule would name a reply that follows a long turn,
+ * on a page slower to switch than the Zoom web client, after the previous
+ * speaker, which is the error this module exists to remove.
+ *
+ * Rows named this way do not count towards demotion. They are short, and a
+ * label merged with somebody's short interjections still names the rest of
+ * its owner's speech correctly; demotion is final for the session and would
+ * return every one of the owner's rows to the page, including the short
+ * replies the page names after the previous speaker. A label that carries a
+ * second person for long is still caught by the purity vote (`keepShare`)
+ * and by the long contradicting rows. The rows' page evidence is still
+ * counted in the label's vote, as every final row's is.
  */
 export const DEFAULT_FUSION_THRESHOLDS: FusionThresholds = {
     minEvidenceSeconds: 20,
@@ -91,6 +129,7 @@ export const DEFAULT_FUSION_THRESHOLDS: FusionThresholds = {
     contradictionShare: 0.9,
     contradictionHalfLifeSeconds: 120,
     demoteContradictionSeconds: 8,
+    steadyPageLeadSeconds: 3,
 };
 
 /** How a row was named. */
@@ -119,6 +158,19 @@ export type RowToName = {
     isPartial?: boolean;
     /** A final's row id, so a re-emitted final is named as it was the first time. */
     rowId?: string;
+    /**
+     * The row's span, on the clock the page's changes are on. A final row
+     * with an end is remembered as speech by its label, so a later row can
+     * tell whether another voice was heard just before it.
+     */
+    startSec?: number;
+    endSec?: number;
+    /**
+     * The name the page showed at the row's end and when it reported them
+     * (PageSpeakerTimeline.steadySpeaker): the page showed that name without a
+     * change from `sinceSec` until the row's end. Needs the row's span.
+     */
+    steadyPage?: { name: string; sinceSec: number };
 };
 
 type LabelVote = {
@@ -159,6 +211,13 @@ const positive = (coverage: Iterable<[string, number]>): Array<[string, number]>
 export class SpeakerFusion {
     private readonly labels = new Map<string, LabelVote>();
     private readonly named = new Map<string, Attribution>();
+    /**
+     * When each label's latest final row ended, on the rows' clock. A row with
+     * no voice label is not remembered: on both engines every final row of
+     * speech carries one once voice separation is on, which is the only time
+     * labels are read here.
+     */
+    private readonly lastHeard = new Map<string, number>();
 
     constructor(private readonly thresholds: FusionThresholds = DEFAULT_FUSION_THRESHOLDS) {}
 
@@ -168,10 +227,14 @@ export class SpeakerFusion {
         if (label === undefined) {
             return { speaker: row.pageName, name: row.pageName, source: 'page' };
         }
+        const final = !row.isPartial;
         if (!isVoiceId(label)) {
+            // An enrolled voice is a voice too, for the rows heard after it.
+            if (final) {
+                this.remember(label, row);
+            }
             return { speaker: label, name: label, source: 'enrolled' };
         }
-        const final = !row.isPartial;
         if (final && row.rowId !== undefined) {
             const earlier = this.named.get(row.rowId);
             if (earlier !== undefined) {
@@ -182,11 +245,23 @@ export class SpeakerFusion {
         // Judged against the name the label had BEFORE this row, so the row
         // that tips a label into demotion is itself named by the page.
         const contradicted = this.contradictingName(label, evidence);
+        // Judged before this row is remembered, and against the owner the
+        // label had before it.
+        const steady = final && contradicted === undefined ? this.steadyPageName(label, row) : undefined;
+        if (final) {
+            this.remember(label, row);
+        }
         if (evidence.length > 0) {
             this.observe(label, evidence, contradicted);
         }
-        const attribution =
-            contradicted !== undefined ? this.byPage(label, row.pageName) : this.decide(label, row.pageName);
+        let attribution: Attribution;
+        if (contradicted !== undefined) {
+            attribution = this.byPage(label, row.pageName);
+        } else if (steady !== undefined) {
+            attribution = this.byPage(label, steady);
+        } else {
+            attribution = this.decide(label, row.pageName);
+        }
         if (final && row.rowId !== undefined) {
             this.named.set(row.rowId, attribution);
             if (this.named.size > REMEMBERED_ROWS) {
@@ -264,6 +339,68 @@ export class SpeakerFusion {
         return leader[1] / seconds >= this.thresholds.contradictionShare ? leader[0] : undefined;
     }
 
+    /**
+     * The other name a row is shown as when the page held it steadily
+     * (heldSteadily). Only for a label proven to somebody else; an unproven
+     * label's row is named by the page anyway. Kept in step with the copy in
+     * the Virtual Participant's speaker-fusion.ts.
+     */
+    private steadyPageName(label: string, row: RowToName): string | undefined {
+        const owner = this.ownerOf(label);
+        const { startSec, endSec, steadyPage } = row;
+        if (owner === undefined || steadyPage === undefined || startSec === undefined || endSec === undefined) {
+            return undefined;
+        }
+        if (steadyPage.name === owner) {
+            return undefined;
+        }
+        return this.heldSteadily(startSec, steadyPage, [label]);
+    }
+
+    /**
+     * The name the page held steadily over speech starting at `startSec`:
+     * `steadyPage` (RosterTimeline.steadySpeaker at the speech's end) shown
+     * without a change from at least `steadyPageLeadSeconds` before it, with
+     * no voice other than `ownLabels` (the speech's own labels, as the engine
+     * reports them) heard in that lead. Undefined otherwise. The consent flow
+     * names a spoken reply by it (scribe.ts), as the rows the rule names are.
+     */
+    heldSteadily(
+        startSec: number,
+        steadyPage: { name: string; sinceSec: number } | undefined,
+        ownLabels: Iterable<string | null | undefined> = [],
+    ): string | undefined {
+        if (steadyPage === undefined || !Number.isFinite(steadyPage.sinceSec) || !Number.isFinite(startSec)) {
+            return undefined;
+        }
+        const leadStart = startSec - this.thresholds.steadyPageLeadSeconds;
+        if (steadyPage.sinceSec > leadStart) {
+            return undefined;
+        }
+        const own = new Set<string>();
+        for (const raw of ownLabels) {
+            const label = normaliseLabel(raw);
+            if (label !== undefined) {
+                own.add(label);
+            }
+        }
+        for (const [other, heardUntil] of this.lastHeard) {
+            if (!own.has(other) && heardUntil > leadStart) {
+                return undefined;
+            }
+        }
+        return steadyPage.name;
+    }
+
+    /** Note that `label` was heard until the row's end. */
+    private remember(label: string, row: RowToName): void {
+        const end = row.endSec;
+        if (end === undefined || !Number.isFinite(end)) {
+            return;
+        }
+        this.lastHeard.set(label, Math.max(this.lastHeard.get(label) ?? -Infinity, end));
+    }
+
     private observe(label: string, evidence: Array<[string, number]>, contradicted: string | undefined): void {
         let vote = this.labels.get(label);
         if (vote === undefined) {
@@ -327,13 +464,38 @@ export class SpeakerFusion {
  */
 const NOBODY = new Set(['none', 'n/a']);
 
+/** The index of the last of the ascending `times` before `limit`, or -1. */
+const lastBefore = (times: readonly number[], limit: number): number => {
+    let lo = 0;
+    let hi = times.length;
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (times[mid] < limit) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo - 1;
+};
+
 export class PageSpeakerTimeline {
     private readonly times: number[] = [];
     private readonly names: string[] = [];
 
+    // When the page reported nobody: not an entry (the last person shown
+    // carries on for naming), but the page then showed nobody, which
+    // steadySpeaker must not miss.
+    private readonly interruptions: number[] = [];
+
     record(atSeconds: number, name: string | undefined): void {
         const trimmed = (name ?? '').trim();
         if (trimmed.length === 0 || NOBODY.has(trimmed.toLowerCase())) {
+            if (Number.isFinite(atSeconds)) {
+                const lastInterruption =
+                    this.interruptions.length > 0 ? this.interruptions[this.interruptions.length - 1] : -Infinity;
+                this.interruptions.push(Math.max(atSeconds, lastInterruption));
+            }
             return;
         }
         const last = this.times.length > 0 ? this.times[this.times.length - 1] : -Infinity;
@@ -361,6 +523,26 @@ export class PageSpeakerTimeline {
             return leader[0];
         }
         return inEffect < 0 ? this.names[0] : this.names[inEffect];
+    }
+
+    /**
+     * The name shown at `endSec` and when the page reported it, with the same
+     * lag: the latest report before `endSec`. Undefined before the first
+     * report. As the VP's RosterTimeline.steadySpeaker, a repeated report of
+     * the name already shown counts as a new one, and the answer is undefined
+     * when the latest report before `endSec` was of nobody.
+     */
+    steadySpeaker(endSec: number, lagSeconds = 0): { name: string; sinceSec: number } | undefined {
+        const latest = lastBefore(this.times, endSec + lagSeconds);
+        if (latest < 0) {
+            return undefined;
+        }
+        const interrupted = lastBefore(this.interruptions, endSec + lagSeconds);
+        if (interrupted >= 0 && this.interruptions[interrupted] > this.times[latest]) {
+            // The page's latest report was of nobody: it shows no participant now.
+            return undefined;
+        }
+        return { name: this.names[latest], sinceSec: this.times[latest] - lagSeconds };
     }
 
     /** Seconds of the span each name was shown for. Time before the first report belongs to nobody. */
@@ -464,6 +646,9 @@ export class PageSpeakers {
                 : this.timeline.coverage(row.startTime, row.endTime, this.lagSeconds),
             isPartial: row.isPartial,
             rowId: row.rowId,
+            startSec: row.startTime,
+            endSec: row.endTime,
+            steadyPage: row.isPartial ? undefined : this.timeline.steadySpeaker(row.endTime, this.lagSeconds),
         });
     }
 
