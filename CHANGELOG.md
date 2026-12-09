@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-09
+
+Upgrading from 0.4.1: update the stack, then check the items below, each described in full in its entry under Added or Changed. See also the [v0.4.2 migration notes](docs/stack-updates-and-upgrades.md#v042).
+
+- **Each person may start at most 200 meeting assistant, summary and agenda requests a UTC day.** It applies to Users and Participants as soon as the stack is updated: set **Meeting Assistant** › `dailyRequestsPerUser` to 0 to keep requests unlimited, or raise it.
+- **Applying any configuration preset now sets the consent texts, what the transcript deletion removes, and whether chat attachments are captured.** Applying one in the editor replaces consent texts an Admin wrote (copy them first) and turns **Capture chat attachments** off except in Full record, transcript deleted.
+- **Pages that embed LMA components must be listed in `AllowedEmbedOrigins`.** An embed now exchanges messages only with the web UI's own origin and the listed origins, and token mode accepts only the web UI app client's tokens for the signed-in user.
+- **Streaming clients of your own sign in through the web app client.** The WebSocket transcriber now admits only access tokens issued to the `CognitoUserPoolClientId` app client; a local run of the transcriber also needs `USERPOOL_CLIENT_IDS`.
+- **Download the browser extension again after the update.** An earlier extension keeps signing in, but the new one signs in with PKCE; a development stack that runs the side panel with `npm start` sets the new `EnableBrowserExtensionLocalSignIn` parameter to `true`.
+- **Upload Audio API clients read the meeting ID from the answer.** `createUploadMeeting` now makes the ID itself and returns it as `callId`; a `callId` sent in the request is not used.
+
 ### Added
 
 - ⚠️ **A daily limit on each person's meeting assistant, summary and agenda requests, and each person's share of the meeting cost estimate.** Each signed-in User and Participant may start at most 200 such requests a UTC day, counted together: assistant chat questions (including the MCP `ask_meeting_assistant` tool), **Regenerate** on the summary and **Derive agenda**. Admins have no limit by default, and wake-phrase requests, the end-of-meeting summary, live guidance and whiteboard updates are not counted. The limits are the **Meeting Assistant** settings `dailyRequestsPerUser` (200) and `dailyRequestsPerAdmin` (0); 0 means no limit. **This applies to existing deployments when they are updated: set `dailyRequestsPerUser` to 0 to keep requests unlimited, or raise it if your users make more than 200 such requests a day.** The meeting page's **Estimated cost** gains a **By person who asked** list, also returned by `getCallCost` and the MCP `get_meeting_cost` tool. See [Daily request limit](docs/meeting-assistant.md#daily-request-limit) and [Cost by person](docs/meeting-cost-estimate.md#cost-by-person). (#1561)
