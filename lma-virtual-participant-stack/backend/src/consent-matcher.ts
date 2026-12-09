@@ -182,10 +182,15 @@ export function classifyChatReply(
 /**
  * Words a speech engine has been seen to write for a spoken "LMA", read as
  * "LMA" in spoken replies only (never in the chat, where "LMA" is typed).
- * Each entry is a transcript actually observed for "LMA", and none is a
- * common word or name, so ordinary speech is not read as addressed to LMA:
- * "Alma" and "game", say, stay out. Grow it from real transcripts only, and
- * note where each one was seen.
+ * Each entry is a transcript actually observed for "LMA", and no common
+ * English word or common name is added, so ordinary speech is not read as
+ * addressed to LMA: "Alma" and "game", say, stay out. Grow it from real
+ * transcripts only, and note where each one was seen. An entry counts for
+ * consent as well as objections, so a transcript that is also a name or an
+ * acronym said in meetings stays out of this list even when it was seen for
+ * "LMA": "EMA" and "LME" (Amazon Transcribe, en-US, a Zoom browser join, for
+ * "LMA, I object", 2026-12-09) are read only as near misses, for objections
+ * (isNearMissObjection), so "Ema, I agree." said to a colleague is not consent.
  *
  * - "alame": the ASR MicroVM engine's parakeet-tdt-0.6b-v3 bundle, English, a
  *   Zoom browser join, for "LMA, please stop recording now" (issue #1096).
@@ -206,6 +211,68 @@ export function spokenLmaMishearingPattern(words: readonly string[]): RegExp {
 const SPOKEN_LMA_MISHEARING = spokenLmaMishearingPattern(SPOKEN_LMA_MISHEARINGS);
 
 /**
+ * Words within one edit of "lma" that are never read as a near miss of it
+ * (isNearMissOfLma): English words, common given names, and acronyms that are
+ * themselves said in meetings, any of which can come just before or after "I
+ * don't agree" in conversation ("I asked Uma. I don't agree.", "the LMS, I
+ * don't agree"). "lmao" is here too: it is an expression of its own, not the
+ * letters L, M, A mis-heard. What is left are strings a speech engine writes
+ * when it hears spelled letters, since for ordinary speech it writes words.
+ * "mma" is left in on purpose: Amazon Transcribe wrote it for a synthesized
+ * "LMA, I object" (Amazon Polly, en-GB, 2026-12-09), and it is rarely said in
+ * a meeting just before or after an objection phrase.
+ */
+export const LMA_NEAR_MISS_EXCLUSIONS: readonly string[] = [
+    'alma', 'elma', 'lama', 'lima', 'loma', 'luma', 'lmao',
+    'ama', 'uma', 'oma', 'ima', 'lea', 'lia', 'loa', 'lua',
+    'bma', 'cma', 'dma', 'gma', 'pma', 'rma', 'lca', 'lda', 'lga', 'lmk', 'lms',
+];
+
+/**
+ * Whether a normalised word is a near miss of "lma": three or four letters,
+ * one substitution or one insertion away from it, and not "lma" itself nor one
+ * of LMA_NEAR_MISS_EXCLUSIONS. "ema", "lme", "lna" and "mma" are; "la" (too
+ * short), "alma" (a name), "lmk" (an acronym said in meetings) and "lm4" (not
+ * letters only) are not.
+ */
+export function isNearMissOfLma(word: string): boolean {
+    if (!/^\p{L}{3,4}$/u.test(word) || word === 'lma' || LMA_NEAR_MISS_EXCLUSIONS.includes(word)) return false;
+    const chars = [...word];
+    if (chars.length === 3) return chars.filter((c, i) => c !== 'lma'[i]).length === 1;
+    return chars.some((_, i) => [...chars.slice(0, i), ...chars.slice(i + 1)].join('') === 'lma');
+}
+
+/**
+ * Whether an utterance is an objection addressed to a near miss of "LMA": a
+ * word for which isNearMissOfLma holds directly before or directly after one
+ * of the objection phrases, or with only "please" between them, outside
+ * quotation marks, in an utterance of up to
+ * MAX_CONTAINED_REPLY_LENGTH characters ("EMA, I object.", "LNA please stop
+ * recording now", "I object, LME"); or such a word and a built-in objection
+ * and nothing else ("EMA object"), as for "LMA" itself.
+ */
+function isNearMissObjection(utterance: string, objectionPhrases: readonly string[]): boolean {
+    if (utterance.trim().length > MAX_CONTAINED_REPLY_LENGTH) return false;
+    const words = normalizeReplyText(utterance.replace(QUOTED, ' ')).split(' ').filter(Boolean);
+    if (containsPhrase(words.join(' '), 'lma ask')) return false;
+    if (words.length >= 2 && isNearMissOfLma(words[0]) && BUILT_IN_OBJECTION_PHRASES.includes(words.slice(1).join(' '))) {
+        return true;
+    }
+    for (const phrase of objectionPhrases.map(normalizeReplyText).filter(Boolean)) {
+        const length = phrase.split(' ').length;
+        for (let i = 0; i + length <= words.length; i += 1) {
+            if (words.slice(i, i + length).join(' ') !== phrase) continue;
+            const before = words[i - 1] === 'please' ? i - 2 : i - 1;
+            const after = words[i + length] === 'please' ? i + length + 1 : i + length;
+            if ((before >= 0 && isNearMissOfLma(words[before])) || (after < words.length && isNearMissOfLma(words[after]))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/**
  * `consent`, `objection` or null for one final utterance heard in the meeting.
  *
  * Only an utterance addressed to LMA is a reply: people say "I agree" and
@@ -222,6 +289,14 @@ const SPOKEN_LMA_MISHEARING = spokenLmaMishearingPattern(SPOKEN_LMA_MISHEARINGS)
  * Speech recognition often writes "LMA" as its letters ("L M A", "L.M.A."),
  * so a run of those three single letters is read as "LMA" before matching,
  * and so is each of SPOKEN_LMA_MISHEARINGS, as a whole word.
+ *
+ * An objection is also read when it is addressed to a near miss of "LMA"
+ * (isNearMissObjection): a three- or four-letter word one edit from "lma",
+ * directly before or after an objection phrase ("EMA, I object.", "LNA,
+ * please stop recording now"). Consent is not: it keeps the exact addressee.
+ * The two directions differ on purpose. A near miss read as an objection
+ * stops capture, which a participant can undo by consenting; a near miss read
+ * as consent would start recording somebody who never agreed to it.
  */
 export function classifySpokenReply(
     utterance: string,
@@ -231,6 +306,7 @@ export function classifySpokenReply(
     if (!utterance) return null;
     const spelled = utterance.replace(/(^|[^\p{L}\p{N}])l[\s.]*m[\s.]*a(?=$|[^\p{L}\p{N}])/giu, '$1LMA');
     const heard = spelled.replace(SPOKEN_LMA_MISHEARING, '$1LMA');
+    if (isNearMissObjection(heard, objectionPhrases)) return 'objection';
     if (!normalizeReplyText(heard).split(' ').includes('lma')) return null;
     return classifyChatReply(heard, consentPhrases, objectionPhrases);
 }
