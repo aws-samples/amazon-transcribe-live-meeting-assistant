@@ -186,19 +186,16 @@ export function classifyChatReply(
  * English word or common name is added, so ordinary speech is not read as
  * addressed to LMA: "Alma" and "game", say, stay out. Grow it from real
  * transcripts only, and note where each one was seen. An entry counts for
- * consent as well as objections, so weigh how often it is said in meetings:
- * "ema" is also an acronym and a given name, and is kept because it was seen
- * for "LMA": read as "LMA", it makes "Ema, I agree." and "I agree, Ema."
- * consent as "LMA, I agree." and "I agree, LMA" are.
+ * consent as well as objections, so a transcript that is also a name or an
+ * acronym said in meetings stays out of this list even when it was seen for
+ * "LMA": "EMA" and "LME" (Amazon Transcribe, en-US, a Zoom browser join, for
+ * "LMA, I object", 2026-12-09) are read only as near misses, for objections
+ * (isNearMissObjection), so "Ema, I agree." said to a colleague is not consent.
  *
  * - "alame": the ASR MicroVM engine's parakeet-tdt-0.6b-v3 bundle, English, a
  *   Zoom browser join, for "LMA, please stop recording now" (issue #1096).
- * - "ema": Amazon Transcribe, en-US, a Zoom browser join, for "LMA, I object",
- *   2026-12-09.
- * - "lme": Amazon Transcribe, en-US, a Zoom browser join, for "LMA, I object",
- *   2026-12-09.
  */
-export const SPOKEN_LMA_MISHEARINGS: readonly string[] = ['alame', 'ema', 'lme'];
+export const SPOKEN_LMA_MISHEARINGS: readonly string[] = ['alame'];
 
 /**
  * Whole words only; an entry is matched as written, its punctuation included.

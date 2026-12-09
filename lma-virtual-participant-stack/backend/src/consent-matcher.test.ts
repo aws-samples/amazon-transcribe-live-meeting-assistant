@@ -47,9 +47,12 @@ test('the three measured Amazon Transcribe transcripts of "LMA, I object" are al
     assert.equal(classifySpoken('LMA, I object.'), 'objection');
 });
 
-test('the measured mis-hearings ema and lme are read as LMA for consent too', () => {
-    assert.equal(classifySpoken('EMA, I consent.'), 'consent');
-    assert.equal(classifySpoken('LME I agree'), 'consent');
+test('the measured mis-hearings ema and lme are objections only, never consent', () => {
+    // Ema is a given name and EMA an acronym: read as LMA for consent, "Ema, I
+    // agree." said to a colleague would be recorded as consent.
+    assert.equal(classifySpoken('EMA, I consent.'), null);
+    assert.equal(classifySpoken('LME I agree'), null);
+    assert.equal(classifySpoken('Ema, I agree.'), null);
     assert.equal(classifySpoken('the EMA approved it'), null, 'no reply phrase');
     // The chat reads what was typed.
     assert.equal(classify('EMA, I consent'), null);
