@@ -1009,8 +1009,8 @@ When consent is given, the listening session is closed before capture starts,
 and transcription opens sessions of its own, so no audio heard while consent was
 awaited reaches the transcript.
 
-**What the VP logs about a listening session.** Numbers only, never what was
-heard: every minute of audio sent, and again when the session closes, a line
+**What the VP logs about a listening session.** At `INFO` and above, numbers
+only, never what was heard (for `DEBUG`, see below): every minute of audio sent, and again when the session closes, a line
 such as *"[consent] listening for spoken replies: 120.0s of audio sent; 2 final
 result(s) (last ending at 95.3s, 24.7s before now); level mean -38.2 dBFS,
 loudest second -24.9 dBFS, 31 of 120 whole second(s) below -60 dBFS"*. When a
@@ -1032,8 +1032,10 @@ holding `LMA` (or its letters, or a mis-hearing of it listed above), a near
 miss of `LMA`, one of the deployment's consent or objection phrases, or
 *"I can send"*. The line reads *"[consent] a spoken utterance close to a reply
 was not read as one: "EMA, I contend.""*, with the text cut to its first 200
-characters. Ordinary speech, and a result that was read as a reply, are not
-logged. This applies to the speech engine's results the consent flow reads:
+characters. A result is logged when it holds any of those, addressed to
+`LMA` or not, so at `DEBUG` an ordinary sentence that holds a reply phrase,
+such as *"I agree with the plan"*, is logged too. Other speech, and a result
+that was read as a reply, are not logged. This applies to the speech engine's results the consent flow reads:
 those of the listening session while consent is awaited, and the meeting's
 transcription results while capture runs. Caption text is never logged (see
 [Replies read from captions](#replies-read-from-the-meetings-captions)).

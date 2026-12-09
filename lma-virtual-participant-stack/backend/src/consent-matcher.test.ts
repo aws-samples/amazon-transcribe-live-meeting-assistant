@@ -119,7 +119,7 @@ test('consent to a near miss of LMA keeps the consent rules for LMA itself', () 
     assert.equal(classifySpoken('LNA, I consent. We should stop recording later'), null);
 });
 
-test('a near miss of LMA counts only next to an objection phrase', () => {
+test('a near miss of LMA counts for an objection only next to an objection phrase', () => {
     for (const said of [
         'LNA, what do you think? I object.',
         'LNA, we should stop the recording later',
