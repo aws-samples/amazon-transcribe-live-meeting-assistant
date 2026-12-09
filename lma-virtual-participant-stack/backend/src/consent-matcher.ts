@@ -182,10 +182,14 @@ export function classifyChatReply(
 /**
  * Words a speech engine has been seen to write for a spoken "LMA", read as
  * "LMA" in spoken replies only (never in the chat, where "LMA" is typed).
- * Each entry is a transcript actually observed for "LMA", and none is a
- * common word or name, so ordinary speech is not read as addressed to LMA:
- * "Alma" and "game", say, stay out. Grow it from real transcripts only, and
- * note where each one was seen.
+ * Each entry is a transcript actually observed for "LMA", and no common
+ * English word or common name is added, so ordinary speech is not read as
+ * addressed to LMA: "Alma" and "game", say, stay out. Grow it from real
+ * transcripts only, and note where each one was seen. An entry counts for
+ * consent as well as objections, so weigh how often it is said in meetings:
+ * "ema" is also an acronym and a given name, and is kept because it was seen
+ * for "LMA", is rare in meeting speech, and is consent only when a consent
+ * phrase follows it at once and ends its clause.
  *
  * - "alame": the ASR MicroVM engine's parakeet-tdt-0.6b-v3 bundle, English, a
  *   Zoom browser join, for "LMA, please stop recording now" (issue #1096).
@@ -217,6 +221,9 @@ const SPOKEN_LMA_MISHEARING = spokenLmaMishearingPattern(SPOKEN_LMA_MISHEARINGS)
  * don't agree"). "lmao" is here too: it is an expression of its own, not the
  * letters L, M, A mis-heard. What is left are strings a speech engine writes
  * when it hears spelled letters, since for ordinary speech it writes words.
+ * "mma" is left in on purpose: Amazon Transcribe wrote it for a synthesized
+ * "LMA, I object" (Amazon Polly, en-GB, 2026-12-09), and it is rarely said in
+ * a meeting just before or after an objection phrase.
  */
 export const LMA_NEAR_MISS_EXCLUSIONS: readonly string[] = [
     'alma', 'elma', 'lama', 'lima', 'loma', 'luma', 'lmao',

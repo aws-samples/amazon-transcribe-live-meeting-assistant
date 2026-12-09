@@ -875,8 +875,10 @@ are read as `LMA`. So are *"Alame"*, *"EMA"* and *"LME"*, words a speech
 engine has been seen to write for a spoken `LMA` (`SPOKEN_LMA_MISHEARINGS` in
 the Virtual Participant's `consent-matcher.ts`), as whole words and in spoken
 replies only. The list holds only transcripts that were actually seen, and no
-common word or name: *"Alma"* and *"Game"* are not read as `LMA`, so ordinary
-speech is not taken as a reply.
+common English word or common name: *"Alma"* and *"Game"* are not read as
+`LMA`, so ordinary speech is not taken as a reply. An entry counts for consent
+too; *"EMA"* is also an acronym and a given name, so *"Ema, I agree."* said to
+a colleague of that name is read as consent.
 
 **An objection addressed to a near miss of `LMA`.** An objection, and only an
 objection, is also read when it is addressed to a word that is close to `LMA`
