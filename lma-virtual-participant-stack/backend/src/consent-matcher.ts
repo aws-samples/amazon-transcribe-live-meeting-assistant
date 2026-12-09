@@ -188,8 +188,8 @@ export function classifyChatReply(
  * transcripts only, and note where each one was seen. An entry counts for
  * consent as well as objections, so weigh how often it is said in meetings:
  * "ema" is also an acronym and a given name, and is kept because it was seen
- * for "LMA", is rare in meeting speech, and is consent only when a consent
- * phrase follows it at once and ends its clause.
+ * for "LMA": read as "LMA", it makes "Ema, I agree." and "I agree, Ema."
+ * consent as "LMA, I agree." and "I agree, LMA" are.
  *
  * - "alame": the ASR MicroVM engine's parakeet-tdt-0.6b-v3 bundle, English, a
  *   Zoom browser join, for "LMA, please stop recording now" (issue #1096).
