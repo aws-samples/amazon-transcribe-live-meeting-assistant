@@ -227,13 +227,29 @@ def measure_lambda_functions() -> Result:
     return result
 
 
+def _test_dirs(root: Path) -> list[tuple[Path, list[str]]]:
+    """Each directory under `root` holding test files, with those files' names.
+
+    The suites are run one directory at a time, from that directory, as
+    `make test-lambdas` runs them in CI: several import a sibling test module by
+    its bare name (`from test_store import ...`), which resolves only when the
+    test's own directory is the one pytest starts in.
+    """
+    found: dict[Path, list[str]] = {}
+    for path in sorted(root.rglob("test_*.py")):
+        if "node_modules" in path.parts or "__pycache__" in path.parts:
+            continue
+        found.setdefault(path.parent, []).append(path.name)
+    return sorted(found.items())
+
+
 def measure_lambda_layers() -> Result:
     """The shared Lambda layer: the code every Lambda imports.
 
     Measured rather than merely parsed, so the figure moves when tests are added.
-    Its suites live beside the packages they cover and rely on the layer root
-    being importable (`from sentiment import ...`), so pytest is run from that
-    root rather than from each test's own directory.
+    Its suites live beside the packages they cover. Each test directory is run
+    on its own, from that directory, as `make test-lambdas` runs it in CI (see
+    `_test_dirs`), and every run appends to one coverage file for the layer.
 
     A layer with no tests at all still gets a row: every file is then counted at
     zero, so the gap shows as a number instead of as an absence.
@@ -258,21 +274,21 @@ def measure_lambda_layers() -> Result:
 
     ran_any = False
     for layer in layer_roots:
-        if not list(layer.rglob("test_*.py")):
-            continue
-        ran_any = True
-        code, output = _run(
-            [
-                str(VENV_PYTHON), "-m", "pytest", "-q", ".",
-                f"--cov={layer}", "--cov-append", "--cov-report=",
-                f"--cov-config={rcfile}",
-            ],
-            cwd=layer,
-            env={"COVERAGE_FILE": str(data_file)},
-        )
-        if code != 0:
-            result.failed = f"{layer.name}: {output.strip().splitlines()[-1]}"
-            return result
+        for test_dir, files in _test_dirs(layer):
+            ran_any = True
+            code, output = _run(
+                [
+                    str(VENV_PYTHON), "-m", "pytest", "-q", *files,
+                    f"--cov={layer}", "--cov-append", "--cov-report=",
+                    f"--cov-config={rcfile}",
+                ],
+                cwd=test_dir,
+                env={"COVERAGE_FILE": str(data_file)},
+            )
+            if code != 0:
+                where = test_dir.relative_to(root)
+                result.failed = f"{where}: {output.strip().splitlines()[-1]}"
+                return result
 
     if not ran_any:
         # No suite anywhere in the layer: score every file zero rather than
