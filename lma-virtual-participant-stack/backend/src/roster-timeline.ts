@@ -105,6 +105,32 @@ export class RosterTimeline {
     }
 
     /**
+     * The participant shown at `endSec` and when the platform reported them,
+     * with the same lag as speakerFor: the latest report before `endSec` (one
+     * exactly at `endSec` is not yet in effect). Undefined before the first
+     * report. A span that starts at or after `sinceSec` and ends by `endSec`
+     * was shown as that one participant throughout (speaker-fusion.ts, the
+     * steady page). A report repeating the name already shown counts as a new
+     * one: a platform re-reporting somebody may have switched to them afresh,
+     * so their time on screen is never overstated.
+     */
+    steadySpeaker(endSec: number, lagSeconds = 0): { name: string; sinceSec: number } | undefined {
+        const shifted = (i: number): number => this.times[i] - lagSeconds;
+        let lo = 0;
+        let hi = this.times.length;
+        while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (shifted(mid) < endSec) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        const latest = lo - 1;
+        return latest < 0 ? undefined : { name: this.names[latest], sinceSec: shifted(latest) };
+    }
+
+    /**
      * The platform id of the participant shown for most of [startSec,
      * endSec], with the same lag as speakerFor, when that participant is
      * `name` (a row's speaker as stored; the speech engine's voice label is

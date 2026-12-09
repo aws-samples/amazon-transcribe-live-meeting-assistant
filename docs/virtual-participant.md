@@ -310,6 +310,19 @@ platform showed while that voice was speaking:
   giving two people one voice label looks like. A demoted voice is not proven
   again in the same session, so the worst a false demotion can do is return that
   voice to platform naming.
+- **A short row the platform held on somebody else.** A row shorter than 3 s is
+  no evidence against a proven voice on its own, because the indicator's hold and
+  flickers are about that long. The platform still names such a row when it had
+  been showing one other attendee, without a change, from at least 3 s before the
+  row began until the row ended, and no other voice was heard in those 3 s. The
+  indicator is then past its hold, and it is not holding a previous speaker,
+  whose voice would have been heard, so it is showing whoever this voice is. That
+  is what one person's short interjections given another person's voice label
+  look like. Such rows do not count towards demoting the voice: the merged
+  interjections are short, and demoting the voice would return all of its proven
+  attendee's rows to platform naming for the rest of the session. A row the
+  platform changed under, or one that follows another voice within 3 s, keeps
+  its voice's name.
 - **A name from [voice enrollment](voice-enrollment.md)** stands on its own and is
   never outvoted, should the engine report one.
 - Voice labels restart with each engine session (a MicroVM reconnect, or a new
@@ -371,6 +384,31 @@ the point where that relabelling starts:
 | The second person, from 25 min | 7 | 62 | 11 |
 | The second person, from 42 min | 3 | 37 | 7 |
 | The first person, from 25 min | 7 | 176 | 8 |
+
+The rule for short rows the platform held on somebody else (above) was added
+later and replayed on the same meeting, on the corrected times. It renamed one row:
+a 1.4 s fragment of one person's sentence that the engine had given the other
+person's voice, which the platform named correctly. It left every other row's name
+unchanged, proved both voices at the same moments and demoted neither, and it
+renamed the same row with any lead from 2 s to 5 s. Without the check that no
+other voice was heard in the lead, it would have renamed three more such fragments
+correctly, but it would also name a short reply that follows a long turn after the
+previous speaker whenever a platform switches more slowly than the Zoom web
+client, which is the error the voice label is there to correct. On the relabelled
+replays above it changed at most one row in each (counted against the voice
+labels, not against the content judgements of the first table). The original
+content judgements were not kept, so those counts are not directly comparable.
+
+It was also replayed on a two-person Zoom meeting on Amazon Transcribe (web
+client, voice separation on), where one attendee said a 1.6-1.8 s objection
+three times under the other attendee's proven voice while the platform showed
+the speaker. Before the rule all three rows, and the objection recorded from
+them, were named after the voice's attendee. With it, the second and third rows
+are named after the speaker, whom the platform had then been showing for 9.1 s
+and 15.1 s. The first keeps the voice's name: it began 1.7 s after a row under
+another voice, and 2.5 s after the platform switched (within about 0.5 s, the
+precision of the replay's clock). A short row of the voice's own attendee in
+that exchange, 1.3 s after the switch, keeps the voice's name as before.
 
 Treat these as directional. They come from one meeting, with two people, on one
 platform. Teams, Chime, Webex and Google Meet report the active speaker

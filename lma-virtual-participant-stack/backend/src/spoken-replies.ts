@@ -53,6 +53,23 @@ export function singleSpeakerLine(lines: readonly UtteranceLine[]): UtteranceLin
     return same ? first : undefined;
 }
 
+const VOICE_ID_SUFFIX = /\s*\(spk_\d+\)$/;
+/** Stored speakers that name nobody: before anyone is shown, the transcription service's placeholders. */
+const NOBODY = new Set(['', 'none', 'unknown']);
+
+/**
+ * The participant a spoken reply written as `line` is attributed to: the
+ * line's speaker as stored, without the speech engine's voice id. That is the
+ * name the transcript row was given (speaker-fusion.ts), so the consent record
+ * cannot name somebody other than the row it was read from. Null with no
+ * line, or when the line names nobody: the reply is then unattributed, as one
+ * whose speaker the VP cannot tell.
+ */
+export function spokenReplySpeaker(line: UtteranceLine | undefined): string | null {
+    const name = (line?.speaker ?? '').trim().replace(VOICE_ID_SUFFIX, '').trim();
+    return NOBODY.has(name.toLowerCase()) ? null : name;
+}
+
 type SpokenUtteranceListener = (utterance: SpokenUtterance) => void;
 
 const listeners = new Set<SpokenUtteranceListener>();

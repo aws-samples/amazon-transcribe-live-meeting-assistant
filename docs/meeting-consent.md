@@ -907,15 +907,26 @@ A reply said aloud can still be missed when the engine mis-hears it in another
 way, which is why every notice also gives the form to type in the chat. Only
 final results are read, never the engine's partial results.
 
-**Who said it.** A spoken reply is attributed to the participant the VP shows
-as speaking during it, the same name the transcript gives that audio: on Amazon
-Transcribe, the active speaker the platform showed for most of the utterance;
-on the MicroVM engine, the attendee the row is named after, without the
-engine's voice label (`spk_0`), which is not a name. A named speaker also
+**Who said it.** A reply heard while capture runs is attributed to the
+participant its transcript row is named after, without the engine's voice label
+(`spk_0`), which is not a name, on both engines. The row's name is the
+Virtual Participant's one attribution of that audio, from the platform's
+active speaker and, with voice separation on, the voice label (see
+[Naming rows from the voice as well](virtual-participant.md#naming-rows-from-the-voice-as-well)),
+so the consent record and the transcript always name the same person for a
+reply. When the transcript writes one Amazon Transcribe result as rows under
+two names, for example because the platform's active speaker changed during
+an unproven voice's utterance, nothing says which of them gave the reply, and
+it is handled as one whose speaker the VP cannot name. A reply heard while
+consent is awaited has no row, since nothing is written then, so it is
+attributed to the active speaker the platform showed for most of the
+utterance, as before; the listening session keeps no count of voices of its
+own, so a voice label there names nobody. A named speaker also
 counts as seen for [Who is present](#who-is-present). A reply whose speaker the
-VP cannot name (nobody was shown speaking yet, or the platform shows a
-placeholder) is handled as a chat reply without a sender: a consent is not
-recorded, and under the each-participant rule the chat says *"Live Meeting
+VP cannot name (nobody was shown speaking yet, the platform or the row shows a
+placeholder, or the result was written under two names) is handled as a chat
+reply without a sender: a consent is not recorded, and under the
+each-participant rule the chat says *"Live Meeting
 Assistant heard consent said aloud but could not tell who said it, so it was
 not recorded."*; an objection still stops capture and is recorded for
 *Unidentified participant*. Each reply is recorded with `voice` as its source,
@@ -2450,12 +2461,14 @@ Participant while the meeting is being transcribed, on every platform and with
 either transcription engine. Its words are a final line of the transcript the
 Virtual Participant writes itself, so the reply is recorded with that line's
 segment id, channel and speaker as stored (`SpeakerLink`, with when it was
-linked and by whom). It is linked only when the line's speaker, without the
-speech engine's voice label, is the participant the reply is recorded under,
-because the two were attributed together; the meeting consent resolver checks
-the same before storing the link. On Amazon Transcribe one result can be
-written as several lines with different speakers, and such a result is linked
-to none of them.
+linked and by whom). The reply is attributed to that line's speaker (see
+[Spoken replies](#spoken-replies)), so a reply heard while capture
+runs is linked whenever it was written as one speaker's lines. The link is
+still made only when the line's speaker, without the speech engine's voice
+label, is the participant the reply is recorded under; the meeting consent
+resolver checks the same before storing the link. On Amazon Transcribe one
+result can be written as several lines with different speakers; such a result
+is attributed to nobody and linked to none of them.
 
 **A reply typed in the chat (`platform_identity`).** On two joins the meeting
 platform gives each participant one stable id, both with the active speaker and

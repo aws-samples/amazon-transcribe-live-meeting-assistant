@@ -292,6 +292,10 @@ class KinesisStreamManager {
   private rosterCoverage:
     | ((absoluteStart: number, absoluteEnd: number) => Iterable<[string, number]>)
     | null = null;
+  // Who the platform had shown without a change until a point of the
+  // timeline, and since when (RosterTimeline.steadySpeaker).
+  private rosterSteadySpeaker: ((absoluteEnd: number) => { name: string; sinceSec: number } | undefined) | null =
+    null;
   // The platform's own id for the participant a row of speech is named after,
   // from the same roster timeline (RosterTimeline.platformIdFor). Only the
   // joins whose platform gives one with the active speaker set it.
@@ -787,6 +791,18 @@ class KinesisStreamManager {
   }
 
   /**
+   * Who the platform had shown without a change until a point of the meeting
+   * timeline, and since when (RosterTimeline.steadySpeaker): for a voice
+   * label's short run that the page held steadily on somebody else
+   * (speaker-fusion.ts).
+   */
+  setRosterSteadySpeaker(
+    lookup: ((absoluteEnd: number) => { name: string; sinceSec: number } | undefined) | null,
+  ): void {
+    this.rosterSteadySpeaker = lookup;
+  }
+
+  /**
    * Whether a result is still in progress.
    *
    * Derived once and shared, because the places that used to decide it
@@ -894,6 +910,9 @@ class KinesisStreamManager {
               label,
               pageName: this.rosterLookup?.(start, end) ?? speakerName,
               coverage: this.rosterCoverage?.(start, end) ?? [],
+              startSec: start,
+              endSec: end,
+              steadyPage: this.rosterSteadySpeaker?.(end),
             });
             // A voice the platform's captions name names the whole run
             // (caption-naming.ts); the run is evidence for that first.

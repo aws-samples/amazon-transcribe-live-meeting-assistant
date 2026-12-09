@@ -38,7 +38,7 @@ import { SpeakerFusion } from './speaker-fusion.js';
 import { CaptionNaming } from './caption-naming.js';
 import { recordedAudio } from './recorded-audio.js';
 import { noteParticipantSeen } from './consent-roster.js';
-import { noteSpokenUtterance, singleSpeakerLine, type UtteranceLine } from './spoken-replies.js';
+import { noteSpokenUtterance, singleSpeakerLine, spokenReplySpeaker, type UtteranceLine } from './spoken-replies.js';
 import type { HeardResult, ListenerEngines, ListeningSession } from './consent-listener.js';
 import { agentSpeakingDetector } from './agent-speaking-detector.js';
 import { configuredWakePhrases, foldWakeSpellings, isStopTalkingRequest } from './stop-request.js';
@@ -541,6 +541,9 @@ export class TranscriptionService {
         // And their voice labels' evidence from what the platform actually
         // showed, exactly as the engine's rows count it.
         kinesisStreamManager.setRosterCoverage((start, end) => this.rosterCoverageFor(start, end));
+        // And who the platform had shown without a change until a run's end,
+        // for a short run its proven label does not name (speaker-fusion.ts).
+        kinesisStreamManager.setRosterSteadySpeaker((end) => this.rosterTimeline.steadySpeaker(end, rosterLagSeconds()));
         if (switches.diarizeVirtualParticipant) {
             log.info('[DIARIZATION] VP voice separation is on for this meeting');
         }
@@ -1105,6 +1108,9 @@ export class TranscriptionService {
                 : this.rosterTimeline.coverage(segment.startSec, segment.endSec, lag),
             isPartial: segment.isPartial,
             rowId: segment.segmentId,
+            startSec: segment.startSec,
+            endSec: segment.endSec,
+            steadyPage: segment.isPartial ? undefined : this.rosterTimeline.steadySpeaker(segment.endSec, lag),
         });
         // A voice the platform's captions name wins over the page's name
         // (caption-naming.ts); a partial adds no evidence.
@@ -1136,19 +1142,17 @@ export class TranscriptionService {
         const speaker = attribution.speaker;
         if (!segment.isPartial) {
             // A spoken consent reply or objection, attributed to the attendee
-            // the row is named after (without the voice id, which is no name).
-            // An objection stops capture at once; this row, the objection's own
-            // words said while capture was on, still closes the row its
-            // partials opened. The row is the reply's own line of the
-            // transcript, named as it is stored, so a reply read from it is
-            // linked to the row's speaker.
-            noteSpokenUtterance({
-                speaker: attribution.name,
-                text: segment.text,
-                line: singleSpeakerLine([
-                    { segmentId: meetingSegmentId(segment.segmentId), channel: REMOTE_CHANNEL, speaker: speaker ?? '' },
-                ]),
-            });
+            // the row is named after (without the voice id, which is no name),
+            // exactly as the Amazon Transcribe path attributes one
+            // (spokenReplySpeaker). An objection stops capture at once; this
+            // row, the objection's own words said while capture was on, still
+            // closes the row its partials opened. The row is the reply's own
+            // line of the transcript, named as it is stored, so a reply read
+            // from it is linked to the row's speaker.
+            const line = singleSpeakerLine([
+                { segmentId: meetingSegmentId(segment.segmentId), channel: REMOTE_CHANNEL, speaker: speaker ?? '' },
+            ]);
+            noteSpokenUtterance({ speaker: spokenReplySpeaker(line), text: segment.text, line });
         }
         this.trackSegmentSend(sendAsrTranscriptSegment({
             channel: REMOTE_CHANNEL,
@@ -1550,27 +1554,20 @@ export class TranscriptionService {
 
     /**
      * One final participant result of the live Amazon Transcribe stream, for
-     * the consent flow, with the lines it is written as. A result split
-     * between speakers is linked to none of them (singleSpeakerLine), and the
-     * consent flow links one only when its speaker is the reply's.
+     * the consent flow, with the lines it is written as. The reply is
+     * attributed to the speaker its line is written under, so the consent
+     * record and the transcript name the same person (spokenReplySpeaker). A
+     * result split between speakers, or one that could not be built into
+     * lines, is linked to none of them (singleSpeakerLine) and attributed to
+     * nobody: nothing then says which of them gave a reply read from the whole.
      */
-    private noteSpokenResult(
-        result: any,
-        sessionOffsetSeconds: number,
-        fallbackSpeaker: string,
-        lines: readonly UtteranceLine[] = [],
-    ): void {
+    private noteSpokenResult(result: any, lines: readonly UtteranceLine[] = []): void {
         const text = result.Alternatives?.[0]?.Transcript || '';
         if (!text.trim()) {
             return;
         }
-        const start = sessionOffsetSeconds + (result.StartTime ?? 0);
-        const end = sessionOffsetSeconds + (result.EndTime ?? result.StartTime ?? 0);
-        noteSpokenUtterance({
-            speaker: this.rosterNameFor(start, end) ?? fallbackSpeaker,
-            text,
-            line: singleSpeakerLine(lines),
-        });
+        const line = singleSpeakerLine(lines);
+        noteSpokenUtterance({ speaker: spokenReplySpeaker(line), text, line });
     }
 
     // ─── Listening for spoken consent replies ────────────────────────────────
@@ -2203,7 +2200,7 @@ export class TranscriptionService {
                         // A spoken consent reply or objection. An objection
                         // stops capture at once; this result, its own words
                         // said while capture was on, still closes its row.
-                        this.noteSpokenResult(result, sessionOffsetSeconds, speaker, prepared?.lines ?? []);
+                        this.noteSpokenResult(result, prepared?.lines ?? []);
                     }
                     try {
                         if (!prepared) throw prepareError;
