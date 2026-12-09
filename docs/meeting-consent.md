@@ -907,13 +907,15 @@ A reply said aloud can still be missed when the engine mis-hears it in another
 way, which is why every notice also gives the form to type in the chat. Only
 final results are read, never the engine's partial results.
 
-**Who said it.** A reply heard while capture runs is attributed, on both
-engines, to the participant the platform held steadily over it, when it did:
-shown without a change from at least 3 s before the reply until its end, with
-no other voice heard in those 3 s. The transcript names the reply's row by the
-same rule (see the short-row rule in
+**Who said it.** A reply heard while capture runs and written as one
+person's transcript rows is attributed, on both engines, to the participant
+its row is named after, whatever named the row: a short row is named after the
+participant the platform held steadily over it (shown without a change from at
+least 3 s before the reply until its end, with no other voice heard in those
+3 s; see the short-row rule in
 [Naming rows from the voice as well](virtual-participant.md#naming-rows-from-the-voice-as-well)),
-so the two agree. Otherwise the reply is attributed to the
+and captions or an enrolled voice can name it too, so the record and the row
+always agree. That is, the reply is attributed to the
 participant its transcript row is named after, without the engine's voice label
 (`spk_0`), which is not a name. The row's name is the
 Virtual Participant's one attribution of that audio, from the platform's
@@ -922,7 +924,7 @@ active speaker and, with voice separation on, the voice label (see
 so the consent record and the transcript name the same person for a reply
 written as one person's rows. Amazon Transcribe can write one result as rows under two names, because
 its rows are cut where the platform's active speaker changes (with voice
-separation on or off). Such a reply is attributed to the participant the
+separation on or off). Such a reply is attributed to the participant the platform held steadily over it when one of its rows is named after them; otherwise to the participant the
 platform showed for most of it when one of its rows is named after them, and is
 linked to no row; when none of its rows is, as when proven voices name them
 otherwise, it is handled as a reply whose speaker the VP cannot name. A result

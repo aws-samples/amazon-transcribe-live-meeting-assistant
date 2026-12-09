@@ -198,7 +198,7 @@ describe('on Amazon Transcribe, a spoken reply is attributed as its row is named
         }
         // Not held steadily: the first objection (the page on Ana for 2.5 s,
         // Ana's own label heard 1.7 s before) and Sam's answer are named by
-        // their rows, after Sam's proven voice, as before this rule.
+        // their rows, after Sam's proven voice.
         for (const i of [1, 2]) {
             assert.deepEqual(recordedFor(replies[i]), { name: SAM, linked: true });
             assert.equal(rows[i][0], `${SAM} (spk_0)`);
@@ -236,6 +236,22 @@ describe('on Amazon Transcribe, a spoken reply is attributed as its row is named
         // No rows written: the name shown, as before rows were read.
         assert.deepEqual(spokenReplyAttribution([], ANA), { speaker: ANA });
         assert.deepEqual(spokenReplyAttribution([], undefined), { speaker: null });
+    });
+
+    it("names a one-row reply after its row even when the page held someone else steadily", () => {
+        const line = (segmentId: string, speaker: string) => ({ segmentId, channel: 'REMOTE', speaker });
+        // A row named by captions or by an enrolled voice, while the page held Ana:
+        // the record takes the row's name and is linked to it, never the page's.
+        const enrolled = line('r2-r0', 'Priya Patel');
+        assert.deepEqual(spokenReplyAttribution([enrolled], SAM, ANA), { speaker: 'Priya Patel', line: enrolled });
+        const proven = line('r3-r0', `${SAM} (spk_0)`);
+        assert.deepEqual(spokenReplyAttribution([proven], SAM, ANA), { speaker: SAM, line: proven });
+        // Rows under several names: the steady name when one row is theirs, else as before.
+        const mixed = [line('r4-r0', `${SAM} (spk_0)`), line('r4-r1', ANA)];
+        assert.deepEqual(spokenReplyAttribution(mixed, SAM, ANA), { speaker: ANA });
+        assert.deepEqual(spokenReplyAttribution(mixed, SAM, 'Priya Patel'), { speaker: SAM });
+        // No rows: the steady name, else the name shown.
+        assert.deepEqual(spokenReplyAttribution([], SAM, ANA), { speaker: ANA });
     });
 });
 
