@@ -28,7 +28,11 @@ export interface UtteranceLine {
 export interface SpokenUtterance {
     /** The participant the VP attributes the audio to, or null when it cannot name one. */
     speaker: string | null;
-    /** The final text of the utterance. Never logged by anything that receives it. */
+    /**
+     * The final text of the utterance. Not logged by anything that receives
+     * it, except at DEBUG when it is close to a reply that was not read as one
+     * (MeetingConsentFlow.handleSpeech, isSpokenReplyCandidate).
+     */
     text: string;
     /**
      * The transcript line the utterance is written as, when it is one: only

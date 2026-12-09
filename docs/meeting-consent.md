@@ -875,33 +875,64 @@ are read as `LMA`. So is *"Alame"*, a word a speech engine has been seen to
 write for a spoken `LMA` (`SPOKEN_LMA_MISHEARINGS` in the Virtual
 Participant's `consent-matcher.ts`), as a whole word and in spoken replies
 only. The list holds only transcripts that were actually seen, and no common
-English word, name or acronym, because an entry counts for consent too:
-*"Alma"* and *"Game"* are not read as `LMA`, and *"EMA"* and *"LME"*, also seen
-for `LMA`, are read only as near misses for objections (below), so *"Ema, I
-agree."* said to a colleague of that name is not consent.
+English word, name or acronym, because an entry is read exactly as `LMA` is,
+so an addressed sentence that holds an objection phrase anywhere is an
+objection: *"Alma"* and *"Game"* are not read as `LMA`, and *"EMA"* and
+*"LME"*, also seen for `LMA`, are read only as near misses (below), next to a
+reply phrase.
 
-**An objection addressed to a near miss of `LMA`.** An objection, and only an
-objection, is also read when it is addressed to a word that is close to `LMA`
-without being it: a word of three or four letters one letter away from
-`lma` (one letter changed or one added, in any case), directly before or
-directly after one of the objection phrases, or with only *"please"* between
-them, in an utterance of up to 200 characters. *"LNA, I object."*, *"MMA,
-please stop recording now"* and *"I do not consent, LNA."* are objections;
-`LNA object` and `LNA no consent` are too, as the whole utterance. A word
-between the near miss and the phrase other than *"please"* (*"LNA, can you
-stop recording?"*) leaves it ordinary speech, and so does a near miss that is
-an English word, a common name or an acronym said in meetings in its own right
-(`LMA_NEAR_MISS_EXCLUSIONS`: *"Alma"*, *"Elma"*, *"Uma"*, *"Lima"*, *"LMS"*,
-*"LMK"*, *"LMAO"* and others), since people say *"I asked Uma. I don't
+**A reply addressed to a near miss of `LMA`.** A reply is also read when it is
+addressed to a word that is close to `LMA` without being it: a word of three
+or four letters one letter away from `lma` (one letter changed or one added,
+in any case), or one of the phrases Amazon Transcribe has been seen to write
+for a spoken `LMA`, *"Ella May"* and *"Allie May"*
+(`SPOKEN_LMA_NEAR_MISS_PHRASES`, as whole words, so *"Ella Mayer"* is not
+one). Consent and objections are equally tolerant of a near miss, because a
+spoken consent the VP misses is as frustrating for the participant as a
+missed objection. The near miss has to be next to the phrase, in an utterance
+of up to 200 characters, outside quotation marks, and not in an `LMA ask`
+question:
+
+- **An objection** is the near miss directly before or directly after one of
+  the objection phrases, or with only *"please"* between them. *"LNA, I
+  object."*, *"MMA, please stop recording now"*, *"I do not consent, LNA."* and
+  *"Ella May, I object"* are objections; `LNA object` and `LNA no consent` are
+  too, as the whole utterance. A word between the near miss and the phrase
+  other than *"please"* (*"LNA, can you stop recording?"*) leaves it ordinary
+  speech.
+- **Consent** is read by the same rules as for `LMA` itself, with the near
+  miss as the addressee: the near miss with a consent phrase and nothing else
+  (*"EMA, I consent."*, *"I agree, LNA"*, `LNA consent`), or the near miss
+  followed at once by a consent phrase that ends its clause (*"OK, so that's the
+  plan. Ella May, I consent."*). *"LNA, I agree with Ana that we should
+  start"* is not consent, as it would not be with `LMA`.
+
+What keeps ordinary speech from being read as a reply is the list of excluded
+words (`LMA_NEAR_MISS_EXCLUSIONS`): a near miss that is an English word, a
+common name or an acronym said in meetings in its own right (*"Alma"*,
+*"Elma"*, *"Uma"*, *"Lima"*, *"LMS"*, *"LMK"*, *"LMAO"* and others) is never an
+addressee, since people say *"Uma, I agree."* and *"I asked Uma. I don't
 agree."* in conversation. A speech engine writes words for ordinary speech, so
 a string like *"LNA"* next to *"I object"* is almost always somebody saying the
-letters.
+letters. Two words that are also names stay near misses on purpose, because
+they are the measured transcripts of a spoken `LMA`: *"EMA"* (Amazon
+Transcribe, on a Zoom meeting) and *"MMA"* (Amazon Transcribe, for synthesized
+speech). So *"Ema, I agree."* said to a colleague called Ema, and *"I told
+Ella May I object to the plan"*, are read as replies from the speaker. Such a
+reply is acted on like any other, and a participant whose words were read as
+consent by mistake can object at any time.
 
-Consent keeps the exact addressee: *"LNA, I consent."* is not consent. The
-difference is deliberate. A near miss read as an objection stops capture, which
-the participant can undo by consenting; a near miss read as consent would
-start recording somebody who did not agree to it. The chat is unaffected in
-both directions: there `LMA` is typed, and only `LMA` addresses a reply.
+**A consent phrase as a speech engine mis-heard it.** Amazon Transcribe has
+been seen to write *"I can send"* for a spoken *"I consent"* on a Zoom meeting
+(`SPOKEN_CONSENT_PHRASE_MISHEARINGS`). In a spoken reply, those words are read
+as *"I consent"* when *"I consent"* is one of the deployment's consent
+phrases, under the consent rules above, with `LMA` or a near miss of it as the
+addressee: *"LMA I can send"* and *"EMA, I can send."* are consent; *"I can
+send"* alone, and *"LMA, I can send it now"*, which is an ordinary sentence,
+are not.
+
+The chat is unaffected by all of this: there `LMA` is typed, and only `LMA`
+addresses a reply, and only the phrases typed are read.
 
 A reply said aloud can still be missed when the engine mis-hears it in another
 way, which is why every notice also gives the form to type in the chat. Only
@@ -969,7 +1000,8 @@ final result is attributed and read as above, and then discarded inside the VP:
   transcript, the summary or anything built from the transcript;
 - it is not written to the audio recording, which records silence while
   capture is withheld, and it does not reach the voice assistant;
-- it is not logged, at any log level, including `DEBUG`;
+- it is not logged at the default `INFO` log level or above; at `DEBUG` only
+  the text of a result that is close to a reply is logged (see below);
 - only a reply is kept, as an event on the consent record, with the words that
   were read as the reply.
 
@@ -977,8 +1009,8 @@ When consent is given, the listening session is closed before capture starts,
 and transcription opens sessions of its own, so no audio heard while consent was
 awaited reaches the transcript.
 
-**What the VP logs about a listening session.** Numbers only, never what was
-heard: every minute of audio sent, and again when the session closes, a line
+**What the VP logs about a listening session.** At `INFO` and above, numbers
+only, never what was heard (for `DEBUG`, see below): every minute of audio sent, and again when the session closes, a line
 such as *"[consent] listening for spoken replies: 120.0s of audio sent; 2 final
 result(s) (last ending at 95.3s, 24.7s before now); level mean -38.2 dBFS,
 loudest second -24.9 dBFS, 31 of 120 whole second(s) below -60 dBFS"*. When a
@@ -990,6 +1022,23 @@ with text are counted, so an engine that finalises only empty results also
 shows none. For the MicroVM
 engine, the MicroVM's own session summary (`recognizer_events`, `segments`) says
 the same from the engine's side.
+
+**Near-miss reply candidates, at the `DEBUG` log level only.** At `INFO` (the
+default) and above the VP logs no text of anything heard. With the Virtual
+Participant's log level set to `DEBUG` (the stack's `LogLevel` parameter), it
+also logs the text of a final result that was not read as a reply but is
+close to one, so that a reply that was missed can be diagnosed: a result
+holding `LMA` (or its letters, or a mis-hearing of it listed above), a near
+miss of `LMA`, one of the deployment's consent or objection phrases, or
+*"I can send"*. The line reads *"[consent] a spoken utterance close to a reply
+was not read as one: "EMA, I contend.""*, with the text cut to its first 200
+characters. A result is logged when it holds any of those, addressed to
+`LMA` or not, so at `DEBUG` an ordinary sentence that holds a reply phrase,
+such as *"I agree with the plan"*, is logged too. Other speech, and a result
+that was read as a reply, are not logged. This applies to the speech engine's results the consent flow reads:
+those of the listening session while consent is awaited, and the meeting's
+transcription results while capture runs. Caption text is never logged (see
+[Replies read from captions](#replies-read-from-the-meetings-captions)).
 
 **What this means for processing.** While consent is awaited the meeting audio
 is processed by the transcription engine, although nothing is kept apart from

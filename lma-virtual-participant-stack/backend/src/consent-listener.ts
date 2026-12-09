@@ -19,8 +19,10 @@
  * - It is a separate session from the transcription service's, with its own
  *   capture of the meeting audio (meeting_audio.monitor, which never carries the
  *   voice assistant's voice). Nothing it hears is written to Kinesis, the
- *   transcript, the recording or the logs, and its text is not kept once the
- *   consent flow has read it.
+ *   transcript or the recording, and its text is not kept once the consent
+ *   flow has read it. Nothing here logs its text; at the DEBUG log level only,
+ *   the consent flow logs the text of a result that is close to a reply but
+ *   was not read as one (MeetingConsentFlow.handleSpeech).
  * - Partial results are never read.
  * - What it logs about a session is numbers only (ListeningStats): seconds of
  *   audio sent, how many final results came back and when the last one did,

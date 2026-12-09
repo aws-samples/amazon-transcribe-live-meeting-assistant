@@ -100,9 +100,11 @@ until consent is given.
 While consent is awaited and **Read spoken replies** is on, the Virtual
 Participant still sends the meeting audio to the meeting's transcription engine,
 on a session of its own, only to hear spoken replies. What it hears is discarded
-inside the Virtual Participant: it does not reach the transcript, the recording,
-the summary or the logs, and only the reply events are kept on the consent
-record. With Amazon Transcribe that audio is processed by the Amazon Transcribe
+inside the Virtual Participant: it does not reach the transcript, the recording
+or the summary, it is not logged at the default `INFO` log level or above, and
+only the reply events are kept on the consent record. At the `DEBUG` log level,
+the text of a result that is close to a reply but was not read as one is logged
+(see [Spoken replies](meeting-consent.md#spoken-replies)). With Amazon Transcribe that audio is processed by the Amazon Transcribe
 streaming service in the stack's Region, and billed. Turn **Read spoken replies**
 off where no meeting audio may leave the Virtual Participant before consent; the
 Virtual Participant then reads the chat only, and an objection made out loud takes
@@ -792,9 +794,12 @@ the summary prompt with its transcript, meeting assistant requests and answers,
 and the voice assistants' heard and spoken text. The `AppSyncFieldLogLevel`
 parameter sets what the GraphQL API logs: `ERROR` (the default) and `NONE` log no
 request content, while `DEBUG` and `ALL` log each request's content, transcript
-segments included. Use either `DEBUG` setting only while diagnosing a problem. The
-audio a Virtual Participant hears while waiting for consent is not logged at any
-level, and neither is the text of the meeting's captions.
+segments included. Use either `DEBUG` setting only while diagnosing a problem. At `INFO`
+and above, nothing a Virtual Participant hears while waiting for consent is
+logged; at `DEBUG` it logs the text of a spoken result that is close to a consent
+reply or objection but was not read as one, cut to 200 characters (see
+[Spoken replies](meeting-consent.md#spoken-replies)). The text of the meeting's
+captions is not logged at any level.
 
 ## Configuration presets and deploy-time controls
 
@@ -866,7 +871,7 @@ regulated posture sets them when it deploys or updates the stack:
 
 | Parameter | Default | For a regulated deployment |
 |---|---|---|
-| `LogLevel` | `INFO` | Keep `INFO` or `WARN`; `DEBUG` logs meeting content |
+| `LogLevel` | `INFO` | Keep `INFO` or `WARN`; `DEBUG` logs meeting content, including the text of spoken results close to a consent reply |
 | `AppSyncFieldLogLevel` | `ERROR` | Keep `ERROR` or `NONE` |
 | `MeetingRecordExpirationInDays` | 90 | The longest meeting records, summaries, consent records and their evidence images are kept, and how long Virtual Participant records are kept |
 | `TranscriptionExpirationInDays` | 90 | The longest transcript segments are kept, and how long transcript and summary files and key-frame images stay in the recordings bucket |
