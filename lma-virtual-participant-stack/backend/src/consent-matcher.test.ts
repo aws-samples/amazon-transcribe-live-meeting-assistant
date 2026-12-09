@@ -16,6 +16,8 @@ import {
     atLeastAsStrict,
     classifyChatReply,
     classifySpokenReply,
+    isNearMissOfLma,
+    LMA_NEAR_MISS_EXCLUSIONS,
     spokenLmaMishearingPattern,
     noticeChatMessages,
     normalizeReplyText,
@@ -36,6 +38,75 @@ test('a spoken reply addressed to a measured mis-hearing of LMA counts', () => {
     assert.equal(classifySpoken('Alame, please stop recording now.'), 'objection');
     assert.equal(classifySpoken('alame I consent'), 'consent');
     assert.equal(classifySpoken('ALAME consent'), 'consent');
+});
+
+test('the three measured Amazon Transcribe transcripts of "LMA, I object" are all objections', () => {
+    // A Zoom VP, Amazon Transcribe en-US: one participant said "LMA, I object" three times.
+    assert.equal(classifySpoken('EMA, I object.'), 'objection');
+    assert.equal(classifySpoken('LME, I object'), 'objection');
+    assert.equal(classifySpoken('LMA, I object.'), 'objection');
+});
+
+test('the measured mis-hearings ema and lme are read as LMA for consent too', () => {
+    assert.equal(classifySpoken('EMA, I consent.'), 'consent');
+    assert.equal(classifySpoken('LME I agree'), 'consent');
+    assert.equal(classifySpoken('the EMA approved it'), null, 'no reply phrase');
+    // The chat reads what was typed.
+    assert.equal(classify('EMA, I consent'), null);
+});
+
+test('a near miss of LMA is three or four letters one edit away, and not an excluded word', () => {
+    for (const word of ['lna', 'mma', 'lmb', 'lme', 'ema', 'xma', 'lmaa', 'llma', 'lmna', 'olma', 'lmá']) {
+        assert.equal(isNearMissOfLma(word), true, word);
+    }
+    for (const word of ['lma', 'la', 'ma', 'lm', 'lmao', 'alma', 'elma', 'uma', 'lms', 'lmk', 'lima', 'lm4', 'emma', 'ella', 'lmaaa', 'abc', 'lam']) {
+        assert.equal(isNearMissOfLma(word), false, word);
+    }
+    for (const word of LMA_NEAR_MISS_EXCLUSIONS) {
+        assert.equal(isNearMissOfLma(word), false, `excluded ${word}`);
+    }
+});
+
+test('an objection addressed to a near miss of LMA counts; consent addressed to one does not', () => {
+    const cases: [string, string][] = [
+        ['LNA, I object.', 'LNA, I consent.'],
+        ['MMA I object', 'MMA I consent'],
+        ['LMB, please stop recording now.', 'LMB, I agree.'],
+        ['Elmar? no. LMAA, do not record', 'LMAA, I accept'],
+        ['I do not consent, LNA.', 'I consent, LNA.'],
+        ['LNA object', 'LNA consent'],
+        ['Stop recording please, LNA.', 'I agree please, LNA.'],
+        ['lmna no consent', 'lmna consent'],
+    ];
+    for (const [objection, consent] of cases) {
+        assert.equal(classifySpoken(objection), 'objection', objection);
+        assert.equal(classifySpoken(consent), null, consent);
+    }
+    // The chat keeps the typed "LMA" only.
+    assert.equal(classify('LNA object'), null);
+    assert.equal(classify('LNA, I consent'), null);
+});
+
+test('a near miss of LMA counts only next to an objection phrase', () => {
+    for (const said of [
+        'LNA, what do you think? I object.',
+        'LNA, we should stop the recording later',
+        'LNA, can you stop recording?',
+        'Elma said she objects to the plan.',
+        'Elma, I object.',
+        'I asked Uma. I don\'t agree.',
+        'We moved the course to the LMS, I don\'t agree with that.',
+        'LMAO I object',
+        'Alma, please stop recording.',
+        'They told the CMA, I do not agree.',
+        'LNA ask what happens if I say I object',
+        'Someone said "LNA, I object" earlier.',
+        'LNA objects',
+        'the LNA object model',
+        `LNA, I object ${'and then we talked about the plan '.repeat(8)}`,
+    ]) {
+        assert.equal(classifySpoken(said), null, said);
+    }
 });
 
 test('a mis-hearing of LMA is read only as a whole word, and only when spoken', () => {

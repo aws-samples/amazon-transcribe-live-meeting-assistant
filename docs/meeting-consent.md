@@ -871,14 +871,39 @@ finalises it being the reply:
   are replies, as is a typed sentence containing an objection phrase.
 
 Speech engines often write `LMA` as its letters, so *"L M A"* and *"L.M.A."*
-are read as `LMA`. So is *"Alame"*, a word a speech engine has been seen to
-write for a spoken `LMA` (`SPOKEN_LMA_MISHEARINGS` in the Virtual Participant's
-`consent-matcher.ts`), as a whole word and in spoken replies only. The list
-holds only transcripts that were actually seen, and no common word or name:
-*"Alma"* and *"Game"* are not read as `LMA`, so ordinary speech is not taken as
-a reply. A reply said aloud can still be missed when the engine mis-hears it in
-another way, which is why every notice also gives the form to type in the
-chat. Only final results are read, never the engine's partial results.
+are read as `LMA`. So are *"Alame"*, *"EMA"* and *"LME"*, words a speech
+engine has been seen to write for a spoken `LMA` (`SPOKEN_LMA_MISHEARINGS` in
+the Virtual Participant's `consent-matcher.ts`), as whole words and in spoken
+replies only. The list holds only transcripts that were actually seen, and no
+common word or name: *"Alma"* and *"Game"* are not read as `LMA`, so ordinary
+speech is not taken as a reply.
+
+**An objection addressed to a near miss of `LMA`.** An objection, and only an
+objection, is also read when it is addressed to a word that is close to `LMA`
+without being it: a word of three or four letters one letter away from
+`lma` (one letter changed or one added, in any case), directly before or
+directly after one of the objection phrases, or with only *"please"* between
+them, in an utterance of up to 200 characters. *"LNA, I object."*, *"MMA,
+please stop recording now"* and *"I do not consent, LNA."* are objections;
+`LNA object` and `LNA no consent` are too, as the whole utterance. A word
+between the near miss and the phrase other than *"please"* (*"LNA, can you
+stop recording?"*) leaves it ordinary speech, and so does a near miss that is
+an English word, a common name or an acronym said in meetings in its own right
+(`LMA_NEAR_MISS_EXCLUSIONS`: *"Alma"*, *"Elma"*, *"Uma"*, *"Lima"*, *"LMS"*,
+*"LMK"*, *"LMAO"* and others), since people say *"I asked Uma. I don't
+agree."* in conversation. A speech engine writes words for ordinary speech, so
+a string like *"LNA"* next to *"I object"* is almost always somebody saying the
+letters.
+
+Consent keeps the exact addressee: *"LNA, I consent."* is not consent. The
+difference is deliberate. A near miss read as an objection stops capture, which
+the participant can undo by consenting; a near miss read as consent would
+start recording somebody who did not agree to it. The chat is unaffected in
+both directions: there `LMA` is typed, and only `LMA` addresses a reply.
+
+A reply said aloud can still be missed when the engine mis-hears it in another
+way, which is why every notice also gives the form to type in the chat. Only
+final results are read, never the engine's partial results.
 
 **Who said it.** A spoken reply is attributed to the participant the VP shows
 as speaking during it, the same name the transcript gives that audio: on Amazon
