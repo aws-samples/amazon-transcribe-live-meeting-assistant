@@ -93,6 +93,22 @@ prerequisites:
       - docs/cloudformation-parameters.md#vpc-configuration
     applies_to: [deployment:cloudformation, deployment:cli-deploy, deployment:build-from-source]
 
+  - id: vpc-block-public-access
+    title: Public subnets excluded from VPC Block Public Access where the account turns it on
+    description: >-
+      Capture reaches the transcriber through a load balancer in the VPC's public
+      subnets, traffic that VPC Block Public Access (BPA) drops in either of its
+      modes. When the
+      stack creates its own VPC it excludes its two public subnets from BPA
+      (CreateVpcBlockPublicAccessExclusions, true by default); exclusions created by
+      hand for those subnets are deleted before updating, or the parameter is set to
+      false. Where an AWS Organizations policy does not allow exclusions the
+      parameter is set to false, and capture works only once the policy allows them.
+      With an existing VPC, the customer excludes its own public subnets.
+    evidence:
+      - docs/infrastructure-and-security.md#vpc-block-public-access
+    applies_to: [deployment:cloudformation, deployment:cli-deploy, deployment:build-from-source]
+
   - id: transcribe-quota
     title: Amazon Transcribe concurrent stream quota for the expected peak
     description: >-

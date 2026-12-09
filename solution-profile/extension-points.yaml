@@ -12,9 +12,9 @@ extension_points:
     description: >-
       Most behaviour is a runtime setting rather than a stack parameter: models,
       transcription language and redaction, the speech engine per meeting source,
-      consent, retention within the stack's limits, the assistant's tools and
-      instructions, live guidance, whiteboards, summaries and the Virtual
-      Participant's behaviour. An Admin copies a profile to a Custom profile, changes
+      consent, retention within the stack's limits, the assistant's tools,
+      instructions and daily request limits, live guidance, whiteboards, summaries
+      and the Virtual Participant's behaviour. An Admin copies a profile to a Custom profile, changes
       it as a form, JSON or YAML, and activates it; every save is validated and
       recorded as a revision.
     evidence:
@@ -34,10 +34,12 @@ extension_points:
     title: Start from a shipped configuration preset
     category: configuration
     description: >-
-      Seven presets set consent, retention, privacy, assistant and summary settings
+      Nine presets set consent, retention, privacy, assistant and summary settings
       together for a common posture: Standard, Internal meetings with notice, two
       regulated presets that do not retain the transcript, Team-hosted (external
-      meetings), Customer account, and Minimised content (summary only). Choose one at deploy time with
+      meetings), Customer account, Minimised content (summary only), and two Full
+      record (external meetings) presets, one of which deletes the transcript after
+      the summary. Choose one at deploy time with
       ConfigurationPreset, or apply it later as unsaved changes an Admin reviews; a
       deployment-specific starting configuration can also be supplied with
       CustomConfigPath.
@@ -48,6 +50,7 @@ extension_points:
     when_to_use: Begin a delivery from the preset nearest the customer's consent and retention policy.
     constraints:
       - Every preset sets the same list of settings; applying one replaces whatever another preset set.
+      - Applying a preset sets the consent texts, replacing texts an Admin wrote, and sets Capture chat attachments, which is off in every preset except Full record, transcript deleted.
       - Stack parameters such as retention days, log level, video recording and the transcript knowledge base are not set by any preset.
     effort: S
     upgrade_risk: low
@@ -60,10 +63,12 @@ extension_points:
       The default summary's sections are prompt templates in the configuration: each
       a numbered title and a prompt with placeholders for the transcript, agenda,
       context, checklist, key frames and chat. Sections can be added, reworded or
-      turned off with NONE.
+      turned off with NONE, and a section whose prompt is just {chat_links} lists
+      the chat's links without a model call.
     evidence:
       - docs/transcript-summarization.md#customizing-prompts
       - docs/transcript-summarization.md#prompt-template-storage
+      - docs/transcript-summarization.md#a-section-that-lists-the-links
     when_to_use: Change what the end-of-meeting summary contains for every meeting.
     effort: S
     upgrade_risk: low
@@ -74,12 +79,14 @@ extension_points:
     category: configuration
     description: >-
       A summary profile is a named set of sections, chosen per meeting, with an
-      option to list structured action items. A new profile (for example for
-      interviews or stand-ups) is added in the Summary Profiles section and can be
-      made the default for new meetings.
+      option to list structured action items and instructions of its own for that
+      list (actionItemsInstructions). A new profile (for example for interviews or
+      stand-ups) is added in the Summary Profiles section and can be made the
+      default for new meetings.
     evidence:
       - docs/transcript-summarization.md#summary-profiles
       - docs/transcript-summarization.md#editing-profiles
+      - docs/transcript-summarization.md#structured-action-items
     when_to_use: Different meeting types need different summaries in one deployment.
     effort: S
     upgrade_risk: low
@@ -158,9 +165,32 @@ extension_points:
       - At most five MCP servers per deployment.
       - Installing, updating and removing servers is limited to the Admin group.
       - A package server needs a layer build when it is installed or changed.
+      - An OAuth token URL must be https:// and resolve to public internet addresses; no redirect or proxy is followed.
     effort: S
     upgrade_risk: low
     related: [capability:external-mcp-servers-for-the-assistant, limitation:five-external-mcp-servers]
+
+  - id: web-ui-custom-domain
+    title: Serve the web UI from a domain name of the customer's own
+    category: configuration
+    description: >-
+      Setting WebAppCustomDomainName and WebAppCustomDomainCertificateArn adds the
+      name to the web UI's CloudFront distribution, and every URL the stack emits
+      for the web UI, including the client download links, the URL built into the
+      clients and the OAuth callback URL, uses it. The WebSocket transcriber keeps
+      its own CloudFront endpoint.
+    evidence:
+      - docs/custom-domain.md
+      - docs/custom-domain.md#before-you-start
+      - docs/custom-domain.md#what-uses-the-custom-domain
+    when_to_use: The organisation requires its own domain name, or a stable name, for the web app.
+    constraints:
+      - The certificate must be an ACM certificate in us-east-1.
+      - The stack does not create the DNS record; point the name at the WebAppCloudFrontDomainName output.
+      - After setting it, users sign in on the new URL and download the Chrome extension and the Desktop Capture App again, and the new OAuthCallbackUrl is registered with the OAuth provider of any MCP server that signs in with OAuth.
+    effort: S
+    upgrade_risk: low
+    related: [capability:web-ui-custom-domain]
 
   # ---------------------------------------------------------------- hook
   - id: transcript-segment-hook
@@ -295,9 +325,10 @@ extension_points:
     when_to_use: Audio comes from somewhere none of the shipped capture methods reach.
     constraints:
       - A client without the consent step is refused by presets that require one.
-      - Every request except the health check carries an access token of the LMA user pool.
+      - Every request except the health check carries an access token of the LMA user pool issued to the web app client (CognitoUserPoolClientId); tokens from another app client are refused.
+      - Tokens can be sent as WebSocket subprotocol values, so connection URLs carry none, or in the query string.
       - Each client address may make up to 300 HTTP requests a minute (REQUEST_RATE_LIMIT_PER_MINUTE).
-      - Adding to an existing meeting is for its owner or an Admin.
+      - Adding to an existing meeting is for its owner or an Admin, and a meeting file name is held by one meeting at a time.
     effort: M
     upgrade_risk: medium
     related: [capability:websocket-streaming-api]
@@ -313,7 +344,11 @@ extension_points:
     evidence:
       - docs/embeddable-components.md
       - docs/embeddable-components.md#authentication-options
+      - docs/embeddable-components.md#what-the-embedding-page-must-do
     when_to_use: Users should work with meetings inside an existing application.
+    constraints:
+      - A page that frames an embed, opens it in a window, or exchanges messages with it must be listed in the AllowedEmbedOrigins stack parameter.
+      - Token mode accepts only an access token issued by the deployment's user pool to the web UI's app client for the signed-in user, with an ID token for the same user.
     effort: M
     upgrade_risk: medium
     related: [capability:embeddable-components]
