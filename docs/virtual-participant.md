@@ -390,9 +390,9 @@ later and replayed on the same meeting, on the corrected times. It renamed one r
 a 1.4 s fragment of one person's sentence that the engine had given the other
 person's voice, which the platform named correctly. It left every other row's name
 unchanged, proved both voices at the same moments and demoted neither, and it
-renamed the same row with any lead from 2 s to 5 s. Without the check that no
-other voice was heard in the lead, it would have renamed three more such fragments
-correctly, but it would also name a short reply that follows a long turn after the
+renamed the same row with any lead from 2 s to 5 s. With the condition that no
+other voice was heard in the lead dropped, the rule would have renamed three more
+such fragments correctly, but it would also name a short reply that follows a long turn after the
 previous speaker whenever a platform switches more slowly than the Zoom web
 client, which is the error the voice label is there to correct. On the relabelled
 replays above it changed at most one row in each (counted against the voice

@@ -147,7 +147,7 @@ export type FusionThresholds = {
  * The check that no other voice was heard in the lead is what keeps a short
  * reply named by its voice when the page has not switched to it yet: the page
  * is then holding the previous speaker, whose voice was heard just before.
- * Without the check the 58-minute replay renamed three more such fragments
+ * Dropping that condition, the 58-minute replay renamed three more fragments
  * correctly, but the same rule would name a reply that follows a long turn,
  * on a page slower to switch than the Zoom web client, after the previous
  * speaker, which is the error this module exists to remove.
@@ -251,7 +251,12 @@ const positive = (coverage: Iterable<[string, number]>): [string, number][] => {
 export class SpeakerFusion {
     private readonly labels = new Map<string, LabelVote>();
     private readonly named = new Map<string, Attribution>();
-    /** When each label's latest final row ended, on the rows' clock. */
+    /**
+     * When each label's latest final row ended, on the rows' clock. A row with
+     * no voice label is not remembered: on both engines every final row of
+     * speech carries one once voice separation is on, which is the only time
+     * labels are read here.
+     */
     private readonly lastHeard = new Map<string, number>();
 
     constructor(private readonly thresholds: FusionThresholds = DEFAULT_FUSION_THRESHOLDS) {}

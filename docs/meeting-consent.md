@@ -913,18 +913,23 @@ participant its transcript row is named after, without the engine's voice label
 Virtual Participant's one attribution of that audio, from the platform's
 active speaker and, with voice separation on, the voice label (see
 [Naming rows from the voice as well](virtual-participant.md#naming-rows-from-the-voice-as-well)),
-so the consent record and the transcript always name the same person for a
-reply. When the transcript writes one Amazon Transcribe result as rows under
-two names, for example because the platform's active speaker changed during
-an unproven voice's utterance, nothing says which of them gave the reply, and
-it is handled as one whose speaker the VP cannot name. A reply heard while
+so the consent record and the transcript name the same person for a reply
+written as one person's rows. Amazon Transcribe can write one result as rows under two names, because
+its rows are cut where the platform's active speaker changes (with voice
+separation on or off). Such a reply is attributed to the participant the
+platform showed for most of it when one of its rows is named after them, and is
+linked to no row; when none of its rows is, as when proven voices name them
+otherwise, it is handled as a reply whose speaker the VP cannot name. A result
+that could not be written as rows at all is attributed to the participant shown
+for most of it. A reply heard while
 consent is awaited has no row, since nothing is written then, so it is
 attributed to the active speaker the platform showed for most of the
 utterance, as before; the listening session keeps no count of voices of its
 own, so a voice label there names nobody. A named speaker also
 counts as seen for [Who is present](#who-is-present). A reply whose speaker the
 VP cannot name (nobody was shown speaking yet, the platform or the row shows a
-placeholder, or the result was written under two names) is handled as a chat
+placeholder, or none of the rows it was written as is named after the
+participant shown for most of it) is handled as a chat
 reply without a sender: a consent is not recorded, and under the
 each-participant rule the chat says *"Live Meeting
 Assistant heard consent said aloud but could not tell who said it, so it was
@@ -2468,7 +2473,7 @@ still made only when the line's speaker, without the speech engine's voice
 label, is the participant the reply is recorded under; the meeting consent
 resolver checks the same before storing the link. On Amazon Transcribe one
 result can be written as several lines with different speakers; such a result
-is attributed to nobody and linked to none of them.
+is linked to none of them.
 
 **A reply typed in the chat (`platform_identity`).** On two joins the meeting
 platform gives each participant one stable id, both with the active speaker and

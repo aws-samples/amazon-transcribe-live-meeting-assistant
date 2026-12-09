@@ -38,7 +38,13 @@ import { SpeakerFusion } from './speaker-fusion.js';
 import { CaptionNaming } from './caption-naming.js';
 import { recordedAudio } from './recorded-audio.js';
 import { noteParticipantSeen } from './consent-roster.js';
-import { noteSpokenUtterance, singleSpeakerLine, spokenReplySpeaker, type UtteranceLine } from './spoken-replies.js';
+import {
+    noteSpokenUtterance,
+    singleSpeakerLine,
+    spokenReplyAttribution,
+    spokenReplySpeaker,
+    type UtteranceLine,
+} from './spoken-replies.js';
 import type { HeardResult, ListenerEngines, ListeningSession } from './consent-listener.js';
 import { agentSpeakingDetector } from './agent-speaking-detector.js';
 import { configuredWakePhrases, foldWakeSpellings, isStopTalkingRequest } from './stop-request.js';
@@ -1555,19 +1561,22 @@ export class TranscriptionService {
     /**
      * One final participant result of the live Amazon Transcribe stream, for
      * the consent flow, with the lines it is written as. The reply is
-     * attributed to the speaker its line is written under, so the consent
-     * record and the transcript name the same person (spokenReplySpeaker). A
-     * result split between speakers, or one that could not be built into
-     * lines, is linked to none of them (singleSpeakerLine) and attributed to
-     * nobody: nothing then says which of them gave a reply read from the whole.
+     * attributed as its lines are named, so the consent record and the
+     * transcript name the same person (spokenReplyAttribution): written as one
+     * speaker's lines, it is theirs and linked to its line; written under
+     * several names, it is the one the platform showed for most of the result
+     * if a row is named after them, unlinked, and otherwise nobody's. A
+     * result that could not be built into lines writes no row, and is the
+     * platform's majority name's, unlinked.
      */
-    private noteSpokenResult(result: any, lines: readonly UtteranceLine[] = []): void {
+    private noteSpokenResult(result: any, sessionOffsetSeconds: number, lines: readonly UtteranceLine[] = []): void {
         const text = result.Alternatives?.[0]?.Transcript || '';
         if (!text.trim()) {
             return;
         }
-        const line = singleSpeakerLine(lines);
-        noteSpokenUtterance({ speaker: spokenReplySpeaker(line), text, line });
+        const start = sessionOffsetSeconds + (result.StartTime ?? 0);
+        const end = sessionOffsetSeconds + (result.EndTime ?? result.StartTime ?? 0);
+        noteSpokenUtterance({ ...spokenReplyAttribution(lines, this.rosterNameFor(start, end)), text });
     }
 
     // ─── Listening for spoken consent replies ────────────────────────────────
@@ -2200,7 +2209,7 @@ export class TranscriptionService {
                         // A spoken consent reply or objection. An objection
                         // stops capture at once; this result, its own words
                         // said while capture was on, still closes its row.
-                        this.noteSpokenResult(result, prepared?.lines ?? []);
+                        this.noteSpokenResult(result, sessionOffsetSeconds, prepared?.lines ?? []);
                     }
                     try {
                         if (!prepared) throw prepareError;

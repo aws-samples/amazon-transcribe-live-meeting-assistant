@@ -54,20 +54,47 @@ export function singleSpeakerLine(lines: readonly UtteranceLine[]): UtteranceLin
 }
 
 const VOICE_ID_SUFFIX = /\s*\(spk_\d+\)$/;
-/** Stored speakers that name nobody: before anyone is shown, the transcription service's placeholders. */
-const NOBODY = new Set(['', 'none', 'unknown']);
 
 /**
  * The participant a spoken reply written as `line` is attributed to: the
  * line's speaker as stored, without the speech engine's voice id. That is the
  * name the transcript row was given (speaker-fusion.ts), so the consent record
  * cannot name somebody other than the row it was read from. Null with no
- * line, or when the line names nobody: the reply is then unattributed, as one
- * whose speaker the VP cannot tell.
+ * line: the reply is then unattributed, as one whose speaker the VP cannot
+ * tell. A placeholder such as "Unknown" is passed on as it is; the consent
+ * flow treats it as nobody (ConsentRoster.isOwn), as it does any speaker.
  */
 export function spokenReplySpeaker(line: UtteranceLine | undefined): string | null {
     const name = (line?.speaker ?? '').trim().replace(VOICE_ID_SUFFIX, '').trim();
-    return NOBODY.has(name.toLowerCase()) ? null : name;
+    return name.length > 0 ? name : null;
+}
+
+/**
+ * The participant a spoken reply written as `lines` is attributed to, and the
+ * line it is linked by.
+ *
+ * Written as one speaker's lines, it is that speaker's, linked to the first
+ * line (singleSpeakerLine, spokenReplySpeaker). Written under several names --
+ * on Amazon Transcribe the rows of one result are cut where the platform's
+ * active speaker changes, whether or not voice separation is on -- it is
+ * attributed to `shownMost`, the participant the platform showed for most of
+ * the result, when one of its rows is named after them, and linked to none:
+ * the consent record then still names a person the transcript gives the reply
+ * to. When no row is named after `shownMost` (rows named by proven voices the
+ * platform contradicts), it is attributed to nobody. With no lines at all (a
+ * result that could not be built into rows, so none is written), it is
+ * `shownMost`'s, unlinked, as before rows were read: no row can disagree.
+ */
+export function spokenReplyAttribution(
+    lines: readonly UtteranceLine[],
+    shownMost: string | null | undefined,
+): { speaker: string | null; line?: UtteranceLine } {
+    const line = singleSpeakerLine(lines);
+    if (line) return { speaker: spokenReplySpeaker(line), line };
+    const shown = (shownMost ?? '').trim();
+    if (lines.length === 0) return { speaker: shown || null };
+    if (shown && lines.some((each) => spokenReplySpeaker(each) === shown)) return { speaker: shown };
+    return { speaker: null };
 }
 
 type SpokenUtteranceListener = (utterance: SpokenUtterance) => void;

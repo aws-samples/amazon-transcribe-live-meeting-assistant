@@ -6,7 +6,7 @@
 
 /**
  * A spoken consent reply is attributed to the participant its transcript row
- * is named after (docs/meeting-consent.md, "Who gave a spoken reply"), on both
+ * is named after (docs/meeting-consent.md, Spoken replies, "Who said it"), on both
  * engines: driven through the transcription service's own handlers and the
  * real Kinesis writer (only `sendRecord` is stubbed), reading what reaches the
  * consent flow (spoken-replies.ts).
@@ -36,7 +36,7 @@ import { RosterTimeline } from './roster-timeline.js';
 // eslint-disable-next-line import/first
 import { rosterLagSeconds, transcriptionService } from './scribe.js';
 // eslint-disable-next-line import/first
-import { onSpokenUtterance, spokenReplySpeaker, type SpokenUtterance } from './spoken-replies.js';
+import { onSpokenUtterance, spokenReplyAttribution, spokenReplySpeaker, type SpokenUtterance } from './spoken-replies.js';
 
 type Row = { EventType: string; SegmentId?: string; Speaker?: string; Transcript?: string; IsPartial?: boolean };
 
@@ -190,18 +190,35 @@ describe('on Amazon Transcribe, a spoken reply is attributed as its row is named
         });
     });
 
-    it('attributes a reply written as two rows under two names to nobody, as one whose speaker the VP cannot tell', async () => {
-        service.rosterTimeline.record(0, SAM);
-        // The page changes in the middle of a result whose label is not proven,
-        // so the result is cut into a row for each name.
-        service.rosterTimeline.record(2.0, ANA);
-        const { rows, heard: replies } = await transcribe([
-            finalResult('m1', [['yes go ahead LMA, I consent.', 1.0, 3.4, '0']]),
-        ]);
-        assert.equal(new Set(rows.map(([speaker]) => bare(speaker))).size, 2);
-        assert.equal(replies.length, 1);
-        assert.deepEqual(recordedFor(replies[0]), { name: null, linked: false });
-        assert.equal(replies[0].line, undefined);
+    for (const diarize of [true, false]) {
+        it(`attributes a reply written as rows under two names to the name shown for most of it, unlinked (voice separation ${diarize ? 'on' : 'off'})`, async () => {
+            writer.setDiarization(diarize);
+            service.rosterTimeline.record(0, SAM);
+            // The page changes a third of the way into a result whose label
+            // is not proven (or not read), so it is cut into a row for each name.
+            service.rosterTimeline.record(1.8, ANA);
+            const { rows, heard: replies } = await transcribe([
+                finalResult('m1', [['yes go ahead LMA, I consent.', 1.0, 3.4, '0']]),
+            ]);
+            assert.deepEqual(new Set(rows.map(([speaker]) => bare(speaker))), new Set([SAM, ANA]));
+            assert.equal(replies.length, 1);
+            // Ana was shown for most of it, and one of its rows is hers.
+            assert.deepEqual(recordedFor(replies[0]), { name: ANA, linked: false });
+            assert.equal(replies[0].line, undefined);
+        });
+    }
+
+    it('attributes a reply to nobody when none of its rows is named after the name shown for most of it', () => {
+        const line = (segmentId: string, speaker: string) => ({ segmentId, channel: 'REMOTE', speaker });
+        // Two rows named by proven voices, while the page showed somebody else throughout.
+        const rows = [line('r1-r0', `${SAM} (spk_0)`), line('r1-r1', `Priya Patel (spk_2)`)];
+        assert.deepEqual(spokenReplyAttribution(rows, ANA), { speaker: null });
+        assert.deepEqual(spokenReplyAttribution(rows, SAM), { speaker: SAM });
+        // One speaker's rows: theirs, linked to the first.
+        assert.deepEqual(spokenReplyAttribution([rows[0]], ANA), { speaker: SAM, line: rows[0] });
+        // No rows written: the name shown, as before rows were read.
+        assert.deepEqual(spokenReplyAttribution([], ANA), { speaker: ANA });
+        assert.deepEqual(spokenReplyAttribution([], undefined), { speaker: null });
     });
 });
 
@@ -233,12 +250,13 @@ describe('on the on-demand engine, a spoken reply is attributed as its row is na
 });
 
 describe('the name a reply is attributed to from its row', () => {
-    it("is the row's speaker without the voice id, or nobody for a row that names nobody", () => {
+    it("is the row's speaker without the voice id, or nobody with no row", () => {
         const line = (speaker: string) => ({ segmentId: 'r1-r0', channel: 'REMOTE', speaker });
         assert.equal(spokenReplySpeaker(line(`${ANA} (spk_0)`)), ANA);
         assert.equal(spokenReplySpeaker(line(` ${ANA} `)), ANA);
-        assert.equal(spokenReplySpeaker(line('Unknown')), null);
-        assert.equal(spokenReplySpeaker(line('none')), null);
+        // A placeholder is passed on; the consent flow treats it as nobody.
+        assert.equal(spokenReplySpeaker(line('Unknown (spk_1)')), 'Unknown');
+        assert.equal(spokenReplySpeaker(line('  ')), null);
         assert.equal(spokenReplySpeaker(undefined), null);
     });
 });
