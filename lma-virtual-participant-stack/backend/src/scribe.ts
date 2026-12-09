@@ -1569,14 +1569,21 @@ export class TranscriptionService {
      * result that could not be built into lines writes no row, and is the
      * platform's majority name's, unlinked.
      */
-    private noteSpokenResult(result: any, sessionOffsetSeconds: number, lines: readonly UtteranceLine[] = []): void {
+    private noteSpokenResult(
+        result: any,
+        sessionOffsetSeconds: number,
+        fallbackSpeaker: string,
+        lines: readonly UtteranceLine[] = [],
+    ): void {
         const text = result.Alternatives?.[0]?.Transcript || '';
         if (!text.trim()) {
             return;
         }
         const start = sessionOffsetSeconds + (result.StartTime ?? 0);
         const end = sessionOffsetSeconds + (result.EndTime ?? result.StartTime ?? 0);
-        noteSpokenUtterance({ ...spokenReplyAttribution(lines, this.rosterNameFor(start, end)), text });
+        // Before anybody is shown, the participant last reported, as rows are named then.
+        const shownMost = this.rosterNameFor(start, end) ?? fallbackSpeaker;
+        noteSpokenUtterance({ ...spokenReplyAttribution(lines, shownMost), text });
     }
 
     // ─── Listening for spoken consent replies ────────────────────────────────
@@ -1822,6 +1829,16 @@ export class TranscriptionService {
      * platform gives one (Teams through Azure Communication Services, the Zoom
      * Meeting SDK); it is carried on the rows named after them.
      */
+    /**
+     * The platform showed the VP itself as speaking, on a join that does not
+     * report that through speakerChange (the Zoom Meeting SDK filters its own
+     * name out). Nothing else follows from it: no participant was shown then,
+     * which is all the steady-page check needs (RosterTimeline.steadySpeaker).
+     */
+    noteOwnIdentityShown(): void {
+        this.rosterTimeline.record(this.rosterClockSeconds(), 'none');
+    }
+
     async speakerChange(speaker: string, platformId?: string | null): Promise<void> {
         // Update global current speaker
         currentSpeaker = speaker;
@@ -2209,7 +2226,7 @@ export class TranscriptionService {
                         // A spoken consent reply or objection. An objection
                         // stops capture at once; this result, its own words
                         // said while capture was on, still closes its row.
-                        this.noteSpokenResult(result, sessionOffsetSeconds, prepared?.lines ?? []);
+                        this.noteSpokenResult(result, sessionOffsetSeconds, speaker, prepared?.lines ?? []);
                     }
                     try {
                         if (!prepared) throw prepareError;

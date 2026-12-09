@@ -50,6 +50,7 @@ const service = transcriptionService as unknown as {
     rosterCoverageFor: (start: number, end: number) => Map<string, number>;
     handleTranscriptEvents: (response: unknown, stereo?: boolean) => Promise<void>;
     handleMeetingAsrSegment: (segment: AsrSegment) => void;
+    noteOwnIdentityShown: () => void;
     speakerFusionSession: string | undefined;
 };
 
@@ -252,7 +253,7 @@ describe('on the on-demand engine, a spoken reply is attributed as its row is na
 });
 
 describe('a short reply just after the VP has spoken', () => {
-    it("keeps its proven voice's name: the page showing the VP is a change of who was shown", async () => {
+    for (const viaSdk of [false, true]) it(`keeps its proven voice's name when the page showed the VP${viaSdk ? ' (Zoom Meeting SDK)' : ''}`, async () => {
         service.rosterTimeline.record(0, SAM);
         const final = (id: string, startSec: number, endSec: number, speaker: string): void =>
             service.handleMeetingAsrSegment({
@@ -268,8 +269,16 @@ describe('a short reply just after the VP has spoken', () => {
         service.rosterTimeline.record(30, ANA);
         for (let t = 30; t < 40; t += 5) final(`a${t}`, t, t + 4.5, 'spk_1');
         // The VP speaks from 40 s to 46 s (its own voice is on its own session),
-        // then Sam replies briefly before the page switches to him.
-        service.rosterTimeline.record(40, 'LMA (user@example.com)');
+        // then Sam replies briefly before the page switches to him. The
+        // Zoom Meeting SDK join reports the VP shown through
+        // noteOwnIdentityShown, the other joins through speakerChange.
+        if (viaSdk) {
+            service.sessionAudioBytes = 40 * 16000 * 2;
+            service.noteOwnIdentityShown();
+            assert.equal(service.rosterTimeline.steadySpeaker(41), undefined);
+        } else {
+            service.rosterTimeline.record(40, 'LMA (user@example.com)');
+        }
         heard.length = 0;
         sent.length = 0;
         final('s1', 46.5, 48.0, 'spk_0');

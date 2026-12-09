@@ -323,7 +323,9 @@ platform showed while that voice was speaking:
   interjections are short, and demoting the voice would return all of its proven
   attendee's rows to platform naming for the rest of the session. A row the
   platform changed under, or one that follows another voice within 3 s, keeps
-  its voice's name.
+  its voice's name. A platform that reports the same attendee again (the Chime
+  and Webex readers report every change they see on the page, repeats
+  included) restarts the 3 s, so there the rule applies less often.
 - **A name from [voice enrollment](voice-enrollment.md)** stands on its own and is
   never outvoted, should the engine report one.
 - Voice labels restart with each engine session (a MicroVM reconnect, or a new

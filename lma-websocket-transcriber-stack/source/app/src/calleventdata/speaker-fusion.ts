@@ -514,7 +514,7 @@ export class PageSpeakerTimeline {
         }
         const interrupted = lastBefore(this.interruptions, endSec + lagSeconds);
         if (interrupted >= 0 && this.interruptions[interrupted] > this.times[latest]) {
-            // The platform's latest report was of the VP or of nobody: it shows no participant now.
+            // The page's latest report was of nobody: it shows no participant now.
             return undefined;
         }
         return { name: this.names[latest], sinceSec: this.times[latest] - lagSeconds };

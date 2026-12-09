@@ -85,7 +85,10 @@ export function spokenReplySpeaker(line: UtteranceLine | undefined): string | nu
  * to. When no row is named after `shownMost` (rows named by proven voices the
  * platform contradicts), it is attributed to nobody. With no lines at all (a
  * result that could not be built into rows, so none is written), it is
- * `shownMost`'s, unlinked, as before rows were read: no row can disagree.
+ * `shownMost`'s, unlinked, as every Amazon Transcribe reply was before rows
+ * were read: no row can disagree. The caller passes as `shownMost` what it
+ * passed before: the participant shown for most of the result, or before
+ * anybody was shown, the participant last reported.
  */
 export function spokenReplyAttribution(
     lines: readonly UtteranceLine[],
