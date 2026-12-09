@@ -16,6 +16,8 @@ Upgrading from 0.4.1: update the stack, then check the items below, each describ
 - **Pages that embed LMA components must be listed in `AllowedEmbedOrigins`.** An embed now exchanges messages only with the web UI's own origin and the listed origins, and token mode accepts only the web UI app client's tokens for the signed-in user.
 - **Streaming clients of your own sign in through the web app client.** The WebSocket transcriber now admits only access tokens issued to the `CognitoUserPoolClientId` app client; a local run of the transcriber also needs `USERPOOL_CLIENT_IDS`.
 - **Download the browser extension again after the update.** An earlier extension keeps signing in, but the new one signs in with PKCE; a development stack that runs the side panel with `npm start` sets the new `EnableBrowserExtensionLocalSignIn` parameter to `true`.
+- **Delete hand-made VPC Block Public Access exclusions for the stack's public subnets before updating.** The stack now creates them itself (`CreateVpcBlockPublicAccessExclusions`, default `true`); set it to `false` to keep your own, or where an AWS Organizations policy does not allow exclusions.
+- **MCP servers whose OAuth token URL is `http://` or internal move it to a public `https://` address.** Save the credentials again afterwards; the shipped provider presets need nothing.
 - **Upload Audio API clients read the meeting ID from the answer.** `createUploadMeeting` now makes the ID itself and returns it as `callId`; a `callId` sent in the request is not used.
 
 ### Added
