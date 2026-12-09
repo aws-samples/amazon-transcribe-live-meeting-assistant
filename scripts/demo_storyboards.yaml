@@ -912,121 +912,149 @@ storyboards:
 
   - id: consent-and-compliance
     title: Meeting consent and compliance
-    source: 'Feature: docs/meeting-consent.md'
+    source: 'Feature: docs/meeting-consent.md, with CHANGELOG [Unreleased]: evidence for each
+      typed consent reply and objection; spoken consent replies read from the meeting''s captions;
+      the three-verdict evidence check; an opt-in meeting captured only once its notice is posted;
+      phone numbers for consent given in advance; Meeting Consent > Uploaded recordings'
     audience: Compliance, privacy and legal teams
     hook: Before LMA records anyone, it can tell them, or ask them and wait. Every notice,
-      reply, objection and withdrawal is kept as the meeting's consent record. This video
-      is for the people who set those rules and have to show they were followed.
+      reply, objection and withdrawal is kept as the meeting's consent record, with evidence
+      for each one. This video is for the people who set those rules and have to show they
+      were followed.
     persona: Admin
-    duration_target: '5:00'
+    duration_target: '5:15'
     fixtures:
-      - A live Google Meet with open access and three scripted guests (meeting_guest) who
-        type replies in the chat; a Participant account for one of them, who gives consent
-        in advance on My consents; the Virtual Participant launched with opt-in for that meeting
+      - A live Google Meet with open access, held open by two silent scripted guests (meeting_guest),
+        who leave before the opt-in take because every attendee present must reply
+      - Three scripted guests for the take, Margaret, Kwame and Priya. Kwame's WAV is Polly
+        saying "LMA, I consent." and plays on command (playat); Margaret and Priya type in the chat
+      - A Participant account for Margaret, who gives consent in advance on My consents; Kwame
+        and Priya on the participant list without accounts
+      - Meeting Consent with Read spoken replies and Read spoken replies from the meeting's
+        captions on (the shipped defaults), and Virtual Participant leaves after an objection off
     chapters:
-      - label: Three modes, set by an administrator
-        say: 'An administrator chooses how meetings handle consent: off, notify everyone that
-          the meeting is recorded, or opt-in, where nothing is recorded until everyone agrees.
-          The notice, the phrases LMA reads as consent or as an objection, and whether a meeting
-          may choose differently are all set here. People can also agree before a meeting.
-          Margaret, at Tidewater, has a Participant account. On My consents she agrees to
-          the meetings Lucas organizes, until a date she chooses.'
-        do:
-          - 'Configuration > Meeting Consent: scroll through the mode, the notice texts, the
-            phrases and Allow a different choice per meeting'
-          - 'Sign in as the Participant; My consents: choose Meetings organized by one person,
-            until a date; type the organizer''s address; keep the date'
-      - label: She reads exactly what she agrees to
-        say: She sees the exact text before agreeing. The record keeps her account, the time
-          and that text, and she can withdraw it at any time. LMA recognises her in a meeting
-          by the name she shows there. She adds the short name she sometimes uses.
-        do:
-          - Point at You agree to; tick I have read this text and agree to it; Give consent
-          - Under Your names in meetings, add a short name; Save names
-      - label: An administrator confirms names
-        say: 'Names are used to recognise someone only once an administrator has confirmed
-          them, in User Management. Lucas sends LMA into the pilot review with Tidewater.
-          Margaret and Kwame are on the participant list, and for this meeting he chooses
-          opt-in: wait until every participant consents.'
-        do:
-          - 'Sign in as an Admin; User Management: select the Participant''s row; Confirm
-            names'
-          - 'Virtual Participant > Paste Meeting Invite; add the two participants; Meeting
-            consent: Opt-in: wait until every participant consents; tick the acknowledgement;
-            Join Now'
-      - label: Nothing is recorded until everyone agrees
-        say: LMA joins, and under opt-in it asks in the chat and records nothing until everyone
-          present has agreed. It knows who is on the participant list, and that Margaret agreed
-          in advance. In LMA, the meeting page says that transcription is paused until consent
-          is recorded.
-        do:
-          - Once it has joined, show a guest's Meet window
-          - 'Open the meeting page: the Transcription is paused until consent is recorded
-            alert and Opt-in · pending'
-      - label: Each reply is recorded
-        say: 'Kwame and Priya reply in the chat. LMA thanks each of them, keeps each reply
-          on the record, and says how many people it is still waiting for. Then Priya changes
-          her mind. An objection takes effect at once: LMA says that it has stopped, and tells
-          her how to let it continue.'
-        do:
-          - Two guests type LMA, I consent; show the Meet chat with LMA's replies
-          - One of them types LMA, I object; show LMA's reply
-      - label: The meeting page shows why
-        say: 'The meeting page shows why capture stopped: a participant objected. Each person''s
-          latest reply is the one that counts. Priya agrees again, and LMA is now waiting
-          for one person.'
-        do:
-          - 'Open the meeting page: the a participant objected alert and Opt-in · objected'
-          - The same guest types LMA, I consent; show LMA's reply
-      - label: Recognised, and covered in advance
-        say: On Google Meet, LMA learns who is present from who speaks or writes in the chat.
-          When Margaret says good morning, LMA recognises her by her confirmed name, counts
-          the consent she gave in advance, and, with everyone present covered, starts recording.
-          Margaret can withdraw her consent at any time, even during the meeting. On My consents
-          she withdraws it.
-        do:
-          - The guest with consent given in advance writes in the chat; show LMA naming her
-            as covered and starting
-          - 'Sign in as that Participant; My consents: on her consent, choose Withdraw; confirm
-            Withdraw'
-      - label: Capture stops again
-        say: 'Within seconds the meeting counts it as an objection from her, and LMA stops
-          recording again. Everything is kept as the meeting''s consent record: the mode,
-          the notice as posted, each participant''s latest reply, the consent given in advance,
-          the objections and the withdrawal, with screenshots of the chat as evidence and
-          a timeline of every event.'
-        do:
-          - Show the Meet chat with LMA's message that the consent was withdrawn
-          - 'Sign in as an Admin; open the meeting''s Details tab > Consent: scroll the participants,
-            evidence and Timeline'
-      - label: Every consent in one place
-        say: Administrators see everyone's consents given in advance in one place, filter
-          them, see the exact text each person agreed to and the meetings that counted it,
-          and export them as a spreadsheet. For an erasure request, an administrator can delete
-          a person's consent records permanently. LMA first writes an audit entry of who deleted
-          them, when and why, without keeping the records themselves.
-        do:
-          - 'My consents > All consents (admin): select the consent; View details; close;
-            Export CSV'
-          - 'Delete permanently: tick I understand this cannot be undone; Delete permanently;
-            point at the audit entry in the confirmation'
-    closing: 'That is consent in LMA: notify or opt-in, consent given in advance, and objections
-      and withdrawals that stop capture at once, all kept as the meeting''s consent record.
-      The Meeting Consent guide in the LMA documentation has every setting.'
+    - label: Three modes, set by an administrator
+      say: 'An administrator chooses how meetings handle consent: off, notify everyone that the meeting
+        is recorded, or opt-in, where nothing is recorded until everyone agrees. The notice can say
+        how long everything is kept, filled in from the retention settings. A recording made outside
+        LMA can be refused here as well. LMA reads replies typed in the chat and replies said aloud,
+        also from the meeting''s own captions.'
+      do:
+      - 'Configuration > Meeting Consent: scroll to the notice text with {retention} in its placeholders,
+        Uploaded recordings, and Read spoken replies from the meeting''s captions'
+    - label: She reads exactly what she agrees to
+      say: People can also agree before a meeting. Margaret, at Tidewater, has a Participant account.
+        On My consents she agrees to the meetings Lucas organizes, until a date she chooses. She sees
+        the exact text first, and the record keeps it with her account and the time. She can withdraw
+        it at any time.
+      do:
+      - 'Sign in as the Participant; My consents: choose Meetings organized by one person, until a
+        date; type the organizer''s address; keep the date'
+      - Point at You agree to; tick I have read this text and agree to it; Give consent
+    - label: Her names, and the number she calls from
+      say: LMA recognises her in a meeting by the name she shows there. She adds the short name she
+        sometimes uses. When she dials in, the meeting shows her number instead of a name, so she
+        adds that number too.
+      do:
+      - Under Your names in meetings, add a short name and a phone number with its country code; Save
+        names
+    - label: An administrator confirms names
+      say: 'Names and numbers are used to recognise someone only once an administrator has confirmed
+        them. Lucas sends LMA into the pilot review with Tidewater. He pastes the meeting invitation,
+        and LMA reads the meeting''s name, link and agenda from it. Margaret, Kwame and Priya are
+        on the participant list. For this meeting he chooses opt-in: wait until every participant
+        consents. Then he sends LMA in.'
+      do:
+      - 'Sign in as an Admin; User Management: select the Participant''s row; Confirm names'
+      - 'Virtual Participant > Paste Meeting Invite; add the three participants; Meeting consent:
+        Opt-in: wait until every participant consents; tick the acknowledgement; Join Now'
+    - label: Nothing is recorded until everyone agrees
+      say: LMA joins and posts its request in the chat. Nothing is recorded until that request is
+        on the record as posted and everyone present has agreed.
+      do:
+      - Once it has joined, show a guest's Meet window with the request
+    - label: Waiting, on the meeting page
+      say: The meeting page says that transcription is paused until consent is recorded.
+      do:
+      - 'Open the meeting page: the Transcription is paused until consent is recorded alert and Opt-in
+        · pending'
+    - label: Said aloud, or typed
+      say: Kwame says his consent aloud. LMA reads it from the meeting's captions, which name who
+        said it. Priya types hers in the chat. LMA thanks each of them and says how many people it
+        is still waiting for.
+      do:
+      - Kwame's guest plays "LMA, I consent." (playat); Priya types LMA, I consent; show the Meet
+        chat with LMA's replies
+    - label: An objection stops it at once
+      say: Then Priya changes her mind. An objection takes effect at once. LMA says that it has stopped,
+        and tells her how to let it continue.
+      do:
+      - Priya types LMA, I object; show LMA's reply
+    - label: The meeting page shows why
+      say: 'The meeting page shows why capture stopped: a participant objected. Recording and transcription
+        stay withheld until she lets it continue.'
+      do:
+      - 'Open the meeting page: the a participant objected alert and Opt-in · objected'
+    - label: Recognised, and covered in advance
+      say: Each person's latest reply is the one that counts, so Priya agrees again. On Google Meet,
+        LMA learns who is present from who speaks or writes. When Margaret says good morning, LMA
+        recognises her by her confirmed name and counts the consent she gave in advance. With everyone
+        covered, it starts recording.
+      do:
+      - Priya types LMA, I consent; Margaret writes Good morning, everyone; show LMA naming her as
+        covered and starting
+    - label: A withdrawal stops it again
+      say: Margaret can withdraw her consent at any time, even during the meeting.
+      do:
+      - 'Sign in as that Participant; My consents: on her consent, choose Withdraw; confirm Withdraw'
+    - label: Capture stops again
+      say: Within seconds the meeting counts it as an objection from her, and LMA stops recording
+        again.
+      do:
+      - Show the Meet chat with LMA's message that the consent was withdrawn
+    - label: Evidence for every reply
+      say: Everything is kept as the meeting's consent record. Kwame's spoken reply keeps an image
+        of its caption line. Each typed reply has its own screenshot, with the message as LMA read
+        it. A vision model compares each image with the record, and says whether it confirms it. Under
+        each image, the check gives its verdict and one sentence saying why. The meeting's owner or
+        an administrator can run it again. The timeline lists every event, and says how each reply
+        was given.
+      do:
+      - Sign in as an Admin; open the meeting's Details tab > Consent
+      - Scroll to the caption line image and its Image check Confirmed, then a typed reply's Message
+        as read
+      - Open Timeline; scroll to Kwame's reply, said aloud, confirmed by LMA's listening and the meeting's
+        captions
+    - label: Every consent in one place
+      say: Administrators see everyone's consents given in advance in one place, with the exact text
+        each person agreed to and the meetings that counted it. They can export them as a spreadsheet.
+        For an erasure request, an administrator can delete a person's consent records permanently.
+        LMA first writes an audit entry of who deleted them, when and why.
+      do:
+      - 'My consents > All consents (admin): select the consent; View details; close; Export CSV'
+      - 'Delete permanently: tick I understand this cannot be undone; Delete permanently; point at
+        the audit entry in the confirmation'
+    closing: 'That is consent in LMA: notify or opt-in, replies typed or said aloud, consent
+      given in advance, and objections and withdrawals that stop capture at once. Each one is
+      kept with its evidence in the meeting''s consent record. The Meeting Consent guide in the
+      LMA documentation has every setting.'
     takeaways:
       - Off, notify or opt-in, set by an administrator and chosen per meeting
-      - Consent given in advance counts once the person is recognised by a confirmed name
-      - Nothing is recorded under opt-in until everyone present has agreed
+      - Nothing is recorded under opt-in until the request is posted and everyone present has
+        agreed
+      - Replies count typed in the chat or said aloud, confirmed by the meeting's captions
       - One objection, or a withdrawal, stops capture at once
-      - Every notice, reply and withdrawal is kept as the meeting's consent record
+      - Each reply is kept with its own evidence, checked against the record
     not_shown:
-      - Spoken replies; owner attestation; consent with Stream Audio, the Chrome extension
-        and the Desktop Capture App; the consent link a meeting's organizer sends
+      - A caller recognised by phone number (Meet guests cannot dial in; the number is only
+        added on My consents); owner attestation; consent with Stream Audio, the Chrome extension
+        and the Desktop Capture App; the consent link a meeting's organizer sends; an upload
+        refused under Uploaded recordings (only the setting is shown)
     docs: docs/meeting-consent.md
     category: Deep dives
     last_recorded:
-      date: 2026-11-30
-      version: 0.4.1.dev1
+      date: 2026-12-09
+      version: 0.4.2.dev1
 
   - id: configuration-and-admin
     title: Configuration and administration
