@@ -26,12 +26,17 @@ capabilities:
       and step in when the platform asks for a CAPTCHA, a sign-in or a passcode. The
       web app launches it through the API as the signed-in user, so the meeting,
       browser profile and stored Zoom account are the Virtual Participant owner's.
+      Once consent has started, the live view opens only while the meeting's consent
+      record allows recording and transcription. Its introduction message is a
+      Configuration page setting.
     evidence:
       - docs/virtual-participant.md
       - docs/virtual-participant.md#launch-types
       - docs/virtual-participant.md#how-a-virtual-participant-is-launched
       - lma-ai-stack/source/lambda_functions/virtual_participant_manager/start.py
       - docs/virtual-participant.md#manual-action-required-captcha-2fa-sso
+      - docs/virtual-participant.md#how-a-viewer-is-authorized
+      - docs/virtual-participant.md#chat-introduction-message
       - lma-virtual-participant-stack/backend/src/index.ts
     configuration: [VPLaunchType, virtual_participant]
     tags: [capture, bot]
@@ -52,9 +57,12 @@ capabilities:
       can save their own Zoom credentials so it signs in for meetings that admit only
       signed-in users. With Zoom Meeting SDK credentials configured it joins through
       the Meeting SDK instead. Chat sender names, the active speaker, the screen-share
-      signal for key frames and per-participant consent are supported.
+      signal for key frames and per-participant consent are supported; for consent,
+      who is present is read by name from Zoom's participants pane or the SDK's
+      attendee list.
     evidence:
       - docs/virtual-participant.md#zoom-passcodes-and-join-links
+      - docs/meeting-consent.md#who-is-present
       - docs/zoom-credentials-and-join-reliability.md
       - docs/zoom-meeting-sdk.md
       - lma-virtual-participant-stack/backend/src/zoom.ts
@@ -71,10 +79,15 @@ capabilities:
       ACS connection string is configured, falling back to the browser when the
       meeting's tenant refuses ACS. Joins by meeting link or by numeric ID and
       passcode. On the browser join, chat senders are read only on the anonymous
-      light-meetings client, and who is present is read from the People pane.
+      light-meetings client, who is present is read from the People pane, and with
+      voice separation on, voices are named from Teams' own live captions. On the
+      ACS join the speaker comes from the call's dominant speakers. The meeting page
+      says which method joined.
     evidence:
       - docs/virtual-participant.md#supported-platforms
       - docs/teams-acs-sdk.md
+      - docs/teams-acs-sdk.md#which-method-joined
+      - docs/virtual-participant.md#naming-voices-from-the-meetings-captions
       - lma-virtual-participant-stack/backend/src/teams.ts
       - lma-virtual-participant-stack/backend/src/teams-sdk.ts
     configuration: [AcsConnectionString]
@@ -92,10 +105,14 @@ capabilities:
       profile. The meeting has to accept guests from a browser and someone has to
       admit it unless the meeting is open. Joining, the introduction, chat commands,
       the voice assistant and leaving at the meeting's end are confirmed in live
-      meetings; speaker names from the tiles are not yet confirmed.
+      meetings; speaker names from the tiles are not yet confirmed. With voice
+      separation on, voices are also named from Meet's own live captions, and
+      spoken consent replies are read from them as a second signal.
     evidence:
       - docs/virtual-participant.md#google-meet
+      - docs/virtual-participant.md#naming-voices-from-the-meetings-captions
       - lma-virtual-participant-stack/backend/src/google-meet.ts
+      - lma-virtual-participant-stack/backend/src/caption-naming.ts
     tags: [vp-platform:GOOGLE_MEET, capture]
     related: [capability:virtual-participant, limitation:google-meet-guest-acceptance]
 
@@ -200,7 +217,8 @@ capabilities:
       ask and the voice-assistant switches) control the Virtual Participant, and
       "LMA ask" sends a question to the meeting assistant and posts the answer in the
       chat. Images and files shared in the chat can be stored with an AI title and
-      summary (off by default).
+      summary (off by default); Participants see and download those of the meetings
+      shared with them, and the summary lists them under the links shared.
     evidence:
       - docs/virtual-participant.md#meeting-chat-in-the-transcript
       - docs/virtual-participant.md#in-meeting-chat-commands
@@ -230,10 +248,15 @@ capabilities:
       tabs. It captures the user's microphone and the tab's audio without a bot, and
       reads the platform's participant names and active speaker from the page. Only
       Chromium browsers are supported. It runs the meeting consent step
-      (docs/browser-extension.md#meeting-consent).
+      (docs/browser-extension.md#meeting-consent). It signs in to LMA with PKCE; the
+      web app client lists a localhost callback, for running the side panel as a web
+      page during development, only when EnableBrowserExtensionLocalSignIn is true.
     evidence:
       - docs/browser-extension.md
+      - docs/browser-extension.md#how-the-extension-signs-in-to-lma
       - lma-browser-extension-stack/template.yaml
+      - lma-browser-extension-stack/src/lib/oauth.ts
+    configuration: [EnableBrowserExtensionLocalSignIn]
     tags: [capture]
     related: [limitation:capture-methods-without-consent-step]
 
@@ -245,10 +268,14 @@ capabilities:
       and can also stream screen video for key frames. Each download is preconfigured
       for the deployment; the user builds and installs it on their own computer and
       signs in with their LMA account. It shows the consent step in builds that
-      include it.
+      include it. Optionally (off by default) it stops a recording after 5 to 30
+      minutes in which neither the meeting audio nor the microphone had sound, after
+      a one-minute warning.
     evidence:
       - docs/desktop-capture-app.md
       - docs/desktop-capture-app.md#supported-platforms
+      - docs/desktop-capture-app.md#optional-stop-recording-automatically-after-silence
+      - lma-desktop-capture-app-stack/source/macos/Sources/LMACaptureClient/SilenceAutoStop.swift
       - lma-desktop-capture-app-stack/template.yaml
     tags: [capture]
     related: [capability:video-keyframes-and-slides]
@@ -258,12 +285,20 @@ capabilities:
     description: >-
       A recorded audio or video file (wav, mp3, m4a, flac, ogg, amr, mp4, webm) of up
       to 5 GB is uploaded from the web app and transcribed by an Amazon Transcribe
-      batch job with speaker diarization, then summarized like a live meeting.
+      batch job with speaker diarization, then summarized like a live meeting. LMA
+      gives each upload its own meeting ID and returns it. The uploader confirms that
+      everyone in the recording agreed to it, and the Meeting Consent setting
+      Uploaded recordings can refuse every upload. A meeting that could not be
+      transcribed says so on its page, with the reason.
     evidence:
       - docs/upload-audio.md
       - docs/upload-audio.md#limits--best-practices
+      - docs/upload-audio.md#troubleshooting
+      - docs/meeting-consent.md#uploaded-recordings
       - lma-ai-stack/source/lambda_functions/upload_meeting_initiator
+    configuration: [meeting_consent]
     tags: [capture]
+    related: [limitation:upload-audio-limits]
 
   - id: websocket-streaming-api
     title: WebSocket streaming API for custom capture clients
@@ -271,17 +306,22 @@ capabilities:
       Any client that can open an authenticated WebSocket and send PCM audio (mono or
       two-channel) can stream a meeting into LMA, with optional active-speaker
       updates, the same way the browser and desktop clients do. Every request except
-      the health check carries an access token of the LMA user pool, and the meeting
-      it starts is owned by the signed-in user; continuing an existing meeting is for
-      its owner or an Admin. Each client address may make up to 300 HTTP requests a
-      minute (REQUEST_RATE_LIMIT_PER_MINUTE). The protocol, token handling and
-      reference clients are documented.
+      the health check carries an access token of the LMA user pool issued to the
+      web app client (the CognitoUserPoolClientId output), sent as WebSocket
+      subprotocol values or in the query string, and the meeting it starts is owned
+      by the signed-in user; continuing an existing meeting is for its owner or an
+      Admin, and a meeting file name is held by one meeting at a time. Each client
+      address may make up to 300 HTTP requests a minute
+      (REQUEST_RATE_LIMIT_PER_MINUTE). The protocol, token handling and reference
+      clients are documented.
     evidence:
       - docs/websocket-streaming-api.md
       - docs/websocket-streaming-api.md#4-authentication
+      - docs/websocket-streaming-api.md#option-a-websocket-subprotocols-recommended
       - docs/websocket-streaming-api.md#request-rate-limit
       - docs/websocket-streaming-api.md#who-may-start-a-meeting-or-add-to-one
       - lma-websocket-transcriber-stack/source/app/src/utils/request-auth.ts
+      - lma-websocket-transcriber-stack/source/app/src/utils/jwt-verifier.ts
       - utilities/websocket-client
     tags: [capture, integration]
     related: [extension:custom-capture-client]
@@ -293,9 +333,15 @@ capabilities:
       transcript, summary and
       assistant, and a Virtual Participant with its live view) can be embedded in
       another web application in an iframe, with a postMessage API and three
-      authentication options.
+      authentication options. An embed exchanges messages only with the web UI's own
+      origin and the origins listed in the AllowedEmbedOrigins stack parameter, and
+      in token mode it accepts only tokens the deployment's user pool issued to the
+      web UI's app client for the signed-in user.
     evidence:
       - docs/embeddable-components.md
+      - docs/embeddable-components.md#what-the-embedding-page-must-do
+      - lma-ai-stack/source/ui/src/hooks/embed-message-origin.js
+    configuration: [AllowedEmbedOrigins]
     tags: [integration, ui]
     related: [extension:embed-components]
 
@@ -317,7 +363,26 @@ capabilities:
       - docs/transcription-and-translation.md#content-redaction-pii
     configuration: [transcription, TranscribeContentRedactionType]
     tags: [asr]
-    related: [capability:microvm-asr, limitation:transcribe-concurrent-streams]
+    related:
+      - capability:microvm-asr
+      - capability:custom-vocabulary-suggestions
+      - limitation:transcribe-concurrent-streams
+
+  - id: custom-vocabulary-suggestions
+    title: Custom vocabulary terms suggested from finished meetings, for an Admin to accept
+    description: >-
+      Optionally (off by default), each finished meeting is read once by the meeting
+      assistant model for domain terms Amazon Transcribe probably misheard, and up to
+      eight suggestions are listed as "heard as" and "term" on the Configuration
+      page. An Admin accepts selected ones into the configured custom vocabulary in
+      one checked update, or rejects them so they are not suggested again. The call
+      costs about $0.002 for an hour-long meeting and is shown on its cost estimate.
+    evidence:
+      - docs/transcription-and-translation.md#custom-vocabulary-suggestions
+      - lma-ai-stack/source/lambda_functions/vocabulary_suggestions/index.py
+    configuration: [transcription]
+    tags: [asr, configuration]
+    related: [capability:transcribe-streaming]
 
   - id: microvm-asr
     title: On-demand speech engine on AWS Lambda MicroVMs, selected per meeting source
@@ -328,8 +393,12 @@ capabilities:
       An administrator moves a meeting source onto it in the Transcription Engine
       section of the Configuration page; the model bundle is swappable, and an
       English-only full-precision bundle is offered beside the default multilingual
-      one. It is deployed by default in Regions with Lambda MicroVMs, and meetings
-      stay on Amazon Transcribe until an administrator switches a source.
+      one. For deployments that accept the NVIDIA Open Model License, a further
+      English-only bundle, never the default, measured the same word error rate as
+      Amazon Transcribe on clean headset meetings; it has no live preview and is
+      selected in the main template's AsrDefaults mapping. It is deployed by default
+      in Regions with Lambda MicroVMs, and meetings stay on Amazon Transcribe until
+      an administrator switches a source.
     evidence:
       - docs/microvm-asr.md
       - docs/microvm-asr.md#model-bundles
@@ -349,12 +418,18 @@ capabilities:
       speaker where the capture method can read it, and from voice separation
       within a channel otherwise. When several people share one room microphone the
       voices are told apart, named from what they say (with the quote that named
-      them), or named by hand in the Speakers panel.
+      them), or named by hand in the Speakers panel. A Virtual Participant on Google
+      Meet, or on Teams through the browser, also names voices from the platform's
+      live captions (on by default, hidden from its recording, caption text never
+      stored); Zoom and Webex are not covered by this.
     evidence:
       - docs/transcription-and-translation.md#speaker-attribution
       - docs/virtual-participant.md#several-people-behind-one-attendee
       - docs/virtual-participant.md#how-speaker-names-are-assigned
+      - docs/virtual-participant.md#naming-voices-from-the-meetings-captions
       - lma-ai-stack/source/lambda_functions/speaker_name_resolver
+      - lma-virtual-participant-stack/backend/src/caption-naming.ts
+    configuration: [virtual_participant]
     tags: [asr, speakers]
 
   - id: voice-enrollment
@@ -393,20 +468,44 @@ capabilities:
       agenda, the shared screen, past meetings, documents and the web. Quick-action
       chat buttons such as "summarize so far" and "list actions" are configurable.
       It is deployed in one of three modes: without a document knowledge base, with
-      one LMA creates, or with an existing Amazon Bedrock Knowledge Base.
+      one LMA creates, or with an existing Amazon Bedrock Knowledge Base. Each
+      signed-in person may start a set number of assistant, summary and agenda
+      requests a UTC day (200 for Users and Participants as shipped, no limit for
+      Admins), set on the Configuration page.
     evidence:
       - docs/meeting-assistant.md
       - docs/meeting-assistant.md#service-modes
+      - docs/meeting-assistant.md#daily-request-limit
       - lma-meetingassist-setup-stack/src/strands_meeting_assist_function.py
+      - lma-ai-stack/source/lambda_layers/configuration_layer/lma_request_limits/__init__.py
     modes: [STRANDS_BEDROCK, STRANDS_BEDROCK_WITH_KB (Create), STRANDS_BEDROCK_WITH_KB (Use Existing)]
-    configuration: [MeetingAssistService, meeting_assist]
+    configuration: [MeetingAssistService, meeting_assist, meeting_assist.dailyRequestsPerUser, meeting_assist.dailyRequestsPerAdmin]
     tags: [assistant, mcp-tool:ask_meeting_assistant, mcp-tool:get_meeting_assistant_answer]
     related:
       - capability:assistant-built-in-tools
+      - capability:assistant-attachments
       - capability:in-meeting-requests
       - capability:document-knowledge-base
       - capability:external-mcp-servers-for-the-assistant
       - capability:assistant-skills
+      - limitation:assistant-request-limits
+
+  - id: assistant-attachments
+    title: Files attached to a meeting assistant conversation
+    description: >-
+      Admins and Users can attach up to five images or documents (PDF, Word, Excel,
+      text, CSV, Markdown) to their conversation with the assistant on a meeting
+      page, as context for that conversation only. A file is read only for the
+      person who attached it, for 24 hours; it is deleted a day after upload, and
+      with the meeting or its transcript, and is never added to the transcript,
+      summary or exports. Participants and the embeddable chat panel have no
+      attachments.
+    evidence:
+      - docs/meeting-assistant.md#attaching-files
+      - lma-meetingassist-setup-stack/src/conversation_attachments.py
+      - lma-ai-stack/source/lambda_functions/chat_attachments_resolver/index.py
+    tags: [assistant]
+    related: [capability:meeting-assistant]
 
   - id: assistant-built-in-tools
     title: The meeting assistant's built-in tools
@@ -499,10 +598,12 @@ capabilities:
       become the assistant's tools. Each configuration profile chooses which
       installed servers the assistant may use, separately for the owner's requests
       and for requests made in the meeting. The server library can be exported and
-      imported.
+      imported. An OAuth token URL must be https:// on a public internet address,
+      and each server's record keeps who installed and last updated it.
     evidence:
       - docs/mcp-servers.md
       - docs/mcp-servers.md#authentication-methods
+      - docs/mcp-servers.md#who-made-each-change
       - docs/meeting-assistant.md#choosing-mcp-servers-one-by-one
       - lma-ai-stack/source/lambda_functions/mcp_server_manager/index.py
     tags: [assistant, mcp, integration]
@@ -569,8 +670,8 @@ capabilities:
   - id: voice-assistant
     title: Voice assistant in the meeting (Amazon Nova Sonic or ElevenLabs), with a translator mode
     description: >-
-      A Virtual Participant can speak: an Amazon Nova Sonic 2 or ElevenLabs voice
-      assistant answers when addressed by its wake phrase or listens throughout,
+      A Virtual Participant can speak: an Amazon Nova Sonic (Amazon Nova 2.5 Sonic by
+      default, or Nova 2 Sonic) or ElevenLabs voice assistant answers when addressed by its wake phrase or listens throughout,
       looks things up with the meeting assistant, and stops talking when asked. A
       group mode and a translator mode, which interprets aloud between two
       languages, are available, and with Nova Sonic the mode can be changed from the
@@ -634,16 +735,20 @@ capabilities:
       raised in passing, and time checks; a playbook names its own. When the meeting
       ends, a final pass reads what no run read and the meeting as a whole, and its
       cards are shown under After the meeting. A digest of the meeting so far can be
-      requested. Guidance is never posted to the meeting chat or spoken. It is off by
-      default, turned on per meeting or for every new meeting, and each run is a
-      metered model call.
+      requested. A playbook that names the next-best-question check gets at most one
+      Next question card per run: the single question most worth asking now, whom to
+      ask, why, and alternative wordings. Guidance is never posted to the meeting
+      chat or spoken. It is off by default, turned on per meeting or for every new
+      meeting, and each run is a metered model call.
     evidence:
       - docs/live-guidance.md
       - docs/live-guidance.md#the-checks-a-meeting-runs
+      - docs/live-guidance.md#the-next-best-question
       - docs/live-guidance.md#at-the-meetings-end
       - docs/live-guidance.md#turning-it-on
       - lma-ai-stack/source/lambda_functions/live_guidance_analyzer
       - lma-ai-stack/source/lambda_functions/live_guidance_analyzer/checks.py
+      - lma-ai-stack/source/lambda_functions/live_guidance_analyzer/next_question.py
     configuration: [meeting_assist.guidance]
     tags:
       - mcp-tool:push_meeting_guidance
@@ -714,8 +819,10 @@ capabilities:
     description: >-
       A meeting page can hold named whiteboards, Markdown or Mermaid diagrams made
       from templates such as decisions and open questions, a process or architecture
-      diagram, a timeline, a project plan, a RACI matrix or a risk register, that the
-      people who can see the meeting edit. Optionally (off by default) the assistant
+      diagram, a timeline, a project plan, a RACI matrix, a risk register,
+      numbered requirements, gaps and the next agenda, or a STRIDE threat model, that
+      the people who can see the meeting edit. On the templates with numbered rows,
+      an automatic update that would drop or renumber a row's ID is not applied. Optionally (off by default) the assistant
       rewrites its own panels from the transcript and shared screen as the meeting
       goes; a panel a person changes is theirs and the assistant leaves it alone.
       The meeting page's assistant chat can also make, rewrite or add to a
@@ -723,6 +830,7 @@ capabilities:
       cards can be added to one. Every change is a version that can be restored.
     evidence:
       - docs/meeting-whiteboards.md
+      - docs/meeting-whiteboards.md#what-a-whiteboard-is
       - docs/meeting-whiteboards.md#asking-the-assistant
       - docs/meeting-whiteboards.md#adding-to-a-whiteboard
       - lma-ai-stack/source/lambda_functions/meeting_whiteboards
@@ -740,8 +848,10 @@ capabilities:
       its whiteboards from their templates, turns live guidance on with the checks it
       names and its assertiveness, within the deployment's limits, puts its quick
       actions first in the Live panel, and adds its instructions to the assistant's
-      prompt for that meeting. Five ship with LMA (sprint planning, architecture
-      review, customer discovery, incident review and retrospective). The owner and
+      prompt for that meeting. Six ship with LMA (sprint planning, architecture
+      review, customer discovery, incident review, retrospective, and requirements
+      and risks, which keeps numbered requirements, gaps and a STRIDE threat model on
+      whiteboards). The owner and
       Admins choose, switch and remove one on the meeting page, a Virtual Participant
       or an MCP client can name one, and a deployment can set a default; the shipped
       profile names none. Admins write and import playbooks on the Skills page.
@@ -750,6 +860,7 @@ capabilities:
       - docs/meeting-playbooks.md#the-shipped-playbooks
       - docs/meeting-playbooks.md#writing-a-playbook
       - lma-ai-stack/source/lambda_functions/meeting_whiteboards/playbooks.py
+      - lma-ai-stack/source/lambda_functions/configuration_seeder/default_skills/requirements-and-risks/SKILL.md
     configuration: [meeting_assist.playbooks.defaultPlaybook]
     tags: [assistant, guidance]
     related:
@@ -766,10 +877,14 @@ capabilities:
       decisions, action items, agenda coverage, chapters, a screen-share summary and
       more. Summaries can also be asked for during the meeting, regenerated with
       another profile, and edited by hand. The prompt templates are stored in the
-      configuration and editable.
+      configuration and editable. The chat section, CHAT, LINKS & FILES, lists the
+      links and the files shared in the meeting chat, and a section whose prompt is
+      just {chat_links} is written by code without a model call.
     evidence:
       - docs/transcript-summarization.md
       - docs/transcript-summarization.md#regenerating-and-editing-a-summary
+      - docs/transcript-summarization.md#chat-links-and-files
+      - docs/transcript-summarization.md#a-section-that-lists-the-links
       - lma-ai-stack/source/lambda_functions/bedrock_summary_lambda
     configuration: [EndOfCallTranscriptSummary, summary_prompt_templates]
     tags: [summary, mcp-tool:get_meeting_summary, mcp-tool:regenerate_meeting_summary]
@@ -785,10 +900,12 @@ capabilities:
       checklist coverage), an engagement-full-record profile (decisions, risks,
       action items, the chat's highlights, the links and files shared in the chat,
       and what was shared on screen), a minimised-content profile and a healthcare
-      profile, and a profile can list action items as structured data.
+      profile, and a profile can list action items as structured data, with
+      instructions of its own for that list (actionItemsInstructions).
     evidence:
       - docs/transcript-summarization.md#summary-profiles
       - docs/transcript-summarization.md#the-shipped-profiles
+      - docs/transcript-summarization.md#structured-action-items
       - lma-ai-stack/source/lambda_layers/configuration_layer/lma_config/schemas/summary_profiles.json
     configuration: [summary_profiles]
     tags: [summary, mcp-tool:list_summary_profiles]
@@ -838,11 +955,13 @@ capabilities:
       The meeting export (schema version 1, published as a JSON Schema) holds a
       meeting's details, agenda and context, participants, transcript and chat,
       links, key frames, consent record, checklist, summary, action items, guidance
-      and whiteboards, with `include` to choose parts. It is offered in the Download
-      menu, in the Everything archive and over MCP, to the people who can read the
-      meeting.
+      and whiteboards, with `include` to choose parts. When the summary has
+      decisions or risks sections, they are also carried as data, each entry with its
+      owner, time and transcript segment. It is offered in the Download menu, in the
+      Everything archive and over MCP, to the people who can read the meeting.
     evidence:
       - docs/meeting-export.md
+      - docs/meeting-export.md#decisions-and-risks
       - docs/schemas/meeting-export-v1.schema.json
       - lma-ai-stack/source/lambda_functions/meeting_archive/export.py
     tags: [export, integration, mcp-tool:get_meeting_export]
@@ -870,10 +989,14 @@ capabilities:
       Each meeting shows an estimate of what it cost: speech recognition, every
       Amazon Bedrock call by purpose, the voice assistant, the Virtual Participant's
       compute and sentiment analysis, priced from a price table an administrator can
-      change. Fixed infrastructure and some per-request charges are not included.
+      change. A By person who asked list gives what each signed-in user's assistant
+      questions, summary regenerations and derived agendas on the meeting cost; an
+      Admin and the owner see everyone's, others only their own. Fixed
+      infrastructure and some per-request charges are not included.
     evidence:
       - docs/meeting-cost-estimate.md
       - docs/meeting-cost-estimate.md#what-is-metered-and-how
+      - docs/meeting-cost-estimate.md#cost-by-person
       - lma-ai-stack/source/lambda_functions/call_cost_resolver
     configuration: [call_pricing]
     tags: [cost, mcp-tool:get_meeting_cost]
@@ -891,6 +1014,23 @@ capabilities:
       - docs/web-ui-guide.md
       - lma-ai-stack/source/ui
     tags: [ui]
+    related: [capability:web-ui-custom-domain]
+
+  - id: web-ui-custom-domain
+    title: The web UI on a domain name of the customer's own
+    description: >-
+      The optional stack parameters WebAppCustomDomainName and
+      WebAppCustomDomainCertificateArn (an ACM certificate in us-east-1) add a domain
+      name to the web UI's CloudFront distribution, and every URL the stack emits
+      for the web UI then uses it. The stack does not create the DNS record; the
+      customer points it at the WebAppCloudFrontDomainName output.
+    evidence:
+      - docs/custom-domain.md
+      - docs/custom-domain.md#what-uses-the-custom-domain
+      - lma-ai-stack/deployment/lma-ai-stack.yaml
+    configuration: [WebAppCustomDomainName, WebAppCustomDomainCertificateArn]
+    tags: [ui, deployment]
+    related: [capability:web-ui, extension:web-ui-custom-domain, question:web-ui-domain]
 
   # ---------------------------------------------------------------------------
   # Consent, privacy, access and configuration
@@ -902,8 +1042,14 @@ capabilities:
       (nothing is captured until every participant agrees, or the owner attests that
       everyone did). The Virtual Participant posts the notice in the chat, reads typed
       and spoken replies, and keeps screenshots as evidence; Stream Audio/Video and the
-      Desktop Capture App show a consent step the user attests. Every meeting keeps a
-      record of the notice, replies and evidence. A reply said aloud to a Virtual
+      Desktop Capture App show a consent step the user attests. An opt-in meeting is
+      captured only once its notice is recorded as posted. Every meeting keeps a
+      record of the notice, replies and evidence: each typed reply has its own
+      screenshot and the message as read, and a vision model checks each image
+      against the record (confirmed, not visible, or contradicts). On Google Meet and
+      Teams a Virtual Participant also reads spoken replies from the platform's live
+      captions, keeping an image of the caption line. The consent texts can state
+      the retention with a {retention} placeholder. A reply said aloud to a Virtual
       Participant while the meeting is transcribed also records the transcript line
       it was read from, when that line's speaker is the participant who replied;
       typed replies, replies heard while consent is awaited and attestations carry
@@ -913,7 +1059,13 @@ capabilities:
       - docs/meeting-consent.md#which-speaker-gave-a-reply
       - docs/meeting-consent.md#the-three-modes
       - docs/meeting-consent.md#flows-by-capture-method
+      - docs/meeting-consent.md#when-the-notice-cannot-be-posted
+      - docs/meeting-consent.md#evidence-for-each-typed-reply
+      - docs/meeting-consent.md#replies-read-from-the-meetings-captions
+      - docs/meeting-consent.md#checking-evidence-with-a-vision-model
+      - docs/meeting-consent.md#the-retention-placeholder
       - lma-ai-stack/source/lambda_functions/meeting_consent_resolver
+      - lma-virtual-participant-stack/backend/src/consent-captions.ts
     configuration: [meeting_consent]
     tags: [consent, governance, mcp-tool:get_meeting_consent]
     related:
@@ -928,9 +1080,10 @@ capabilities:
       A meeting can list the people expected at it, each a name and an email address
       (at most 100). The list is set on the Virtual Participant form, in Join again,
       over MCP from a calendar invite's attendees, and on the meeting page by its
-      owner or an Admin before, during and after the meeting. The owner and Admins see
-      whether each person has an LMA account and its role, and can create Participant
-      accounts for those who have none, within daily limits. By default listing
+      owner or an Admin before, during and after the meeting. The owner sees whether
+      each person has an LMA account and Admins also see its role, and both can
+      create Participant accounts for those who have none, within daily limits (a
+      User may look up the accounts of at most 300 addresses a day). By default listing
       someone shares the meeting with them, and the list is how consent given in
       advance is matched in a meeting.
     evidence:
@@ -952,13 +1105,16 @@ capabilities:
       consent keeps the verified email address, scope, times and the exact text agreed
       to with its hash. My consents, for every role, lists and withdraws a person's
       consents and sets the names their account goes by in meetings, which count for
-      matching once an Admin confirms them. When a Virtual Participant lists who is
+      matching once an Admin confirms them, and up to three phone numbers, so that a
+      masked caller label with at least six digits showing can match someone who
+      joins by phone. When a Virtual Participant lists who is
       present, an attendee matched to one listed person with a covering consent is
       recorded as consented; the notice is still posted and any objection wins. An
       Admin view lists every consent, exports it as CSV, withdraws on a person's
       behalf and deletes records with an audit entry.
     evidence:
       - docs/meeting-consent.md#consent-given-in-advance
+      - docs/meeting-consent.md#attendees-who-join-by-phone
       - docs/meeting-consent.md#administering-consents-given-in-advance
       - docs/meeting-consent.md#in-the-meeting
       - docs/user-management.md#names-in-meetings
@@ -978,11 +1134,15 @@ capabilities:
       Stack parameters set the longest meeting records, transcripts, recordings and
       logs are kept, and two independent settings can delete each meeting's
       transcript, and its audio and video recordings, permanently once it is
-      summarized, immediately or 15, 30 or 60 minutes later. Audio recording, chat
-      in the transcript and personal-information redaction are settings too.
+      summarized, immediately or 15, 30 or 60 minutes later. The transcript
+      deletion removes the transcript and everything drawn from it, including
+      prepared download archives, or, by a setting, only the transcript itself,
+      keeping whiteboards, attachments and shared links. Audio recording, chat in
+      the transcript and personal-information redaction are settings too.
     evidence:
       - docs/privacy-and-data-handling.md#what-lma-stores-and-for-how-long
       - docs/transcript-deletion.md
+      - docs/transcript-deletion.md#what-the-transcript-deletion-removes
       - docs/configuration-guide.md#retention-settings-the-stack-limits
     configuration:
       - MeetingRecordExpirationInDays
@@ -995,14 +1155,17 @@ capabilities:
   - id: configuration-presets
     title: Configuration presets for consent, retention, privacy and the assistant
     description: >-
-      Eight shipped presets set the consent, retention, privacy, assistant and summary
+      Nine shipped presets set the consent, retention, privacy, assistant and summary
       settings together: Standard, Internal meetings with notice, two regulated
       presets that do not retain the transcript, Team-hosted (external meetings),
       Customer account, Minimised content, which keeps only a summary written to
-      leave out sensitive personal information, and Full record (external meetings),
+      leave out sensitive personal information, Full record (external meetings),
       which keeps the audio, video, chat, transcript, summary and whiteboards of each
-      meeting after every participant consents. One is chosen at deploy time or
-      applied later, and each is available as a read-only Managed profile.
+      meeting after every participant consents, and Full record, transcript deleted,
+      which deletes the transcript 15 minutes after the summary. Every preset also
+      sets the consent texts, what the transcript deletion removes and whether chat
+      attachments are captured. One is chosen at deploy time or applied later, and
+      each is available as a read-only Managed profile.
     evidence:
       - docs/privacy-and-data-handling.md#what-each-preset-sets
       - docs/configuration-guide.md#configuration-presets
@@ -1075,7 +1238,8 @@ capabilities:
       every API operation lists the roles it admits. A meeting can be shared
       automatically with the people on its participant list (on by default), and a
       Participant account reads only the meetings shared with it, through a
-      read-only view without the owner's own material. Every recording plays and
+      read-only view without the owner's own material, which includes the chat's
+      stored attachments with download links signed for an hour. Every recording plays and
       downloads through short-lived links the server issues after checking that the
       user may open the meeting.
     evidence:
@@ -1100,11 +1264,16 @@ capabilities:
       domains. Each account can go by a display name and short names in meetings,
       which the person sets on My consents and an Admin confirms; the User
       Management page says how many users have names waiting and can list only
-      them. It also shows last sign-in and last activity for access reviews.
+      them. It also shows last sign-in and last activity for access reviews. Admin
+      changes to accounts, MCP servers and skills, and Participant accounts created
+      from a meeting page, are logged and kept as audit entries naming the action,
+      who made it, what changed and when, without credentials or skill text.
     evidence:
       - docs/user-management.md
       - docs/user-management.md#roles
       - docs/user-management.md#names-in-meetings
+      - docs/user-management.md#who-made-each-change
+      - lma-ai-stack/source/lambda_functions/user_management/index.py
       - docs/user-based-access-control.md#authorized-account-email-domain
       - lma-cognito-stack/deployment/lma-cognito-stack.yaml
     configuration: [AdminEmail, AllowedSignUpEmailDomain]
@@ -1166,12 +1335,15 @@ capabilities:
       For clients that sign in with three-legged OAuth, such as Amazon Quick Suite, an
       Amazon Bedrock AgentCore Gateway serves the seven original tools: search,
       transcript, summary, list meetings, schedule, start now and Virtual Participant
-      status. Results are scoped to the signed-in user as on the API key endpoint.
-      The MCP Server app client's secret is read from Amazon Cognito with the
-      command the MCPServerClientSecretCommand stack output gives.
+      status. Each tool call is served for the signed-in user with that user's
+      current account and role, read before the tool runs, so results are scoped as
+      on the API key endpoint. The MCP Server app client's secret is read from
+      Amazon Cognito with the command the MCPServerClientSecretCommand stack output
+      gives.
     evidence:
       - docs/amazon-quick-mcp-setup.md
       - docs/amazon-quick-mcp-setup.md#authentication-three-legged-oauth-3lo
+      - docs/mcp-api-key-auth.md#connecting-with-a-user-identity
       - lma-ai-stack/source/lambda_functions/mcp_analytics/index.py
     configuration: [EnableMCP, MCPServerCallbackURLs]
     tags:

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-09
+
 ### Added
 
 - ⚠️ **A daily limit on each person's meeting assistant, summary and agenda requests, and each person's share of the meeting cost estimate.** Each signed-in User and Participant may start at most 200 such requests a UTC day, counted together: assistant chat questions (including the MCP `ask_meeting_assistant` tool), **Regenerate** on the summary and **Derive agenda**. Admins have no limit by default, and wake-phrase requests, the end-of-meeting summary, live guidance and whiteboard updates are not counted. The limits are the **Meeting Assistant** settings `dailyRequestsPerUser` (200) and `dailyRequestsPerAdmin` (0); 0 means no limit. **This applies to existing deployments when they are updated: set `dailyRequestsPerUser` to 0 to keep requests unlimited, or raise it if your users make more than 200 such requests a day.** The meeting page's **Estimated cost** gains a **By person who asked** list, also returned by `getCallCost` and the MCP `get_meeting_cost` tool. See [Daily request limit](docs/meeting-assistant.md#daily-request-limit) and [Cost by person](docs/meeting-cost-estimate.md#cost-by-person). (#1561)

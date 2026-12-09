@@ -7,6 +7,114 @@
 # checks. A release build also needs an entry for the version being released
 # (.claude/skills/prepare-changelog/SKILL.md, "Review the solution profile").
 releases:
+  - version: 0.4.2
+    date: 2026-12-09
+    summary: >-
+      A daily limit on each person's meeting assistant, summary and agenda requests,
+      with each person's share of the meeting cost estimate; the web UI on a domain
+      name of the customer's own; files attached to an assistant conversation;
+      custom vocabulary terms suggested from finished meetings; a Virtual Participant
+      on Google Meet or Teams that names voices and reads spoken consent replies from
+      the meeting's live captions; per-reply consent evidence with a three-verdict
+      check, phone numbers for consent given in advance, and opt-in meetings captured
+      only once their notice is posted; two Full record presets, a choice of what the
+      transcript deletion removes and a {retention} placeholder for consent texts; a
+      Requirements and risks playbook and a next-best-question guidance card; audit
+      entries for Admin changes; decisions and risks in the meeting export; an
+      auto-stop on silence in the Desktop Capture App; a further on-demand English
+      speech bundle; Amazon Nova 2.5 Sonic as the default voice model; capture in
+      accounts with VPC Block Public Access; and sign-in through the web app client
+      for the transcriber, PKCE for the browser extension, listed origins for embeds,
+      and tool calls served for the signed-in user's current role on the hosted MCP
+      server's OAuth endpoint.
+    action_required:
+      - text: >-
+          Each User and Participant may start at most 200 meeting assistant, summary
+          and agenda requests a UTC day once the stack is updated; set Meeting
+          Assistant › dailyRequestsPerUser to 0 to keep requests unlimited, or raise it.
+        affects: [capability:meeting-assistant, limitation:assistant-request-limits]
+      - text: >-
+          Applying any configuration preset now sets the consent texts, what the
+          transcript deletion removes and whether chat attachments are captured; copy
+          consent texts an Admin wrote before applying one, and turn Capture chat
+          attachments on again afterwards if the deployment uses it.
+        affects: [capability:configuration-presets, extension:configuration-preset]
+      - text: >-
+          List every page that embeds LMA components, or exchanges messages with an
+          embed, in the AllowedEmbedOrigins stack parameter; token mode accepts only
+          the web UI app client's tokens for the signed-in user.
+        affects: [capability:embeddable-components, extension:embed-components]
+      - text: >-
+          A streaming client of your own signs in through the web app client
+          (CognitoUserPoolClientId), whose access tokens are the only ones the
+          WebSocket transcriber admits; a local run of the transcriber also sets
+          USERPOOL_CLIENT_IDS.
+        affects: [capability:websocket-streaming-api, extension:custom-capture-client]
+      - text: >-
+          Download the browser extension again after the update to get the one that
+          signs in with PKCE; a development stack that runs the side panel with npm
+          start sets EnableBrowserExtensionLocalSignIn to true.
+        affects: [capability:browser-extension]
+      - text: >-
+          Upload Audio API clients read the meeting ID from the callId that
+          createUploadMeeting returns; a callId sent in the request is not used.
+        affects: [capability:upload-audio]
+      - text: >-
+          An Admin whose MCP server OAuth configuration names an http:// or
+          non-public token endpoint moves it to a public https:// address and saves
+          the credentials again.
+        affects: [capability:external-mcp-servers-for-the-assistant, extension:external-mcp-server]
+      - text: >-
+          Where VPC Block Public Access exclusions were created by hand for the
+          stack's public subnets, delete them before updating, or set
+          CreateVpcBlockPublicAccessExclusions to false to keep them; set it to false
+          too where an AWS Organizations policy does not allow exclusions.
+        affects: [prerequisite:vpc-block-public-access]
+    affects:
+      - capability:meeting-assistant
+      - capability:assistant-attachments
+      - capability:meeting-cost-estimate
+      - capability:web-ui
+      - capability:web-ui-custom-domain
+      - capability:transcribe-streaming
+      - capability:custom-vocabulary-suggestions
+      - capability:microvm-asr
+      - capability:speaker-attribution
+      - capability:virtual-participant
+      - capability:vp-zoom
+      - capability:vp-microsoft-teams
+      - capability:vp-google-meet
+      - capability:vp-meeting-chat
+      - capability:meeting-consent
+      - capability:advance-consent
+      - capability:meeting-participant-list
+      - capability:retention-and-transcript-deletion
+      - capability:configuration-presets
+      - capability:hosting-models
+      - capability:meeting-playbooks
+      - capability:meeting-whiteboards
+      - capability:live-guidance
+      - capability:summaries
+      - capability:summary-profiles
+      - capability:meeting-export
+      - capability:desktop-capture-app
+      - capability:browser-extension
+      - capability:upload-audio
+      - capability:websocket-streaming-api
+      - capability:embeddable-components
+      - capability:external-mcp-servers-for-the-assistant
+      - capability:mcp-server-oauth-gateway
+      - capability:ubac-and-sharing
+      - capability:user-management-and-sign-in
+      - capability:voice-assistant
+      - limitation:assistant-request-limits
+      - limitation:upload-audio-limits
+      - limitation:transcript-deletion-deployment-wide
+      - limitation:consent-identities-are-display-names
+      - limitation:teams-browser-join-reads-fewer-signals
+      - prerequisite:vpc-block-public-access
+    evidence: [CHANGELOG.md]
+
   - version: 0.4.1
     date: 2026-11-30
     summary: >-
