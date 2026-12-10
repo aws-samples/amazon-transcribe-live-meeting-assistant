@@ -829,6 +829,32 @@ class TestRequestsThatCannotBeAnswered(unittest.TestCase):
             result = index.lambda_handler(api_gw_event(body), None)
             self.assertEqual(result["statusCode"], 400, body)
 
+    def _tool_call_text(self, error):
+        from tools import list_meetings
+
+        list_meetings.execute = MagicMock(side_effect=error)
+        body = {
+            "jsonrpc": "2.0",
+            "id": 9,
+            "method": "tools/call",
+            "params": {"name": "list_meetings", "arguments": {}},
+        }
+        resp = json.loads(index.lambda_handler(api_gw_event(body), None)["body"])
+        self.assertTrue(resp["result"]["isError"])
+        return resp["result"]["content"][0]["text"]
+
+    def test_an_unexpected_tool_failure_returns_a_fixed_message(self):
+        text = self._tool_call_text(KeyError("detail x.y"))
+        self.assertTrue(text.startswith(f"Error: {index.INTERNAL_ERROR_MESSAGE}"))
+        self.assertNotIn("detail", text)
+
+    def test_a_tools_own_refusal_is_returned_as_written(self):
+        self.assertEqual(
+            self._tool_call_text(ValueError("meetingId is required")),
+            "Error: meetingId is required",
+        )
+        self.assertEqual(self._tool_call_text(PermissionError("not yours")), "Error: not yours")
+
     def test_an_unexpected_failure_returns_a_fixed_message(self):
         body = {"jsonrpc": "2.0", "id": 8, "method": "tools/list"}
         with patch.object(index, "handle_mcp_jsonrpc", side_effect=AttributeError("detail x.y")):

@@ -1139,12 +1139,19 @@ def execute_tool_call(  # pylint: disable=too-many-arguments
                 "content": [{"type": "text", "text": json.dumps(result, indent=2, default=str)}],
             },
         )
-    except Exception as e:
-        logger.error(f"Tool call error: {e}", exc_info=True)
+    except Exception as e:  # pylint: disable=broad-except
+        if isinstance(e, (ValueError, PermissionError)):
+            # A tool's own refusal, written for the caller.
+            logger.warning(f"Tool call refused: {e}")
+            text = f"Error: {e}"
+        else:
+            reference = uuid.uuid4().hex
+            logger.error(f"Tool call error (reference {reference}): {e}", exc_info=True)
+            text = f"Error: {INTERNAL_ERROR_MESSAGE} (Reference: {reference})"
         return jsonrpc_response(
             msg_id,
             {
-                "content": [{"type": "text", "text": f"Error: {str(e)}"}],
+                "content": [{"type": "text", "text": text}],
                 "isError": True,
             },
         )
