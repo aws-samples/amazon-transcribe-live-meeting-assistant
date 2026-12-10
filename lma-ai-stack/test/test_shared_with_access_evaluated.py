@@ -1139,6 +1139,18 @@ def test_a_participant_selection_inside_the_subscription_field_is_allowed(client
     assert not response.get("error"), response
 
 
+def test_a_participant_selection_in_the_full_operation_is_allowed(client) -> None:
+    meeting = {"Owner": OWNER, "SharedWith": [LISTED]}
+    graphql = (
+        "subscription OnAddParticipantTranscriptSegment($CallId: ID!) {\n  "
+        "onAddParticipantTranscriptSegment(CallId: $CallId) {\n    "
+        + "\n    ".join(SEGMENT_FIELDS)
+        + "\n  }\n}"
+    )
+    response = _participant_subscription(client, PARTICIPANT, meeting, graphql=graphql)
+    assert not response.get("error"), response
+
+
 def test_a_participant_selection_that_aliases_a_field_is_refused(client) -> None:
     meeting = {"Owner": OWNER, "SharedWith": [LISTED]}
     graphql = "{\n  CallId: Owner\n  SegmentId: SharedWith\n}"

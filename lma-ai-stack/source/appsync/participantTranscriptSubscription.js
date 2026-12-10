@@ -181,9 +181,11 @@ function selectionTokens(text) {
  * any of those refuses the selection. Every other name outside parentheses is
  * followed by "(" or "{" (the subscription field, or an operation name), is
  * the keyword "subscription", or is a field, which must be one of
- * ALLOWED_FIELDS. The check does not depend on how much of the operation the
- * text holds: the bare selection, the subscription field around it, or the
- * operation header as well.
+ * ALLOWED_FIELDS. A comment ("#", outside strings) or a block string ('"""')
+ * anywhere refuses it too, so that the text is read only as plain names,
+ * punctuation and quoted strings. The check does not depend on how much of
+ * the operation the text holds: the bare selection, the subscription field
+ * around it, or the operation header as well.
  *
  * @param {string} text the selection set, as GraphQL
  * @returns {boolean} whether it selects at least one field, each by its own name
@@ -204,7 +206,7 @@ function selectsFieldsByName(text) {
       }
       pending = null;
     }
-    if (token === '<unterminated string>') {
+    if (token === '<unterminated string>' || token === '#') {
       valid = false;
     } else if (token === '(') {
       depth += 1;
@@ -222,7 +224,7 @@ function selectsFieldsByName(text) {
       }
     }
   }
-  return valid && depth === 0 && fields > 0;
+  return valid && depth === 0 && fields > 0 && !text.includes('"""');
 }
 
 /**
@@ -286,7 +288,9 @@ export function response(ctx) {
   }
   const { selectionSetGraphQL, selectionSetList } = ctx.info;
   const listed = Array.isArray(selectionSetList) ? selectionSetList : [];
-  if (listed.length === 0 || typeof selectionSetGraphQL !== 'string' || !selectsFieldsByName(selectionSetGraphQL)) {
+  const byName =
+    listed.length > 0 && typeof selectionSetGraphQL === 'string' && selectsFieldsByName(selectionSetGraphQL);
+  if (!byName) {
     util.error("Select a Participant's transcript fields by their own names", 'Unauthorized');
   }
   const selected = listed.filter((field) => !ALLOWED_FIELDS.includes(field));
