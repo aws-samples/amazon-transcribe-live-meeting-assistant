@@ -142,6 +142,31 @@ describe('EmbedStreamAudio', () => {
     expect(first.sent).toEqual([]);
   });
 
+  it('pre-fills the form without starting when autoStart is not granted', async () => {
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal('confirm', confirm);
+    render(
+      <EmbedStreamAudio
+        params={{ meetingTopic: 'Weekly', autoStart: false, autoStartRequested: true }}
+        sendToParent={sendToParent}
+      />,
+    );
+    const first = openSocket();
+    await act(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(resolve, 1700);
+        }),
+    );
+    expect(screen.getByRole('button', { name: 'Start Streaming' })).toBeTruthy();
+    expect(first.sent).toEqual([]);
+    expect(navigator.mediaDevices.getDisplayMedia).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start Streaming' }));
+    expect(confirm).toHaveBeenCalledWith('Record?');
+    await screen.findByRole('button', { name: 'Stop Streaming' });
+  });
+
   it('tells the parent the meeting ended for a lost connection', async () => {
     const first = await start();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

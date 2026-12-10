@@ -18,7 +18,9 @@
  *   meetingTopic - Pre-fill meeting topic
  *   participants - Pre-fill participant label
  *   owner        - Pre-fill meeting owner
- *   autoStart    - Auto-start streaming (true/false)
+ *   autoStart    - Start automatically (true/false); honoured only when the page
+ *                  is framed by its own origin or an AllowedEmbedOrigins origin,
+ *                  otherwise the other parameters only pre-fill the form
  *   diarizeSystem - Identify separate speakers in the shared tab audio (true/false)
  *   diarizeMic    - Identify separate speakers on the microphone (true/false)
  *   authMode     - Authentication mode: cognito (default), token
@@ -30,7 +32,7 @@ import { useLocation } from 'react-router-dom';
 import { Box, Spinner } from '@cloudscape-design/components';
 
 import usePostMessageAuth from '../../hooks/use-postmessage-auth';
-import { embedMessageOrigins, isAcceptedEmbedMessage } from '../../hooks/embed-message-origin';
+import { embedMessageOrigins, isAcceptedEmbedMessage, isFramedByAllowedParent } from '../../hooks/embed-message-origin';
 import useAppContext from '../../contexts/app';
 import ComponentSelector from './ComponentSelector';
 
@@ -65,7 +67,10 @@ const useEmbedParams = () => {
       meetingTopic: searchParams.get('meetingTopic') || '',
       participants: searchParams.get('participants') || '',
       owner: searchParams.get('owner') || '',
-      autoStart: searchParams.get('autoStart') === 'true',
+      // autoStartRequested is what the URL asks for; autoStart is whether the
+      // embed acts on it, which needs an allowed parent frame.
+      autoStartRequested: searchParams.get('autoStart') === 'true',
+      autoStart: searchParams.get('autoStart') === 'true' && isFramedByAllowedParent(),
       diarizeSystem: searchParams.get('diarizeSystem') === 'true',
       diarizeMic: searchParams.get('diarizeMic') === 'true',
 

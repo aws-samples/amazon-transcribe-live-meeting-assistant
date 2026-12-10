@@ -15,6 +15,10 @@
  * parameter only chooses among those: an origin in it that the deployment does
  * not list is ignored. With no trusted origin left in the parameter, or no
  * parameter, the embed exchanges messages with its own origin only.
+ *
+ * The same AllowedEmbedOrigins list decides whether the embed acts on its
+ * `autoStart` query parameter: only inside a frame whose parent is the web
+ * UI's own origin or a listed origin (embedParentOrigin, isFramedByAllowedParent).
  */
 
 /** The origins and wildcard patterns of AllowedEmbedOrigins, as the UI was built with them. */
@@ -88,3 +92,46 @@ export const embedMessageOrigins = (allowedOrigins = [], configured = configured
  */
 export const isAcceptedEmbedMessage = (event, allowedOrigins = [], configured = configuredEmbedOrigins()) =>
   embedMessageOrigins(allowedOrigins, configured).includes(event.origin);
+
+/**
+ * The origin of the page this embed is framed by, or null when it is not
+ * framed or the origin cannot be established. `location.ancestorOrigins` names
+ * the parent where the browser provides it; elsewhere the origin of
+ * `document.referrer`, which for a frame is the page that loaded it.
+ *
+ * @param {Window} win
+ * @returns {string|null}
+ */
+export const embedParentOrigin = (win = window) => {
+  let framed;
+  try {
+    framed = win.self !== win.top;
+  } catch {
+    framed = true; // a cross-origin top window can throw on access
+  }
+  if (!framed) return null;
+  const ancestors = win.location.ancestorOrigins;
+  if (ancestors && ancestors.length > 0) return ancestors[0] || null;
+  const { referrer } = win.document;
+  if (!referrer) return null;
+  try {
+    return new URL(referrer).origin;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Whether the embed may act on `autoStart`: only when it is framed by the web
+ * UI's own origin or by an origin AllowedEmbedOrigins lists. Opened any other
+ * way, `autoStart` is ignored and the URL parameters only pre-fill the form.
+ *
+ * @param {Window} win
+ * @param {string[]} configured - AllowedEmbedOrigins entries
+ * @returns {boolean}
+ */
+export const isFramedByAllowedParent = (win = window, configured = configuredEmbedOrigins()) => {
+  const parent = embedParentOrigin(win);
+  if (!parent || parent === 'null') return false;
+  return parent === win.location.origin || isConfiguredEmbedOrigin(parent, configured);
+};

@@ -106,6 +106,42 @@ describe('EmbedMeetingLoader', () => {
     expect(sendToParent.mock.calls.filter(([m]) => m.type === 'LMA_MEETING_STARTED')).toHaveLength(1);
   });
 
+  it('pre-fills the form without starting when autoStart is not granted', async () => {
+    render(
+      <EmbedMeetingLoader
+        params={{ meetingTopic: 'Weekly', autoStart: false, autoStartRequested: true }}
+        sendToParent={sendToParent}
+      />,
+    );
+    const first = openSocket();
+    await act(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(resolve, 1700);
+        }),
+    );
+    expect(screen.getByRole('button', { name: 'Start Meeting' })).toBeTruthy();
+    expect(first.sent).toEqual([]);
+    expect(navigator.mediaDevices.getDisplayMedia).not.toHaveBeenCalled();
+  });
+
+  it('shows the form for an autoStart request without a topic', () => {
+    render(<EmbedMeetingLoader params={{ autoStart: false, autoStartRequested: true }} sendToParent={sendToParent} />);
+    expect(screen.getByRole('button', { name: 'Start Meeting' })).toBeTruthy();
+  });
+
+  it('starts the meeting on load when autoStart is granted', async () => {
+    render(
+      <EmbedMeetingLoader
+        params={{ meetingTopic: 'Weekly', autoStart: true, autoStartRequested: true }}
+        sendToParent={sendToParent}
+      />,
+    );
+    const first = openSocket();
+    await screen.findByText('Meeting In Progress', {}, { timeout: 4000 });
+    expect(first.sent).toEqual(['START']);
+  });
+
   it('sends the START again on a reconnect, and END with a plain stop message', async () => {
     const first = await start();
     expect(first.sent).toEqual(['START']);

@@ -16,7 +16,7 @@
  *   meetingTopic  - Pre-fill meeting topic
  *   participants  - Pre-fill participant label
  *   owner         - Pre-fill meeting owner
- *   autoStart     - Auto-start streaming (true/false)
+ *   autoStart     - Auto-start streaming (true/false), inside an allowed parent frame only
  *   callId        - If provided, redirect to call details view
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
@@ -79,8 +79,12 @@ const EmbedMeetingLoader = ({ params, sendToParent }) => {
   const [meetingTopic, setMeetingTopic] = useState(initialTopic);
   const [participants, setParticipants] = useState(initialParticipants);
   const [owner, setOwner] = useState(initialOwner);
-  // eslint-disable-next-line no-nested-ternary
-  const [state, setState] = useState(params.autoStart ? STATES.STARTING : initialTopic ? STATES.IDLE : STATES.WAITING);
+  // autoStart is set only inside an allowed parent frame (see EmbedPage); a URL
+  // that asks for it anywhere else gets the form, pre-filled, to start by hand.
+  const [state, setState] = useState(
+    // eslint-disable-next-line no-nested-ternary
+    params.autoStart ? STATES.STARTING : initialTopic || params.autoStartRequested ? STATES.IDLE : STATES.WAITING,
+  );
   const [errorMessage, setErrorMessage] = useState('');
   const [callId, setCallId] = useState(params.callId || '');
   const [isFlashing, setIsFlashing] = useState(false);
@@ -484,6 +488,7 @@ EmbedMeetingLoader.propTypes = {
     participants: PropTypes.string,
     owner: PropTypes.string,
     autoStart: PropTypes.bool,
+    autoStartRequested: PropTypes.bool,
     callId: PropTypes.string,
     allowedOrigins: PropTypes.arrayOf(PropTypes.string),
   }).isRequired,

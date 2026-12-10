@@ -30,7 +30,7 @@ The embed page is a chrome-free (no navigation sidebar, top bar, or breadcrumbs)
 - Monitor virtual participant status from within your application
 
 **Automated Meeting Workflows**
-- Pre-populate meeting fields and auto-start recordings from your application
+- Pre-populate meeting fields from your application, and start recordings automatically when LMA is framed by your page
 - Control meeting lifecycle (start/stop) programmatically via postMessage
 - Receive meeting events (started, stopped, errors) in your parent application
 
@@ -310,9 +310,23 @@ Show the VNC live view and transcript for a virtual participant session:
 | `meetingTopic` | string | — | Pre-fill the meeting topic field |
 | `participants` | string | — | Pre-fill the participant label |
 | `owner` | string | (user email) | Pre-fill the meeting owner field |
-| `autoStart` | boolean | `false` | Automatically start streaming when the page loads |
+| `autoStart` | boolean | `false` | Start automatically when the page loads: `stream-audio` and `meeting-loader` start streaming, and `vp-loader` creates and starts the Virtual Participant. Honoured only when the embed is in a frame whose parent page is on LMA's own origin or on an origin listed in `AllowedEmbedOrigins`; anywhere else, including when the URL is opened in a tab of its own, the other parameters only pre-fill the form and the user presses its start or create button. See [Starting automatically](#starting-automatically) |
 | `diarizeSystem` | boolean | `false` | Ask Amazon Transcribe to identify separate speakers in the shared tab audio. Each distinct voice is appended to the participant label as `(spk_0)`, `(spk_1)`, … See [Speaker Identification](stream-audio.md#speaker-identification). |
 | `diarizeMic` | boolean | `false` | Same, for the microphone channel |
+
+### Starting automatically
+
+`autoStart=true` takes effect only inside a frame whose parent page's origin is LMA's own or is
+listed in `AllowedEmbedOrigins` (it does not depend on `allowedOrigins`). The embed reads the
+parent's origin from `location.ancestorOrigins` where the browser provides it (Chromium-based
+browsers and Safari), and otherwise from the origin of `document.referrer`. When neither names an
+allowed origin, for example because the embedding page sends `Referrer-Policy: no-referrer` and the
+browser has no `ancestorOrigins`, or because the URL was opened as a page of its own, the embed does
+not start by itself: it shows the form pre-filled from the URL, and the user presses **Start
+Streaming** (which then shows the recording disclaimer), **Start Meeting** or **Create & Join**. A
+page that cannot be identified this way can still start a meeting or a Virtual Participant by
+sending `LMA_START_MEETING` or `LMA_CREATE_VP`, which are accepted from the origins described in
+[What the embedding page must do](#what-the-embedding-page-must-do).
 
 ### Authentication
 
@@ -1025,7 +1039,7 @@ Base URL: `https://YOUR_LMA_CLOUDFRONT_URL/#/embed`
 /#/embed?component=stream-audio&meetingTopic=My+Meeting&participants=Team&owner=me@co.com
 ```
 
-**Auto-start Stream Audio:**
+**Auto-start Stream Audio** (starts by itself only in a frame on an allowed origin; see [Starting automatically](#starting-automatically)):
 ```
 /#/embed?component=stream-audio&meetingTopic=Auto+Meeting&autoStart=true
 ```
@@ -1090,7 +1104,7 @@ Base URL: `https://YOUR_LMA_CLOUDFRONT_URL/#/embed`
 /#/embed?component=vp-loader&meetingName=Globex+Q4+Renewal&meetingPlatform=ZOOM&meetingId=1234567890
 ```
 
-**VP Loader (auto-start from URL):**
+**VP Loader (auto-start from URL, in a frame on an allowed origin; elsewhere the form is pre-filled):**
 ```
 /#/embed?component=vp-loader&meetingName=Globex+Q4+Renewal&meetingPlatform=ZOOM&meetingId=1234567890&autoStart=true
 ```
