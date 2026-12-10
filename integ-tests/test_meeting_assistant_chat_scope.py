@@ -44,12 +44,12 @@ QUIET_SECONDS = 8
 ANSWER_SECONDS = 150
 
 ON_TOKEN = (
-    "subscription ($c: ID!, $m: ID!) { onAddChatToken(CallId: $c, MessageId: $m) "
+    "subscription ($c: ID!, $m: ID!) { onAddChatToken(CallId: $c, MessageId: $m) "  # nosec B105 - a GraphQL document
     "{ CallId MessageId Token IsComplete Sequence } }"
 )
 ON_MESSAGE = "subscription ($c: ID) { onSendChatMessage(CallId: $c) { CallId MessageId Status } }"
 ADD_TOKEN = (
-    "mutation ($input: AddChatTokenInput!) { addChatToken(input: $input) "
+    "mutation ($input: AddChatTokenInput!) { addChatToken(input: $input) "  # nosec B105 - a GraphQL document
     "{ CallId MessageId Token IsComplete Sequence Requester } }"
 )
 

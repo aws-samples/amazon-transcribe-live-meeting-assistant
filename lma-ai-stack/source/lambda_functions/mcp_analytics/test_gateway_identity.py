@@ -91,7 +91,7 @@ def access_token(user=None, key=SIGNING_KEY, **overrides):
         "sub": user["sub"],
         "username": user["username"],
         "client_id": CLIENT_ID,
-        "token_use": "access",
+        "token_use": "access",  # nosec B105 - a JWT claim value
         "iss": ISSUER,
         "iat": now,
         "exp": now + 3600,
@@ -338,7 +338,7 @@ class TestAnAbsentOrUnverifiableIdentityIsRefused(GatewayTestCase):
             "from another issuer": access_token(
                 iss="https://cognito-idp.us-east-1.amazonaws.com/other"
             ),
-            "an ID token": access_token(token_use="id"),
+            "an ID token": access_token(token_use="id"),  # nosec B106 - a JWT claim value
             "issued to another app client": access_token(client_id="web-ui-client"),
             "without an expiry": access_token(exp=None),
             "naming no user": access_token(username=None),
@@ -347,7 +347,7 @@ class TestAnAbsentOrUnverifiableIdentityIsRefused(GatewayTestCase):
                     "sub": OWNER["sub"],
                     "username": OWNER["username"],
                     "client_id": CLIENT_ID,
-                    "token_use": "access",
+                    "token_use": "access",  # nosec B105 - a JWT claim value
                     "iss": ISSUER,
                     "iat": now,
                     "exp": now + 3600,

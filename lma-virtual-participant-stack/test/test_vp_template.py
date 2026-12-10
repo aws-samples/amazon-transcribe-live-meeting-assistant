@@ -1551,7 +1551,7 @@ def _run_scheduler(raw: str, launch_type: str) -> dict:
         "boto3.client",
         side_effect=lambda service, *a, **k: fake if service == "scheduler" else mock.Mock(),
     ):
-        exec(compile(_scheduler_source(raw), "vpscheduler", "exec"), module.__dict__)
+        exec(compile(_scheduler_source(raw), "vpscheduler", "exec"), module.__dict__)  # nosemgrep: python.lang.security.audit.exec-detected.exec-detected
         event = {
             "Records": [
                 {
@@ -1729,7 +1729,7 @@ def _run_modify(raw: str, old: dict, new: dict, missing: bool = False, launch_ty
         "boto3.client",
         side_effect=lambda service, *a, **k: clients.get(service, mock.Mock()),
     ):
-        exec(compile(_scheduler_source(raw), "vpscheduler", "exec"), module.__dict__)
+        exec(compile(_scheduler_source(raw), "vpscheduler", "exec"), module.__dict__)  # nosemgrep: python.lang.security.audit.exec-detected.exec-detected
         record = {
             "eventName": "MODIFY",
             "dynamodb": {"Keys": {"id": {"S": "vp-1"}}, "OldImage": old, "NewImage": new},
@@ -2036,7 +2036,7 @@ def test_the_scheduler_logs_record_ids_not_record_contents(raw: str, caplog) -> 
         ),
         caplog.at_level(logging.DEBUG),
     ):
-        exec(compile(_scheduler_source(raw), "vpscheduler", "exec"), module.__dict__)
+        exec(compile(_scheduler_source(raw), "vpscheduler", "exec"), module.__dict__)  # nosemgrep: python.lang.security.audit.exec-detected.exec-detected
         module.lambda_handler({"Records": records}, None)
 
     for value in _ROW_SECRETS:
@@ -2126,7 +2126,7 @@ def _run_reaper(raw: str, dynamo: _ReaperDynamo, task_arn: str, created_at: str)
         side_effect=lambda service, *a, **k: dynamo if service == "dynamodb" else kinesis,
     ):
         source = _inline_handler_source(raw, "def _build_error_message")
-        exec(compile(source, "reaper", "exec"), module.__dict__)
+        exec(compile(source, "reaper", "exec"), module.__dict__)  # nosemgrep: python.lang.security.audit.exec-detected.exec-detected
         event = {
             "detail": {
                 "lastStatus": "STOPPED",

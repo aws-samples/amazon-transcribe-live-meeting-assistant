@@ -815,7 +815,7 @@ class StaticCredentialSession:
     def get_credentials():
         return Credentials(
             access_key="test-access-key-id",
-            secret_key="test-secret-access-key",
+            secret_key="test-secret-access-key",  # nosec B106 - a stub value
             token="test-session-token",
         )
 

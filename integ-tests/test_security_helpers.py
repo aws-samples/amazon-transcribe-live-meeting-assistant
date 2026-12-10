@@ -302,7 +302,7 @@ def test_the_seeded_key_frame_sits_in_the_folder_the_resolver_signs() -> None:
     probe = _probe()
     source = (HERE.parent / "lma-ai-stack/source/lambda_functions/video_keyframes_resolver/index.py").read_text()
     namespace: dict = {}
-    exec(  # noqa: S102 - the resolver's own helper, compiled from the repository
+    exec(  # noqa: S102  # nosemgrep: python.lang.security.audit.exec-detected.exec-detected - the resolver's own helper, compiled from the repository
         "import re\n" + source[source.index("def posixify_filename") : source.index("def key_in_folder")], namespace
     )
     for call_id in ("integ-sectest-20261124T232958-0ead6374", "-a b-", "x.y_z"):

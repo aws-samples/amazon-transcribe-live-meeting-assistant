@@ -174,7 +174,7 @@ def get_owner_from_jwt(jwt_token):
         so caller can fall back to AgentId (for Virtual Participant service calls).
     """
     # Handle empty tokens by using AgentId as fallback (for VP service calls)
-    if not jwt_token or jwt_token == "":
+    if not jwt_token:
         print("Empty JWT token, using AgentId as owner")
         return None  # Will be handled by caller to use AgentId
 

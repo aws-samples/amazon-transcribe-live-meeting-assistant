@@ -257,7 +257,7 @@ class _FakeTokenResponse:
 
     @staticmethod
     def json() -> Dict[str, Any]:
-        return {"access_token": "a", "refresh_token": "r", "expires_in": 3600}
+        return {"access_token": "a", "refresh_token": "r", "expires_in": 3600}  # nosec B105 - stub values
 
 
 def _tables(state_table: mock.Mock, servers_table: mock.Mock):
@@ -652,7 +652,7 @@ def test_callback_error_for_an_unreachable_endpoint_is_fixed_text() -> None:
     state_table.delete_item.assert_called_once_with(Key={"State": "state-1"})
 
 
-@pytest.mark.parametrize("answer", [{"error": "x"}, ["access_token"], {"access_token": 5}])
+@pytest.mark.parametrize("answer", [{"error": "x"}, ["access_token"], {"access_token": 5}])  # nosec B105 - stub values
 def test_callback_answer_without_an_access_token_is_refused_in_fixed_text(answer: Any) -> None:
     class Answer:
         status_code = 200
@@ -737,8 +737,8 @@ WITHHELD = {
     "codeVerifier": "value-to-withhold-0203",
     "clientId": "value-to-withhold-0204",
     "codeChallenge": "value-to-withhold-0205",
-    "access_token": "value-to-withhold-0206",
-    "refresh_token": "value-to-withhold-0207",
+    "access_token": "value-to-withhold-0206",  # nosec B105 - a canary string
+    "refresh_token": "value-to-withhold-0207",  # nosec B105 - a canary string
     "authorizationUrl": "https://authorize.example.test/value-to-withhold-0208",
     "tokenUrl": "https://token.example.test/value-to-withhold-0209",
     "serverUrl": "https://server.example.test/mcp?key=value-to-withhold-0210",

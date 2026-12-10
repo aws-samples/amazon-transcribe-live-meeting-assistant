@@ -217,7 +217,7 @@ def encrypt_token(token: str) -> str:
 
 #: Why no token request is sent where the configuration layer is not attached.
 TOKEN_RULES_UNAVAILABLE = (
-    "OAuth token requests need the AI stack's configuration layer, which this function lacks"
+    "OAuth token requests need the AI stack's configuration layer, which this function lacks"  # nosec B105 - message text
 )
 # The session token requests are sent with: https only, to public peers, with
 # no proxy from the environment.

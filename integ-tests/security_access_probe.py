@@ -763,7 +763,7 @@ REFUSED_TOKEN_URLS = (
     "https://integ@example.com/token",
 )
 #: A provider's public token endpoint (one of the web UI's presets), accepted.
-PUBLIC_TOKEN_URL = "https://oauth2.googleapis.com/token"
+PUBLIC_TOKEN_URL = "https://oauth2.googleapis.com/token"  # nosec B105 - a provider's public token endpoint URL
 
 
 def init_oauth_input(token_url: str) -> dict:
