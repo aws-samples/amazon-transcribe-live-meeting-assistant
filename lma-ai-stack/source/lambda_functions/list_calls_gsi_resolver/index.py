@@ -27,10 +27,12 @@ import base64
 import json
 import logging
 import os
+import time
 from decimal import Decimal
 
 import boto3
 from boto3.dynamodb.conditions import Key
+from botocore.exceptions import ClientError
 
 logger = logging.getLogger()
 logger.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
@@ -42,8 +44,21 @@ ITEM_TYPE_CALL = "call"
 
 DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 200
+# Bounds on the index reads behind one listCallsDateRange request. Rows the
+# caller may not see are read past on the server, up to whichever bound is met
+# first; both leave the request well inside the function's 30-second timeout.
+# The page bound caps one request at 250 x MAX_PAGE_SIZE (50,000) index rows
+# and their meeting records; a caller who may see most of the range stops
+# after the first page.
+LIST_READ_BUDGET_SECONDS = 15
+MAX_LIST_PAGES = 250
 # DynamoDB BatchGetItem hard limit
 BATCH_GET_LIMIT = 100
+
+INVALID_TOKEN_MESSAGE = "invalid pagination token"
+READ_BUDGET_MESSAGE = (
+    "The meeting list for this date range could not be read in time. Choose a shorter date range."
+)
 
 
 class DecimalEncoder(json.JSONEncoder):
@@ -57,6 +72,25 @@ class DecimalEncoder(json.JSONEncoder):
         return super().default(obj)
 
 
+class InvalidPaginationTokenError(Exception):
+    """A nextToken that this resolver did not issue for the requested range."""
+
+    def __init__(self):
+        super().__init__(INVALID_TOKEN_MESSAGE)
+
+
+class ListingReadBudgetError(Exception):
+    """The read budget ran out before a meeting the caller may see was found."""
+
+    def __init__(self):
+        super().__init__(READ_BUDGET_MESSAGE)
+
+
+# The attributes of a TypeDateIndex resume key: the index is keyed on
+# (ItemType, SK) and the table on (PK, SK).
+RESUME_KEY_ATTRIBUTES = ("ItemType", "PK", "SK")
+
+
 def _encode_token(last_key):
     if not last_key:
         return None
@@ -66,14 +100,45 @@ def _encode_token(last_key):
 
 
 def _decode_token(token):
+    """The JSON value inside a nextToken; InvalidPaginationTokenError when it has none."""
     if not token:
         return None
     try:
         raw = base64.urlsafe_b64decode(token.encode("ascii")).decode("utf-8")
         return json.loads(raw)
     except Exception as e:  # noqa: BLE001
-        logger.warning("Invalid nextToken %r: %s", token, e)
+        logger.warning("Undecodable resume position: %s", e)
+        raise InvalidPaginationTokenError() from e
+
+
+def _resume_key(token, start_dt, end_dt):
+    """The list-row key a nextToken resumes after, checked against the range.
+
+    The resolver only issues tokens holding the (ItemType, PK, SK) of a list
+    row it returned, and the row lies inside the range it was asked for. Any
+    other value is refused with one fixed message before DynamoDB sees it.
+    """
+    key = _decode_token(token)
+    if key is None:
         return None
+    if (
+        not isinstance(key, dict)
+        or set(key) != set(RESUME_KEY_ATTRIBUTES)
+        or not all(isinstance(key[name], str) for name in RESUME_KEY_ATTRIBUTES)
+        or key["ItemType"] != ITEM_TYPE_CALL
+        or not key["PK"].startswith("cls#")
+        or not key["SK"].startswith("ts#")
+        or (start_dt and key["SK"] < _sk_bound(start_dt))
+        or (end_dt and key["SK"] > f"{_sk_bound(end_dt)}#~")
+    ):
+        logger.warning("Resume position is not a list-row key inside the requested range")
+        raise InvalidPaginationTokenError()
+    return key
+
+
+def _list_row_key(list_item):
+    """The resume key of a list row: the coordinates the caller receives as PK / SK."""
+    return {name: list_item[name] for name in RESUME_KEY_ATTRIBUTES}
 
 
 def _get_caller_identity(event):
@@ -245,13 +310,36 @@ def handler(event, context):
     raise ValueError(f"Unknown field: {field}")
 
 
+def _query_list_rows(table, query_kwargs):
+    """One TypeDateIndex query; a resume key DynamoDB refuses gets the fixed token error."""
+    try:
+        return table.query(**query_kwargs)
+    except ClientError as e:
+        code = e.response.get("Error", {}).get("Code")
+        if "ExclusiveStartKey" in query_kwargs and code == "ValidationException":
+            logger.warning("GSI query refused the resume key: %s", e)
+            raise InvalidPaginationTokenError() from e
+        logger.error("GSI query failed: %s", e)
+        raise
+
+
 def list_calls_date_range(event):
-    """Paginated GSI query + BatchGetItem enrichment + RBAC filter."""
+    """Paginated GSI query + BatchGetItem enrichment + RBAC filter.
+
+    The nextToken returned is the list-row key of the last meeting in
+    ``Calls``, so a page resumes exactly after what the caller has already
+    received, and the token holds only coordinates the response itself
+    carries (each Call's PK / SK). Rows the caller may not see are read past
+    on the server: the loop keeps reading until the page is full, the range
+    ends, or the read budget is spent. When the budget is spent with a
+    partial page, the token resumes after its last meeting; when it is spent
+    before any meeting the caller may see, the request fails with a fixed
+    message rather than return a position the caller has not been shown.
+    """
     args = event.get("arguments") or {}
     start_dt = args.get("startDateTime")
     end_dt = args.get("endDateTime")
     limit = min(int(args.get("limit") or DEFAULT_PAGE_SIZE), MAX_PAGE_SIZE)
-    next_token = args.get("nextToken")
 
     table_name = os.environ["EVENT_SOURCING_TABLE_NAME"]
     table = dynamodb.Table(table_name)
@@ -265,44 +353,42 @@ def list_calls_date_range(event):
         caller["is_admin"],
     )
 
+    resume_key = _resume_key(args.get("nextToken"), start_dt, end_dt)
     collected = []  # list of enriched Call dicts post-RBAC
-    last_key = _decode_token(next_token)
+    last_returned_key = None
+    more_rows = True
     pages = 0
-    # Bound the number of GSI pages we fetch per client request so a very
-    # restrictive RBAC filter can't produce unbounded server latency.
-    MAX_PAGES = 10
+    started = time.monotonic()
 
-    while len(collected) < limit and pages < MAX_PAGES:
+    while True:
+        if pages and (
+            pages >= MAX_LIST_PAGES or time.monotonic() - started >= LIST_READ_BUDGET_SECONDS
+        ):
+            logger.info("Read budget spent after %d page(s), %d call(s)", pages, len(collected))
+            break
         query_kwargs = {
             "IndexName": TYPE_DATE_INDEX,
             "KeyConditionExpression": _build_key_condition(start_dt, end_dt),
-            "Limit": limit,
+            # The first page reads only as many rows as the caller asked for;
+            # later pages are read only when rows were left out, so they read
+            # the largest page to reach the next visible meeting sooner.
+            "Limit": limit if pages == 0 else MAX_PAGE_SIZE,
             "ScanIndexForward": False,  # newest first
         }
-        if last_key:
-            query_kwargs["ExclusiveStartKey"] = last_key
+        if resume_key:
+            query_kwargs["ExclusiveStartKey"] = resume_key
 
-        logger.info("GSI query page %d, last_key=%s", pages, last_key is not None)
-        try:
-            response = table.query(**query_kwargs)
-        except Exception as e:  # noqa: BLE001
-            logger.error("GSI query failed: %s", e)
-            raise
-
+        logger.info("GSI query page %d, resuming=%s", pages, resume_key is not None)
+        response = _query_list_rows(table, query_kwargs)
         list_items = response.get("Items", [])
-        last_key = response.get("LastEvaluatedKey")
+        page_last_key = response.get("LastEvaluatedKey")
         pages += 1
         logger.info(
             "Page %d: %d list items, has-more=%s",
             pages,
             len(list_items),
-            last_key is not None,
+            page_last_key is not None,
         )
-
-        if not list_items:
-            if not last_key:
-                break
-            continue
 
         # Fetch call-detail rows in one batch
         call_ids = [it["CallId"] for it in list_items if it.get("CallId")]
@@ -316,6 +402,7 @@ def list_calls_date_range(event):
             if missing:
                 logger.info("Page %d: %d list row(s) without a meeting record", pages, missing)
 
+        rows_after_cut = False
         for position, list_item in enumerate(list_items):
             call_id = list_item.get("CallId")
             detail = details.get(call_id)
@@ -330,37 +417,28 @@ def list_calls_date_range(event):
             if not _call_visible_to(caller, merged):
                 continue
             collected.append(merged)
+            last_returned_key = _list_row_key(list_item)
             if len(collected) >= limit:
-                # Rows after this one in the page have not been returned. If any
-                # remain, resume from THIS row rather than from the page's
-                # LastEvaluatedKey, which is past all of them and would drop them
-                # from every subsequent page.
-                #
-                # Unreachable on the first page, where the query's Limit equals
-                # the caller's limit, so a page cannot hold more than `limit`
-                # rows. It becomes reachable as soon as the entitlement filter
-                # removes anything: page one comes back short, page two is
-                # fetched, and page two fills the limit part-way through.
-                #
-                # When the cut falls on the page's last row there is nothing
-                # after it, so the page's own key stands -- and when that key is
-                # absent the listing has genuinely ended and must report no
-                # token, or the UI's loader spins forever.
-                #
-                # TypeDateIndex is keyed on (ItemType, SK) and the table on
-                # (PK, SK), so a GSI resume key needs all three.
-                if position < len(list_items) - 1:
-                    last_key = {
-                        key: list_item[key] for key in ("ItemType", "PK", "SK") if key in list_item
-                    }
+                rows_after_cut = position < len(list_items) - 1
                 break
 
-        if not last_key:
+        if len(collected) >= limit:
+            # The page is full. Rows after the cut, or a further index page,
+            # mean the listing goes on; otherwise it has ended here, and must
+            # report no token or the UI's loader would keep asking.
+            more_rows = rows_after_cut or page_last_key is not None
             break
+        if not page_last_key:
+            more_rows = False
+            break
+        resume_key = page_last_key
+
+    if more_rows and last_returned_key is None:
+        raise ListingReadBudgetError()
 
     result = {
-        "Calls": collected[:limit],
-        "nextToken": _encode_token(last_key) if last_key else None,
+        "Calls": collected,
+        "nextToken": _encode_token(last_returned_key) if more_rows else None,
     }
     logger.info(
         "Returning %d calls, nextToken=%s, pages=%d",

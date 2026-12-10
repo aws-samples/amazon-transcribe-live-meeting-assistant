@@ -300,6 +300,20 @@ const logger = new ConsoleLogger('useCallsGraphQlApi');
 const LIST_PAGE_SIZE = 100;
 const MAX_PAGES_PER_LOAD = 20;
 
+// The message the meeting-list resolver returns when a date range takes too
+// long to read in one request. It asks for a shorter range, so it is shown as
+// it is rather than as "try again later".
+export const LIST_READ_BUDGET_PREFIX = 'The meeting list for this date range could not be read in time.';
+
+/**
+ * The message the meeting list shows when listCallsDateRange fails.
+ */
+export const listCallsErrorMessage = (error) => {
+  const messages = (error?.errors || []).map((entry) => entry?.message || '');
+  const budget = messages.find((message) => message.startsWith(LIST_READ_BUDGET_PREFIX));
+  return budget || 'failed to list calls - please try again later';
+};
+
 // How long after a meeting's summary arrives it is read again, for the
 // transcript deletion time (see the onUpdateCall subscription).
 const SUMMARY_REFRESH_DELAY_MS = 5000;
@@ -637,7 +651,7 @@ const useCallsGraphQlApi = ({ initialDateRange } = {}) => {
       } while (nextToken && pages < MAX_PAGES_PER_LOAD);
       logger.debug(`loaded ${collected.length} calls across ${pages} page(s)`);
     } catch (error) {
-      setErrorMessage('failed to list calls - please try again later');
+      setErrorMessage(listCallsErrorMessage(error));
       logger.error('loadCallsForDateRange failed', error);
     } finally {
       setIsCallsListLoading(false);

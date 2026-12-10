@@ -36,7 +36,12 @@ vi.mock('aws-amplify/api', () => ({
 
 vi.mock('../contexts/app', () => ({ default: () => ({ setErrorMessage: vi.fn() }) }));
 
-const { default: useCallsGraphQlApi, queryEndIso, withinDateRange } = await import('./use-calls-graphql-api');
+const {
+  default: useCallsGraphQlApi,
+  queryEndIso,
+  withinDateRange,
+  listCallsErrorMessage,
+} = await import('./use-calls-graphql-api');
 
 const HOUR = 3600 * 1000;
 const iso = (ms) => new Date(ms).toISOString();
@@ -130,5 +135,19 @@ describe('meetings started after the page loaded', () => {
       await api.handlers.onUpdateCall.next({ data: { onUpdateCall: { CallId: 'late', CreatedAt: iso(Date.now()) } } });
     });
     expect(result.current.calls.map((c) => c.CallId)).not.toContain('late');
+  });
+});
+
+describe('listCallsErrorMessage', () => {
+  it('shows the resolver message that asks for a shorter date range', () => {
+    const message = 'The meeting list for this date range could not be read in time. Choose a shorter date range.';
+    expect(listCallsErrorMessage({ errors: [{ message }] })).toBe(message);
+  });
+
+  it('shows the generic retry message for any other failure', () => {
+    expect(listCallsErrorMessage({ errors: [{ message: 'invalid pagination token' }] })).toBe(
+      'failed to list calls - please try again later',
+    );
+    expect(listCallsErrorMessage(new Error('network'))).toBe('failed to list calls - please try again later');
   });
 });
