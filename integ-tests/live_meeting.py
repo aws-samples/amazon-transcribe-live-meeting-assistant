@@ -54,9 +54,12 @@ _PASSWORD_KEYS = ("password", "passcode")
 TERMINAL_STATUSES = ("COMPLETED", "ENDED", "FAILED", "CANCELLED")
 # In the meeting: JOINED once admitted, ACTIVE once transcription has started.
 IN_MEETING_STATUSES = ("JOINED", "ACTIVE")
-# The exit the attendee watchdog takes when the VP is the only participant left
-# (decideAttendeeAction in the VP's teams.ts, shared by the Meet handler).
-ALONE_TRIGGER = "attendees-left"
+# The exits the VP takes when it is the only participant left: the attendee
+# watchdog ("attendees-left": decideAttendeeAction in the VP's teams.ts, shared
+# by the Meet handler, and the attendee counter in zoom.ts and chime.ts), and on
+# Zoom also the participants-pane poll ("participants-watchdog" in zoom.ts),
+# whichever sees it first.
+ALONE_TRIGGERS = ("attendees-left", "participants-watchdog")
 
 
 class LiveMeetingUnavailable(RuntimeError):
@@ -216,23 +219,25 @@ def describe(row: Mapping[str, Any], meeting: LiveMeeting | None = None) -> str:
 def left_on_its_own_problem(row: Mapping[str, Any]) -> str | None:
     """Why a VP that was alone in the meeting did not leave cleanly, or None.
 
-    Alone, the VP's attendee watchdog ends its meeting after about a minute and
-    the container records COMPLETED with the ``attendees-left`` trigger. That
-    path runs in the container on every launch type, unlike the end mutation.
+    Alone, the VP ends its meeting once its wait for a first attendee is over
+    (five minutes from the join, when nobody else has joined), and the container
+    records COMPLETED with one of ``ALONE_TRIGGERS``. That path runs in the
+    container on every launch type, unlike the end mutation.
     """
     status = row.get("status")
     if status not in TERMINAL_STATUSES:
         return (
             f"the Virtual Participant is still {status} in a meeting with nobody else in it; "
-            "it should have left after about a minute (attendee watchdog). If a person or a "
+            "it should have left once its five-minute wait for a first attendee was over. "
+            "If a person or a "
             "leftover participant is in the meeting, the VP correctly stays"
         )
     if status != "COMPLETED":
         return f"the Virtual Participant ended {status}, expected COMPLETED"
-    if row.get("endTrigger") != ALONE_TRIGGER:
+    if row.get("endTrigger") not in ALONE_TRIGGERS:
         return (
             f"the Virtual Participant completed through {row.get('endTrigger')!r}, "
-            f"expected {ALONE_TRIGGER!r} (left because it was alone)"
+            f"expected one of {ALONE_TRIGGERS!r} (left because it was alone)"
         )
     return None
 

@@ -16,9 +16,11 @@ waits for it to be admitted (``JOINED``) and transcribing (``ACTIVE``) with a
 meeting record ``c#<CallId>`` in the EventSourcing table. Then:
 
 ``test_vp_leaves_a_meeting_it_is_alone_in``
-    Leaves the VP alone. Its attendee watchdog ends the meeting after about a
-    minute: the row must reach ``COMPLETED`` with the ``attendees-left``
-    trigger, and the meeting record ``ENDED``. A VP that stays in an empty
+    Leaves the VP alone. In a meeting nobody else has joined, its attendee
+    watchdog waits five minutes from the join for the first attendee
+    (``FIRST_ATTENDEE_WAIT_MS`` in the VP's ``first-attendee-wait.ts``) and
+    then ends the meeting: the row must reach ``COMPLETED`` with an alone trigger
+    (``live_meeting.ALONE_TRIGGERS``), and the meeting record ``ENDED``. A VP that stays in an empty
     meeting runs, and bills, until its duration limit. Then, with nothing said
     or shown in the meeting, its summary must end ``empty`` (nothing to
     summarise) rather than ``failed``; see ``_check_summary_outcome``.
@@ -91,9 +93,12 @@ JOIN_TIMEOUT_S = 420.0
 # Admitted to transcribing: the intro message, then a Transcribe session.
 ACTIVE_TIMEOUT_S = 120.0
 MEETING_RECORD_TIMEOUT_S = 90.0
-# The watchdog's own bound is three 20-second polls; the rest is slack for a
-# participant the platform still shows for a while after it has gone.
-ALONE_EXIT_TIMEOUT_S = 300.0
+# Nobody else joins this meeting, so the watchdog first waits out the VP's
+# five-minute wait for the first attendee, counted from the join (a little
+# before ACTIVE, where this wait starts), then its own polls; the rest is slack
+# for a participant the platform still shows for a while after it has gone.
+FIRST_ATTENDEE_WAIT_S = 300.0
+ALONE_EXIT_TIMEOUT_S = FIRST_ATTENDEE_WAIT_S + 180.0
 END_TIMEOUT_S = 180.0
 # The END event to the summary's outcome: the speaker-naming pass (bounded at 75
 # seconds), then the summariser, which answers at once for an empty meeting.

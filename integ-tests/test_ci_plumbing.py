@@ -1338,6 +1338,9 @@ def test_join_state(status, expected) -> None:
 def test_a_vp_alone_in_a_meeting_passes_only_by_completing_through_the_watchdog() -> None:
     ok = {"status": "COMPLETED", "endTrigger": "attendees-left"}
     assert live_meeting.left_on_its_own_problem(ok) is None
+    # Zoom's participants-pane poll may see it first.
+    polled = {"status": "COMPLETED", "endTrigger": "participants-watchdog"}
+    assert live_meeting.left_on_its_own_problem(polled) is None
     assert "still ACTIVE" in live_meeting.left_on_its_own_problem({"status": "ACTIVE"})
     assert "expected COMPLETED" in live_meeting.left_on_its_own_problem(
         {"status": "ENDED", "endTrigger": "attendees-left"}
@@ -3359,3 +3362,35 @@ def test_the_recording_deletion_settings_change_their_second_section_on_the_firs
     source = inspect.getsource(test_recording_deletion.settings)
     assert "recording.save_on(retention.profile)" in source
     assert "recording.save()" not in source
+
+
+def _first_attendee_wait_seconds() -> float:
+    """FIRST_ATTENDEE_WAIT_MS of the Virtual Participant, read from its source."""
+    import re
+
+    source = (
+        Path(__file__).resolve().parents[1]
+        / "lma-virtual-participant-stack" / "backend" / "src" / "first-attendee-wait.ts"
+    ).read_text()
+    match = re.search(r"FIRST_ATTENDEE_WAIT_MS\s*=\s*(\d+)\s*\*\s*60_000", source)
+    assert match, "FIRST_ATTENDEE_WAIT_MS is no longer written as <minutes> * 60_000"
+    return int(match.group(1)) * 60.0
+
+
+def test_the_alone_exit_wait_outlasts_the_vps_wait_for_a_first_attendee() -> None:
+    """Nobody joins the live test meeting, so the VP leaves only after that wait."""
+    import test_vp_live_meeting
+
+    wait = _first_attendee_wait_seconds()
+    assert test_vp_live_meeting.FIRST_ATTENDEE_WAIT_S == wait
+    assert test_vp_live_meeting.ALONE_EXIT_TIMEOUT_S >= wait + 120
+
+
+def test_a_scheduled_vp_gets_as_long_to_write_its_meeting_as_a_launched_one_to_join() -> None:
+    import test_meeting_preparation
+    import test_vp_live_meeting
+
+    assert (
+        test_meeting_preparation.SCHEDULED_JOIN_TO_RECORD_TIMEOUT_S
+        >= test_vp_live_meeting.JOIN_TIMEOUT_S
+    )

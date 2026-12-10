@@ -406,6 +406,10 @@ def test_deleting_the_transcript_removes_the_evidence_quotes(
 
 SCHEDULE_LEAD_S = 6 * 60
 LAUNCH_AND_JOIN_TIMEOUT_S = SCHEDULE_LEAD_S + 600
+# From the CallId, written as the VP starts, to the meeting record its START
+# writes: the browser launch, the join and the admission (as JOIN_TIMEOUT_S in
+# test_vp_live_meeting.py).
+SCHEDULED_JOIN_TO_RECORD_TIMEOUT_S = 420.0
 
 
 @pytest.mark.external_meeting
@@ -455,12 +459,17 @@ def test_a_vp_scheduled_and_edited_before_it_starts_creates_the_meeting_with_the
             interval=10.0,
         )
         assert row, meeting.redact(f"Virtual Participant {vp_id} did not create its meeting in time")
+        # The CallId is set as the VP starts, before it has opened its browser and
+        # joined; the meeting record is written at its START, once it is admitted.
         record = wait_for(
             lambda: live_meeting.read_meeting(aws["ddb"], aws["table"], row["CallId"]),
-            timeout=MEETING_RECORD_TIMEOUT_S,
+            timeout=SCHEDULED_JOIN_TO_RECORD_TIMEOUT_S,
             interval=3.0,
         )
-        assert record, "the meeting record was not created"
+        assert record, (
+            f"the meeting record was not created within {SCHEDULED_JOIN_TO_RECORD_TIMEOUT_S:.0f}s "
+            "of the Virtual Participant's start"
+        )
         assert _labels(record) == LABELS
         assert record["Audience"] == "external"
         assert record["MeetingContext"] == "Edited context"

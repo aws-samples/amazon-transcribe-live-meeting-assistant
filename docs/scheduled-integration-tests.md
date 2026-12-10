@@ -489,7 +489,7 @@ that the meeting record `c#<CallId>` has been written to the EventSourcing table
 
 | Test | Then | Passes when |
 |---|---|---|
-| `test_vp_leaves_a_meeting_it_is_alone_in` | Leaves the Virtual Participant alone in the meeting. | It leaves by itself within five minutes, as `COMPLETED` with the end trigger `attendees-left` (its attendee watchdog ends the meeting about a minute after it finds itself alone), and the meeting record reaches `ENDED`. |
+| `test_vp_leaves_a_meeting_it_is_alone_in` | Leaves the Virtual Participant alone in the meeting. | It leaves by itself once its five-minute wait for a first attendee is over (the test allows eight minutes), as `COMPLETED` with the end trigger `attendees-left`, or `participants-watchdog` when Zoom's participants-pane poll sees it first, and the meeting record reaches `ENDED`. |
 | `test_vp_ended_from_lma_leaves_the_meeting` | Ends it the way the End button does (`endVirtualParticipant`), as soon as it is transcribing. | The row carries the test's end reason and a clean terminal status, and the meeting record reaches `ENDED`. |
 
 For the second test, the expected status depends on the stack's `VPLaunchType`
