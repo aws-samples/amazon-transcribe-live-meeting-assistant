@@ -165,10 +165,21 @@ def test_a_caller_that_is_neither_a_user_nor_a_backend_role_may_not_reopen_a_mee
     assert fake.updates == []
 
 
-def test_a_meeting_id_that_names_no_meeting_is_answered_as_not_found(table) -> None:
+def test_a_meeting_id_that_names_no_meeting_is_answered_as_not_found_to_an_admin(table) -> None:
     fake = table(meeting=None)
-    assert call(OWNER)["errorType"] == "MeetingNotFound"
+    assert call(ADMIN)["errorType"] == "MeetingNotFound"
     assert fake.updates == []
+
+
+def test_returns_same_refusal_for_missing_and_unowned_meeting(table) -> None:
+    table()
+    unowned = call(SHARED)
+    table(meeting=None)
+    missing = call(SHARED)
+    assert unowned == missing
+    assert missing["errorType"] == "Unauthorized"
+    # The meeting's owner asking for an ID that names no meeting is answered the same way.
+    assert call(OWNER) == missing
 
 
 def test_a_meeting_whose_transcript_was_deleted_is_not_reopened(table) -> None:

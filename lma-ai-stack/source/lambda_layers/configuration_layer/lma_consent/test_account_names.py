@@ -59,6 +59,16 @@ def test_a_search_needs_three_characters_and_no_filter_characters():
             names.search_text(text)
 
 
+@pytest.mark.parametrize("text", ["ab\uff02", "ab\uff3c", "ab\uff3c\uff02", "ab\uff1c", "ab\uff1e"])
+def test_rejects_search_text_that_normalises_to_a_quote(text):
+    with pytest.raises(names.InvalidNames):
+        names.search_text(text)
+
+
+def test_search_text_written_in_full_width_letters_is_searched_normalised():
+    assert names.search_text("\uff23\uff2f\uff2e") == "con"
+
+
 def test_search_entries_are_keyed_by_the_first_three_characters():
     entries = names.index_entries("Bo@Example.com", "Robert Chen", ["Bob", "Bo"])
     keys = {(e["PK"]["S"], e["SK"]["S"]) for e in entries}

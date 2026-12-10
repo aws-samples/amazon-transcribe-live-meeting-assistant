@@ -283,6 +283,27 @@ def test_export_as_skill_md_and_as_zip(table):
         call("exportSkill", skillId="missing")
 
 
+@pytest.mark.parametrize(
+    "skill_id, message",
+    [("", "skillId is required"), (None, "skillId is required"), ("x" * 81, "Skill not found")]
+    + [("Launch Review", "Skill not found"), ("../launch-review", "Skill not found")],
+)
+def test_an_export_rejects_a_skill_id_no_skill_can_have_before_reading(table, skill_id, message):
+    with mock.patch.object(table, "get_item", side_effect=AssertionError("read")):
+        with pytest.raises(ValueError, match=f"^{message}$"):
+            call("exportSkill", skillId=skill_id)
+
+
+def test_an_export_that_cannot_read_the_skill_returns_a_fixed_message(table):
+    refused = ClientError(
+        {"Error": {"Code": "ValidationException", "Message": "key detail"}}, "GetItem"
+    )
+    with mock.patch.object(table, "get_item", side_effect=refused):
+        with pytest.raises(ValueError) as failed:
+            call("exportSkill", skillId="launch-review")
+    assert str(failed.value) == "The skill could not be read. Try again."
+
+
 # ── the library ────────────────────────────────────────────────────────────
 
 

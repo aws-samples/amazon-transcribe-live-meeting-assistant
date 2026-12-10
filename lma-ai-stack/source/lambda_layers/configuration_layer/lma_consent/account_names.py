@@ -169,13 +169,15 @@ def search_text(value: Any) -> str:
 
     Raises :class:`InvalidNames` when it is shorter than
     :data:`MIN_SEARCH_LENGTH` or longer than :data:`MAX_SEARCH_LENGTH`
-    characters, or holds a character a name or a user pool filter cannot.
+    characters, or holds a character a name or a user pool filter cannot. The
+    characters are checked both as typed and once normalised, the form the
+    search is made with.
     """
     if not isinstance(value, str):
         raise InvalidNames("Type at least 3 characters")
-    if _REFUSED.search(value) or '"' in value or "\\" in value:
-        raise InvalidNames("The search cannot contain control characters, quotes, <, > or \\")
     text = normalize_name(value)
+    if any(_REFUSED.search(form) or '"' in form or "\\" in form for form in (value, text)):
+        raise InvalidNames("The search cannot contain control characters, quotes, <, > or \\")
     if len(text) < MIN_SEARCH_LENGTH:
         raise InvalidNames(f"Type at least {MIN_SEARCH_LENGTH} characters")
     if len(text) > MAX_SEARCH_LENGTH:

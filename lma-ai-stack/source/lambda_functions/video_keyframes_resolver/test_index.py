@@ -305,6 +305,36 @@ def test_a_page_token_cannot_be_used_for_another_meeting(fakes):
         call(OWNER, nextToken="not base64 at all!")
 
 
+def _token(sort_key: str, call_id: str = CALL) -> str:
+    key = {"PK": {"S": f"kf#{call_id}"}, "SK": {"S": sort_key}}
+    return base64.urlsafe_b64encode(json.dumps(key).encode()).decode()
+
+
+@pytest.mark.parametrize("sort_key", ["", "f#", "x#0000001000-ab12cd", "f#" + "x" * 3000])
+def test_a_page_token_that_names_no_frame_is_refused_before_the_query(fakes, sort_key):
+    dynamo, _ = fakes([item(ms) for ms in (1000, 2000, 3000)])
+    with pytest.raises(index.BadRequestError, match="^nextToken is not valid$"):
+        call(OWNER, nextToken=_token(sort_key))
+    assert dynamo.queries == []
+
+
+def test_a_page_token_the_table_refuses_returns_the_resolvers_own_error(fakes):
+    from botocore.exceptions import ClientError
+
+    dynamo, _ = fakes([item(ms) for ms in (1000, 2000, 3000)])
+
+    def refusing(**kwargs):
+        raise ClientError(
+            {"Error": {"Code": "ValidationException", "Message": "The provided key is invalid"}},
+            "Query",
+        )
+
+    dynamo.query = refusing
+    with pytest.raises(index.BadRequestError) as refused:
+        call(OWNER, nextToken=_token("f#0000001000-ab12cd"))
+    assert str(refused.value) == "nextToken is not valid"
+
+
 @pytest.mark.parametrize(
     "arguments", [{"limit": "10"}, {"afterFrameId": "f#x"}, {"afterFrameId": "x" * 65}]
 )

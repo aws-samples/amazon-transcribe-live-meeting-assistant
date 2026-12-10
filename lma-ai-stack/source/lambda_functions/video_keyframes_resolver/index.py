@@ -38,6 +38,7 @@ from urllib.parse import unquote, urlparse
 
 import boto3
 from botocore.config import Config as BotoCoreConfig
+from botocore.exceptions import ClientError
 
 # Stdlib logging rather than aws_lambda_powertools: this function carries no
 # layer and uses the runtime's own boto3.
@@ -62,6 +63,8 @@ MAX_FRAME_IDS = 100
 BATCH_ATTEMPTS = 4
 RETRY_BASE_SECONDS = 0.05
 FRAME_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+#: The longest frame id a page token may name, as the call event processor stores them.
+MAX_TOKEN_FRAME_ID = 64
 
 
 def _s3_client(addressing_style: Literal["virtual", "path"]) -> Any:
@@ -293,6 +296,11 @@ def decode_token(token: Optional[str], call_id: str) -> Optional[Dict[str, Any]]
     sort_key = key.get("SK")
     if not isinstance(sort_key, dict) or not isinstance(sort_key.get("S"), str):
         raise BadRequestError("nextToken is not valid")
+    # A token this resolver answered names a frame: "f#" and a frame id of at
+    # most MAX_TOKEN_FRAME_ID characters (keyframe_input.MAX_FRAME_ID_LENGTH).
+    frame_part = sort_key["S"][len("f#") :]
+    if not sort_key["S"].startswith("f#") or not frame_part or len(frame_part) > MAX_TOKEN_FRAME_ID:
+        raise BadRequestError("nextToken is not valid")
     return {"PK": key["PK"], "SK": {"S": sort_key["S"]}}
 
 
@@ -385,7 +393,16 @@ def get_video_keyframes(arguments: Mapping[str, Any]) -> Dict[str, Any]:
     if start:
         query["ExclusiveStartKey"] = start
 
-    response = DYNAMODB.query(**query)
+    try:
+        response = DYNAMODB.query(**query)
+    except ClientError as error:
+        # A start key DynamoDB refuses is answered as the token it came from;
+        # the store's own text is logged, not returned.
+        code = error.response.get("Error", {}).get("Code")
+        if start and code == "ValidationException":
+            LOGGER.info("refused a nextToken for key frames of %s: %s", call_id, error)
+            raise BadRequestError("nextToken is not valid") from error
+        raise
     frames = [to_keyframe(item, call_id) for item in response.get("Items", [])]
     return {"VideoKeyframes": frames, "nextToken": encode_token(response.get("LastEvaluatedKey"))}
 

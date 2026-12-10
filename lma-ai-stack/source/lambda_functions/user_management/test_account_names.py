@@ -567,10 +567,22 @@ def test_a_search_that_fails_does_not_use_up_one_of_the_users_day(aws, monkeypat
         raise ClientError({"Error": {"Code": "ProvisionedThroughputExceededException"}}, "Query")
 
     monkeypatch.setattr(index._names_module(), "search_index", failing)
-    with pytest.raises(ClientError):
+    with pytest.raises(Exception, match="^The account search could not be completed. Try again.$"):
         search("rob", username=USER, groups=())
     [count] = [i for k, i in aws.dynamo.items.items() if k[1].startswith("account-searches#")]
     assert count["SearchCount"]["N"] == "0"
+
+
+def test_a_user_pool_filter_value_has_quotes_and_backslashes_escaped() -> None:
+    assert index._filter_value('a"b\\c') == 'a\\"b\\\\c'  # pylint: disable=protected-access
+    assert index._filter_value("rob") == "rob"  # pylint: disable=protected-access
+
+
+@pytest.mark.parametrize("text", ["ab\uff02", "ab\uff3c\uff02"])
+def test_rejects_search_text_that_normalises_to_a_quote(aws, text) -> None:
+    with pytest.raises(Exception, match="cannot contain"):
+        search(text)
+    assert aws.cognito.filters == []
 
 
 def test_a_search_says_whether_the_name_shown_is_confirmed(aws) -> None:

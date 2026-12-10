@@ -6,6 +6,7 @@
 import json
 import logging
 import os
+import uuid
 
 import boto3
 from botocore.config import Config
@@ -27,6 +28,10 @@ from lma_config import (
 # only; set LOG_LEVEL to DEBUG to see them.
 LOGGER = logging.getLogger()
 LOGGER.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
+
+#: What a user is shown when the knowledge base cannot answer, and for an empty question.
+FAILED_MESSAGE = "The knowledge base could not answer this question. Try again in a moment."
+EMPTY_QUESTION_MESSAGE = "Type a question to ask the knowledge base."
 
 KB_REGION = os.environ.get("KB_REGION") or os.environ["AWS_REGION"]
 KB_ID = os.environ.get("KB_ID")
@@ -78,16 +83,36 @@ def get_kb_response(query, userId, isAdminUser, sessionId):
         input["retrieveAndGenerateConfiguration"]["knowledgeBaseConfiguration"].pop(
             "retrievalConfiguration", None
         )
+    if not isinstance(query, str) or not query.strip():
+        return {"systemMessage": EMPTY_QUESTION_MESSAGE}
     if sessionId:
         input["sessionId"] = sessionId
     LOGGER.debug("Amazon Bedrock KB Request: %s", input)
     try:
         resp = KB_CLIENT.retrieve_and_generate(**input)
-    except Exception as e:
-        LOGGER.warning("Amazon Bedrock KB Exception: %s", e)
-        resp = {"systemMessage": "Amazon Bedrock KB Error: " + str(e)}
+    except Exception as e:  # pylint: disable=broad-except
+        if not sessionId:
+            return failed_response(e)
+        # A session that has ended, or an id that names none, starts a new one.
+        LOGGER.info("Amazon Bedrock KB session not continued, starting a new one: %s", e)
+        input.pop("sessionId", None)
+        try:
+            resp = KB_CLIENT.retrieve_and_generate(**input)
+        except Exception as again:  # pylint: disable=broad-except
+            return failed_response(again)
+    resp.pop("ResponseMetadata", None)
     LOGGER.debug("Amazon Bedrock KB Response: %s", json.dumps(resp))
     return resp
+
+
+def failed_response(error):
+    """The fixed answer to a question the knowledge base could not answer.
+
+    The error itself is logged with a reference that the answer carries.
+    """
+    reference = uuid.uuid4().hex
+    LOGGER.warning("Amazon Bedrock KB Exception (reference %s): %s", reference, error)
+    return {"systemMessage": f"{FAILED_MESSAGE} (Reference: {reference})"}
 
 
 def markdown_response(kb_response):

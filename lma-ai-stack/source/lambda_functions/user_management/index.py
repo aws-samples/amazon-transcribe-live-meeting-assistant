@@ -1650,6 +1650,11 @@ def _account_for_address(email):
         return None
 
 
+def _filter_value(value):
+    """A value for a user pool ListUsers filter, with \\ and " escaped."""
+    return value.replace("\\", "\\\\").replace('"', '\\"')
+
+
 def _pool_matches(text, typed, limit):
     """Accounts the user pool finds by email or name prefix, as its records."""
     words = " ".join(typed.split())
@@ -1657,7 +1662,9 @@ def _pool_matches(text, typed, limit):
     found = []
     for attribute, value in dict.fromkeys(filters):
         found += cognito.list_users(
-            UserPoolId=USER_POOL_ID, Filter=f'{attribute} ^= "{value}"', Limit=limit
+            UserPoolId=USER_POOL_ID,
+            Filter=f'{attribute} ^= "{_filter_value(value)}"',
+            Limit=limit,
         ).get("Users", [])
     return found
 
@@ -1678,10 +1685,12 @@ def search_accounts(event, args):
     _reserve_search(caller, now)
     try:
         return _search(module, text, typed, limit)
-    except (ClientError, BotoCoreError):
-        # A search that could not be answered does not use up one of the day's.
+    except (ClientError, BotoCoreError) as exc:
+        # A search that could not be answered does not use up one of the day's,
+        # and is answered with fixed text; the error is logged.
+        logger.warning("An account search could not be completed", exc_info=True)
         _release_search(caller, now)
-        raise
+        raise ValidationError("The account search could not be completed. Try again.") from exc
 
 
 def _release_search(caller, now):
