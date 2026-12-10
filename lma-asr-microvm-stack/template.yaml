@@ -67,10 +67,13 @@ Parameters:
       Which model bundle the MicroVM ASR engine is built from. A bundle names the
       ASR model, the speaker-embedding model and the turn-detection model TOGETHER
       WITH the diarization operating point measured for them, so nothing has to be
-      tuned. The default pairs the Parakeet TDT 0.6B v3 offline model (CC-BY-4.0)
-      with TitaNet-small speaker labels; every bundle except nemotron-titanet-small
-      is permissively licensed and redistributable, and the transcription-only
-      bundles label by audio channel and carry no speaker weights. Set from the
+      tuned. The default, parakeet-tdt-v3-live-nemotron35-sortformer, finalises
+      with the Parakeet TDT 0.6B v3 offline model under a Nemotron 3.5 live
+      preview, each word labelled by Nemotron 3 Diarization (CC-BY-4.0 +
+      OpenMDW-1.1). The bundles marked redistributable false in catalog.json carry
+      weights whose licence does not permit redistribution and are offered only
+      where it is accepted; the transcription-only bundles label by audio channel
+      and carry no speaker weights. Set from the
       AsrDefaults mapping in lma-main.yaml. Changing it rebuilds the MicroVM image
       (~20 minutes).
 
