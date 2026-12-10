@@ -1063,7 +1063,11 @@ PARTICIPANT = {"username": LISTED, "groups": ["Participant"]}
 SEGMENT_FIELDS = ["CallId", "SegmentId", "Transcript", "Channel", "Speaker", "IsPartial"]
 
 
-def _participant_subscription(client, identity: dict, meeting, selection=SEGMENT_FIELDS) -> dict:
+def _participant_subscription(
+    client, identity: dict, meeting, selection=SEGMENT_FIELDS, graphql: str | None = None
+) -> dict:
+    if graphql is None:
+        graphql = "{\n  " + "\n  ".join(selection) + "\n}"
     return client.evaluate_code(
         runtime={"name": "APPSYNC_JS", "runtimeVersion": "1.0.0"},
         code=(APPSYNC / "participantTranscriptSubscription.js").read_text(encoding="utf-8"),
@@ -1075,7 +1079,7 @@ def _participant_subscription(client, identity: dict, meeting, selection=SEGMENT
                 "info": {
                     "fieldName": "onAddParticipantTranscriptSegment",
                     "parentTypeName": "Subscription",
-                    "selectionSetGraphQL": "",
+                    "selectionSetGraphQL": graphql,
                     "selectionSetList": selection,
                     "variables": {},
                 },
@@ -1121,6 +1125,26 @@ def test_anyone_else_is_refused_a_participant_transcript(client, identity, meeti
 def test_a_selection_beyond_the_participant_fields_is_refused(client, extra) -> None:
     meeting = {"Owner": OWNER, "SharedWith": [LISTED]}
     response = _participant_subscription(client, PARTICIPANT, meeting, SEGMENT_FIELDS + [extra])
+    assert response.get("error"), response
+
+
+def test_a_participant_selection_inside_the_subscription_field_is_allowed(client) -> None:
+    meeting = {"Owner": OWNER, "SharedWith": [LISTED]}
+    graphql = (
+        "{\n  onAddParticipantTranscriptSegment(CallId: $CallId) {\n    "
+        + "\n    ".join(SEGMENT_FIELDS)
+        + "\n  }\n}"
+    )
+    response = _participant_subscription(client, PARTICIPANT, meeting, graphql=graphql)
+    assert not response.get("error"), response
+
+
+def test_a_participant_selection_that_aliases_a_field_is_refused(client) -> None:
+    meeting = {"Owner": OWNER, "SharedWith": [LISTED]}
+    graphql = "{\n  CallId: Owner\n  SegmentId: SharedWith\n}"
+    response = _participant_subscription(
+        client, PARTICIPANT, meeting, ["CallId", "SegmentId"], graphql
+    )
     assert response.get("error"), response
 
 

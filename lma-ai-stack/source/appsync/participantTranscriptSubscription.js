@@ -13,7 +13,10 @@ import { util, extensions } from '@aws-appsync/utils';
  * is admitted only when its SharedWith names them (being its owner is not
  * enough: a Participant reads shared meetings only), and only for a selection
  * of the fields a ParticipantTranscriptSegment has, so that the segment's
- * Owner, SharedWith and sentiment are never sent. Each message is then
+ * Owner, SharedWith and sentiment are never sent. The selection is read from
+ * its GraphQL text as well as from selectionSetList, which names an aliased
+ * field by its alias: every field must be selected by its own name, with no
+ * alias, fragment or directive (see selectedFieldNames). Each message is then
  * filtered on the meeting, on the transcript's speech and meeting-chat
  * channels (not the meeting assistant's answers, which are the owner's), and
  * on the sharing list it is published with, so a meeting unshared while the
@@ -39,6 +42,10 @@ const ALLOWED_FIELDS = [
   'CreatedAt',
   '__typename',
 ];
+
+// The characters of a GraphQL name, and the characters between tokens.
+const NAME_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_';
+const SEPARATORS = [' ', '\n', '\r', '\t', ','];
 
 // The meeting assistant's channels: every value of the Channel enum other than
 // what was said (the speech channels, under either spelling) and typed in the
@@ -122,6 +129,96 @@ function sharedWithEntries(value) {
 // END sharedWithEntries
 
 /**
+ * The tokens of a selection's GraphQL text: names, and each other character
+ * on its own. A string is one '"' token; its content is no token.
+ *
+ * @param {string} text the selection set, as GraphQL
+ * @returns {string[]} the tokens
+ */
+function selectionTokens(text) {
+  const tokens = [];
+  let name = '';
+  let inString = false;
+  let escaped = false;
+  for (const character of text.split('')) {
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (character === '\\') {
+        escaped = true;
+      } else if (character === '"') {
+        inString = false;
+        tokens.push('"');
+      }
+    } else if (NAME_CHARS.includes(character)) {
+      name += character;
+    } else {
+      if (name.length > 0) {
+        tokens.push(name);
+        name = '';
+      }
+      if (character === '"') {
+        inString = true;
+      } else if (!SEPARATORS.includes(character)) {
+        tokens.push(character);
+      }
+    }
+  }
+  if (name.length > 0) {
+    tokens.push(name);
+  }
+  if (inString) {
+    tokens.push('<unterminated string>');
+  }
+  return tokens;
+}
+
+/**
+ * The names of the fields a selection selects, read from its GraphQL text, or
+ * null unless every field is selected by its own name: no alias, fragment or
+ * directive, only names between the braces. The text is either the selection,
+ * "{ CallId SegmentId }", or the subscription field around it,
+ * "{ onAddParticipantTranscriptSegment(CallId: $CallId) { CallId SegmentId } }",
+ * whose arguments are passed over.
+ *
+ * @param {string} text the selection set, as GraphQL
+ * @param {string} fieldName the subscription field
+ * @returns {string[]|null} the names, or null
+ */
+function selectedFieldNames(text, fieldName) {
+  const names = [];
+  let state = 'start';
+  let wrapped = false;
+  for (const token of selectionTokens(text)) {
+    const isName = token.length > 0 && token.split('').every((character) => NAME_CHARS.includes(character));
+    if (state === 'start') {
+      state = token === '{' ? 'first' : 'invalid';
+    } else if (state === 'first' && token === fieldName) {
+      wrapped = true;
+      state = 'field';
+    } else if (state === 'field' && token === '(') {
+      state = 'arguments';
+    } else if (state === 'arguments') {
+      if (token === ')') {
+        state = 'afterArguments';
+      }
+    } else if ((state === 'field' || state === 'afterArguments') && token === '{') {
+      state = 'names';
+    } else if ((state === 'first' || state === 'names') && token === '}') {
+      state = wrapped ? 'closing' : 'end';
+    } else if (state === 'closing' && token === '}') {
+      state = 'end';
+    } else if ((state === 'first' || state === 'names') && isName) {
+      names.push(token);
+      state = 'names';
+    } else {
+      state = 'invalid';
+    }
+  }
+  return state === 'end' ? names : null;
+}
+
+/**
  * The filter on each published segment: the meeting, a transcript channel,
  * and the caller an entry of the segment's SharedWith.
  *
@@ -180,7 +277,13 @@ export function response(ctx) {
   if (!admitted) {
     util.unauthorized();
   }
-  const selected = ctx.info.selectionSetList.filter((field) => !ALLOWED_FIELDS.includes(field));
+  const { fieldName, selectionSetGraphQL, selectionSetList } = ctx.info;
+  const listed = Array.isArray(selectionSetList) ? selectionSetList : [];
+  const names = typeof selectionSetGraphQL === 'string' ? selectedFieldNames(selectionSetGraphQL, fieldName) : null;
+  if (!names || names.length === 0 || !listed.every((field) => names.includes(field))) {
+    util.error("Select a Participant's transcript fields by their own names", 'Unauthorized');
+  }
+  const selected = names.concat(listed).filter((field) => !ALLOWED_FIELDS.includes(field));
   if (selected.length > 0) {
     util.error(`Not a field of a Participant's transcript: ${selected.join(', ')}`, 'Unauthorized');
   }

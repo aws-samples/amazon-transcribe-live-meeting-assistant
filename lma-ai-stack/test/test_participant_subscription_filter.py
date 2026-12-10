@@ -106,12 +106,25 @@ def handler(tmp_path_factory) -> Path:
     return script
 
 
-def _subscribe(handler: Path, shared_with, username: str = CALLER) -> dict:
+FIELD_NAME = "onAddParticipantTranscriptSegment"
+SELECTION = ["CallId", "SegmentId", "Transcript", "Channel"]
+
+
+def _info(graphql: str, listed: list[str]) -> dict:
+    return {"fieldName": FIELD_NAME, "selectionSetGraphQL": graphql, "selectionSetList": listed}
+
+
+DEFAULT_INFO = _info("{\n  " + "\n  ".join(SELECTION) + "\n}", SELECTION)
+
+
+def _subscribe(
+    handler: Path, shared_with, username: str = CALLER, info: dict | None = None
+) -> dict:
     ctx = {
         "args": {"CallId": CALL_ID},
         "identity": {"username": username, "groups": ["Participant"]},
         "result": {"PK": f"c#{CALL_ID}", "SK": f"c#{CALL_ID}", "SharedWith": shared_with},
-        "info": {"selectionSetList": ["CallId", "SegmentId", "Transcript", "Channel"]},
+        "info": info or DEFAULT_INFO,
     }
     run = subprocess.run(
         ["node", str(handler), json.dumps(ctx)],
@@ -300,3 +313,74 @@ def test_the_channels_left_out_are_the_rest_of_the_enum() -> None:
 
 def test_a_caller_not_on_the_meetings_list_is_refused(handler) -> None:
     assert "refused" in _subscribe(handler, [OTHERS[0]])
+
+
+# ── the selection a subscriber may make ────────────────────────────────────
+
+UI_QUERIES = AI_STACK / "source" / "ui" / "src" / "graphql" / "queries" / "participantMeetings.js"
+
+
+def _ui_selection() -> list[str]:
+    source = UI_QUERIES.read_text(encoding="utf-8")
+    body = re.search(FIELD_NAME + r"\(CallId: \$CallId\) \{(.*?)\}", source, re.S).group(1)
+    return body.split()
+
+
+def _selection_refused(handler: Path, graphql: str, listed: list[str]) -> bool:
+    return "refused" in _subscribe(handler, [CALLER], info=_info(graphql, listed))
+
+
+def test_allows_the_participant_transcript_fields_the_ui_selects(handler) -> None:
+    fields = _ui_selection()
+    assert fields and all(field.isidentifier() for field in fields), fields
+    selection = "{\n  " + "\n  ".join(fields) + "\n}"
+    assert not _selection_refused(handler, selection, fields)
+
+
+def test_allows_the_selection_inside_the_subscription_field(handler) -> None:
+    graphql = "{\n  " + FIELD_NAME + '(CallId: "c1") {\n    CallId\n    SegmentId\n  }\n}'
+    assert not _selection_refused(handler, graphql, ["CallId", "SegmentId"])
+    graphql = "{ " + FIELD_NAME + "(CallId: $CallId) { CallId, Transcript } }"
+    assert not _selection_refused(handler, graphql, ["CallId", "Transcript"])
+
+
+@pytest.mark.parametrize(
+    "graphql,listed",
+    [
+        ("{ CallId: Owner SegmentId: SharedWith }", ["CallId", "SegmentId"]),
+        ("{ CallId Transcript: Sentiment }", ["CallId", "Transcript"]),
+        ("{ CallId:Owner }", ["CallId"]),
+        ("{ " + FIELD_NAME + "(CallId: $CallId) { CallId: PK } }", ["CallId"]),
+    ],
+)
+def test_rejects_a_selection_that_aliases_a_field(handler, graphql, listed) -> None:
+    assert _selection_refused(handler, graphql, listed)
+
+
+@pytest.mark.parametrize(
+    "graphql,listed",
+    [
+        ("{ CallId ... on TranscriptSegment { Owner } }", ["CallId"]),
+        ("{ CallId ... SegmentFields }", ["CallId"]),
+        ("{ CallId Owner @skip(if: true) }", ["CallId"]),
+        ("{ CallId SharedWith }", ["CallId"]),
+        ("{ CallId }", ["CallId", "SegmentId"]),
+        ("{ }", []),
+        ("", ["CallId"]),
+        ("{ CallId } { Owner }", ["CallId"]),
+        ("{ " + FIELD_NAME + '(CallId: "c1) { CallId } }', ["CallId"]),
+    ],
+)
+def test_rejects_a_selection_not_made_of_allowed_field_names(handler, graphql, listed) -> None:
+    assert _selection_refused(handler, graphql, listed)
+
+
+@pytest.mark.parametrize("extra", ["Owner", "SharedWith", "Sentiment", "PK", "SK"])
+def test_rejects_a_field_outside_the_participant_transcript(handler, extra) -> None:
+    fields = SELECTION + [extra]
+    assert _selection_refused(handler, "{ " + " ".join(fields) + " }", fields)
+
+
+def test_rejects_a_subscription_without_its_selection_text(handler) -> None:
+    info = {"fieldName": FIELD_NAME, "selectionSetList": SELECTION}
+    assert "refused" in _subscribe(handler, [CALLER], info=info)
