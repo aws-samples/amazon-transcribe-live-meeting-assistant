@@ -58,8 +58,15 @@ IN_MEETING_STATUSES = ("JOINED", "ACTIVE")
 # watchdog ("attendees-left": decideAttendeeAction in the VP's teams.ts, shared
 # by the Meet handler, and the attendee counter in zoom.ts and chime.ts), and on
 # Zoom also the participants-pane poll ("participants-watchdog" in zoom.ts),
-# whichever sees it first.
-ALONE_TRIGGERS = ("attendees-left", "participants-watchdog")
+# whichever sees it first; on the SDK joins, the Zoom Meeting SDK's attendee
+# list ("sdk-participants" in zoom-sdk.ts) and the Teams join through Azure
+# Communication Services ("acs-participants" in teams-sdk.ts).
+ALONE_TRIGGERS = (
+    "attendees-left",
+    "participants-watchdog",
+    "sdk-participants",
+    "acs-participants",
+)
 
 
 class LiveMeetingUnavailable(RuntimeError):

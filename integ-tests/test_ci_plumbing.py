@@ -1341,6 +1341,9 @@ def test_a_vp_alone_in_a_meeting_passes_only_by_completing_through_the_watchdog(
     # Zoom's participants-pane poll may see it first.
     polled = {"status": "COMPLETED", "endTrigger": "participants-watchdog"}
     assert live_meeting.left_on_its_own_problem(polled) is None
+    # The SDK joins end an alone meeting through their own participant lists.
+    for trigger in ("sdk-participants", "acs-participants"):
+        assert live_meeting.left_on_its_own_problem({"status": "COMPLETED", "endTrigger": trigger}) is None
     assert "still ACTIVE" in live_meeting.left_on_its_own_problem({"status": "ACTIVE"})
     assert "expected COMPLETED" in live_meeting.left_on_its_own_problem(
         {"status": "ENDED", "endTrigger": "attendees-left"}
