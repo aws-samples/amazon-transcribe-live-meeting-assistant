@@ -99,7 +99,7 @@ the others could look like.
 |---|---|---|
 | LMA SDK, LMA CLI | `pytest-cov` | Straightforward: suite beside an installed package. |
 | Lambda functions | `pytest-cov`, accumulated | Each function's tests import their module as a sibling, so a single pytest over the tree collides on duplicate module names — the same reason `make test-lambdas` loops one directory at a time. Coverage accumulates into one data file across those runs. |
-| Lambda layers | `pytest-cov`, accumulated | Its suites sit beside the packages they cover and need the layer root importable (`from sentiment import ...`), so pytest runs from that root rather than from each test's own directory. A package with no suite still appears, at zero. |
+| Lambda layers | `pytest-cov`, accumulated | Its suites sit beside the packages they cover, and some import a sibling test module by name, so pytest runs once per test directory, from that directory, as `make test-lambdas` does, with coverage accumulating into one data file per layer. A package with no suite still appears, at zero. |
 | ASR MicroVM | `pytest-cov` | Uses the component's own `.venv`; `pytest-cov` is pinned in its `requirements-dev.txt`. |
 | VP backend, WebSocket transcriber | `c8` | Wraps the same `node --test` the suite normally runs. Both projects emit source maps, so results land on `src/*.ts` rather than on the compiled output. |
 | React UI | `vitest --coverage` | v8 provider. Reports all files, so its `No data` count is small. |
