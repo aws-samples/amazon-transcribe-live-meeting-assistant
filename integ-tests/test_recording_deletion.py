@@ -120,7 +120,10 @@ def settings(stack):
         stack, section="recording", updated_by="integ-tests/test_recording_deletion.py"
     )
     retention.save()
-    recording.save()
+    # On a deployment running its default or a Managed profile, the first save
+    # creates and activates the temporary profile; the second section is changed
+    # on that same profile, and restored before it.
+    recording.save_on(retention.profile)
     try:
         retention.apply(**{SETTING: "immediately"})
         assert retention.resolved().get(SETTING) == "immediately"
