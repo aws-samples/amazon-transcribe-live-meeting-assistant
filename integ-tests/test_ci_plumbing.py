@@ -3287,3 +3287,75 @@ def test_the_served_ui_embed_check_skips_as_an_optional_feature_where_no_origins
     with pytest.raises(pytest.skip.Exception, match="AllowedEmbedOrigins is empty"):
         test_embed_origins.test_served_ui_is_built_with_the_embed_origins({}, "", request)
     assert [m.name for m in added] == ["optional_feature"]
+
+
+class _FakeProfileStore:
+    """A store with profiles, as on a deployment that runs its read-only default profile."""
+
+    def __init__(self) -> None:
+        import meeting_consent_probe
+
+        self.errors = meeting_consent_probe._lma_config()
+        self.active: str | None = None
+        self.profiles: dict[str, dict] = {"default": {}}
+
+    def active_profile_name(self, consistent_read: bool = False):
+        return self.active
+
+    def read_profile(self, name: str, consistent_read: bool = False):
+        from types import SimpleNamespace
+
+        body = self.profiles.get(name)
+        return SimpleNamespace(
+            exists=body is not None,
+            body=json.loads(json.dumps(body or {})),
+            version=1,
+            metadata={"Managed": name == "default"},
+        )
+
+    def create_profile(self, name, *, updated_by, copy_from, description=""):
+        self.profiles[name] = json.loads(json.dumps(self.profiles[copy_from]))
+
+    def activate_profile(self, name, *, updated_by):
+        self.active = None if name == "default" else name
+
+    def delete_profile(self, name, *, updated_by):
+        if name not in self.profiles:
+            raise self.errors.ProfileNotFound(f"there is no configuration profile named {name!r}")
+        del self.profiles[name]
+
+    def write_section(self, name, section, values, *, updated_by, expected_version, comment=None):
+        self.profiles[name][section] = dict(values)
+        return 2
+
+    def write_profile(self, name, body, *, updated_by, expected_version, comment=None):
+        self.profiles[name] = dict(body)
+        return 2
+
+
+def test_two_sections_changed_on_a_default_deployment_share_one_temporary_profile() -> None:
+    """test_recording_deletion.py changes Retention and Recording in one run."""
+    import meeting_consent_probe
+
+    store = _FakeProfileStore()
+    retention = meeting_consent_probe.ConsentSettingsOverride(store=store, section="retention")
+    recording = meeting_consent_probe.ConsentSettingsOverride(store=store, section="recording")
+    retention.save()
+    recording.save_on(retention.profile)
+    assert store.active == retention.TEMPORARY_PROFILE == recording.profile
+    retention.apply(recordingDeletionAfterSummary="immediately")
+    recording.apply(recordAudio=True)
+    recording.restore()
+    retention.restore()
+    assert store.active is None
+    assert set(store.profiles) == {"default"}
+
+
+def test_the_recording_deletion_settings_change_their_second_section_on_the_first_ones_profile() -> None:
+    import inspect
+
+    import test_recording_deletion
+
+    source = inspect.getsource(test_recording_deletion.settings)
+    assert "recording.save_on(retention.profile)" in source
+    assert "recording.save()" not in source
