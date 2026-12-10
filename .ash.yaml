@@ -129,8 +129,8 @@ global_settings:
     # was issued.  The actual token value is never logged.
     - rule_id: "python.lang.security.audit.logging.logger-credential-leak.python-logger-credential-disclosure"
       path: "lma-ai-stack/source/lambda_functions/list_calls_gsi_resolver/index.py"
-      line_start: 440
-      line_end: 441
+      line_start: 443
+      line_end: 448
       reason: >-
         logger.info("Returning %d calls, nextToken=%s, pages=%d", ...,
         "yes" if result["nextToken"] else "no", ...) — the nextToken value

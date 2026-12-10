@@ -47,6 +47,9 @@ MAX_PAGE_SIZE = 200
 # Bounds on the index reads behind one listCallsDateRange request. Rows the
 # caller may not see are read past on the server, up to whichever bound is met
 # first; both leave the request well inside the function's 30-second timeout.
+# The page bound caps one request at 250 x MAX_PAGE_SIZE (50,000) index rows
+# and their meeting records; a caller who may see most of the range stops
+# after the first page.
 LIST_READ_BUDGET_SECONDS = 15
 MAX_LIST_PAGES = 250
 # DynamoDB BatchGetItem hard limit
