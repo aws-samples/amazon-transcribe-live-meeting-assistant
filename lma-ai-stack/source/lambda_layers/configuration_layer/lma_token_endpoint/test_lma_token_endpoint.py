@@ -115,3 +115,132 @@ def test_a_host_on_a_non_public_address_is_refused_with_the_help_text(
         lma_token_endpoint.validate_token_url("https://login.example.test/token")
     assert not isinstance(refused.value, lma_token_endpoint.TokenUrlUnresolvedError)
     assert str(refused.value) == lma_token_endpoint.TOKEN_URL_HELP
+
+
+# ---------------------------------------------------------------------------
+# Addresses that carry an IPv4 address
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "address,embedded",
+    [
+        ("::ffff:127.0.0.1", "127.0.0.1"),
+        ("::127.0.0.1", "127.0.0.1"),
+        ("::a9fe:a9fe", "169.254.169.254"),
+        ("64:ff9b::7f00:1", "127.0.0.1"),
+        ("64:ff9b::a00:5", "10.0.0.5"),
+        ("64:ff9b::101:101", "1.1.1.1"),
+    ],
+)
+def test_classifies_ipv4_carrying_ipv6_literal_by_embedded_address(address, embedded) -> None:
+    assert lma_token_endpoint._is_public(address) == lma_token_endpoint._is_public(embedded)
+    assert lma_token_endpoint.is_refused_server_address(
+        address
+    ) == lma_token_endpoint.is_refused_server_address(embedded)
+
+
+@pytest.mark.parametrize("address", ["::127.0.0.1", "::a9fe:a9fe", "64:ff9b::7f00:1"])
+def test_token_url_on_ipv4_carrying_literal_of_non_public_address_is_refused(
+    address, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(lma_token_endpoint, "_addresses_of", lambda _h, _p: {address})
+    with pytest.raises(lma_token_endpoint.TokenUrlError):
+        lma_token_endpoint.validate_token_url("https://login.example.test/token")
+
+
+# ---------------------------------------------------------------------------
+# MCP server endpoint destinations
+# ---------------------------------------------------------------------------
+
+REFUSED_SERVER_ADDRESSES = [
+    "127.0.0.1",
+    "127.10.20.30",
+    "::1",
+    "169.254.169.254",
+    "169.254.10.1",
+    "fe80::1",
+    "fd00:ec2::254",
+    "0.0.0.0",
+    "0.1.2.3",
+    "::",
+    "224.0.0.1",
+    "ff02::1",
+    "::ffff:127.0.0.1",
+]
+ACCEPTED_SERVER_ADDRESSES = [
+    "1.1.1.1",
+    "10.0.0.5",
+    "172.16.4.4",
+    "192.168.1.10",
+    "fd12:3456::1",
+    "2606:4700::1111",
+]
+
+
+@pytest.mark.parametrize("address", REFUSED_SERVER_ADDRESSES)
+def test_server_endpoint_address_rule_refuses_loopback_link_local_unspecified_and_multicast(
+    address,
+) -> None:
+    assert lma_token_endpoint.is_refused_server_address(address)
+
+
+@pytest.mark.parametrize("address", ACCEPTED_SERVER_ADDRESSES)
+def test_server_endpoint_address_rule_accepts_public_and_private_unicast(address) -> None:
+    assert not lma_token_endpoint.is_refused_server_address(address)
+
+
+@pytest.mark.parametrize("address", REFUSED_SERVER_ADDRESSES)
+def test_rejects_server_url_resolving_to_refused_address(
+    address, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(lma_token_endpoint, "_addresses_of", lambda _h, _p: {"1.1.1.1", address})
+    with pytest.raises(lma_token_endpoint.ServerUrlError) as refused:
+        lma_token_endpoint.validate_server_url_destination("https://mcp.example.test/mcp")
+    assert not isinstance(refused.value, lma_token_endpoint.ServerUrlUnresolvedError)
+    assert str(refused.value) == lma_token_endpoint.SERVER_URL_DESTINATION_HELP
+
+
+@pytest.mark.parametrize(
+    "server_url",
+    [
+        "http://localhost:8080/mcp",
+        "http://127.0.0.1/mcp",
+        "https://[::1]/mcp",
+        "http://2130706433/mcp",
+        "http://169.254.169.254/latest",
+    ],
+)
+def test_rejects_server_url_on_loopback_address(server_url) -> None:
+    # Resolved for real: each host is a numeric address or the local name.
+    with pytest.raises(lma_token_endpoint.ServerUrlError):
+        lma_token_endpoint.validate_server_url_destination(server_url)
+
+
+@pytest.mark.parametrize(
+    "server_url", ["http://mcp.internal.example.test:8080/mcp", "https://mcp.example.test/mcp"]
+)
+def test_accepts_server_url_on_public_or_private_address(
+    server_url, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(lma_token_endpoint, "_addresses_of", lambda _h, _p: {"10.0.0.5", "1.1.1.1"})
+    assert lma_token_endpoint.validate_server_url_destination(server_url) == server_url
+
+
+@pytest.mark.parametrize(
+    "server_url", ["ftp://mcp.example.test/", "https:///mcp", "http://a:99999/", None]
+)
+def test_rejects_server_url_without_http_scheme_host_and_port(server_url) -> None:
+    with pytest.raises(lma_token_endpoint.ServerUrlError):
+        lma_token_endpoint.validate_server_url_destination(server_url)
+
+
+def test_server_url_whose_host_cannot_be_resolved_is_refused_as_unresolved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unresolved(_h, _p):
+        raise socket.gaierror("no such host")
+
+    monkeypatch.setattr(lma_token_endpoint, "_addresses_of", unresolved)
+    with pytest.raises(lma_token_endpoint.ServerUrlUnresolvedError):
+        lma_token_endpoint.validate_server_url_destination("https://mcp.example.test/mcp")

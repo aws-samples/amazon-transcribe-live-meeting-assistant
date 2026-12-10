@@ -439,6 +439,39 @@ def get_valid_oauth_token(server_id: str, account_id: str, oauth_config: dict) -
         raise
 
 
+def _server_ref(server_id: Any) -> str:
+    """A server id as it may be logged: one that is an endpoint URL, as a digest."""
+    text = str(server_id)
+    if '://' in text:
+        return 'url-' + hashlib.sha256(text.encode('utf-8')).hexdigest()[:12]
+    return text
+
+
+def server_endpoint_refusal(server_url: Any) -> Optional[str]:
+    """Why the agent does not connect to ``server_url``, or None when it may.
+
+    The rule is lma_token_endpoint.validate_server_url_destination, the one the
+    MCP server manager and the OAuth manager apply when the URL is stored: the
+    host may not be, or resolve to, a loopback, link-local, unspecified or
+    multicast address. Here a host that cannot be resolved is not connected to
+    either, and without the configuration layer no remote server is connected
+    to. The reason returned is a fixed word, never the URL, which can carry a key.
+    """
+    if lma_token_endpoint is None:
+        return 'no-endpoint-rules'
+    try:
+        lma_token_endpoint.validate_server_url_destination(server_url)
+    except lma_token_endpoint.ServerUrlUnresolvedError:
+        return 'unresolved'
+    except lma_token_endpoint.ServerUrlError:
+        return 'refused-address'
+    return None
+
+
+class ServerEndpointRefused(RuntimeError):
+    """The transport was not opened: the endpoint's host is not one the agent connects to."""
+
+
 def streamable_http_transport(server_url: str, headers: Optional[Dict[str, str]] = None):
     """A zero-argument factory opening the streamable HTTP transport to ``server_url``.
 
@@ -449,6 +482,14 @@ def streamable_http_transport(server_url: str, headers: Optional[Dict[str, str]]
     release strands-agents resolves to.
     """
     headers = headers or {}
+
+    def check_destination():
+        # Again each time the transport is opened (a client restart re-opens
+        # it), so the host is checked as it resolves at that moment.
+        reason = server_endpoint_refusal(server_url)
+        if reason:
+            raise ServerEndpointRefused(reason)
+
     try:
         # create_mcp_http_client is defined elsewhere in mcp and re-exported by this
         # module; the installed-mcp test fails if a release drops the re-export.
@@ -456,12 +497,18 @@ def streamable_http_transport(server_url: str, headers: Optional[Dict[str, str]]
     except ImportError:
         from mcp.client.streamable_http import streamablehttp_client
 
-        return lambda: streamablehttp_client(url=server_url, headers=headers)
+        def legacy_transport():
+            check_destination()
+            return streamablehttp_client(url=server_url, headers=headers)
+
+        return legacy_transport
 
     @contextlib.asynccontextmanager
     async def transport():
+        check_destination()
         # The transport leaves a client it is given open, so the client is
-        # opened and closed here, with the transport's lifetime.
+        # opened and closed here, with the transport's lifetime. mcp 2.x
+        # follows a redirect only within the endpoint's origin.
         async with create_mcp_http_client(headers=headers) as http_client:
             async with streamable_http_client(server_url, http_client=http_client) as streams:
                 yield streams
@@ -484,10 +531,19 @@ def load_http_mcp_server(server_id: str, server_url: str, auth_config: dict = No
     Returns:
         MCPClient object (not tools) for managed integration
     """
+    reason = server_endpoint_refusal(server_url)
+    if reason:
+        logger.warning(
+            "Skipped HTTP MCP server %s: its endpoint is not one the assistant connects to (%s)",
+            _server_ref(server_id),
+            reason,
+        )
+        return None
+
     try:
         from strands.tools.mcp import MCPClient
 
-        logger.info(f"Loading HTTP MCP server: {server_id} at {server_url}")
+        logger.info("Loading HTTP MCP server: %s", _server_ref(server_id))
         
         # Extract headers from auth config
         headers = auth_config.get('headers', {}) if auth_config else {}
@@ -501,11 +557,11 @@ def load_http_mcp_server(server_id: str, server_url: str, auth_config: dict = No
             prefix=server_id.replace('/', '_').replace('.', '_')
         )
         
-        logger.info(f"Created HTTP MCP client for {server_id}")
+        logger.info("Created HTTP MCP client for %s", _server_ref(server_id))
         return mcp_client
             
     except Exception as e:
-        logger.warning(f"Failed to load HTTP MCP server {server_id}: {e}")
+        logger.warning("Failed to load HTTP MCP server %s (%s)", _server_ref(server_id), type(e).__name__)
         import traceback
         logger.debug(f"Traceback: {traceback.format_exc()}")
         return None
@@ -993,7 +1049,17 @@ def _create_mcp_client_for_server(server: Dict) -> Optional[Any]:
     
     # Handle HTTP servers
     if package_type == 'streamable-http':
-        logger.info(f"Loading HTTP MCP server: {server_id}")
+        logger.info("Loading HTTP MCP server: %s", _server_ref(server_id))
+        # Checked before the credentials are prepared, so no token request is
+        # sent for a server the agent will not connect to.
+        reason = server_endpoint_refusal(server_url)
+        if reason:
+            logger.warning(
+                "Skipped HTTP MCP server %s: its endpoint is not one the assistant connects to (%s)",
+                _server_ref(server_id),
+                reason,
+            )
+            return None
         http_auth_config, should_skip = _prepare_auth_for_http_server(server_id, auth_config)
         if should_skip:
             return None

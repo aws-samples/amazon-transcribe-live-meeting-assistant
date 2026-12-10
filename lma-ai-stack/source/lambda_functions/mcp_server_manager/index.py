@@ -266,6 +266,22 @@ def _require_admin(caller: Dict[str, Any]) -> None:
         raise ForbiddenError(f"Only members of the {ADMIN_GROUP} group can manage MCP servers")
 
 
+def validate_server_url_destination(server_url: str) -> str:
+    """Return ``server_url`` unchanged if a remote MCP server may be on its host, else raise.
+
+    lma_token_endpoint.validate_server_url_destination decides: the host may
+    not be, or resolve to, a loopback, link-local, unspecified or multicast
+    address. A host that cannot be resolved now is accepted here, because the
+    meeting assistant applies the same rule again before it connects.
+    """
+    try:
+        return lma_token_endpoint.validate_server_url_destination(server_url)
+    except lma_token_endpoint.ServerUrlUnresolvedError:
+        return server_url
+    except lma_token_endpoint.ServerUrlError as exc:
+        raise ValidationError(str(exc)) from exc
+
+
 def validate_package_specifier(package: Any, package_type: str) -> str:
     """Return `package` unchanged if it is an accepted specifier, else raise.
 
@@ -283,7 +299,7 @@ def validate_package_specifier(package: Any, package_type: str) -> str:
                 "ServerUrl must be an http:// or https:// URL with no spaces and at most "
                 f"{MAX_PACKAGE_SPECIFIER_LENGTH} characters for streamable-http servers"
             )
-        return package
+        return validate_server_url_destination(package)
 
     if not isinstance(package, str) or not package:
         raise ValidationError(f"NpmPackage is required. {PACKAGE_SPECIFIER_HELP}")
@@ -413,6 +429,19 @@ def install_mcp_server(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 _error_class(exc),
             )
             return {"ServerId": server_id, "Success": False, "Message": str(exc)}
+
+        # The meeting assistant connects to a remote server's ServerUrl, so it is
+        # held to the same rules as the NpmPackage it is normally a copy of.
+        if package_type == "streamable-http" and input_data.get("ServerUrl"):
+            try:
+                validate_package_specifier(input_data.get("ServerUrl"), package_type)
+            except ValidationError as exc:
+                logger.warning(
+                    "Rejected the endpoint of MCP server %s (%s)",
+                    _ref(server_id),
+                    _error_class(exc),
+                )
+                return {"ServerId": server_id, "Success": False, "Message": str(exc)}
 
         # The meeting assistant sends token requests to an AuthConfig's token
         # URL, so only one it may send them to is stored.
