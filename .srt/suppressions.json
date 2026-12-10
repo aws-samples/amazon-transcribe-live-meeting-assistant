@@ -141667,34 +141667,6 @@
   },
   {
     "source": "Bandit",
-    "path": "integ-tests/test_meeting_assistant_chat_scope.py",
-    "line": 44,
-    "issue": "Possible hardcoded password: 'subscription ($c: ID!, $m: ID!) { onAddChatToken(CallId: $c, MessageId: $m) { CallId MessageId Token IsComplete Sequence } }'",
-    "fix": "Remove hardcoded password strings from source code. Create a .env file named after the Python file (e.g., for script.py create script.env in the same directory) containing the ACTUAL secret values extracted from the code. Update the Python code to: 1) add 'from dotenv import load_dotenv' import if not present, 2) call load_dotenv('script.env') near the top of the file to load the environment file, 3) use os.environ.get() to read the values. Add *.env to the project root .gitignore.",
-    "check_id": "B105",
-    "priority": "High",
-    "references": "https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html",
-    "status": "suppressed",
-    "firstDetectedAt": "2026-12-01T19:26:31.708Z",
-    "assessmentCount": 2,
-    "suppressionReason": "Reviewed 2026-12-01 against the code (develop and v0.4.1). False positive: ON_TOKEN is the GraphQL document of the onAddChatToken subscription; a chat token is a streamed piece of the assistant's answer text, not a credential."
-  },
-  {
-    "source": "Bandit",
-    "path": "integ-tests/test_meeting_assistant_chat_scope.py",
-    "line": 49,
-    "issue": "Possible hardcoded password: 'mutation ($input: AddChatTokenInput!) { addChatToken(input: $input) { CallId MessageId Token IsComplete Sequence Requester } }'",
-    "fix": "Remove hardcoded password strings from source code. Create a .env file named after the Python file (e.g., for script.py create script.env in the same directory) containing the ACTUAL secret values extracted from the code. Update the Python code to: 1) add 'from dotenv import load_dotenv' import if not present, 2) call load_dotenv('script.env') near the top of the file to load the environment file, 3) use os.environ.get() to read the values. Add *.env to the project root .gitignore.",
-    "check_id": "B105",
-    "priority": "High",
-    "references": "https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html",
-    "status": "suppressed",
-    "firstDetectedAt": "2026-12-01T19:26:31.708Z",
-    "assessmentCount": 2,
-    "suppressionReason": "Reviewed 2026-12-01 against the code (develop and v0.4.1). False positive: ADD_TOKEN is the GraphQL document of the addChatToken mutation; a chat token is a streamed piece of the assistant's answer text, not a credential."
-  },
-  {
-    "source": "Bandit",
     "path": "integ-tests/test_meeting_notifications.py",
     "line": 100,
     "issue": "Possible hardcoded password: '}'",
@@ -142295,48 +142267,6 @@
   },
   {
     "source": "Bandit",
-    "path": "lma-ai-stack/source/lambda_functions/oauth_manager/test_oauth_manager.py",
-    "line": 237,
-    "issue": "Possible hardcoded password: 'a'",
-    "fix": "Remove hardcoded password strings from source code. Create a .env file named after the Python file (e.g., for script.py create script.env in the same directory) containing the ACTUAL secret values extracted from the code. Update the Python code to: 1) add 'from dotenv import load_dotenv' import if not present, 2) call load_dotenv('script.env') near the top of the file to load the environment file, 3) use os.environ.get() to read the values. Add *.env to the project root .gitignore.",
-    "check_id": "B105",
-    "priority": "High",
-    "references": "https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html",
-    "status": "suppressed",
-    "firstDetectedAt": "2026-12-03T05:13:11.859Z",
-    "assessmentCount": 2,
-    "suppressionReason": "Reviewed 2026-09-21 against the code (feature/microvm-asr-followups). Unit-test fixture string: a placeholder token value, a made-up Secrets Manager ARN, a placeholder signing secret or the name of a CloudFormation parameter; the module ships in no Lambda or image."
-  },
-  {
-    "source": "Bandit",
-    "path": "lma-ai-stack/source/lambda_functions/oauth_manager/test_oauth_manager.py",
-    "line": 426,
-    "issue": "Possible hardcoded password: 'value-to-withhold-0206'",
-    "fix": "Remove hardcoded password strings from source code. Create a .env file named after the Python file (e.g., for script.py create script.env in the same directory) containing the ACTUAL secret values extracted from the code. Update the Python code to: 1) add 'from dotenv import load_dotenv' import if not present, 2) call load_dotenv('script.env') near the top of the file to load the environment file, 3) use os.environ.get() to read the values. Add *.env to the project root .gitignore.",
-    "check_id": "B105",
-    "priority": "High",
-    "references": "https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html",
-    "status": "suppressed",
-    "firstDetectedAt": "2026-12-03T05:13:11.863Z",
-    "assessmentCount": 1,
-    "suppressionReason": "Reviewed 2026-12-03 against the code (develop). False positive: a fixed canary string in a unit-test fixture, which the test checks never appears in the function's log output. The module ships in no Lambda or image."
-  },
-  {
-    "source": "Bandit",
-    "path": "lma-ai-stack/source/lambda_functions/oauth_manager/test_oauth_manager.py",
-    "line": 427,
-    "issue": "Possible hardcoded password: 'value-to-withhold-0207'",
-    "fix": "Remove hardcoded password strings from source code. Create a .env file named after the Python file (e.g., for script.py create script.env in the same directory) containing the ACTUAL secret values extracted from the code. Update the Python code to: 1) add 'from dotenv import load_dotenv' import if not present, 2) call load_dotenv('script.env') near the top of the file to load the environment file, 3) use os.environ.get() to read the values. Add *.env to the project root .gitignore.",
-    "check_id": "B105",
-    "priority": "High",
-    "references": "https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html",
-    "status": "suppressed",
-    "firstDetectedAt": "2026-12-03T05:13:11.863Z",
-    "assessmentCount": 1,
-    "suppressionReason": "Reviewed 2026-12-03 against the code (develop). False positive: a fixed canary string in a unit-test fixture, which the test checks never appears in the function's log output. The module ships in no Lambda or image."
-  },
-  {
-    "source": "Bandit",
     "path": "lma-ai-stack/source/lambda_functions/virtual_participant_manager/test_join_again.py",
     "line": 41,
     "issue": "Possible hardcoded password: 'stored-pw-7731'",
@@ -142376,20 +142306,6 @@
     "firstDetectedAt": "2026-09-21T20:40:10.035Z",
     "assessmentCount": 3,
     "suppressionReason": "Reviewed 2026-09-21 against the code (feature/microvm-asr-followups). Unit-test fixture string: a placeholder token value, a made-up Secrets Manager ARN, a placeholder signing secret or the name of a CloudFormation parameter; the module ships in no Lambda or image."
-  },
-  {
-    "source": "Bandit",
-    "path": "lma-ai-stack/source/lambda_layers/transcript_enrichment_layer/eventprocessor_utils/eventprocessor.py",
-    "line": 148,
-    "issue": "Possible hardcoded password: ''",
-    "fix": "Remove hardcoded password strings from source code. Create a .env file named after the Python file (e.g., for script.py create script.env in the same directory) containing the ACTUAL secret values extracted from the code. Update the Python code to: 1) add 'from dotenv import load_dotenv' import if not present, 2) call load_dotenv('script.env') near the top of the file to load the environment file, 3) use os.environ.get() to read the values. Add *.env to the project root .gitignore.",
-    "check_id": "B105",
-    "priority": "High",
-    "references": "https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html",
-    "status": "suppressed",
-    "firstDetectedAt": "2026-11-04T20:05:58.123Z",
-    "assessmentCount": 2,
-    "suppressionReason": "Reviewed 2026-11-03 against the code (develop). False positive: the comparison is with the empty string, to treat a missing JWT as absent; no credential is hard-coded."
   },
   {
     "source": "Bandit",
@@ -142838,20 +142754,6 @@
     "firstDetectedAt": "2026-11-25T15:18:52.939Z",
     "assessmentCount": 2,
     "suppressionReason": "Reviewed 2026-11-25 against the code (develop). False positive: a sample meeting password passed to the scheduling tool under test. It is a fixed value in a test module that no handler, server or build step imports, not a credential, and is not used to authenticate to anything."
-  },
-  {
-    "source": "Bandit",
-    "path": "lma-ai-stack/source/lambda_functions/summary_regenerator/test_index.py",
-    "line": 787,
-    "issue": "Possible hardcoded password: 'test-secret-access-key'",
-    "fix": "Remove hardcoded passwords from function arguments. Create a .env file named after the Python file (e.g., for script.py create script.env) containing the ACTUAL secret values. Update the Python code to: 1) add 'from dotenv import load_dotenv' import, 2) call load_dotenv('script.env'), 3) use os.environ.get(). Add *.env to .gitignore.",
-    "check_id": "B106",
-    "priority": "High",
-    "references": "https://bandit.readthedocs.io/en/1.9.4/plugins/b106_hardcoded_password_funcarg.html",
-    "status": "suppressed",
-    "firstDetectedAt": "2026-11-25T15:18:53.429Z",
-    "assessmentCount": 2,
-    "suppressionReason": "Reviewed 2026-11-25 against the code (develop). False positive: the secret key of a stubbed botocore Credentials object. It is a fixed value in a test module that no handler, server or build step imports, not a credential, and is not used to authenticate to anything."
   },
   {
     "source": "Bandit",
@@ -145387,7 +145289,7 @@
   {
     "source": "Checkov",
     "path": "lma-ai-stack/deployment/lma-ai-stack.yaml",
-    "line": 10942,
+    "line": 11050,
     "issue": "Ensure DynamoDB point in time recovery (backup) is enabled",
     "check_id": "CKV_AWS_28",
     "priority": "HIGH",
@@ -145399,12 +145301,12 @@
     "isCustomResource": false,
     "firstDetectedAt": "2026-12-05T17:15:44.912Z",
     "assessmentCount": 1,
-    "suppressionReason": "Reviewed 2026-12-01 against the code (develop and v0.4.1). Same decision as the existing decision for VPTaskRegistry, at the line the resource now starts on. VPTaskRegistry sets PointInTimeRecoverySpecification through Fn::If on HasMeetingDataPointInTimeRecovery: point-in-time recovery is enabled with RecoveryPeriodInDays from the MeetingDataPointInTimeRecoveryDays stack parameter (default 35), and is turned off only when an operator sets that parameter to 0, so that the recovery window follows the deployment's meeting-data retention settings. Checkov does not evaluate the condition. Same configuration as the other meeting tables in this template."
+    "suppressionReason": "Reviewed 2026-12-10 against the code (develop). Same decision as the existing decision for VPTaskRegistry, at the line the resource now starts on. VPTaskRegistry sets PointInTimeRecoverySpecification through Fn::If on HasMeetingDataPointInTimeRecovery: point-in-time recovery is enabled with RecoveryPeriodInDays from the MeetingDataPointInTimeRecoveryDays stack parameter (default 35), and is turned off only when an operator sets that parameter to 0, so that the recovery window follows the deployment's meeting-data retention settings. Checkov does not evaluate the condition. Same configuration as the other meeting tables in this template."
   },
   {
     "source": "Checkov",
     "path": "lma-ai-stack/deployment/lma-ai-stack.yaml",
-    "line": 1156,
+    "line": 1163,
     "issue": "Ensure DynamoDB point in time recovery (backup) is enabled",
     "check_id": "CKV_AWS_28",
     "priority": "HIGH",
@@ -145416,12 +145318,12 @@
     "isCustomResource": false,
     "firstDetectedAt": "2026-12-03T05:13:13.485Z",
     "assessmentCount": 1,
-    "suppressionReason": "Reviewed 2026-12-01 against the code (develop and v0.4.1). Same decision as the existing decision for EventSourcingTable, at the line the resource now starts on. EventSourcingTable sets PointInTimeRecoverySpecification through Fn::If on HasMeetingDataPointInTimeRecovery: point-in-time recovery is enabled with RecoveryPeriodInDays from the MeetingDataPointInTimeRecoveryDays stack parameter (default 35), and is turned off only when an operator sets that parameter to 0, so that the recovery window follows the deployment's meeting-data retention settings. Checkov does not evaluate the condition. Same configuration as the other meeting tables in this template."
+    "suppressionReason": "Reviewed 2026-12-10 against the code (develop). Same decision as the existing decision for EventSourcingTable, at the line the resource now starts on. EventSourcingTable sets PointInTimeRecoverySpecification through Fn::If on HasMeetingDataPointInTimeRecovery: point-in-time recovery is enabled with RecoveryPeriodInDays from the MeetingDataPointInTimeRecoveryDays stack parameter (default 35), and is turned off only when an operator sets that parameter to 0, so that the recovery window follows the deployment's meeting-data retention settings. Checkov does not evaluate the condition. Same configuration as the other meeting tables in this template."
   },
   {
     "source": "Checkov",
     "path": "lma-ai-stack/deployment/lma-ai-stack.yaml",
-    "line": 5616,
+    "line": 5662,
     "issue": "Ensure DynamoDB point in time recovery (backup) is enabled",
     "check_id": "CKV_AWS_28",
     "priority": "HIGH",
@@ -145433,12 +145335,12 @@
     "isCustomResource": false,
     "firstDetectedAt": "2026-12-05T17:15:44.911Z",
     "assessmentCount": 1,
-    "suppressionReason": "Reviewed 2026-12-01 against the code (develop and v0.4.1). Same decision as the existing decision for TroubleshootingJobsTable, at the line the resource now starts on. TroubleshootingJobsTable sets PointInTimeRecoverySpecification through Fn::If on HasMeetingDataPointInTimeRecovery: point-in-time recovery is enabled with RecoveryPeriodInDays from the MeetingDataPointInTimeRecoveryDays stack parameter (default 35), and is turned off only when an operator sets that parameter to 0, so that the recovery window follows the deployment's meeting-data retention settings. Checkov does not evaluate the condition. Same configuration as the other meeting tables in this template."
+    "suppressionReason": "Reviewed 2026-12-10 against the code (develop). Same decision as the existing decision for TroubleshootingJobsTable, at the line the resource now starts on. TroubleshootingJobsTable sets PointInTimeRecoverySpecification through Fn::If on HasMeetingDataPointInTimeRecovery: point-in-time recovery is enabled with RecoveryPeriodInDays from the MeetingDataPointInTimeRecoveryDays stack parameter (default 35), and is turned off only when an operator sets that parameter to 0, so that the recovery window follows the deployment's meeting-data retention settings. Checkov does not evaluate the condition. Same configuration as the other meeting tables in this template."
   },
   {
     "source": "Checkov",
     "path": "lma-ai-stack/deployment/lma-ai-stack.yaml",
-    "line": 9345,
+    "line": 9434,
     "issue": "Ensure DynamoDB point in time recovery (backup) is enabled",
     "check_id": "CKV_AWS_28",
     "priority": "HIGH",
@@ -145450,12 +145352,12 @@
     "isCustomResource": false,
     "firstDetectedAt": "2026-12-05T17:15:44.911Z",
     "assessmentCount": 1,
-    "suppressionReason": "Reviewed 2026-12-01 against the code (develop and v0.4.1). Same decision as the existing decision for VirtualParticipantTable, at the line the resource now starts on. VirtualParticipantTable sets PointInTimeRecoverySpecification through Fn::If on HasMeetingDataPointInTimeRecovery: point-in-time recovery is enabled with RecoveryPeriodInDays from the MeetingDataPointInTimeRecoveryDays stack parameter (default 35), and is turned off only when an operator sets that parameter to 0, so that the recovery window follows the deployment's meeting-data retention settings. Checkov does not evaluate the condition. Same configuration as the other meeting tables in this template."
+    "suppressionReason": "Reviewed 2026-12-10 against the code (develop). Same decision as the existing decision for VirtualParticipantTable, at the line the resource now starts on. VirtualParticipantTable sets PointInTimeRecoverySpecification through Fn::If on HasMeetingDataPointInTimeRecovery: point-in-time recovery is enabled with RecoveryPeriodInDays from the MeetingDataPointInTimeRecoveryDays stack parameter (default 35), and is turned off only when an operator sets that parameter to 0, so that the recovery window follows the deployment's meeting-data retention settings. Checkov does not evaluate the condition. Same configuration as the other meeting tables in this template."
   },
   {
     "source": "Checkov",
     "path": "lma-ai-stack/deployment/lma-ai-stack.yaml",
-    "line": 9429,
+    "line": 9518,
     "issue": "Ensure DynamoDB point in time recovery (backup) is enabled",
     "check_id": "CKV_AWS_28",
     "priority": "HIGH",
@@ -145467,12 +145369,12 @@
     "isCustomResource": false,
     "firstDetectedAt": "2026-12-05T17:15:44.911Z",
     "assessmentCount": 1,
-    "suppressionReason": "Reviewed 2026-12-03 against the code (develop). MCPApiKeysTable sets PointInTimeRecoverySpecification through Fn::If on HasMeetingDataPointInTimeRecovery: point-in-time recovery is enabled with RecoveryPeriodInDays from the MeetingDataPointInTimeRecoveryDays stack parameter (default 35), and is turned off only when an operator sets that parameter to 0, so that the recovery window follows the deployment's meeting-data retention settings. Checkov does not evaluate the condition. Same configuration as the meeting tables in the AI stack template."
+    "suppressionReason": "Reviewed 2026-12-10 against the code (develop). Same decision as the existing decision for MCPApiKeysTable, at the line the resource now starts on. MCPApiKeysTable sets PointInTimeRecoverySpecification through Fn::If on HasMeetingDataPointInTimeRecovery: point-in-time recovery is enabled with RecoveryPeriodInDays from the MeetingDataPointInTimeRecoveryDays stack parameter (default 35), and is turned off only when an operator sets that parameter to 0, so that the recovery window follows the deployment's meeting-data retention settings. Checkov does not evaluate the condition. Same configuration as the meeting tables in the AI stack template."
   },
   {
     "source": "Checkov",
     "path": "lma-cognito-stack/deployment/lma-cognito-stack.yaml",
-    "line": 906,
+    "line": 923,
     "issue": "Ensure DynamoDB point in time recovery (backup) is enabled",
     "check_id": "CKV_AWS_28",
     "priority": "HIGH",
@@ -145484,7 +145386,7 @@
     "isCustomResource": false,
     "firstDetectedAt": "2026-12-03T05:13:13.494Z",
     "assessmentCount": 1,
-    "suppressionReason": "Reviewed 2026-12-03 against the code (develop). UserSignInTable sets PointInTimeRecoverySpecification through Fn::If on HasMeetingDataPointInTimeRecovery: point-in-time recovery is enabled with RecoveryPeriodInDays from the MeetingDataPointInTimeRecoveryDays stack parameter (default 35), which lma-main.yaml passes to this stack, and is turned off only when an operator sets that parameter to 0, so that the recovery window follows the deployment's meeting-data retention settings. Checkov does not evaluate the condition. Same configuration as the meeting tables in the AI stack template."
+    "suppressionReason": "Reviewed 2026-12-10 against the code (develop). Same decision as the existing decision for UserSignInTable, at the line the resource now starts on. UserSignInTable sets PointInTimeRecoverySpecification through Fn::If on HasMeetingDataPointInTimeRecovery: point-in-time recovery is enabled with RecoveryPeriodInDays from the MeetingDataPointInTimeRecoveryDays stack parameter (default 35), which lma-main.yaml passes to this stack, and is turned off only when an operator sets that parameter to 0, so that the recovery window follows the deployment's meeting-data retention settings. Checkov does not evaluate the condition. Same configuration as the meeting tables in the AI stack template."
   },
   {
     "source": "Semgrep",
@@ -146685,19 +146587,6 @@
   },
   {
     "source": "Semgrep",
-    "path": "integ-tests/test_security_helpers.py",
-    "line": 286,
-    "issue": "Detected the use of exec(). exec() can be dangerous if used to evaluate dynamic content. If this content can be input from outside the program, this may be a code injection vulnerability. Ensure evaluated content is not definable by external sources.",
-    "check_id": "python.lang.security.audit.exec-detected.exec-detected",
-    "priority": "HIGH",
-    "references": "https://owasp.org/Top10/A03_2021-Injection",
-    "status": "suppressed",
-    "firstDetectedAt": "2026-11-25T15:18:51.897Z",
-    "assessmentCount": 2,
-    "suppressionReason": "Reviewed 2026-11-25 against the code (develop). Same decision as the existing decisions for this check, at the line the call now sits on: a unit-test fixture compiles a Python block read from the repository's own source (a Lambda module or an inline handler in a template under test) into a throwaway namespace so it can be tested; no external input is evaluated."
-  },
-  {
-    "source": "Semgrep",
     "path": "lma-ai-stack/test/test_cognito_last_sign_in_trigger.py",
     "line": 98,
     "issue": "Detected the use of exec(). exec() can be dangerous if used to evaluate dynamic content. If this content can be input from outside the program, this may be a code injection vulnerability. Ensure evaluated content is not definable by external sources.",
@@ -146758,58 +146647,6 @@
     "references": "https://owasp.org/Top10/A03_2021-Injection",
     "status": "suppressed",
     "firstDetectedAt": "2026-12-01T19:26:31.482Z",
-    "assessmentCount": 2,
-    "suppressionReason": "Reviewed 2026-12-01 against the code (develop and v0.4.1). Same decision as the existing decisions for this check, at the line the call now sits on: a unit-test fixture compiles a Python block read from the repository's own source (a Lambda module or an inline handler in a template under test) into a throwaway namespace so it can be tested; no external input is evaluated."
-  },
-  {
-    "source": "Semgrep",
-    "path": "lma-virtual-participant-stack/test/test_vp_template.py",
-    "line": 1540,
-    "issue": "Detected the use of exec(). exec() can be dangerous if used to evaluate dynamic content. If this content can be input from outside the program, this may be a code injection vulnerability. Ensure evaluated content is not definable by external sources.",
-    "check_id": "python.lang.security.audit.exec-detected.exec-detected",
-    "priority": "HIGH",
-    "references": "https://owasp.org/Top10/A03_2021-Injection",
-    "status": "suppressed",
-    "firstDetectedAt": "2026-12-01T19:26:31.487Z",
-    "assessmentCount": 2,
-    "suppressionReason": "Reviewed 2026-12-01 against the code (develop and v0.4.1). Same decision as the existing decisions for this check, at the line the call now sits on: a unit-test fixture compiles a Python block read from the repository's own source (a Lambda module or an inline handler in a template under test) into a throwaway namespace so it can be tested; no external input is evaluated."
-  },
-  {
-    "source": "Semgrep",
-    "path": "lma-virtual-participant-stack/test/test_vp_template.py",
-    "line": 1718,
-    "issue": "Detected the use of exec(). exec() can be dangerous if used to evaluate dynamic content. If this content can be input from outside the program, this may be a code injection vulnerability. Ensure evaluated content is not definable by external sources.",
-    "check_id": "python.lang.security.audit.exec-detected.exec-detected",
-    "priority": "HIGH",
-    "references": "https://owasp.org/Top10/A03_2021-Injection",
-    "status": "suppressed",
-    "firstDetectedAt": "2026-12-01T19:26:31.487Z",
-    "assessmentCount": 2,
-    "suppressionReason": "Reviewed 2026-12-01 against the code (develop and v0.4.1). Same decision as the existing decisions for this check, at the line the call now sits on: a unit-test fixture compiles a Python block read from the repository's own source (a Lambda module or an inline handler in a template under test) into a throwaway namespace so it can be tested; no external input is evaluated."
-  },
-  {
-    "source": "Semgrep",
-    "path": "lma-virtual-participant-stack/test/test_vp_template.py",
-    "line": 2025,
-    "issue": "Detected the use of exec(). exec() can be dangerous if used to evaluate dynamic content. If this content can be input from outside the program, this may be a code injection vulnerability. Ensure evaluated content is not definable by external sources.",
-    "check_id": "python.lang.security.audit.exec-detected.exec-detected",
-    "priority": "HIGH",
-    "references": "https://owasp.org/Top10/A03_2021-Injection",
-    "status": "suppressed",
-    "firstDetectedAt": "2026-12-01T19:26:31.487Z",
-    "assessmentCount": 2,
-    "suppressionReason": "Reviewed 2026-12-01 against the code (develop and v0.4.1). Same decision as the existing decisions for this check, at the line the call now sits on: a unit-test fixture compiles a Python block read from the repository's own source (a Lambda module or an inline handler in a template under test) into a throwaway namespace so it can be tested; no external input is evaluated."
-  },
-  {
-    "source": "Semgrep",
-    "path": "lma-virtual-participant-stack/test/test_vp_template.py",
-    "line": 2115,
-    "issue": "Detected the use of exec(). exec() can be dangerous if used to evaluate dynamic content. If this content can be input from outside the program, this may be a code injection vulnerability. Ensure evaluated content is not definable by external sources.",
-    "check_id": "python.lang.security.audit.exec-detected.exec-detected",
-    "priority": "HIGH",
-    "references": "https://owasp.org/Top10/A03_2021-Injection",
-    "status": "suppressed",
-    "firstDetectedAt": "2026-12-01T19:26:31.487Z",
     "assessmentCount": 2,
     "suppressionReason": "Reviewed 2026-12-01 against the code (develop and v0.4.1). Same decision as the existing decisions for this check, at the line the call now sits on: a unit-test fixture compiles a Python block read from the repository's own source (a Lambda module or an inline handler in a template under test) into a throwaway namespace so it can be tested; no external input is evaluated."
   },

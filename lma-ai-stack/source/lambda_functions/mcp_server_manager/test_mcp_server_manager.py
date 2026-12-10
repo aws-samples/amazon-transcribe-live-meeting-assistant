@@ -713,7 +713,7 @@ def test_a_request_summary_reports_presence_and_references() -> None:
 # Token URLs in a saved AuthConfig (lma_token_endpoint)
 # ---------------------------------------------------------------------------
 
-TOKEN_URL = "https://login.example.test/oauth/token"
+TOKEN_URL = "https://login.example.test/oauth/token"  # nosec B105 - a test endpoint URL
 
 
 @pytest.fixture
@@ -819,7 +819,7 @@ def test_client_credentials_without_a_token_url_are_refused(resolved) -> None:
         _oauth_auth("oauth2", TOKEN_URL),
         # An oauth2 AuthConfig names its token URL only once the sign-in has stored one.
         _oauth_auth("oauth2", None),
-        json.dumps({"authType": "bearer", "token": "t"}),
+        json.dumps({"authType": "bearer", "token": "t"}),  # nosec B105 - a stub value
     ],
 )
 def test_an_auth_config_with_a_public_https_token_url_or_none_is_saved(

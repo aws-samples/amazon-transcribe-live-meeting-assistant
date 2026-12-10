@@ -35,7 +35,7 @@ import requests  # noqa: E402
 from lma_token_endpoint.session import PublicPeerAdapter  # noqa: E402
 
 PUBLIC_ADDRESS = "1.1.1.1"
-TOKEN_URL = "https://login.example.test/oauth/token"
+TOKEN_URL = "https://login.example.test/oauth/token"  # nosec B105 - a test endpoint URL
 #: A value that must never reach a log line or an error.
 WITHHELD = "value-to-withhold-1526"
 
@@ -73,7 +73,7 @@ def resolved(monkeypatch: pytest.MonkeyPatch) -> Dict[str, Any]:
 class Answer:
     def __init__(self, status_code: int = 200, body: Any = None):
         self.status_code = status_code
-        self._body = {"access_token": "new-access", "expires_in": 3600} if body is None else body
+        self._body = {"access_token": "new-access", "expires_in": 3600} if body is None else body  # nosec B105 - a stub value
         self.text = "" if isinstance(self._body, Exception) else json.dumps(self._body)
 
     def json(self):
@@ -184,7 +184,7 @@ def test_an_unreachable_token_endpoint_is_reported_in_fixed_text(request_token, 
 
 
 @pytest.mark.parametrize("request_token", REQUESTS)
-@pytest.mark.parametrize("body", [{"token_type": "bearer"}, ["access_token"], ValueError("not json")])
+@pytest.mark.parametrize("body", [{"token_type": "bearer"}, ["access_token"], ValueError("not json")])  # nosec B105 - stub values
 def test_an_answer_without_an_access_token_is_refused_in_fixed_text(request_token, body, post) -> None:
     post.return_value = Answer(200, body)
     with pytest.raises(loader.TokenRequestError) as refused:

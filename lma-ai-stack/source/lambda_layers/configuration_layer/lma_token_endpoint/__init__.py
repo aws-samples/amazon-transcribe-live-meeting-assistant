@@ -41,18 +41,18 @@ from urllib.parse import urlsplit
 #: The longest token endpoint URL accepted.
 MAX_TOKEN_URL_LENGTH = 2048
 TOKEN_URL_HELP = (
-    "tokenUrl must be an https:// URL with no user name or password, whose host resolves "
+    "tokenUrl must be an https:// URL with no user name or password, whose host resolves "  # nosec B105 - message text
     "to public internet addresses only"
 )
 TOKEN_URL_UNRESOLVED = (
-    "The token URL's host could not be resolved; check the host name, or try again"
+    "The token URL's host could not be resolved; check the host name, or try again"  # nosec B105 - message text
 )
 
 # What the caller is told when the token request does not give a token. Fixed
 # texts: the token endpoint's own answer is never passed on, except for the
 # error code RFC 6749 section 5.2 defines, when it is one of these.
-TOKEN_REQUEST_UNREACHABLE = "The token endpoint could not be reached"
-TOKEN_ANSWER_WITHOUT_TOKEN = "The token endpoint's answer held no access token"
+TOKEN_REQUEST_UNREACHABLE = "The token endpoint could not be reached"  # nosec B105 - message text
+TOKEN_ANSWER_WITHOUT_TOKEN = "The token endpoint's answer held no access token"  # nosec B105 - message text
 OAUTH_ERROR_CODES = frozenset(
     {
         "invalid_request",
