@@ -236,7 +236,8 @@ caller. The queries return types of their own (`ParticipantMeeting`,
 allowlist, rather than the meeting record with fields removed; the
 subscription returns the transcript's own type, as AppSync requires of a
 subscription to `addTranscriptSegment`, and is refused any selection beyond the
-fields `ParticipantTranscriptSegment` has: a field the meeting record gains in a later
+fields `ParticipantTranscriptSegment` has, and any selection that does not name
+each field directly (an alias, fragment, directive, comment or block string): a field the meeting record gains in a later
 release reaches a Participant only when it is added to the allowlist and to the
 type. The member operations (`getCall`, `getTranscriptSegments`,
 `onAddTranscriptSegment` and every other) refuse a Participant at the field,
