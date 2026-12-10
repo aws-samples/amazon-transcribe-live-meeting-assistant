@@ -9,13 +9,17 @@ mcp 2.x renamed ``streamablehttp_client`` to ``streamable_http_client`` and
 moved request headers onto the HTTP client it is given; the agent's layer takes
 whichever mcp release strands-agents resolves to. These tests run the factory
 against stand-ins for both APIs, and, when mcp is installed, check that the
-installed release still offers one of them.
+installed release still offers one of them. They also check that the agent
+connects only to an endpoint the stored-endpoint rule accepts
+(lma_token_endpoint.validate_server_url_destination), resolved again each
+time the transport opens.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import os
 import sys
 import types
@@ -25,9 +29,25 @@ import pytest
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-1")
 os.environ.setdefault("AWS_REGION", "us-east-1")
 
+import lma_token_endpoint  # noqa: E402  (the configuration layer; conftest puts it on the path)
 import mcp_server_loader  # noqa: E402
 
 MODULE = "mcp.client.streamable_http"
+
+
+@pytest.fixture(autouse=True)
+def resolved(monkeypatch):
+    """No DNS: each host resolves to what ``resolved`` maps it to (a public address by default)."""
+    answers = {}
+
+    def addresses_of(host, _port):
+        answer = answers.get(host, {"1.1.1.1"})
+        if isinstance(answer, Exception):
+            raise answer
+        return set(answer)
+
+    monkeypatch.setattr(lma_token_endpoint, "_addresses_of", addresses_of)
+    return answers
 
 
 def _install_fake(monkeypatch, **attrs):
@@ -137,3 +157,100 @@ def test_installed_mcp_offers_the_api_the_factory_uses():
         assert hasattr(module, "create_mcp_http_client")
     else:
         assert hasattr(module, "streamablehttp_client")
+
+
+# ---------------------------------------------------------------------------
+# Endpoint destinations: the rule the MCP server manager applies when the
+# endpoint is stored, applied again before the agent connects.
+# ---------------------------------------------------------------------------
+
+INTERNAL_URL = "https://mcp.internal.example.test/mcp?key=value-to-withhold-1590"
+
+
+def _install_fake_mcp_client(monkeypatch):
+    created = {}
+
+    class FakeMCPClient:
+        def __init__(self, transport, prefix):
+            created["transport"] = transport
+
+    tools_mcp = types.ModuleType("strands.tools.mcp")
+    tools_mcp.MCPClient = FakeMCPClient
+    for parent in ("strands", "strands.tools"):
+        monkeypatch.setitem(sys.modules, parent, sys.modules.get(parent) or types.ModuleType(parent))
+    monkeypatch.setitem(sys.modules, "strands.tools.mcp", tools_mcp)
+    return created
+
+
+@pytest.mark.parametrize("address", ["169.254.169.254", "fe80::1", "fd00:ec2::254", "127.0.0.1", "::1"])
+def test_loader_skips_server_resolving_to_link_local_address(monkeypatch, resolved, caplog, address):
+    resolved["mcp.internal.example.test"] = {address}
+    _install_fake(monkeypatch, **_current_api([]))
+    created = _install_fake_mcp_client(monkeypatch)
+    caplog.set_level(logging.DEBUG)
+
+    server = {
+        "ServerId": "remote",
+        "PackageType": "streamable-http",
+        "ServerUrl": INTERNAL_URL,
+    }
+    assert mcp_server_loader._create_mcp_client_for_server(server) is None
+    assert created == {}
+    logged = "\n".join(record.getMessage() for record in caplog.records)
+    assert "Skipped HTTP MCP server" in logged and "refused-address" in logged
+    assert "value-to-withhold-1590" not in logged and "internal.example" not in logged
+
+
+def test_loader_skips_server_whose_host_cannot_be_resolved(monkeypatch, resolved):
+    resolved["mcp.internal.example.test"] = OSError("no such host")
+    created = _install_fake_mcp_client(monkeypatch)
+    assert mcp_server_loader.load_http_mcp_server("remote", INTERNAL_URL) is None
+    assert created == {}
+
+
+def test_loader_connects_to_server_on_private_address(monkeypatch, resolved):
+    resolved["mcp.internal.example.test"] = {"10.0.0.5"}
+    events = []
+    _install_fake(monkeypatch, **_current_api(events))
+    created = _install_fake_mcp_client(monkeypatch)
+    assert mcp_server_loader.load_http_mcp_server("remote", INTERNAL_URL) is not None
+    assert asyncio.run(_open(created["transport"])) == "streams"
+
+
+def test_loader_connects_to_no_remote_server_without_the_endpoint_rules(monkeypatch):
+    monkeypatch.setattr(mcp_server_loader, "lma_token_endpoint", None)
+    created = _install_fake_mcp_client(monkeypatch)
+    assert mcp_server_loader.load_http_mcp_server("remote", "https://example.test/mcp") is None
+    assert created == {}
+
+
+def test_transport_rechecks_the_host_each_time_it_opens(monkeypatch, resolved):
+    events = []
+    _install_fake(monkeypatch, **_current_api(events))
+    factory = mcp_server_loader.streamable_http_transport(INTERNAL_URL, None)
+    resolved["mcp.internal.example.test"] = {"10.0.0.5"}
+    assert asyncio.run(_open(factory)) == "streams"
+
+    resolved["mcp.internal.example.test"] = {"127.0.0.1"}
+    events.clear()
+    with pytest.raises(mcp_server_loader.ServerEndpointRefused):
+        asyncio.run(_open(factory))
+    assert events == []  # no HTTP client was opened
+
+
+def test_earlier_api_transport_refuses_host_resolving_to_loopback_address(monkeypatch, resolved):
+    calls = []
+    _install_fake(monkeypatch, streamablehttp_client=lambda url, headers=None: calls.append(url))
+    resolved["mcp.internal.example.test"] = {"127.0.0.1"}
+    factory = mcp_server_loader.streamable_http_transport(INTERNAL_URL, None)
+    with pytest.raises(mcp_server_loader.ServerEndpointRefused):
+        factory()
+    assert calls == []
+
+
+def test_skipped_server_whose_id_is_its_endpoint_is_logged_by_digest(monkeypatch, resolved, caplog):
+    resolved["mcp.internal.example.test"] = {"127.0.0.1"}
+    caplog.set_level(logging.DEBUG)
+    assert mcp_server_loader.load_http_mcp_server(INTERNAL_URL, INTERNAL_URL) is None
+    (line,) = [r.getMessage() for r in caplog.records if "Skipped" in r.getMessage()]
+    assert "value-to-withhold-1590" not in line and "internal.example" not in line

@@ -1349,3 +1349,46 @@ def test_the_log_check_matches_the_mcp_server_manager_copy() -> None:
 
     own = Path(__file__).read_text(encoding="utf-8")
     assert log_check(own) == log_check(sibling.read_text(encoding="utf-8"))
+
+
+# ---------------------------------------------------------------------------
+# Server endpoint destinations (lma_token_endpoint.validate_server_url_destination)
+# ---------------------------------------------------------------------------
+
+INTERNAL_SERVER_URL = "https://mcp.internal.example.test/mcp"
+
+
+@pytest.mark.parametrize("address", ["127.0.0.1", "::1", "169.254.169.254", "fd00:ec2::254"])
+def test_rejects_server_url_on_loopback_or_link_local_address(resolved, address) -> None:
+    resolved["mcp.internal.example.test"] = {address}
+    with pytest.raises(index.ValidationError) as refused:
+        index.validate_server_url(INTERNAL_SERVER_URL)
+    assert str(refused.value) == lma_token_endpoint.SERVER_URL_DESTINATION_HELP
+
+
+@pytest.mark.parametrize("answer", [{"10.0.0.5"}, OSError("no such host")])
+def test_accepts_server_url_on_private_or_unresolved_host(resolved, answer) -> None:
+    resolved["mcp.internal.example.test"] = answer
+    assert index.validate_server_url(INTERNAL_SERVER_URL) == INTERNAL_SERVER_URL
+
+
+def test_init_rejects_a_server_url_resolving_to_link_local_address(resolved) -> None:
+    resolved["mcp.internal.example.test"] = {"169.254.169.254"}
+    state_table = mock.Mock()
+
+    with mock.patch.object(index.dynamodb, "Table", return_value=state_table):
+        result = index.handler(_init_event(serverUrl=INTERNAL_SERVER_URL), None)
+
+    assert result == {"success": False, "error": lma_token_endpoint.SERVER_URL_DESTINATION_HELP}
+    state_table.put_item.assert_not_called()
+
+
+def test_callback_creates_no_row_for_a_server_url_resolving_to_loopback_address(resolved) -> None:
+    resolved["mcp.internal.example.test"] = {"127.0.0.1"}
+    result, servers_table, state_table = _run_callback(
+        {**STATE_ROW, "ServerUrl": INTERNAL_SERVER_URL}, []
+    )
+
+    assert result["success"] is False
+    servers_table.put_item.assert_not_called()
+    state_table.delete_item.assert_called_once()

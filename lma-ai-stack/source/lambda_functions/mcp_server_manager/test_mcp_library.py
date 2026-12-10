@@ -762,3 +762,39 @@ def test_a_refused_install_records_nothing(audited, audit_table):
         input={"ServerId": "bad", "Name": "Bad", "NpmPackage": "git+https://example.test/r.git"},
     )
     assert _audit_lines(audited) == [] and audit_table.items == []
+
+
+# ── remote server endpoints ────────────────────────────────────────────────
+
+
+@pytest.fixture(autouse=True)
+def resolved(monkeypatch: pytest.MonkeyPatch) -> Dict[str, Any]:
+    """No DNS: each host resolves to what ``resolved`` maps it to (a public address by default)."""
+    answers: Dict[str, Any] = {}
+    monkeypatch.setattr(
+        index.lma_token_endpoint,
+        "_addresses_of",
+        lambda host, _port: set(answers.get(host, {"1.1.1.1"})),
+    )
+    return answers
+
+
+@pytest.mark.parametrize("address", ["127.0.0.1", "169.254.169.254", "fd00:ec2::254", "::1"])
+def test_import_skips_entry_whose_server_url_is_on_loopback_or_link_local_address(
+    resolved, address
+):
+    document = _export(RECORDS[:2])
+    document["servers"][0]["serverUrl"] = "https://mcp.internal.example.test/mcp"
+    resolved["mcp.internal.example.test"] = {address}
+    target = FakeTable([])
+    result = _run(target, "importMCPServerLibrary", ADMIN, library=json.dumps(document))
+    assert [r["Action"] for r in result["Servers"]] == ["skipped", "created"]
+    assert all("internal" not in str(item.get("ServerUrl")) for item in target.items.values())
+
+
+def test_import_keeps_entry_whose_server_url_is_on_private_address(resolved):
+    document = _export(RECORDS[:1])
+    document["servers"][0]["serverUrl"] = "http://mcp.internal.example.test:8080/mcp"
+    resolved["mcp.internal.example.test"] = {"10.0.0.5"}
+    result = _run(FakeTable([]), "importMCPServerLibrary", ADMIN, library=json.dumps(document))
+    assert [r["Action"] for r in result["Servers"]] == ["created"]

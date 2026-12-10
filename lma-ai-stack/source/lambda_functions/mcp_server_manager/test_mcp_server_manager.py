@@ -716,7 +716,7 @@ def test_a_request_summary_reports_presence_and_references() -> None:
 TOKEN_URL = "https://login.example.test/oauth/token"  # nosec B105 - a test endpoint URL
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def resolved(monkeypatch: pytest.MonkeyPatch) -> dict:
     """No DNS: each host resolves to what ``resolved`` maps it to (a public address by default)."""
     import lma_token_endpoint  # pylint: disable=import-error,import-outside-toplevel
@@ -830,3 +830,91 @@ def test_an_auth_config_with_a_public_https_token_url_or_none_is_saved(
     assert installed["Success"] is True and saved["Success"] is True
     install_table.put_item.assert_called_once()
     save_table.update_item.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# Remote server endpoints (lma_token_endpoint.validate_server_url_destination)
+# ---------------------------------------------------------------------------
+
+
+def _remote_server(endpoint: str, server_url: str | None = None) -> dict:
+    return {
+        "ServerId": "remote",
+        "Name": "Remote",
+        "NpmPackage": endpoint,
+        "PackageType": "streamable-http",
+        "Transport": ["streamable-http"],
+        "ServerUrl": endpoint if server_url is None else server_url,
+    }
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "http://localhost:8080/mcp",
+        "http://127.0.0.1/mcp",
+        "https://[::1]/mcp",
+        "http://169.254.169.254/latest",
+        "http://[fd00:ec2::254]/latest",
+    ],
+)
+def test_rejects_server_url_on_loopback_address(resolved, endpoint) -> None:
+    # Numeric hosts and localhost name the address they are; no stand-in answer.
+    resolved.update({"localhost": {"127.0.0.1"}})
+    for host in ("127.0.0.1", "::1", "169.254.169.254", "fd00:ec2::254"):
+        resolved[host] = {host}
+    table = mock.Mock()
+    table.query.return_value = {"Items": []}
+    result = _call("installMCPServer", table, input=_remote_server(endpoint))
+    assert result["Success"] is False
+    assert result["Message"] == index.lma_token_endpoint.SERVER_URL_DESTINATION_HELP
+    table.put_item.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "address", ["127.0.0.1", "169.254.169.254", "fe80::1", "224.0.0.1", "0.0.0.0"]
+)
+def test_rejects_server_url_resolving_to_link_local_or_other_refused_address(
+    resolved, address
+) -> None:
+    resolved["mcp.internal.example.test"] = {address}
+    table = mock.Mock()
+    table.query.return_value = {"Items": []}
+    result = _call(
+        "installMCPServer", table, input=_remote_server("https://mcp.internal.example.test/mcp")
+    )
+    assert result["Success"] is False
+    table.put_item.assert_not_called()
+
+
+def test_rejects_server_url_field_on_refused_address_when_package_differs(resolved) -> None:
+    resolved["mcp.internal.example.test"] = {"169.254.169.254"}
+    table = mock.Mock()
+    table.query.return_value = {"Items": []}
+    result = _call(
+        "installMCPServer",
+        table,
+        input=_remote_server(
+            "https://server.example.test/mcp", server_url="https://mcp.internal.example.test/mcp"
+        ),
+    )
+    assert result["Success"] is False
+    assert result["Message"] == index.lma_token_endpoint.SERVER_URL_DESTINATION_HELP
+    table.put_item.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "endpoint, answer",
+    [
+        ("http://mcp.internal.example.test:8080/mcp", {"10.0.0.5"}),
+        ("https://mcp.internal.example.test/mcp", {"fd12:3456::1"}),
+        ("https://mcp.internal.example.test/mcp", set()),  # resolved again before connecting
+    ],
+)
+def test_accepts_server_url_on_private_or_unresolved_host(resolved, endpoint, answer) -> None:
+    resolved["mcp.internal.example.test"] = answer
+    table = mock.Mock()
+    table.query.return_value = {"Items": []}
+    result = _call("installMCPServer", table, input=_remote_server(endpoint))
+    assert result["Success"] is True
+    assert table.put_item.call_args.kwargs["Item"]["ServerUrl"] == endpoint

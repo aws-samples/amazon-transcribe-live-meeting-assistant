@@ -170,7 +170,15 @@ def validate_server_url(server_url: Any) -> str:
             "serverUrl must be an http:// or https:// URL with no spaces and at most "
             f"{MAX_SERVER_ID_LENGTH} characters"
         )
-    return server_url
+    # The host may not be, or resolve to, a loopback, link-local, unspecified or
+    # multicast address. One that cannot be resolved now is accepted: the meeting
+    # assistant applies the same rule again before it connects.
+    try:
+        return lma_token_endpoint.validate_server_url_destination(server_url)
+    except lma_token_endpoint.ServerUrlUnresolvedError:
+        return server_url
+    except lma_token_endpoint.ServerUrlError as exc:
+        raise ValidationError(str(exc)) from exc
 
 
 # The token endpoint rules (configuration layer), shared with the MCP server
