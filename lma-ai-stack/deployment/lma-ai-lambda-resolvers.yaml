@@ -2806,7 +2806,7 @@ Resources:
           AUDIO_RECORDINGS_PREFIX: lma-audio-recordings/
           VIDEO_RECORDINGS_PREFIX: lma-video-recordings/
       Layers:
-        # lma_channels and lma_speakers.
+        # lma_channels, lma_speakers and lma_media_types.
         - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:

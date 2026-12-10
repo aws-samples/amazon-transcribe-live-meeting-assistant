@@ -433,8 +433,10 @@ input CreateUploadMeetingInput {
 	filename: String!
 	# One of the supported media types (audio/mpeg, audio/mp4, audio/x-m4a,
 	# audio/wav, audio/flac, audio/ogg, audio/amr, audio/webm, video/mp4,
-	# video/webm and their common aliases). Parameters such as ";codecs=" are
-	# dropped; the output's contentType is the type to upload with.
+	# video/webm and their common aliases), or another audio/ or video/ type
+	# for a filename ending in one of those formats' extensions. Parameters
+	# such as ";codecs=" are dropped; the output's contentType is the type to
+	# upload with.
 	contentType: String!
 	fileSize: Float
 	enableDiarization: Boolean

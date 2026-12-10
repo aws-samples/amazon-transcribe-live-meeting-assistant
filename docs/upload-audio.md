@@ -61,9 +61,11 @@ formats' media types: `audio/mpeg` (or `audio/mp3`, `audio/mpeg3`,
 `audio/x-mpeg-3`), `audio/mp4` (or `audio/m4a`, `audio/x-m4a`), `video/mp4`,
 `audio/wav` (or `audio/wave`, `audio/x-wav`, `audio/vnd.wave`), `audio/flac`
 (or `audio/x-flac`), `audio/ogg` (or `audio/opus`, `video/ogg`), `audio/amr`,
-`audio/webm` or `video/webm`. Any other type, such as `video/quicktime` for a
-`.mov` file, is refused with a message listing the supported types; convert
-the file to one of the formats above first. The stored recording is named
+`audio/webm` or `video/webm`. A file whose name ends in one of the extensions
+above is also accepted when the browser reports another `audio/` or `video/`
+type for it, and is uploaded as that format's usual type. Any other file, such
+as a `.mov` file reported as `video/quicktime`, is refused with a message naming
+the supported formats; convert it to one of the formats above first. The stored recording is named
 with its format's extension.
 
 The file is selected from the user's device via the standard `<input type="file">`

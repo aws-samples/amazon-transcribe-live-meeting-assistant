@@ -287,6 +287,33 @@ def _media_format(filename: str, content_type: str) -> str | None:
     return media_types.media_format_for(content_type)
 
 
+#: The answer to an upload whose type is not one of the supported media types.
+UNSUPPORTED_TYPE_MESSAGE = (
+    "This file type is not supported. Upload a wav, mp3, m4a, mp4, flac, ogg, amr or "
+    "webm file (contentType must be one of the supported media types)."
+)
+
+#: A media type in the audio or video family, without parameters or spaces.
+_MEDIA_FAMILY_TYPE = re.compile(r"(audio|video)/[a-z0-9][a-z0-9.+-]*")
+
+
+def _accepted_content_type(requested_type: str, filename: str) -> str:
+    """The content type the upload is signed for and the response returns.
+
+    A listed media type is accepted as itself, without parameters. Browsers
+    report some files under other types, so an ``audio/`` or ``video/`` type
+    for a file whose name ends in a supported format is accepted as that
+    format's usual type. Anything else raises ValidationError.
+    """
+    content_type = media_types.base_content_type(requested_type)
+    if content_type in CONTENT_TYPE_MEDIA_FORMATS:
+        return content_type
+    _, ext = _split_media_extension(os.path.basename(filename))
+    if ext and _MEDIA_FAMILY_TYPE.fullmatch(content_type):
+        return media_types.FORMAT_CONTENT_TYPES[ext]
+    raise ValidationError(UNSUPPORTED_TYPE_MESSAGE)
+
+
 def _sanitize_filename(name: str, media_format: str | None) -> str:
     """Strip any path components the browser may have included and restrict the
     name to a conservative character set, then end it with ``media_format`` as
@@ -365,14 +392,7 @@ def _parse_and_validate_input(arguments: dict) -> dict:
     requested_type = raw.get("contentType")
     if not isinstance(requested_type, str) or not requested_type.strip():
         raise ValidationError("contentType is required")
-    # The media type alone, without parameters, is what the upload is signed
-    # for and the browser sends; the response returns it.
-    content_type = media_types.base_content_type(requested_type)
-    if content_type not in CONTENT_TYPE_MEDIA_FORMATS:
-        raise ValidationError(
-            "contentType must be one of the supported media types: "
-            + ", ".join(sorted(CONTENT_TYPE_MEDIA_FORMATS))
-        )
+    content_type = _accepted_content_type(requested_type, raw.get("filename") or "")
 
     media_format = _media_format(raw.get("filename") or "", content_type)
     filename = _sanitize_filename(raw.get("filename") or "", media_format)

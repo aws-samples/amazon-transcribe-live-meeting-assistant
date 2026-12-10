@@ -855,11 +855,47 @@ def test_audio_and_video_uploads_are_accepted_and_normalized(env, content_type) 
     ids=["unknown-audio", "trailing-text", "quicktime", "aac", "bare-family", "html"],
 )
 def test_rejects_unsupported_upload_content_type(env, content_type) -> None:
-    """Only the media types the product lists are accepted; a type that merely
-    starts with audio/ or video/ is refused before any row or URL exists."""
+    """For a file whose name names no supported format, only the listed media
+    types are accepted; a type that merely starts with audio/ or video/ is
+    refused before any row or URL exists."""
     table, s3_client = env
     with pytest.raises(index.ValidationError, match="supported media types"):
-        invoke(contentType=content_type)
+        invoke(contentType=content_type, filename="probe.html")
+    assert table.calls == []
+    assert s3_client.calls == []
+
+
+@pytest.mark.parametrize(
+    ("filename", "reported", "accepted"),
+    [
+        ("meeting.m4a", "audio/x-unlisted-m4a", "audio/mp4"),
+        ("meeting.wav", "audio/x-unlisted", "audio/wav"),
+        ("talk.MP4", "video/x-unlisted", "video/mp4"),
+    ],
+    ids=["m4a", "wav", "mp4-upper-case"],
+)
+def test_a_supported_extension_is_accepted_under_its_formats_type(
+    env, filename, reported, accepted
+) -> None:
+    """Browsers report some files under unlisted audio/ or video/ types; a
+    file named with a supported format is accepted, signed and returned as
+    that format's usual type."""
+    table, s3_client = env
+    result = invoke(contentType=reported, filename=filename)
+    assert result["contentType"] == accepted
+    assert table.item["ContentType"] == accepted
+    assert s3_client.calls[0]["Params"]["ContentType"] == accepted
+
+
+@pytest.mark.parametrize(
+    "reported",
+    ["text/html", "application/octet-stream", "audio/wav followed-by-anything", "audio/"],
+    ids=["html", "octet-stream", "trailing-text", "bare-family"],
+)
+def test_rejects_non_media_type_even_with_a_supported_extension(env, reported) -> None:
+    table, s3_client = env
+    with pytest.raises(index.ValidationError, match="supported media types"):
+        invoke(contentType=reported, filename="meeting.wav")
     assert table.calls == []
     assert s3_client.calls == []
 

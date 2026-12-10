@@ -4232,7 +4232,7 @@ Resources:
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
           # The Transcription section, whose language an upload follows.
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
-      # lma_config; pure Python, so compatible with this function's arm64.
+      # lma_config and lma_media_types; pure Python, so compatible with this function's arm64.
       Layers:
         - !Ref ConfigurationPythonLayer
       LoggingConfig:
@@ -4494,7 +4494,8 @@ Resources:
           METERING_EXPIRATION_DAYS: !Ref MeetingRecordExpirationInDays
           # The Retention section, which can shorten that expiry.
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
-      # lma_metering; pure Python, so compatible with this function's arm64.
+      # lma_metering, lma_upload_failures and lma_media_types; pure Python, so
+      # compatible with this function's arm64.
       Layers:
         - !Ref ConfigurationPythonLayer
       LoggingConfig:

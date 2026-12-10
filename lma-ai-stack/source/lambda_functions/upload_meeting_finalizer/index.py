@@ -299,8 +299,10 @@ def _segment_language(seg: dict, items_by_id: dict) -> str | None:
 
 def _promoted_format(job: dict, pending_key: str) -> str:
     """The format the promoted recording is named and stored as: the one Stage 1
-    recorded on the row, else (a row written before it recorded one) the
-    pending key's extension when it is a supported format, else ``bin``."""
+    recorded on the row, else the pending key's extension when it is a
+    supported format, else ``bin`` (stored as ``application/octet-stream``).
+    A row without a format is one Stage 1 wrote before every accepted upload
+    had one: before it recorded the format, or for a type that named none."""
     recorded = str(job.get("MediaFormat") or "").strip().lower()
     if recorded in SUPPORTED_MEDIA_FORMATS:
         return recorded
