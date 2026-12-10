@@ -345,6 +345,44 @@ def test_allows_the_selection_inside_the_subscription_field(handler) -> None:
 
 
 @pytest.mark.parametrize(
+    "graphql",
+    [
+        "subscription OnSegment($CallId: ID!) {\n  "
+        + FIELD_NAME
+        + "(CallId: $CallId) {\n    CallId\n    Transcript\n  }\n}",
+        "subscription { " + FIELD_NAME + '(CallId: "c1") { CallId Transcript } }',
+        'subscription OnSegment($CallId: ID! = "c:1") { '
+        + FIELD_NAME
+        + "(CallId: $CallId) { CallId Transcript } }",
+        "\ufeff{ CallId Transcript }",
+    ],
+)
+def test_allows_the_selection_whatever_part_of_the_operation_the_text_holds(
+    handler, graphql
+) -> None:
+    assert not _selection_refused(handler, graphql, ["CallId", "Transcript"])
+
+
+@pytest.mark.parametrize(
+    "graphql",
+    [
+        "subscription OnSegment($CallId: ID!) { "
+        + FIELD_NAME
+        + "(CallId: $CallId) { CallId: Owner Transcript } }",
+        "subscription OnSegment($CallId: ID!) { "
+        + FIELD_NAME
+        + "(CallId: $CallId) { CallId ...SegmentFields } }",
+        "subscription OnSegment($CallId: ID!) @live { "
+        + FIELD_NAME
+        + "(CallId: $CallId) { CallId Transcript } }",
+        "{ " + FIELD_NAME + "(CallId: $CallId)) { CallId Transcript } }",
+    ],
+)
+def test_rejects_an_alias_fragment_or_directive_in_a_full_operation(handler, graphql) -> None:
+    assert _selection_refused(handler, graphql, ["CallId", "Transcript"])
+
+
+@pytest.mark.parametrize(
     "graphql,listed",
     [
         ("{ CallId: Owner SegmentId: SharedWith }", ["CallId", "SegmentId"]),
@@ -364,8 +402,8 @@ def test_rejects_a_selection_that_aliases_a_field(handler, graphql, listed) -> N
         ("{ CallId ... SegmentFields }", ["CallId"]),
         ("{ CallId Owner @skip(if: true) }", ["CallId"]),
         ("{ CallId SharedWith }", ["CallId"]),
-        ("{ CallId }", ["CallId", "SegmentId"]),
         ("{ }", []),
+        ("{ CallId }", []),
         ("", ["CallId"]),
         ("{ CallId } { Owner }", ["CallId"]),
         ("{ " + FIELD_NAME + '(CallId: "c1) { CallId } }', ["CallId"]),

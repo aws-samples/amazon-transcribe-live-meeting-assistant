@@ -16,7 +16,7 @@ import { util, extensions } from '@aws-appsync/utils';
  * Owner, SharedWith and sentiment are never sent. The selection is read from
  * its GraphQL text as well as from selectionSetList, which names an aliased
  * field by its alias: every field must be selected by its own name, with no
- * alias, fragment or directive (see selectedFieldNames). Each message is then
+ * alias, fragment or directive (see selectsFieldsByName). Each message is then
  * filtered on the meeting, on the transcript's speech and meeting-chat
  * channels (not the meeting assistant's answers, which are the owner's), and
  * on the sharing list it is published with, so a meeting unshared while the
@@ -174,48 +174,55 @@ function selectionTokens(text) {
 }
 
 /**
- * The names of the fields a selection selects, read from its GraphQL text, or
- * null unless every field is selected by its own name: no alias, fragment or
- * directive, only names between the braces. The text is either the selection,
- * "{ CallId SegmentId }", or the subscription field around it,
- * "{ onAddParticipantTranscriptSegment(CallId: $CallId) { CallId SegmentId } }",
- * whose arguments are passed over.
+ * Whether a selection's GraphQL text selects fields by their own names only.
+ *
+ * Outside parentheses (arguments and variable definitions) and strings, an
+ * alias is written "alias: field", a fragment "...", and a directive "@", so
+ * any of those refuses the selection. Every other name outside parentheses is
+ * followed by "(" or "{" (the subscription field, or an operation name), is
+ * the keyword "subscription", or is a field, which must be one of
+ * ALLOWED_FIELDS. The check does not depend on how much of the operation the
+ * text holds: the bare selection, the subscription field around it, or the
+ * operation header as well.
  *
  * @param {string} text the selection set, as GraphQL
- * @param {string} fieldName the subscription field
- * @returns {string[]|null} the names, or null
+ * @returns {boolean} whether it selects at least one field, each by its own name
  */
-function selectedFieldNames(text, fieldName) {
-  const names = [];
-  let state = 'start';
-  let wrapped = false;
-  for (const token of selectionTokens(text)) {
-    const isName = token.length > 0 && token.split('').every((character) => NAME_CHARS.includes(character));
-    if (state === 'start') {
-      state = token === '{' ? 'first' : 'invalid';
-    } else if (state === 'first' && token === fieldName) {
-      wrapped = true;
-      state = 'field';
-    } else if (state === 'field' && token === '(') {
-      state = 'arguments';
-    } else if (state === 'arguments') {
-      if (token === ')') {
-        state = 'afterArguments';
+function selectsFieldsByName(text) {
+  let depth = 0;
+  let pending = null;
+  let fields = 0;
+  let valid = true;
+  for (const token of selectionTokens(text).concat(['<end>'])) {
+    if (pending !== null) {
+      if (token !== '(' && token !== '{') {
+        if (ALLOWED_FIELDS.includes(pending)) {
+          fields += 1;
+        } else if (pending !== 'subscription') {
+          valid = false;
+        }
       }
-    } else if ((state === 'field' || state === 'afterArguments') && token === '{') {
-      state = 'names';
-    } else if ((state === 'first' || state === 'names') && token === '}') {
-      state = wrapped ? 'closing' : 'end';
-    } else if (state === 'closing' && token === '}') {
-      state = 'end';
-    } else if ((state === 'first' || state === 'names') && isName) {
-      names.push(token);
-      state = 'names';
-    } else {
-      state = 'invalid';
+      pending = null;
+    }
+    if (token === '<unterminated string>') {
+      valid = false;
+    } else if (token === '(') {
+      depth += 1;
+    } else if (token === ')') {
+      if (depth === 0) {
+        valid = false;
+      } else {
+        depth -= 1;
+      }
+    } else if (depth === 0) {
+      if (token === ':' || token === '.' || token === '@') {
+        valid = false;
+      } else if (token.split('').every((character) => NAME_CHARS.includes(character))) {
+        pending = token;
+      }
     }
   }
-  return state === 'end' ? names : null;
+  return valid && depth === 0 && fields > 0;
 }
 
 /**
@@ -277,13 +284,12 @@ export function response(ctx) {
   if (!admitted) {
     util.unauthorized();
   }
-  const { fieldName, selectionSetGraphQL, selectionSetList } = ctx.info;
+  const { selectionSetGraphQL, selectionSetList } = ctx.info;
   const listed = Array.isArray(selectionSetList) ? selectionSetList : [];
-  const names = typeof selectionSetGraphQL === 'string' ? selectedFieldNames(selectionSetGraphQL, fieldName) : null;
-  if (!names || names.length === 0 || !listed.every((field) => names.includes(field))) {
+  if (listed.length === 0 || typeof selectionSetGraphQL !== 'string' || !selectsFieldsByName(selectionSetGraphQL)) {
     util.error("Select a Participant's transcript fields by their own names", 'Unauthorized');
   }
-  const selected = names.concat(listed).filter((field) => !ALLOWED_FIELDS.includes(field));
+  const selected = listed.filter((field) => !ALLOWED_FIELDS.includes(field));
   if (selected.length > 0) {
     util.error(`Not a field of a Participant's transcript: ${selected.join(', ')}`, 'Unauthorized');
   }
