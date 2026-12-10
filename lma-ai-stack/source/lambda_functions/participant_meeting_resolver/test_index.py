@@ -318,6 +318,36 @@ def test_recordings_are_signed_links_to_the_two_recording_prefixes_only(table) -
     assert all("RecordingUrl" not in link for link in links)
 
 
+@pytest.mark.parametrize("field", ["getParticipantMeetingRecordings", "getMeetingRecordingLinks"])
+def test_recording_links_set_the_response_content_type_and_disposition(table, field) -> None:
+    """Every recording link states the response's Content-Type and
+    Content-Disposition itself, from the key, so the object's stored
+    metadata never decides them."""
+    table.meetings["c#m1"] = _meeting(
+        RecordingUrls=[
+            AUDIO,
+            f"{BUCKET_HOST}/lma-audio-recordings/m1_upload.html",
+        ],
+        RecordingUrlSessions=[1, 2],
+    )
+    if field == "getParticipantMeetingRecordings":
+        event = _event(field, CallId="m1")
+    else:
+        event = _links_event(OWNER)
+    links = index.handler(event, None)
+    headers = {
+        urlparse(link["Url"]).path.rsplit("/", 1)[-1]: parse_qs(urlparse(link["Url"]).query)
+        for link in links
+    }
+    assert headers["m1.wav"]["response-content-type"] == ["audio/wav"]
+    assert headers["m1.wav"]["response-content-disposition"][0].startswith(
+        'inline; filename="m1.wav"'
+    )
+    assert headers["m1%20one.mp4"]["response-content-type"] == ["video/mp4"]
+    assert headers["m1_upload.html"]["response-content-type"] == ["application/octet-stream"]
+    assert headers["m1_upload.html"]["response-content-disposition"][0].startswith("inline;")
+
+
 def test_a_link_to_another_bucket_is_not_signed(table) -> None:
     table.meetings["c#m1"] = _meeting(
         RecordingUrls=[

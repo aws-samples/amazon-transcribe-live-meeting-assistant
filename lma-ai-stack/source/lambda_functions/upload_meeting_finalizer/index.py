@@ -24,8 +24,9 @@ When a job completes successfully the finalizer:
    (``ShowSpeakerLabels=True``) the utterance's Speaker label is ``spk_N``, so
    the UI can still show distinct speakers.
 4. Copies the media file from ``lma-uploads-pending/<callId>/...`` to
-   ``lma-audio-recordings/<callId>.<ext>`` (matching the filename LMA's player
-   expects) and removes the pending copy.
+   ``lma-audio-recordings/<callId>.<format>`` (matching the filename LMA's player
+   expects), with the format Stage 1 validated and that format's content type
+   as its only metadata, and removes the pending copy.
 5. Emits ``ADD_S3_RECORDING_URL`` pointing at the promoted file, then ``END``
    so the existing summary orchestrator fires Bedrock and the meeting status
    flips to ``ENDED`` in the UI.
@@ -53,6 +54,7 @@ from botocore.exceptions import ClientError
 
 # pylint: disable=import-error
 from lma_channels import REMOTE  # configuration layer
+from lma_media_types import SUPPORTED_MEDIA_FORMATS, stored_content_type  # configuration layer
 from lma_metering import MeteringWriter  # configuration layer
 from lma_upload_failures import TRANSCRIPT_UNREADABLE, job_failure_reason  # configuration layer
 
@@ -295,22 +297,42 @@ def _segment_language(seg: dict, items_by_id: dict) -> str | None:
     return max(counts, key=lambda code: counts[code])
 
 
-def _promote_media_file(bucket: str, pending_key: str, call_id: str) -> tuple[str, str]:
+def _promoted_format(job: dict, pending_key: str) -> str:
+    """The format the promoted recording is named and stored as: the one Stage 1
+    recorded on the row, else (a row written before it recorded one) the
+    pending key's extension when it is a supported format, else ``bin``."""
+    recorded = str(job.get("MediaFormat") or "").strip().lower()
+    if recorded in SUPPORTED_MEDIA_FORMATS:
+        return recorded
+    name = pending_key.rsplit("/", 1)[-1]
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    return ext if ext in SUPPORTED_MEDIA_FORMATS else "bin"
+
+
+def _promote_media_file(
+    bucket: str, pending_key: str, call_id: str, job: dict | None = None
+) -> tuple[str, str]:
     """Copy the uploaded media from ``lma-uploads-pending/...`` to
-    ``lma-audio-recordings/<callId>.<ext>`` and delete the pending copy.
+    ``lma-audio-recordings/<callId>.<format>`` and delete the pending copy.
+
+    The extension is the upload's validated media format (``_promoted_format``),
+    and the copy is stored with that format's content type and no other
+    metadata: the object's metadata is replaced, not copied.
 
     Returns (new_key, new_s3_url).
     """
-    original_name = pending_key.rsplit("/", 1)[-1]
-    ext = original_name.rsplit(".", 1)[-1] if "." in original_name else "bin"
-    new_key = f"{RECORDINGS_PREFIX}{call_id}.{ext}"
+    job = job or {}
+    media_format = _promoted_format(job, pending_key)
+    new_key = f"{RECORDINGS_PREFIX}{call_id}.{media_format}"
+    content_type = stored_content_type(media_format, job.get("ContentType"))
 
     logger.info("Copying s3://%s/%s → s3://%s/%s", bucket, pending_key, bucket, new_key)
     s3_client.copy_object(
         Bucket=bucket,
         CopySource={"Bucket": bucket, "Key": pending_key},
         Key=new_key,
-        MetadataDirective="COPY",
+        MetadataDirective="REPLACE",
+        ContentType=content_type,
     )
     # Best effort: if the delete fails, the 7-day lifecycle rule cleans up.
     try:
@@ -451,7 +473,7 @@ def lambda_handler(event, context):  # noqa: ARG001
     recording_s3_url = None
     if pending_key:
         try:
-            _, recording_s3_url = _promote_media_file(bucket, pending_key, call_id)
+            _, recording_s3_url = _promote_media_file(bucket, pending_key, call_id, job)
         except ClientError as err:
             logger.exception("Could not promote media file: %s", err)
 

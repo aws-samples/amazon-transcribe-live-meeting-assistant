@@ -761,7 +761,8 @@ def test_the_media_is_promoted_to_the_name_the_player_expects(h) -> None:
             "Bucket": BUCKET,
             "CopySource": {"Bucket": BUCKET, "Key": PENDING_KEY},
             "Key": f"lma-audio-recordings/{CALL_ID}.mp3",
-            "MetadataDirective": "COPY",
+            "MetadataDirective": "REPLACE",
+            "ContentType": "audio/mpeg",
         }
     ]
     assert index.RECORDINGS_PREFIX == "lma-audio-recordings/"
@@ -779,18 +780,59 @@ def test_the_pending_copy_is_removed_once_promoted(h) -> None:
     [
         ("recording.mp3", "mp3"),
         ("meeting.notes.m4a", "m4a"),
-        ("MOVIE.MP4", "MP4"),
+        ("MOVIE.MP4", "mp4"),
         ("no-extension", "bin"),
+        ("page.html", "bin"),
     ],
-    ids=["mp3", "double-dot", "uppercase", "none"],
+    ids=["mp3", "double-dot", "uppercase", "none", "unsupported"],
 )
-def test_the_uploaded_extension_is_carried_over(h, monkeypatch, filename, promoted) -> None:
-    """The extension is all the player has to go on when choosing a decoder, and a
-    file with none still has to end up somewhere predictable."""
+def test_a_row_without_a_format_keeps_only_a_supported_extension(
+    h, monkeypatch, filename, promoted
+) -> None:
+    """A row written before Stage 1 recorded the format still promotes to a
+    predictable name, and only a supported media format becomes its extension."""
     pending = f"lma-uploads-pending/{CALL_ID}/{filename}"
     monkeypatch.setattr(index, "job_table", FakeTable(job_row(PendingObjectKey=pending)))
     h.run()
     assert h.s3.copies[0]["Key"] == f"lma-audio-recordings/{CALL_ID}.{promoted}"
+
+
+@pytest.mark.parametrize(
+    ("media_format", "content_type", "stored_type"),
+    [
+        ("wav", "audio/x-wav", "audio/x-wav"),
+        ("m4a", "audio/x-m4a", "audio/x-m4a"),
+        ("mp4", "video/mp4", "video/mp4"),
+        ("mp3", "audio/wav", "audio/mpeg"),
+        ("webm", None, "video/webm"),
+    ],
+    ids=["wav", "m4a", "mp4", "type-of-another-format", "no-type"],
+)
+def test_promoted_recording_key_uses_validated_extension(
+    h, monkeypatch, media_format, content_type, stored_type
+) -> None:
+    """The promoted name ends in the format Stage 1 validated, whatever the
+    pending key's name, and the copy is stored with a content type of that
+    format: the upload's own when it names the format, else the format's usual
+    one."""
+    pending = f"lma-uploads-pending/{CALL_ID}/notes.html.{media_format}"
+    row = job_row(PendingObjectKey=pending, MediaFormat=media_format, ContentType=content_type)
+    monkeypatch.setattr(index, "job_table", FakeTable(row))
+    h.run()
+    copy = h.s3.copies[0]
+    assert copy["Key"] == f"lma-audio-recordings/{CALL_ID}.{media_format}"
+    assert copy["ContentType"] == stored_type
+
+
+def test_promoted_recording_replaces_uploaded_metadata(h, monkeypatch) -> None:
+    """The copy's metadata is replaced, not copied, so the recording keeps only
+    the content type set here and none of the headers stored with the upload."""
+    row = job_row(MediaFormat="mp3", ContentType="audio/mpeg")
+    monkeypatch.setattr(index, "job_table", FakeTable(row))
+    h.run()
+    copy = h.s3.copies[0]
+    assert copy["MetadataDirective"] == "REPLACE"
+    assert set(copy) == {"Bucket", "CopySource", "Key", "MetadataDirective", "ContentType"}
 
 
 def test_the_recording_url_event_points_at_the_promoted_object(h) -> None:
