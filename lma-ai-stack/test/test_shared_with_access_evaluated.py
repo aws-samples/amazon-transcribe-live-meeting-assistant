@@ -1149,3 +1149,167 @@ def test_a_participant_follows_a_chat_answer_only_on_a_meeting_shared_with_them(
     assert not answered(PARTICIPANT, owned)
     # A User who owns the meeting is answered as before.
     assert answered(user, owned)
+
+
+# ── entries in canonical form ───────────────────────────────────────────────
+
+# One character of each kind canonical form removes from the ends of an entry;
+# the same list as test_shared_with_access.py's LAYOUT_CHARACTERS.
+LAYOUT_CHARACTERS = ["\u0001", "\u00a0", "\u3000", " ", "\u0085", "\ufeff", "\u200b", "\U000e0020"]
+
+
+def _padded_values(char: str) -> list:
+    return [
+        [f"{char}{LISTED}"],
+        [OTHER_LISTED, f"{LISTED}{char}"],
+        f"{OTHER_LISTED},{char}{LISTED}{char}",
+        f"[{OTHER_LISTED}, {char}{LISTED}]",
+    ]
+
+
+def _python_entries():
+    from test_shared_with_access import PYTHON_READERS, _python_block
+
+    namespace: dict = {}
+    exec(_python_block(PYTHON_READERS[0]), namespace)  # noqa: S102 - the repository's own source
+    return namespace["shared_with_entries"]
+
+
+@pytest.mark.parametrize("char", LAYOUT_CHARACTERS)
+def test_every_reader_compares_entries_in_canonical_form(client, char: str) -> None:
+    """getCall, the Virtual Participant reads, meetingAccess.js, the published
+    form and the Lambdas' rule agree on an entry padded with layout characters:
+    it is the user it names, and nobody else."""
+    python_entries = _python_entries()
+    listed = COGNITO["listed"][0]
+    other = COGNITO["other"][0]
+    for value in _padded_values(char):
+        meeting = {"CallId": "c1", "Owner": OWNER, "SharedWith": value}
+        row = {"id": "vp1", "Owner": OWNER, "SharedWith": value}
+        for identity, expected in ((listed, True), (other, False)):
+            get_call = _evaluate(
+                client, "getCall.response.vtl", {"result": meeting, "identity": identity}
+            )
+            assert _allowed(get_call) is expected, ascii(value)
+            get_vp = _evaluate(
+                client, "getVirtualParticipant.response.vtl", {"result": row, "identity": identity}
+            )
+            assert _allowed(get_vp) is expected, ascii(value)
+            access = _evaluate_chat(
+                client,
+                "response",
+                {"arguments": {"CallId": "c1"}, "identity": identity, "result": meeting},
+            )
+            assert (not access.get("error")) is expected, ascii(value)
+            assert (identity["username"] in python_entries(value)) is expected
+        published = json.loads(
+            _evaluate(
+                client, "dDbPutCondition.response.vtl", {"result": meeting, "identity": BACKEND}
+            )["evaluationResult"]
+        )["SharedWith"]
+        published_js = _evaluate_js(
+            client, "shareMeetings.js", {"result": {"SharedWith": value}, "arguments": {}}
+        )["SharedWith"]
+        assert published_js == published
+        assert published in (f"[{LISTED}]", f"[{OTHER_LISTED}, {LISTED}]"), ascii(published)
+
+
+@pytest.mark.parametrize("char", ["\u0001", "\u00a0", "\u200b"])
+def test_an_entry_holding_a_layout_character_inside_is_nobody(client, char: str) -> None:
+    value = [f"bob{char}@example.com"]
+    listed = COGNITO["listed"][0]
+    meeting = {"CallId": "c1", "Owner": OWNER, "SharedWith": value}
+    response = _evaluate(client, "getCall.response.vtl", {"result": meeting, "identity": listed})
+    assert not _allowed(response)
+    assert LISTED not in _python_entries()(value)
+
+
+def test_a_virtual_participant_is_shared_with_recipients_in_canonical_form(client) -> None:
+    recipients = [f"\u00a0{LISTED}", f"\u0001{LISTED}\ufeff", f"{OTHER_LISTED}\u3000", "\u200b"]
+    response = _evaluate_inline(
+        client,
+        "shareVirtualParticipant",
+        "RequestMappingTemplate",
+        {
+            "arguments": {"input": {"id": "vp1", "SharedWith": recipients}},
+            "identity": COGNITO["owner"][0],
+        },
+    )
+    assert not response.get("error"), response
+    update = json.loads(response["evaluationResult"])["update"]
+    assert update["expressionValues"][":val"] == {"S": f"{LISTED},{OTHER_LISTED}"}
+
+
+@pytest.mark.parametrize(
+    "recipient",
+    ["not-an-address", "bob\u00a0@example.com", "b\u0001ob@example.com", "a b@example.com"],
+)
+def test_rejects_a_virtual_participant_recipient_that_is_not_an_address(
+    client, recipient: str
+) -> None:
+    response = _evaluate_inline(
+        client,
+        "shareVirtualParticipant",
+        "RequestMappingTemplate",
+        {
+            "arguments": {"input": {"id": "vp1", "SharedWith": [OTHER_LISTED, recipient]}},
+            "identity": COGNITO["owner"][0],
+        },
+    )
+    assert response.get("error"), response
+    assert "must be an email address" in response["error"]["message"]
+
+
+@pytest.mark.parametrize(
+    "as_read,removed,kept",
+    [
+        (f"{OTHER_LISTED},\u00a0{LISTED}", [LISTED], OTHER_LISTED),
+        ([f"\u0001{LISTED}", OTHER_LISTED], [LISTED], OTHER_LISTED),
+        (f"{LISTED}\ufeff,{OTHER_LISTED}", [f"\u200b{LISTED}"], OTHER_LISTED),
+        # The entries kept are written back in canonical form.
+        (f"\u3000{OTHER_LISTED},{LISTED}", [LISTED], OTHER_LISTED),
+    ],
+)
+def test_unshare_removes_entry_that_canonicalises_to_recipient(
+    client, as_read, removed, kept: str
+) -> None:
+    request = _unshare_write(client, removed, {"vpFound": True, "sharedWithAsRead": as_read})
+    assert request["update"]["expressionValues"][":val"] == {"S": kept}
+
+
+SCHEDULED_ROW = {
+    "id": "vp1",
+    "Owner": OWNER,
+    "status": "SCHEDULED",
+    "isScheduled": True,
+    "meetingTime": 4102444800,
+}
+
+
+def _scheduled_edit(client, meeting_shared_with: list) -> dict:
+    return client.evaluate_mapping_template(
+        template=(APPSYNC / "updateScheduledVirtualParticipant.request.vtl").read_text(
+            encoding="utf-8"
+        ),
+        context=json.dumps(
+            {
+                "arguments": {"input": {"id": "vp1", "meetingSharedWith": meeting_shared_with}},
+                "identity": COGNITO["owner"][0],
+                "stash": {"vpFound": True, "vpAsRead": SCHEDULED_ROW},
+            }
+        ),
+    )
+
+
+def test_a_scheduled_meeting_is_shared_with_recipients_in_canonical_form(client) -> None:
+    response = _scheduled_edit(client, [f"\u00a0{LISTED}", f"{LISTED}\u0001", OTHER_LISTED])
+    assert not response.get("error"), response
+    values = json.loads(response["evaluationResult"])["update"]["expressionValues"]
+    assert {"S": f"{LISTED},{OTHER_LISTED}"} in values.values()
+
+
+@pytest.mark.parametrize("recipient", ["not-an-address", "bob\u00a0@example.com"])
+def test_rejects_a_meeting_recipient_that_is_not_an_address(client, recipient: str) -> None:
+    response = _scheduled_edit(client, [OTHER_LISTED, recipient])
+    assert response.get("error"), response
+    assert "is not an email address" in response["error"]["message"]

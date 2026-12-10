@@ -91,6 +91,23 @@ def resources() -> dict:
     return flattened()["Resources"]
 
 
+# The Unicode classes an entry's canonical form has none of at either end, as
+# each runtime names them: a Java pattern in the templates and in util.matches
+# in the JS resolvers, general categories in the Lambdas.
+VTL_LAYOUT = r"[\p{Z}\p{Cc}\p{Cf}]"
+VTL_CANONICAL = f'.replaceAll("^{VTL_LAYOUT}+|{VTL_LAYOUT}+$", "")'
+_NOT_IN_ADDRESS = r"[^@\[\],\p{Z}\p{Cc}\p{Cf}]+"
+VTL_ADDRESS = f'.matches("{_NOT_IN_ADDRESS}@{_NOT_IN_ADDRESS}\\.{_NOT_IN_ADDRESS}")'
+JS_LAYOUT = r"const RECIPIENT_LAYOUT = '[\\p{Z}\\p{Cc}\\p{Cf}]';"
+PY_LAYOUT = frozenset({"Zs", "Zl", "Zp", "Cc", "Cf"})
+
+# One character of each kind canonical form removes from the ends of an entry:
+# a control character, the no-break, ideographic and ordinary spaces, next
+# line, the byte order mark, a zero width space, and a tag character (outside
+# the Basic Multilingual Plane).
+LAYOUT_CHARACTERS = ["\u0001", "\u00a0", "\u3000", " ", "\u0085", "\ufeff", "\u200b", "\U000e0020"]
+
+
 def _read(name: str) -> str:
     return (APPSYNC / name).read_text(encoding="utf-8")
 
@@ -158,7 +175,8 @@ def test_the_entries_block_reads_every_stored_shape() -> None:
     assert "$util.isList($sharedWithRaw)" in block  # a List, and a string set as AppSync reads it
     assert "$util.isString($sharedWithRaw)" in block
     assert '.split(",")' in block
-    assert ".trim()" in block
+    assert VTL_CANONICAL in block
+    assert ".trim()" not in block
 
 
 def test_brackets_and_commas_only_separate_entries() -> None:
@@ -859,3 +877,85 @@ def test_the_python_rule_never_reads_a_separator_into_an_entry(
     entries = shared_with_entries(value)
     assert (LISTED in entries) is expected
     assert not any(separator in entry for entry in entries for separator in "[],")
+
+
+# ── entries in canonical form ───────────────────────────────────────────────
+
+
+@pytest.fixture(scope="module")
+def canonical_recipient():
+    namespace: dict = {}
+    exec(_python_block(PYTHON_READERS[0]), namespace)  # noqa: S102 - the repository's own source
+    assert namespace["RECIPIENT_LAYOUT_CATEGORIES"] == PY_LAYOUT
+    return namespace["canonical_recipient"]
+
+
+def test_every_runtime_names_the_same_layout_characters() -> None:
+    """The templates, the JS resolvers and the Lambdas remove the same Unicode
+    classes from the ends of an entry, so one stored entry is read alike. The
+    Java pattern's \\p{Z} is the three separator categories."""
+    assert VTL_CANONICAL in _vtl_block(ENTRIES_TEMPLATES[0], "SharedWith entries")
+    js = _block(_read(ENTRIES_JS[0]), "// BEGIN sharedWithEntries", "// END sharedWithEntries")
+    assert JS_LAYOUT in js
+    assert "entries.map((entry) => canonicalRecipient(entry))" in js
+    assert PY_LAYOUT == {"Zs", "Zl", "Zp", "Cc", "Cf"}
+
+
+@pytest.mark.parametrize("char", LAYOUT_CHARACTERS)
+def test_the_python_rule_reads_entries_in_canonical_form(shared_with_entries, char) -> None:
+    for value in (
+        [f"{char}{LISTED}"],
+        [f"{LISTED}{char}{char}"],
+        f"{OTHER_LISTED},{char}{LISTED}{char}",
+        f"[{OTHER_LISTED}, {char}{LISTED}]",
+    ):
+        assert LISTED in shared_with_entries(value), ascii(value)
+    assert shared_with_entries([char, f"{char}{char}"]) == []
+
+
+@pytest.mark.parametrize("char", LAYOUT_CHARACTERS)
+def test_an_entry_holding_a_layout_character_inside_matches_nobody(
+    shared_with_entries, canonical_recipient, char
+) -> None:
+    entry = f"bob{char}@example.com"
+    assert canonical_recipient(entry) == entry
+    assert LISTED not in shared_with_entries([entry])
+
+
+def test_canonical_form_keeps_every_other_character(canonical_recipient) -> None:
+    for text in (LISTED, "bob\U0001f600", "\U0001f600bob", "-bob-", "a.b+c@example.com"):
+        assert canonical_recipient(text) == text
+
+
+def _meeting_recipients_check(template: str) -> str:
+    start = template.index("#set( $meetingRecipients = [] )")
+    return template[start : template.index("meetingSharedWith names more than", start)]
+
+
+def test_every_share_writer_stores_recipients_in_canonical_form(resources: dict) -> None:
+    share = _block(
+        _request_template(resources, "shareVirtualParticipant"),
+        "## BEGIN SharedWith entries written",
+        "## END SharedWith entries written",
+    )
+    assert f'$util.defaultIfNull($recipient, ""){VTL_CANONICAL}' in share
+    assert f"!$recipientText{VTL_ADDRESS}" in share
+    assert "must be an email address" in share
+    assert ".trim()" not in share
+    create = resources["CreateVirtualParticipantAppSyncFunction"]["Properties"][
+        "RequestMappingTemplate"
+    ]
+    create = create["Fn::Sub"] if isinstance(create, dict) else create
+    for template in (create, _read("updateScheduledVirtualParticipant.request.vtl")):
+        check = _meeting_recipients_check(template)
+        assert f'$util.defaultIfNull($meetingRecipient, ""){VTL_CANONICAL}' in check
+        assert f"!$meetingRecipientText{VTL_ADDRESS}" in check
+        assert ".trim()" not in check
+
+
+def test_unshare_compares_the_names_given_in_canonical_form(resources: dict) -> None:
+    template = _request_template(resources, "unshareVirtualParticipant")
+    start = template.index("#set( $sharedWithRemoved = [] )")
+    removed = template[start : template.index("#set( $sharedWithKept = [] )", start)]
+    assert f'$util.defaultIfNull($recipient, ""){VTL_CANONICAL}' in removed
+    assert ".trim()" not in removed

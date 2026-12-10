@@ -1001,6 +1001,32 @@ def test_a_count_covers_meetings_shared_with_the_caller(install) -> None:
     assert index.handler(event(field="getCallCount"), None)["count"] == 1
 
 
+# Entries padded with Unicode separator, control or format characters, which
+# getCall reads in canonical form as the user they name.
+PADDED = [f"\u0001{BOB}", f"{BOB}\u00a0", f"\ufeff{BOB}\u200b", f"\u3000{BOB}"]
+
+
+@pytest.mark.parametrize("entry", PADDED)
+def test_the_list_and_the_count_compare_entries_in_canonical_form(install, entry) -> None:
+    install(
+        [list_row("shared", RANGE_END)],
+        [detail_row("shared", owner=ALICE, SharedWith=[ALICE, entry])],
+    )
+    assert [c["CallId"] for c in index.handler(event(limit=10), None)["Calls"]] == ["shared"]
+    rows = count_rows([ALICE, ALICE])
+    rows[0]["SharedWith"] = f"[{ALICE}, {entry}]"
+    install(rows)
+    assert index.handler(event(field="getCallCount"), None)["count"] == 1
+
+
+def test_an_entry_holding_a_layout_character_inside_is_not_a_match(install) -> None:
+    install(
+        [list_row("shared", RANGE_END)],
+        [detail_row("shared", owner=ALICE, SharedWith=["b\u00a0ob@example.com"])],
+    )
+    assert index.handler(event(limit=10), None)["Calls"] == []
+
+
 def test_a_count_respects_the_date_range(install) -> None:
     rows = count_rows([BOB, BOB, BOB])
     rows[0]["SK"] = "ts#2026-05-26T10:00:00.000Z#id#call-000"

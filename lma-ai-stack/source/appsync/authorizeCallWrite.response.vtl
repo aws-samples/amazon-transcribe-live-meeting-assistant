@@ -16,7 +16,7 @@
   #set( $sharedWithRaw = $util.defaultIfNull($context.result.SharedWith, "") )
 ## BEGIN SharedWith entries -- one text in every template that reads SharedWith;
 ## test_shared_with_access.py holds the copies to it.
-## Reads $sharedWithRaw into $sharedWithEntries, a list of trimmed, non-empty
+## Reads $sharedWithRaw into $sharedWithEntries, a list of canonical, non-empty
 ## entries, from every shape SharedWith is stored in: a List (shareCall and
 ## shareTranscriptSegment write one), a string set, and a comma-separated or
 ## "[a, b]" String (older meeting rows; transcript segments and key frames, which
@@ -24,25 +24,32 @@
 ## "[", "]" and "," only ever separate entries: a String is split at each of
 ## them, and a List element that contains one is not an entry, so no entry holds
 ## a separator and the "[a, b]" form subscription.js matches is unambiguous.
-## Membership is then a comparison of whole entries, as in the Lambda resolvers.
+## An entry's canonical form is the entry without Unicode separator, control or
+## format characters ([\p{Z}\p{Cc}\p{Cf}]) at either end, as canonical_recipient
+## in the Lambda resolvers and canonicalRecipient in the JS resolvers give it.
+## Membership is then a comparison of whole canonical entries.
 ## Every template sets $sharedWithRaw through $util.defaultIfNull(..., ""): a
 ## #set whose value is null leaves the variable as it was, which in a loop
 ## would carry one item's SharedWith over to the next.
 #set( $sharedWithEntries = [] )
+#set( $sharedWithParts = [] )
 #if( $util.isList($sharedWithRaw) )
   #foreach( $sharedWithEntry in $sharedWithRaw )
-    #if( $util.isString($sharedWithEntry) && !$sharedWithEntry.trim().isEmpty()
-        && !$sharedWithEntry.contains("[") && !$sharedWithEntry.contains("]")
-        && !$sharedWithEntry.contains(",") )
-      $util.qr( $sharedWithEntries.add($sharedWithEntry.trim()) )
+    #if( $util.isString($sharedWithEntry) && !$sharedWithEntry.contains("[")
+        && !$sharedWithEntry.contains("]") && !$sharedWithEntry.contains(",") )
+      $util.qr( $sharedWithParts.add($sharedWithEntry) )
     #end
   #end
 #elseif( $util.isString($sharedWithRaw) )
   #set( $sharedWithText = $sharedWithRaw.replace("[", ",").replace("]", ",") )
   #foreach( $sharedWithEntry in $sharedWithText.split(",") )
-    #if( !$sharedWithEntry.trim().isEmpty() )
-      $util.qr( $sharedWithEntries.add($sharedWithEntry.trim()) )
-    #end
+    $util.qr( $sharedWithParts.add($sharedWithEntry) )
+  #end
+#end
+#foreach( $sharedWithEntry in $sharedWithParts )
+  #set( $sharedWithCanonical = $sharedWithEntry.replaceAll("^[\p{Z}\p{Cc}\p{Cf}]+|[\p{Z}\p{Cc}\p{Cf}]+$", "") )
+  #if( !$sharedWithCanonical.isEmpty() )
+    $util.qr( $sharedWithEntries.add($sharedWithCanonical) )
   #end
 #end
 ## END SharedWith entries

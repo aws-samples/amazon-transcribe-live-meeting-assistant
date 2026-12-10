@@ -29,6 +29,16 @@ def _people(*emails):
 # ── the plan ────────────────────────────────────────────────────────────────
 
 
+def test_a_listed_address_is_shared_with_in_canonical_form() -> None:
+    padded = [{"email": f"\u0001{ANA}\u00a0"}, {"email": f"\ufeff{BEN}"}, {"email": ANA}]
+    assert listed_addresses(padded) == [ANA, BEN]
+
+
+def test_rejects_a_listed_address_holding_control_characters_inside() -> None:
+    inside = [{"email": "a\u0001na@example.com"}, {"email": "ben\u200b@example.com"}]
+    assert listed_addresses(inside) == []
+
+
 def test_a_new_meeting_is_shared_with_everyone_listed_but_the_owner() -> None:
     plan = plan_auto_share(OWNER, [], _people(ANA, OWNER.upper(), BEN), None)
     assert plan.add == [ANA, BEN]

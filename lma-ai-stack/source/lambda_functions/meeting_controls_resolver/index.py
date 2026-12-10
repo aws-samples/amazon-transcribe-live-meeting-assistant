@@ -487,7 +487,9 @@ def verify_permissions(event):
 
 # One recipient of a share: an email address. "[" and "]" only ever separate
 # SharedWith entries (as "," does, which already separates the recipients), so
-# a recipient containing either is not an address that can be stored.
+# a recipient containing either is not an address that can be stored. A share
+# also checks each recipient in canonical form (auto_share.canonical_address),
+# which refuses one holding a separator, control or format character.
 RECIPIENT_PATTERN = re.compile(r"[^@\[\]]+@[^@\[\]]+\.[^@\[\]]+")
 
 
@@ -498,10 +500,29 @@ RECIPIENT_PATTERN = re.compile(r"[^@\[\]]+@[^@\[\]]+\.[^@\[\]]+")
 # resolvers): a list, tuple or set holds one entry per string element, and a
 # string -- comma-separated or "[a, b]" -- is split at every "[", "]" and ",".
 # Those three characters only ever separate entries, so a list element that
-# contains one is not an entry. Entries are trimmed and empty ones dropped;
-# membership is then a comparison of whole entries.
+# contains one is not an entry. Each entry is put in its canonical form
+# (canonical_recipient) and empty ones dropped; membership is then a
+# comparison of whole canonical entries.
+#: The Unicode categories canonical_recipient removes from both ends of an
+#: entry: separators (Zs, Zl, Zp), control (Cc) and format (Cf) characters, the
+#: classes the templates' [\p{Z}\p{Cc}\p{Cf}] names.
+RECIPIENT_LAYOUT_CATEGORIES = frozenset({"Zs", "Zl", "Zp", "Cc", "Cf"})
+
+
+def canonical_recipient(text: str) -> str:
+    """``text`` without separator, control or format characters at either end."""
+    import unicodedata
+
+    start, end = 0, len(text)
+    while start < end and unicodedata.category(text[start]) in RECIPIENT_LAYOUT_CATEGORIES:
+        start += 1
+    while end > start and unicodedata.category(text[end - 1]) in RECIPIENT_LAYOUT_CATEGORIES:
+        end -= 1
+    return text[start:end]
+
+
 def shared_with_entries(value: object) -> list:
-    """The trimmed, non-empty entries of a SharedWith value."""
+    """The canonical, non-empty entries of a SharedWith value."""
     if isinstance(value, str):
         parts = value.replace("[", ",").replace("]", ",").split(",")
     elif isinstance(value, (list, tuple, set, frozenset)):
@@ -512,7 +533,8 @@ def shared_with_entries(value: object) -> list:
         ]
     else:
         return []
-    return [part.strip() for part in parts if part.strip()]
+    entries = [canonical_recipient(part) for part in parts]
+    return [entry for entry in entries if entry]
 
 
 # END shared_with_entries
@@ -545,13 +567,21 @@ class SharingListChanged(Exception):
         self.saved = list(saved)
 
 
-def _recipient_list(recipients: str) -> list:
-    """The recipients of a share, trimmed, each once, in the order given."""
+def _recipient_list(recipients: str):
+    """The recipients of a share in canonical form, each once, in the order given.
+
+    None when one of them is not an email address a share may store
+    (auto_share.canonical_address), or is empty between two others.
+    """
     out: list = []
-    for email in (recipients or "").split(","):
-        email = email.strip()
-        if email and email not in out:
-            out.append(email)
+    if not recipients:
+        return out
+    for email in recipients.split(","):
+        canonical = auto_share.canonical_address(email)
+        if not canonical or not RECIPIENT_PATTERN.fullmatch(canonical):
+            return None
+        if canonical not in out:
+            out.append(canonical)
     return out
 
 
@@ -593,14 +623,12 @@ def share_meetings(calls, owner, recipients, context=None):
     ErrorType SharingListChanged and nothing is written, for any of the meetings
     (for any of a group of SHARE_GROUP; groups saved before it are named in Calls).
     """
-    if recipients and not all(
-        RECIPIENT_PATTERN.fullmatch(email.strip()) for email in recipients.split(",")
-    ):
+    new_recipients = _recipient_list(recipients)
+    if new_recipients is None:
         return {"Result": "Invalid email address provided"}
     for call in calls:
         if not _is_list_row_of(call["CallId"], call.get("ListPK"), call.get("ListSK")):
             return {"Result": "Invalid meeting list key provided"}
-    new_recipients = _recipient_list(recipients)
     started = time.monotonic()
     budget = DIALOG_FANOUT_SECONDS
     if context is not None and hasattr(context, "get_remaining_time_in_millis"):
@@ -634,7 +662,7 @@ def share_meetings(calls, owner, recipients, context=None):
         "Calls": [call["CallId"] for call in calls],
         "Result": "Meetings shared successfully",
         "Owner": owner,
-        "SharedWith": recipients,
+        "SharedWith": ",".join(new_recipients),
     }
 
 

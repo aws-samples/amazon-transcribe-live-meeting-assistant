@@ -30,6 +30,7 @@ AutoSharedWith.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Iterable, List, Mapping, Optional, Sequence
 
@@ -41,6 +42,34 @@ AUTO_SHARED_ATTRIBUTE = "AutoSharedWith"
 #: refuses white space and ",": "[", "]" and "," only ever separate SharedWith
 #: entries, so an address containing one is not an entry that can be stored.
 RECIPIENT_PATTERN = re.compile(r"[^@\[\],\s]+@[^@\[\],\s]+\.[^@\[\],\s]+")
+
+#: The Unicode categories a stored recipient holds nowhere and that are removed
+#: from both ends of one before it is checked: separators (Zs, Zl, Zp), control
+#: (Cc) and format (Cf) characters. index.canonical_recipient, which reads
+#: SharedWith entries, removes the same ones from their ends.
+RECIPIENT_LAYOUT_CATEGORIES = frozenset({"Zs", "Zl", "Zp", "Cc", "Cf"})
+
+
+def canonical_address(text: Any) -> Optional[str]:
+    """``text`` as a share stores it, or None when it is not an address a share may store.
+
+    The canonical form is ``text`` without RECIPIENT_LAYOUT_CATEGORIES
+    characters at either end; "" when nothing else is left. A recipient that
+    still holds one of them, or that is not an email address, is None.
+    """
+    if not isinstance(text, str):
+        return None
+    start, end = 0, len(text)
+    while start < end and unicodedata.category(text[start]) in RECIPIENT_LAYOUT_CATEGORIES:
+        start += 1
+    while end > start and unicodedata.category(text[end - 1]) in RECIPIENT_LAYOUT_CATEGORIES:
+        end -= 1
+    canonical = text[start:end]
+    if not canonical:
+        return ""
+    if any(unicodedata.category(char) in RECIPIENT_LAYOUT_CATEGORIES for char in canonical):
+        return None
+    return canonical if RECIPIENT_PATTERN.fullmatch(canonical) else None
 
 
 def _key(address: str) -> str:
@@ -56,18 +85,16 @@ def listed_addresses(participants: Any) -> List[str]:
     for entry in participants:
         if not isinstance(entry, Mapping):
             continue
-        email = entry.get("email")
-        if not isinstance(email, str) or not email.strip():
-            continue
-        # Only an address the share dialog would accept; the list's own
-        # validation refuses any other, and one that reached the record another
-        # way is not shared with.
-        if not RECIPIENT_PATTERN.fullmatch(email.strip()):
+        # Only an address the share dialog would accept, in the canonical form
+        # it is stored in; the list's own validation refuses any other, and one
+        # that reached the record another way is not shared with.
+        email = canonical_address(entry.get("email"))
+        if not email:
             continue
         if _key(email) in seen:
             continue
         seen.add(_key(email))
-        addresses.append(email.strip())
+        addresses.append(email)
     return addresses
 
 

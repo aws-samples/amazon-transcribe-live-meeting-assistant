@@ -10369,15 +10369,16 @@ Resources:
         #end
 
         ## Optional: who the meeting is shared with when the VP creates it, each
-        ## an email address, stored comma-separated as meetingSharedWith. The VP
+        ## an email address in canonical form (as shareVirtualParticipant stores
+        ## its recipients), stored comma-separated as meetingSharedWith. The VP
         ## container reads it when it starts and puts it on the meeting record as
         ## the meeting's SharedWith. The Virtual Participant itself is not shared.
         #if( !$util.isNull($ctx.args.input.meetingSharedWith) )
           #set( $meetingRecipients = [] )
           #foreach( $meetingRecipient in $util.defaultIfNull($ctx.args.input.meetingSharedWith, []) )
-            #set( $meetingRecipientText = $util.defaultIfNull($meetingRecipient, "").trim() )
+            #set( $meetingRecipientText = $util.defaultIfNull($meetingRecipient, "").replaceAll("^[\p{Z}\p{Cc}\p{Cf}]+|[\p{Z}\p{Cc}\p{Cf}]+$", "") )
             #if( !$meetingRecipientText.isEmpty() )
-              #if( !$meetingRecipientText.matches("[^@\s\[\],]+@[^@\s\[\],]+\.[^@\s\[\],]+") )
+              #if( !$meetingRecipientText.matches("[^@\[\],\p{Z}\p{Cc}\p{Cf}]+@[^@\[\],\p{Z}\p{Cc}\p{Cf}]+\.[^@\[\],\p{Z}\p{Cc}\p{Cf}]+") )
                 $util.error("meetingSharedWith: $meetingRecipientText is not an email address", "BadRequest")
               #end
               #if( !$meetingRecipients.contains($meetingRecipientText) )
@@ -13224,14 +13225,20 @@ Resources:
 
         ## BEGIN SharedWith entries written -- one text in every template that
         ## has it; test_shared_with_access.py holds the copies to it.
-        ## The recipients as stored: trimmed, without empty or repeated entries,
-        ## joined by ",". "[", "]" and "," only ever separate SharedWith entries,
-        ## so a recipient containing one is refused rather than stored.
+        ## The recipients as stored: in canonical form (without Unicode
+        ## separator, control or format characters at either end, as the
+        ## "SharedWith entries" block reads them), without empty or repeated
+        ## entries, joined by ",". "[", "]" and "," only ever separate SharedWith
+        ## entries, so a recipient containing one is refused rather than stored,
+        ## and so is one that is not an email address once in canonical form.
         #set( $sharedWithWritten = [] )
         #foreach( $recipient in $util.defaultIfNull($ctx.args.input.SharedWith, []) )
-          #set( $recipientText = $util.defaultIfNull($recipient, "").trim() )
+          #set( $recipientText = $util.defaultIfNull($recipient, "").replaceAll("^[\p{Z}\p{Cc}\p{Cf}]+|[\p{Z}\p{Cc}\p{Cf}]+$", "") )
           #if( $recipientText.contains("[") || $recipientText.contains("]") || $recipientText.contains(",") )
             $util.error("A SharedWith entry cannot contain '[', ']' or ','", "BadRequest")
+          #end
+          #if( !$recipientText.isEmpty() && !$recipientText.matches("[^@\[\],\p{Z}\p{Cc}\p{Cf}]+@[^@\[\],\p{Z}\p{Cc}\p{Cf}]+\.[^@\[\],\p{Z}\p{Cc}\p{Cf}]+") )
+            $util.error("A SharedWith entry must be an email address", "BadRequest")
           #end
           #if( !$recipientText.isEmpty() && !$sharedWithWritten.contains($recipientText) )
             $util.qr( $sharedWithWritten.add($recipientText) )

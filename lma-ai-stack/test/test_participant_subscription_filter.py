@@ -63,6 +63,13 @@ const recorded = [];
 const util = {
   unauthorized() { throw new Refused('Unauthorized'); },
   error(message) { throw new Refused(message); },
+  // A Java pattern applied to the whole value; the patterns the resolver uses
+  // read alike as a JS pattern with the "u" flag, and "(?s)" as the "s" flag.
+  matches(pattern, value) {
+    const dotAll = pattern.startsWith('(?s)');
+    const body = dotAll ? pattern.slice(4) : pattern;
+    return new RegExp(`^(?:${body})$`, dotAll ? 'su' : 'u').test(value);
+  },
   dynamodb: { toMapValues: (value) => value },
   transform: { toSubscriptionFilter: (filter) => ({ input: filter }) },
 };
