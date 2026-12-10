@@ -12,7 +12,7 @@
  */
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ graphql: vi.fn() }));
 
@@ -34,6 +34,8 @@ const URL_PARAMS = { meetingName: 'Weekly', meetingPlatform: 'ZOOM', meetingId: 
 const mutations = () =>
   api.graphql.mock.calls.map(([request]) => request.query.match(/(mutation|query|subscription) (\w+)/)[2]);
 
+// The implementation stays in place between tests: the status subscription is
+// opened after the create resolves, which can land after a test has finished.
 const respond = () =>
   api.graphql.mockImplementation((request) => {
     if (request.query.includes('subscription')) return { subscribe: () => ({ unsubscribe: vi.fn() }) };
@@ -43,13 +45,13 @@ const respond = () =>
     return Promise.resolve({ data: {} });
   });
 
-afterEach(() => {
-  api.graphql.mockReset();
+beforeEach(() => {
+  api.graphql.mockClear();
+  respond();
 });
 
 describe('EmbedVpLoader', () => {
   it('pre-fills the form without starting when autoStart is not granted', async () => {
-    respond();
     render(
       <EmbedVpLoader params={{ ...URL_PARAMS, autoStart: false, autoStartRequested: true }} sendToParent={vi.fn()} />,
     );
@@ -72,7 +74,6 @@ describe('EmbedVpLoader', () => {
   });
 
   it('creates and starts the Virtual Participant on load when autoStart is granted', async () => {
-    respond();
     render(
       <EmbedVpLoader params={{ ...URL_PARAMS, autoStart: true, autoStartRequested: true }} sendToParent={vi.fn()} />,
     );

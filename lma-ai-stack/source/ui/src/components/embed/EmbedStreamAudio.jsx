@@ -445,6 +445,7 @@ EmbedStreamAudio.propTypes = {
     participants: PropTypes.string,
     owner: PropTypes.string,
     autoStart: PropTypes.bool,
+    autoStartRequested: PropTypes.bool,
     diarizeSystem: PropTypes.bool,
     diarizeMic: PropTypes.bool,
     allowedOrigins: PropTypes.arrayOf(PropTypes.string),

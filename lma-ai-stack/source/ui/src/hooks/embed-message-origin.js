@@ -15,6 +15,10 @@
  * parameter only chooses among those: an origin in it that the deployment does
  * not list is ignored. With no trusted origin left in the parameter, or no
  * parameter, the embed exchanges messages with its own origin only.
+ *
+ * The same AllowedEmbedOrigins list decides whether the embed acts on its
+ * `autoStart` query parameter: only inside a frame whose parent is the web
+ * UI's own origin or a listed origin (embedParentOrigin, isFramedByAllowedParent).
  */
 
 /** The origins and wildcard patterns of AllowedEmbedOrigins, as the UI was built with them. */
