@@ -717,10 +717,11 @@ def _inline(field: str, key: str) -> str:
     else:
         template = _response_template(resources, field)
     if isinstance(template, dict):
-        # shareCall's template is an Fn::Sub: substitute it as CloudFormation would.
-        template = template["Fn::Sub"].replace("${EventSourcingTable}", "events")
-        template = template.replace("${!", "${")
-    return template
+        template = template["Fn::Sub"]
+    # shareCall's template is an Fn::Sub, which the reader above may already have
+    # unwrapped to its text: substitute it as CloudFormation would.
+    template = template.replace("${EventSourcingTable}", "events")
+    return template.replace("${!", "${")
 
 
 def _evaluate_inline(client, field: str, key: str, context: dict) -> dict:
@@ -835,6 +836,10 @@ def test_a_recipient_holding_a_separator_is_refused(client, field: str, recipien
     assert "cannot contain" in response["error"]["message"]
 
 
+# The meeting's row in the meetings list, as createCall writes it.
+LIST_ROW = {"ListPK": "cls#2026-01-01#s#00", "ListSK": "ts#2026-01-01T00:00:00.000Z#id#c1"}
+
+
 @pytest.mark.parametrize("shared_with", [[LISTED], None])
 def test_a_meeting_is_shared_with_plain_recipients(client, shared_with) -> None:
     response = _evaluate_inline(
@@ -842,9 +847,7 @@ def test_a_meeting_is_shared_with_plain_recipients(client, shared_with) -> None:
         "shareCall",
         "RequestMappingTemplate",
         {
-            "arguments": {
-                "input": {"CallId": "c1", "ListPK": "l", "ListSK": "s", "SharedWith": shared_with}
-            },
+            "arguments": {"input": {"CallId": "c1", **LIST_ROW, "SharedWith": shared_with}},
             "identity": BACKEND,
         },
     )
