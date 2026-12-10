@@ -847,12 +847,11 @@ def test_audio_and_video_uploads_are_accepted_and_normalized(env, content_type) 
     [
         "audio/x-weird",
         "audio/wav followed-by-anything",
-        "video/quicktime",
         "audio/aac",
         "audio/",
         "text/html",
     ],
-    ids=["unknown-audio", "trailing-text", "quicktime", "aac", "bare-family", "html"],
+    ids=["unknown-audio", "trailing-text", "aac", "bare-family", "html"],
 )
 def test_rejects_unsupported_upload_content_type(env, content_type) -> None:
     """For a file whose name names no supported format, only the listed media
@@ -863,6 +862,25 @@ def test_rejects_unsupported_upload_content_type(env, content_type) -> None:
         invoke(contentType=content_type, filename="probe.html")
     assert table.calls == []
     assert s3_client.calls == []
+
+
+@pytest.mark.parametrize(
+    ("filename", "reported", "accepted"),
+    [
+        ("screen recording.mov", "video/quicktime", "video/quicktime"),
+        ("Screen Recording.MOV", "video/x-unlisted", "video/mp4"),
+        ("no-extension", "video/quicktime", "video/quicktime"),
+    ],
+    ids=["mov", "mov-upper-case-unlisted-type", "quicktime-type-only"],
+)
+def test_a_quicktime_movie_is_accepted_and_keyed_as_mp4(env, filename, reported, accepted) -> None:
+    """Amazon Transcribe transcribes a QuickTime movie as mp4: the upload is
+    accepted, keyed with the .mp4 extension and recorded with MediaFormat mp4."""
+    table, s3_client = env
+    result = invoke(contentType=reported, filename=filename)
+    assert result["contentType"] == accepted
+    assert table.item["MediaFormat"] == "mp4"
+    assert s3_client.calls[0]["Params"]["Key"].endswith(".mp4")
 
 
 @pytest.mark.parametrize(

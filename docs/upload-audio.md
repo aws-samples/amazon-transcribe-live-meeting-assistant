@@ -54,19 +54,21 @@ The audio and video formats Amazon Transcribe accepts for batch jobs:
 | Type   | Extensions                           |
 | ------ | ------------------------------------ |
 | Audio  | `wav`, `mp3`, `m4a`, `flac`, `ogg`, `amr` |
-| Video  | `mp4`, `webm` (audio track only is transcribed) |
+| Video  | `mp4`, `mov` (QuickTime, transcribed as `mp4`), `webm` (audio track only is transcribed) |
 
 An upload starts only when the browser reports the file as one of these
 formats' media types: `audio/mpeg` (or `audio/mp3`, `audio/mpeg3`,
-`audio/x-mpeg-3`), `audio/mp4` (or `audio/m4a`, `audio/x-m4a`), `video/mp4`,
+`audio/x-mpeg-3`), `audio/mp4` (or `audio/m4a`, `audio/x-m4a`), `video/mp4`
+(or `video/quicktime`, for a `.mov` file),
 `audio/wav` (or `audio/wave`, `audio/x-wav`, `audio/vnd.wave`), `audio/flac`
 (or `audio/x-flac`), `audio/ogg` (or `audio/opus`, `video/ogg`), `audio/amr`,
 `audio/webm` or `video/webm`. A file whose name ends in one of the extensions
 above is also accepted when the browser reports another `audio/` or `video/`
 type for it, and is uploaded as that format's usual type. Any other file, such
-as a `.mov` file reported as `video/quicktime`, is refused with a message naming
-the supported formats; convert it to one of the formats above first. The stored recording is named
-with its format's extension.
+as a raw `.aac` stream reported as `audio/aac`, is refused with a message naming
+the supported formats; convert it to one of the formats above first (AAC audio in
+an `.m4a` file is accepted). The stored recording is named with its format's
+extension, so a `.mov` file is stored as `.mp4`.
 
 The file is selected from the user's device via the standard `<input type="file">`
 picker; no drag-and-drop of URLs and no cloud-storage browsing.

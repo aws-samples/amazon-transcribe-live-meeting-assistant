@@ -267,13 +267,14 @@ def _slugify(value: str, fallback: str = "meeting") -> str:
 
 def _split_media_extension(base: str) -> tuple[str, str | None]:
     """Split ``base`` into a name and a supported media format. Only an extension
-    that is one of SUPPORTED_MEDIA_FORMATS (in any case) counts; anything else
-    after the last dot ("Weekly 1.5 sync", "notes.txt") stays part of the name."""
+    that names one (media_types.EXTENSION_MEDIA_FORMATS, in any case: a format's
+    own, or ``mov`` for mp4) counts; anything else after the last dot
+    ("Weekly 1.5 sync", "notes.txt") stays part of the name."""
     if "." in base:
         stem, ext = base.rsplit(".", 1)
-        ext = ext.strip().lower()
-        if ext in SUPPORTED_MEDIA_FORMATS:
-            return stem, ext
+        media_format = media_types.media_format_for_extension(ext)
+        if media_format:
+            return stem, media_format
     return base, None
 
 
@@ -289,8 +290,8 @@ def _media_format(filename: str, content_type: str) -> str | None:
 
 #: The answer to an upload whose type is not one of the supported media types.
 UNSUPPORTED_TYPE_MESSAGE = (
-    "This file type is not supported. Upload a wav, mp3, m4a, mp4, flac, ogg, amr or "
-    "webm file (contentType must be one of the supported media types)."
+    "This file type is not supported. Upload a wav, mp3, m4a, mp4, mov, flac, ogg, amr "
+    "or webm file (contentType must be one of the supported media types)."
 )
 
 #: A media type in the audio or video family, without parameters or spaces.

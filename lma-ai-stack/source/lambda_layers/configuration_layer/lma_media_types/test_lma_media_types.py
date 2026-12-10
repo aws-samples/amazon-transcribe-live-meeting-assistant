@@ -51,7 +51,7 @@ def test_common_browser_media_types_are_accepted(content_type):
 
 @pytest.mark.parametrize(
     "content_type",
-    ["audio/x-weird", "video/quicktime", "text/html", "audio/", "", None, 7],
+    ["audio/x-weird", "audio/aac", "text/html", "audio/", "", None, 7],
 )
 def test_other_content_types_name_no_format(content_type):
     assert media_types.media_format_for(content_type) is None
@@ -106,3 +106,21 @@ def test_recording_get_params_set_both_response_headers():
         "ResponseContentType": "audio/wav",
         "ResponseContentDisposition": ("inline; filename=\"m1.wav\"; filename*=UTF-8''m1.wav"),
     }
+
+
+def test_a_quicktime_movie_is_accepted_as_mp4():
+    """Amazon Transcribe transcribes a QuickTime movie as mp4, so a .mov upload
+    is accepted under its own type and its extension, and keyed as mp4."""
+    assert media_types.media_format_for("video/quicktime") == "mp4"
+    assert media_types.media_format_for_extension("MOV") == "mp4"
+    assert media_types.media_format_for_extension("mov") == "mp4"
+
+
+@pytest.mark.parametrize("extension", sorted(media_types.SUPPORTED_MEDIA_FORMATS))
+def test_each_supported_format_names_itself_as_an_extension(extension):
+    assert media_types.media_format_for_extension(extension) == extension
+
+
+@pytest.mark.parametrize("extension", ["aac", "txt", "", None, 3])
+def test_other_extensions_name_no_format(extension):
+    assert media_types.media_format_for_extension(extension) is None

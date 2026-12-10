@@ -17,7 +17,7 @@ const content = (
     </p>
     <h3>Features</h3>
     <ul>
-      <li>Supports common audio and video formats (wav, mp3, mp4, m4a, webm, flac, ogg, amr)</li>
+      <li>Supports common audio and video formats (wav, mp3, mp4, mov, m4a, webm, flac, ogg, amr)</li>
       <li>Direct browser-to-S3 upload — file never transits a Lambda or API Gateway</li>
       <li>Optional speaker diarization (2&ndash;30 speakers)</li>
       <li>Transcribe &amp; summary pipeline is the same one used by live meetings</li>

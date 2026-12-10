@@ -1397,7 +1397,7 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
                     label="Audio or video file"
                     description={
                       'Accepts audio/* and video/* formats supported by Amazon Transcribe ' +
-                      '(wav, mp3, mp4, m4a, webm, flac, ogg, amr).'
+                      '(wav, mp3, mp4, mov, m4a, webm, flac, ogg, amr).'
                     }
                     errorText={uploadError || undefined}
                   >
