@@ -367,10 +367,29 @@ def caller_of(event: Mapping[str, Any]) -> Dict[str, Any]:
 # resolvers): a list, tuple or set holds one entry per string element, and a
 # string -- comma-separated or "[a, b]" -- is split at every "[", "]" and ",".
 # Those three characters only ever separate entries, so a list element that
-# contains one is not an entry. Entries are trimmed and empty ones dropped;
-# membership is then a comparison of whole entries.
+# contains one is not an entry. Each entry is put in its canonical form
+# (canonical_recipient) and empty ones dropped; membership is then a
+# comparison of whole canonical entries.
+#: The Unicode categories canonical_recipient removes from both ends of an
+#: entry: separators (Zs, Zl, Zp), control (Cc) and format (Cf) characters, the
+#: classes the templates' [\p{Z}\p{Cc}\p{Cf}] names.
+RECIPIENT_LAYOUT_CATEGORIES = frozenset({"Zs", "Zl", "Zp", "Cc", "Cf"})
+
+
+def canonical_recipient(text: str) -> str:
+    """``text`` without separator, control or format characters at either end."""
+    import unicodedata
+
+    start, end = 0, len(text)
+    while start < end and unicodedata.category(text[start]) in RECIPIENT_LAYOUT_CATEGORIES:
+        start += 1
+    while end > start and unicodedata.category(text[end - 1]) in RECIPIENT_LAYOUT_CATEGORIES:
+        end -= 1
+    return text[start:end]
+
+
 def shared_with_entries(value: object) -> list:
-    """The trimmed, non-empty entries of a SharedWith value."""
+    """The canonical, non-empty entries of a SharedWith value."""
     if isinstance(value, str):
         parts = value.replace("[", ",").replace("]", ",").split(",")
     elif isinstance(value, (list, tuple, set, frozenset)):
@@ -381,7 +400,8 @@ def shared_with_entries(value: object) -> list:
         ]
     else:
         return []
-    return [part.strip() for part in parts if part.strip()]
+    entries = [canonical_recipient(part) for part in parts]
+    return [entry for entry in entries if entry]
 
 
 # END shared_with_entries

@@ -46,6 +46,68 @@ def test_a_recipient_that_is_not_a_plain_address_is_refused(monkeypatch, recipie
     assert result == {"Result": "Invalid email address provided"}
 
 
+LIST_ROW = {"CallId": "c1", "ListPK": "cls#2026-01-01#s#00", "ListSK": "ts#2026-01-01#id#c1"}
+
+
+def _shared(monkeypatch, recipients: str):
+    written = []
+    monkeypatch.setattr(index, "record_shares", lambda calls, given: written.append(given))
+    monkeypatch.setattr(index, "complete_sharing", lambda *_args, **_kwargs: "done")
+    result = index.share_meetings([dict(LIST_ROW)], "o", recipients)
+    return result, written
+
+
+@pytest.mark.parametrize(
+    "recipients",
+    [
+        "\u0001a@example.com",
+        "a@example.com\u00a0",
+        "\ufeffa@example.com\u200b",
+        "\u3000a@example.com\u0085",
+        "\U000e0020a@example.com",
+        " a@example.com ,\u00a0a@example.com",
+    ],
+)
+def test_share_stores_recipients_in_canonical_form(monkeypatch, recipients: str) -> None:
+    result, written = _shared(monkeypatch, recipients)
+    assert written == [["a@example.com"]]
+    assert result["Result"] == "Meetings shared successfully"
+    assert result["SharedWith"] == "a@example.com"
+
+
+@pytest.mark.parametrize(
+    "recipients",
+    [
+        "a\u0001b@example.com",
+        "a@exam\u00a0ple.com",
+        "a\u200b@example.com",
+        "a b@example.com",
+        "b@example.com,\u00a0",
+        "\ufeff",
+    ],
+)
+def test_rejects_recipient_with_control_characters(monkeypatch, recipients: str) -> None:
+    result, written = _shared(monkeypatch, recipients)
+    assert result == {"Result": "Invalid email address provided"}
+    assert written == []
+
+
+def test_unsharing_everyone_stores_an_empty_list(monkeypatch) -> None:
+    result, written = _shared(monkeypatch, "")
+    assert written == [[]]
+    assert result["SharedWith"] == ""
+
+
+def test_the_writer_and_the_reader_agree_on_canonical_form() -> None:
+    """auto_share.canonical_address, which every share's recipients pass, and
+    canonical_recipient, which reads SharedWith entries, remove the same
+    characters."""
+    assert index.auto_share.RECIPIENT_LAYOUT_CATEGORIES == index.RECIPIENT_LAYOUT_CATEGORIES
+    for char in ("\u0001", " ", "\u00a0", "\u0085", "\u2028", "\ufeff", "\u200b", "\U000e0020"):
+        padded = f"{char}a@example.com{char}"
+        assert index.auto_share.canonical_address(padded) == index.canonical_recipient(padded)
+
+
 def test_sharing_reads_every_page_of_the_meeting_transcript() -> None:
     """A long meeting's items span pages, one of which can be empty; and a fan-out resumes."""
     queries = []

@@ -399,6 +399,11 @@ def test_handler_accepts_a_caller_the_vp_was_shared_with(
         ("carol@x,bob@example.com", True),
         ("carol@x,xbob@example.com", False),
         ("[bob@example.comx]", False),
+        # Entries are compared in canonical form, as the AppSync reads compare them.
+        ("carol@x,\u00a0bob@example.com", True),
+        ("\u0001bob@example.com\ufeff", True),
+        ("carol@x,\u3000bob@example.com\u200b", True),
+        ("b\u00a0ob@example.com", False),
     ],
 )
 def test_handler_compares_shared_with_entries_whole(
