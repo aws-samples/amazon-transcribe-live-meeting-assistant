@@ -18,6 +18,7 @@ import {
   embedMessageOrigins,
   isAcceptedEmbedMessage,
   isConfiguredEmbedOrigin,
+  isFramedByAllowedParent,
 } from './embed-message-origin';
 import usePostMessageAuth from './use-postmessage-auth';
 
@@ -166,5 +167,52 @@ describe('usePostMessageAuth', () => {
     await act(async () => releaseFirst());
     expect(result.current.isAuthenticated).toBe(true);
     expect(result.current.error).toBeNull();
+  });
+});
+
+describe('isFramedByAllowedParent', () => {
+  // A window as the embed sees it: framed or top-level, with the parent named by
+  // location.ancestorOrigins (Chromium, Safari) or only by document.referrer.
+  const win = ({ framed = true, ancestors, referrer = '' } = {}) => {
+    const self = {};
+    return Object.assign(self, {
+      self,
+      top: framed ? {} : self,
+      location: { origin: OWN, ...(ancestors ? { ancestorOrigins: ancestors } : {}) },
+      document: { referrer },
+    });
+  };
+
+  it('auto-starts only when framed by an allowed origin', () => {
+    expect(isFramedByAllowedParent(win({ ancestors: [CRM] }))).toBe(true);
+    expect(isFramedByAllowedParent(win({ ancestors: ['https://app.intranet.example.net'] }))).toBe(true);
+    expect(isFramedByAllowedParent(win({ ancestors: [OWN] }))).toBe(true);
+    expect(isFramedByAllowedParent(win({ ancestors: [OTHER] }))).toBe(false);
+  });
+
+  it('judges the immediate parent named by ancestorOrigins over the referrer', () => {
+    expect(isFramedByAllowedParent(win({ ancestors: [OTHER], referrer: `${CRM}/page` }))).toBe(false);
+  });
+
+  it('falls back to the referrer origin where ancestorOrigins is unavailable', () => {
+    expect(isFramedByAllowedParent(win({ referrer: `${CRM}/crm/deal?id=7` }))).toBe(true);
+    expect(isFramedByAllowedParent(win({ referrer: `${OTHER}/page` }))).toBe(false);
+  });
+
+  it('does not auto-start when the parent origin cannot be established', () => {
+    expect(isFramedByAllowedParent(win())).toBe(false);
+    expect(isFramedByAllowedParent(win({ referrer: 'not a url' }))).toBe(false);
+    expect(isFramedByAllowedParent(win({ ancestors: ['null'] }))).toBe(false);
+  });
+
+  it('pre-fills the form without starting when opened top-level', () => {
+    expect(isFramedByAllowedParent(win({ framed: false, referrer: `${CRM}/page` }))).toBe(false);
+    expect(isFramedByAllowedParent(window)).toBe(false);
+  });
+
+  it('does not auto-start in a frame when AllowedEmbedOrigins is empty, except for the own origin', () => {
+    vi.stubEnv('VITE_ALLOWED_EMBED_ORIGINS', '');
+    expect(isFramedByAllowedParent(win({ ancestors: [CRM] }))).toBe(false);
+    expect(isFramedByAllowedParent(win({ ancestors: [OWN] }))).toBe(true);
   });
 });

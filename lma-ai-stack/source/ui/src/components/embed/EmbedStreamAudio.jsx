@@ -10,7 +10,7 @@
  *   meetingTopic  - Pre-fill meeting topic
  *   participants  - Pre-fill participant label (stream audio)
  *   owner         - Pre-fill meeting owner (microphone label)
- *   autoStart     - Auto-start streaming on load (true/false)
+ *   autoStart     - Auto-start streaming on load (true/false), inside an allowed parent frame only
  *   diarizeSystem - Identify separate speakers in the shared tab audio (true/false)
  *   diarizeMic    - Identify separate speakers on the microphone (true/false)
  */

@@ -18,7 +18,9 @@
  *   meetingPlatform - Pre-fill platform: ZOOM | TEAMS | CHIME | WEBEX | GOOGLE_MEET
  *   meetingId       - Pre-fill meeting id
  *   meetingPassword - Pre-fill meeting password
- *   autoStart       - When true, auto-create the VP from URL params on load
+ *   autoStart       - When true, auto-create the VP from URL params on load,
+ *                     if the page is framed by an allowed origin; otherwise
+ *                     the form is shown pre-filled for the user to submit
  *   simple          - When true, render a minimal confirmation card after
  *                     creation instead of the full status + connection details
  *                     view (useful when a separate vp-details iframe is shown
@@ -179,10 +181,14 @@ const EmbedVpLoader = ({ params, sendToParent }) => {
   const [meetingId, setMeetingId] = useState(initialId);
   const [meetingPassword, setMeetingPassword] = useState(initialPassword);
 
-  const [state, setState] = useState(
-    // eslint-disable-next-line no-nested-ternary
-    params.autoStart ? STATES.CREATING : initialName && initialId ? STATES.IDLE : STATES.WAITING,
-  );
+  // autoStart is set only inside an allowed parent frame (see EmbedPage); a URL
+  // that asks for it anywhere else gets the form, pre-filled, to submit by hand.
+  const [state, setState] = useState(() => {
+    const prefilled = Boolean(initialName && initialId);
+    if (params.autoStart && prefilled) return STATES.CREATING;
+    if (prefilled || params.autoStartRequested) return STATES.IDLE;
+    return STATES.WAITING;
+  });
   const [errorMessage, setErrorMessage] = useState('');
   const [createdVp, setCreatedVp] = useState(null);
 
@@ -560,6 +566,7 @@ EmbedVpLoader.propTypes = {
     meetingId: PropTypes.string,
     meetingPassword: PropTypes.string,
     autoStart: PropTypes.bool,
+    autoStartRequested: PropTypes.bool,
     simple: PropTypes.bool,
     allowedOrigins: PropTypes.arrayOf(PropTypes.string),
   }).isRequired,
