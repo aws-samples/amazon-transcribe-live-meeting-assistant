@@ -24,7 +24,9 @@ because it builds a boto3 resource at import time.
 
 from __future__ import annotations
 
+import base64
 import importlib.util
+import json
 import os
 import sys
 from decimal import Decimal
@@ -115,10 +117,18 @@ class FakeTable:
         start = 0
         start_key = kwargs.get("ExclusiveStartKey")
         if start_key:
-            coordinates = [(i["PK"], i["SK"]) for i in matched]
-            # A resume key that names no row would mean the token did not come
-            # from this index; DynamoDB would reject it.
-            start = coordinates.index((start_key["PK"], start_key["SK"])) + 1
+            # A resume key is a position on the index's sort key, whether or
+            # not a row still sits there. One outside the key condition is
+            # refused, as DynamoDB refuses it.
+            if not _matches(kwargs["KeyConditionExpression"], start_key):
+                raise ClientError(
+                    {"Error": {"Code": "ValidationException", "Message": "key mismatch"}},
+                    "Query",
+                )
+            if kwargs.get("ScanIndexForward", True):
+                start = sum(1 for i in matched if i["SK"] <= start_key["SK"])
+            else:
+                start = sum(1 for i in matched if i["SK"] >= start_key["SK"])
 
         limit = kwargs.get("Limit") or self.page_size or len(matched)
         page = matched[start : start + limit]
@@ -336,13 +346,60 @@ def test_an_empty_resume_key_produces_no_token() -> None:
     assert index._decode_token(None) is None
 
 
-def test_a_malformed_next_token_serves_the_first_page(install) -> None:
-    """A stale or truncated token restarts the listing instead of erroring."""
+def _token(value) -> str:
+    raw = value if isinstance(value, str) else json.dumps(value)
+    return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii")
+
+
+IN_RANGE_SK = f"ts#{DAY}T10:00:00.000Z#id#call-000"
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "not-a-real-token",
+        _token("not json"),
+        _token(["cls#x", IN_RANGE_SK]),
+        _token({"PK": f"cls#{DAY}#s#0", "SK": IN_RANGE_SK}),
+        _token({"ItemType": "call", "PK": f"cls#{DAY}#s#0", "SK": IN_RANGE_SK, "X": "y"}),
+        _token({"ItemType": "advance_consent", "PK": "pmc#someone", "SK": "ac#1"}),
+        _token({"ItemType": "call", "PK": "c#call-000", "SK": IN_RANGE_SK}),
+        _token({"ItemType": "call", "PK": f"cls#{DAY}#s#0", "SK": 7}),
+        _token({"ItemType": "call", "PK": f"cls#{DAY}#s#0", "SK": "ts#2026-05-26T10:00:00Z"}),
+        _token({"ItemType": "call", "PK": f"cls#{DAY}#s#0", "SK": "ts#2026-05-28T10:00:00Z"}),
+    ],
+)
+def test_rejects_invalid_pagination_token_with_fixed_message(install, token) -> None:
+    """A token the resolver could not have issued for this range is refused
+    before the index is queried, always with the same message."""
     rows, details = day_of_calls(3)
     env = install(rows, details)
-    result = index.handler(event(nextToken="not-a-real-token", limit=10), None)
-    assert [c["CallId"] for c in result["Calls"]] == ["call-002", "call-001", "call-000"]
-    assert "ExclusiveStartKey" not in env.table.queries[0]
+    with pytest.raises(index.InvalidPaginationTokenError) as raised:
+        index.handler(event(nextToken=token, limit=10), None)
+    assert str(raised.value) == index.INVALID_TOKEN_MESSAGE
+    assert env.table.queries == []
+
+
+def test_a_resume_key_dynamodb_refuses_gets_the_fixed_message(install) -> None:
+    rows, details = day_of_calls(3)
+    install(rows, details, error=_client_error("ValidationException"))
+    token = _token({"ItemType": "call", "PK": f"cls#{DAY}#s#0", "SK": IN_RANGE_SK})
+    with pytest.raises(index.InvalidPaginationTokenError) as raised:
+        index.handler(event(nextToken=token, limit=10), None)
+    assert str(raised.value) == index.INVALID_TOKEN_MESSAGE
+
+
+def test_a_validation_error_on_the_first_page_is_not_reported_as_a_token_error(install) -> None:
+    install([], [], error=_client_error("ValidationException"))
+    with pytest.raises(ClientError):
+        index.handler(event(limit=10), None)
+
+
+def test_a_token_issued_by_the_resolver_resumes_after_its_row(install) -> None:
+    rows, details = day_of_calls(4)
+    install(rows, details)
+    token = index.handler(event(limit=2), None)["nextToken"]
+    assert index._resume_key(token, RANGE_START, RANGE_END)["SK"].endswith("#id#call-002")
 
 
 # --------------------------------------------------------------------------
@@ -416,20 +473,88 @@ def test_paging_returns_every_meeting_exactly_once_when_some_are_filtered(instal
     assert seen == expected
 
 
-def test_the_listing_stops_after_the_page_cap_and_hands_back_a_token(install) -> None:
-    """A caller entitled to little of a busy range must not stall the API.
+def _returned_keys(result):
+    return [{"ItemType": c["ItemType"], "PK": c["PK"], "SK": c["SK"]} for c in result["Calls"]]
 
-    The cap bounds server latency; returning the token keeps the listing
-    resumable rather than silently ending it.
-    """
+
+@pytest.mark.parametrize("limit", [1, 2, 3, 5, 50])
+def test_cursor_names_only_rows_returned_to_caller(install, limit) -> None:
+    """Every token holds the list-row key of the last meeting in its own page,
+    however many rows around it the caller may not see."""
+    owners = {f"call-{i:03d}": ALICE for i in range(60) if i % 7 not in (0, 3)}
+    rows, details = day_of_calls(60, owners=owners)
+    install(rows, details)
+    token, seen = None, []
+    for _ in range(100):
+        result = index.handler(event(limit=limit, nextToken=token), None)
+        seen.extend(c["CallId"] for c in result["Calls"])
+        token = result["nextToken"]
+        if not token:
+            break
+        assert index._decode_token(token) == _returned_keys(result)[-1]
+    else:
+        raise AssertionError("pagination did not terminate")
+    expected = [f"call-{i:03d}" for i in range(59, -1, -1) if f"call-{i:03d}" not in owners]
+    assert seen == expected
+
+
+def test_rows_the_caller_may_not_see_are_read_past_on_the_server(install) -> None:
+    """A run of other people's meetings longer than one page does not end a
+    page early: the meeting after it is returned in the same response."""
+    owners = {f"call-{i:03d}": ALICE for i in range(1, 40)}
+    rows, details = day_of_calls(40, owners=owners)
+    install(rows, details)
+    result = index.handler(event(limit=1), None)
+    assert [c["CallId"] for c in result["Calls"]] == ["call-000"]
+    assert result["nextToken"] is None
+
+
+def test_a_range_with_nothing_the_caller_may_see_ends_without_a_token(install) -> None:
+    rows, details = day_of_calls(40, owners={f"call-{i:03d}": ALICE for i in range(40)})
+    install(rows, details)
+    result = index.handler(event(limit=1), None)
+    assert result == {"Calls": [], "nextToken": None}
+
+
+def test_pages_after_the_first_read_the_largest_page(install) -> None:
     rows, details = day_of_calls(40, owners={f"call-{i:03d}": ALICE for i in range(40)})
     env = install(rows, details)
-    result = index.handler(event(limit=1), None)
-    assert result["Calls"] == []
-    assert result["nextToken"] is not None
-    # The cap is a local in list_calls_date_range, so it is pinned by count:
-    # ten index queries per client request, no matter how little is visible.
-    assert len(env.table.queries) == 10
+    index.handler(event(limit=1), None)
+    assert [q["Limit"] for q in env.table.queries] == [1, index.MAX_PAGE_SIZE]
+
+
+def test_a_spent_read_budget_resumes_after_the_last_returned_meeting(install, monkeypatch) -> None:
+    owners = {f"call-{i:03d}": ALICE for i in range(1, 59)}
+    rows, details = day_of_calls(60, owners=owners)
+    install(rows, details)
+    monkeypatch.setattr(index, "MAX_PAGE_SIZE", 5)
+    monkeypatch.setattr(index, "MAX_LIST_PAGES", 2)
+    result = index.handler(event(limit=5), None)
+    assert [c["CallId"] for c in result["Calls"]] == ["call-059"]
+    assert index._decode_token(result["nextToken"]) == _returned_keys(result)[-1]
+
+
+def test_a_read_budget_spent_before_a_visible_meeting_fails_with_a_fixed_message(
+    install, monkeypatch
+) -> None:
+    """No position is handed back that the caller has not been shown."""
+    rows, details = day_of_calls(60, owners={f"call-{i:03d}": ALICE for i in range(1, 60)})
+    env = install(rows, details)
+    monkeypatch.setattr(index, "MAX_PAGE_SIZE", 5)
+    monkeypatch.setattr(index, "MAX_LIST_PAGES", 3)
+    with pytest.raises(index.ListingReadBudgetError) as raised:
+        index.handler(event(limit=5), None)
+    assert str(raised.value) == index.READ_BUDGET_MESSAGE
+    assert len(env.table.queries) == 3
+
+
+def test_the_read_budget_is_bounded_in_time(install, monkeypatch) -> None:
+    rows, details = day_of_calls(40, owners={f"call-{i:03d}": ALICE for i in range(1, 40)})
+    env = install(rows, details)
+    monkeypatch.setattr(index, "LIST_READ_BUDGET_SECONDS", 0)
+    with pytest.raises(index.ListingReadBudgetError):
+        index.handler(event(limit=1), None)
+    assert len(env.table.queries) == 1
 
 
 # --------------------------------------------------------------------------

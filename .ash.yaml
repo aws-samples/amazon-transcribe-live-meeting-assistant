@@ -123,26 +123,14 @@ global_settings:
         Firefox extension manifest `key` field. PEM-encoded PUBLIC key (same
         key as the Chrome manifest for identity parity). Not a secret.
 
-    # Semgrep python-logger-credential-disclosure FPs. Both findings are in
-    # list_calls_gsi_resolver — the rule fires on the literal word "token"
-    # appearing in a format string.  In both cases the log payload is either a
-    # boto3 exception message or the string "yes"/"no" indicating whether a
-    # nextToken was issued.  The actual token value is never logged.
+    # Semgrep python-logger-credential-disclosure FP in list_calls_gsi_resolver:
+    # the rule fires on the literal word "token" appearing in a format string.
+    # The log payload is the string "yes"/"no" indicating whether a nextToken
+    # was issued.  The actual token value is never logged.
     - rule_id: "python.lang.security.audit.logging.logger-credential-leak.python-logger-credential-disclosure"
       path: "lma-ai-stack/source/lambda_functions/list_calls_gsi_resolver/index.py"
-      line_start: 75
-      line_end: 75
-      reason: >-
-        logger.warning("Invalid nextToken %r: %s", token, e) — the rule
-        flags the word "nextToken" in the format string.  The token value
-        never reaches the logger; `token` is the *client-supplied*
-        pagination cursor and `e` is a boto3 decode-exception message.
-        Logging this is required to diagnose malformed paginator input.
-
-    - rule_id: "python.lang.security.audit.logging.logger-credential-leak.python-logger-credential-disclosure"
-      path: "lma-ai-stack/source/lambda_functions/list_calls_gsi_resolver/index.py"
-      line_start: 279
-      line_end: 279
+      line_start: 440
+      line_end: 441
       reason: >-
         logger.info("Returning %d calls, nextToken=%s, pages=%d", ...,
         "yes" if result["nextToken"] else "no", ...) — the nextToken value
