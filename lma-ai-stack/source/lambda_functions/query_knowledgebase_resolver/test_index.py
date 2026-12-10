@@ -10,6 +10,7 @@ shipped default in ``setting_defaults.json`` when the section does not name one.
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import sys
 from pathlib import Path
@@ -129,3 +130,72 @@ def test_an_admin_searches_every_meeting(store, monkeypatch) -> None:
     """As an Admin reads every meeting on the meetings list."""
     kb = _sent_by({"username": "admin-1", "groups": ["Admin"]}, store, monkeypatch)
     assert "retrievalConfiguration" not in kb
+
+
+class _FailingKB:
+    """A knowledge base that refuses requests with the error given."""
+
+    def __init__(self, error, refuse_sessions_only=False):
+        self.error = error
+        self.refuse_sessions_only = refuse_sessions_only
+        self.requests = []
+
+    def retrieve_and_generate(self, **kwargs):
+        self.requests.append(kwargs)
+        if self.refuse_sessions_only and "sessionId" not in kwargs:
+            return {
+                "output": {"text": "ok"},
+                "citations": [],
+                "sessionId": "new-session",
+                "ResponseMetadata": {"RequestId": "r-1", "HTTPStatusCode": 200},
+            }
+        raise self.error
+
+
+def _answer(monkeypatch, store, kb, query="what was decided?", session_id=None) -> dict:
+    store({})
+    monkeypatch.setattr(index, "KB_CLIENT", kb)
+    arguments = {"input": query, "sessionId": session_id}
+    identity = {"username": "user-1", "groups": []}
+    return json.loads(index.handler({"arguments": arguments, "identity": identity}, None))
+
+
+def test_a_failed_query_returns_a_fixed_message_without_the_error_text(store, monkeypatch) -> None:
+    kb = _FailingKB(RuntimeError("detail from the service, request id r-123"))
+    answer = _answer(monkeypatch, store, kb)
+    assert answer["systemMessage"].startswith(index.FAILED_MESSAGE)
+    assert "detail from the service" not in answer["markdown"]
+    assert "r-123" not in answer["markdown"]
+
+
+def _client_error(code):
+    from botocore.exceptions import ClientError
+
+    return ClientError({"Error": {"Code": code, "Message": "m"}}, "RetrieveAndGenerate")
+
+
+def test_a_session_that_is_not_continued_starts_a_new_one(store, monkeypatch) -> None:
+    from botocore.exceptions import ParamValidationError
+
+    for error in (_client_error("ValidationException"), ParamValidationError(report="short")):
+        kb = _FailingKB(error, refuse_sessions_only=True)
+        answer = _answer(monkeypatch, store, kb, session_id="ended-session")
+        assert answer["markdown"] == "ok"
+        assert answer["sessionId"] == "new-session"
+        assert "ResponseMetadata" not in answer
+        assert [r.get("sessionId") for r in kb.requests] == ["ended-session", None]
+
+
+def test_a_failure_other_than_the_session_is_not_retried_without_it(store, monkeypatch) -> None:
+    for error in (_client_error("ThrottlingException"), RuntimeError("other")):
+        kb = _FailingKB(error, refuse_sessions_only=True)
+        answer = _answer(monkeypatch, store, kb, session_id="live-session")
+        assert answer["systemMessage"].startswith(index.FAILED_MESSAGE)
+        assert [r.get("sessionId") for r in kb.requests] == ["live-session"]
+
+
+def test_an_empty_question_is_not_sent(store, monkeypatch) -> None:
+    kb = _FailingKB(RuntimeError("not sent"))
+    answer = _answer(monkeypatch, store, kb, query="   ")
+    assert answer["systemMessage"] == index.EMPTY_QUESTION_MESSAGE
+    assert kb.requests == []

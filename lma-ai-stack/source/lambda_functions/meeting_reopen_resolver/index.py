@@ -13,7 +13,8 @@ docs/websocket-streaming-api.md.
 What it does, in order:
 
 1. Reads the meeting record. The caller must be the meeting's owner or an Admin;
-   being one of the people the meeting is shared with is not enough.
+   being one of the people the meeting is shared with is not enough. Only then
+   is a missing meeting answered as such.
 2. Refuses a meeting whose transcript has been deleted, and one that is still
    being captured (Status STARTED or TRANSCRIBING).
 3. Works out the new session's number and where it starts on the transcript
@@ -29,9 +30,11 @@ A refusal is answered as ``{"errorType": ..., "message": ...}``, which the
 resolver's response template raises as a GraphQL error of that type, so a
 client can tell the refusals apart:
 
-* ``MeetingNotFound`` -- no meeting has this CallId.
 * ``Unauthorized`` -- the caller is not the meeting's owner, an Admin or a
-  backend role.
+  backend role; such a caller is given this one answer whether or not a
+  meeting has the CallId.
+* ``MeetingNotFound`` -- no meeting has this CallId (answered to an Admin or a
+  backend role).
 * ``TranscriptDeleted`` -- the meeting's transcript has been deleted.
 * ``MeetingInProgress`` -- the meeting is still being captured, or a session
   allowed on it in the last PENDING_SESSION_SECONDS (a Virtual Participant
@@ -83,6 +86,13 @@ def _number(value: Any) -> float:
 #: The longest CallId accepted; LMA's own are a meeting name and a timestamp.
 MAX_CALL_ID_LENGTH = 1024
 
+#: The one answer to a caller who is not the meeting's owner, an Admin or a
+#: backend role, given too when no meeting has the CallId.
+NOT_YOURS_MESSAGE = (
+    "There is no meeting with this ID that you can continue. Only the meeting's owner or an "
+    "Admin can continue a meeting."
+)
+
 _TABLE: Optional[Any] = None
 
 
@@ -125,17 +135,19 @@ def reopen_meeting(identity: Mapping[str, Any], call_id: Any) -> Dict[str, Any]:
 
     table = events_table()
     meeting = lma_sessions.read_meeting(table, call_id)
+    # Ownership is checked first, and a caller who could not continue the
+    # meeting is given the same answer whether or not it exists.
+    if not lma_sessions.caller_owns_meeting(identity, meeting):
+        LOGGER.info(
+            "reopenMeeting: refused to a caller who is not the owner or an Admin (found: %s)",
+            bool(meeting),
+        )
+        return refusal("Unauthorized", NOT_YOURS_MESSAGE)
     if not meeting:
         LOGGER.info("reopenMeeting: no meeting with the CallId given")
         return refusal(
             "MeetingNotFound",
             "There is no meeting with this ID. Copy the meeting ID from the meeting's page in LMA.",
-        )
-    if not lma_sessions.caller_owns_meeting(identity, meeting):
-        LOGGER.info("reopenMeeting: refused to a caller who is not the owner or an Admin")
-        return refusal(
-            "Unauthorized",
-            "Only the meeting's owner or an Admin can continue this meeting.",
         )
     if meeting.get("TranscriptDeletedAt"):
         return refusal(

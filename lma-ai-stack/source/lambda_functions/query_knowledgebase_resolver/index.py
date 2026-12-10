@@ -6,9 +6,11 @@
 import json
 import logging
 import os
+import uuid
 
 import boto3
 from botocore.config import Config
+from botocore.exceptions import ClientError, ParamValidationError
 
 # pylint: disable=import-error
 from lma_config import (  # configuration layer
@@ -27,6 +29,10 @@ from lma_config import (
 # only; set LOG_LEVEL to DEBUG to see them.
 LOGGER = logging.getLogger()
 LOGGER.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
+
+#: What a user is shown when the knowledge base cannot answer, and for an empty question.
+FAILED_MESSAGE = "The knowledge base could not answer this question. Try again in a moment."
+EMPTY_QUESTION_MESSAGE = "Type a question to ask the knowledge base."
 
 KB_REGION = os.environ.get("KB_REGION") or os.environ["AWS_REGION"]
 KB_ID = os.environ.get("KB_ID")
@@ -56,7 +62,23 @@ KB_CLIENT = boto3.client(
 )
 
 
+def session_not_continued(error):
+    """Whether the error is the service refusing the session id given.
+
+    An id the service does not know, or one that has ended, is refused as a
+    ValidationException; a malformed one is refused by the SDK before sending.
+    """
+    if isinstance(error, ParamValidationError):
+        return True
+    return (
+        isinstance(error, ClientError)
+        and error.response.get("Error", {}).get("Code") == "ValidationException"
+    )
+
+
 def get_kb_response(query, userId, isAdminUser, sessionId):
+    if not isinstance(query, str) or not query.strip():
+        return {"systemMessage": EMPTY_QUESTION_MESSAGE}
     input = {
         "input": {"text": query},
         "retrieveAndGenerateConfiguration": {
@@ -83,11 +105,29 @@ def get_kb_response(query, userId, isAdminUser, sessionId):
     LOGGER.debug("Amazon Bedrock KB Request: %s", input)
     try:
         resp = KB_CLIENT.retrieve_and_generate(**input)
-    except Exception as e:
-        LOGGER.warning("Amazon Bedrock KB Exception: %s", e)
-        resp = {"systemMessage": "Amazon Bedrock KB Error: " + str(e)}
+    except Exception as e:  # pylint: disable=broad-except
+        if not sessionId or not session_not_continued(e):
+            return failed_response(e)
+        # A session that has ended, or an id that names none, starts a new one.
+        LOGGER.info("Amazon Bedrock KB session not continued, starting a new one: %s", e)
+        input.pop("sessionId", None)
+        try:
+            resp = KB_CLIENT.retrieve_and_generate(**input)
+        except Exception as again:  # pylint: disable=broad-except
+            return failed_response(again)
+    resp.pop("ResponseMetadata", None)
     LOGGER.debug("Amazon Bedrock KB Response: %s", json.dumps(resp))
     return resp
+
+
+def failed_response(error):
+    """The fixed answer to a question the knowledge base could not answer.
+
+    The error itself is logged with a reference that the answer carries.
+    """
+    reference = uuid.uuid4().hex
+    LOGGER.warning("Amazon Bedrock KB Exception (reference %s): %s", reference, error)
+    return {"systemMessage": f"{FAILED_MESSAGE} (Reference: {reference})"}
 
 
 def markdown_response(kb_response):

@@ -321,7 +321,19 @@ def export_skill(event: Dict[str, Any]) -> Dict[str, Any]:
     file_format = arguments.get("format") or "skill-md"
     if file_format not in EXPORT_FORMATS:
         raise ValueError(f"format must be one of {', '.join(EXPORT_FORMATS)}")
-    item = _get(str(arguments.get("skillId") or ""))
+    skill_id = arguments.get("skillId")
+    if not isinstance(skill_id, str) or not skill_id:
+        raise ValueError("skillId is required")
+    # Every stored skill's id has this form (skill_formats.new_skill_id).
+    if len(skill_id) > skill_formats.MAX_SKILL_ID or not skill_formats.SKILL_ID_PATTERN.fullmatch(
+        skill_id
+    ):
+        raise ValueError("Skill not found")
+    try:
+        item = _get(skill_id)
+    except ClientError as exc:
+        LOGGER.warning("Could not read skill %s for export: %s", skill_id, exc)
+        raise ValueError("The skill could not be read. Try again.") from exc
     if not item:
         raise ValueError("Skill not found")
     if file_format == "zip":

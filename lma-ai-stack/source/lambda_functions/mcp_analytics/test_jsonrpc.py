@@ -811,5 +811,59 @@ class TestResponseHeaders(unittest.TestCase):
         self.assertNotIn("X-Test", index.jsonrpc_response(2, {})["headers"])
 
 
+class TestRequestsThatCannotBeAnswered(unittest.TestCase):
+    """Malformed requests and unexpected failures get fixed protocol answers."""
+
+    def test_tools_call_with_params_that_are_not_an_object_is_invalid_params(self):
+        for params in (None, "x", [1, 2], 3):
+            body = {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": params}
+            result = index.lambda_handler(api_gw_event(body), None)
+            self.assertEqual(result["statusCode"], 200, params)
+            resp = json.loads(result["body"])
+            self.assertEqual(resp["id"], 7)
+            self.assertEqual(resp["error"]["code"], -32602, params)
+            self.assertNotIn("attribute", resp["error"]["message"])
+
+    def test_a_body_that_is_not_an_object_is_refused(self):
+        for body in ([1, 2], "x", 3):
+            result = index.lambda_handler(api_gw_event(body), None)
+            self.assertEqual(result["statusCode"], 400, body)
+
+    def _tool_call_text(self, error):
+        from tools import list_meetings
+
+        list_meetings.execute = MagicMock(side_effect=error)
+        body = {
+            "jsonrpc": "2.0",
+            "id": 9,
+            "method": "tools/call",
+            "params": {"name": "list_meetings", "arguments": {}},
+        }
+        resp = json.loads(index.lambda_handler(api_gw_event(body), None)["body"])
+        self.assertTrue(resp["result"]["isError"])
+        return resp["result"]["content"][0]["text"]
+
+    def test_an_unexpected_tool_failure_returns_a_fixed_message(self):
+        text = self._tool_call_text(KeyError("detail x.y"))
+        self.assertTrue(text.startswith(f"Error: {index.INTERNAL_ERROR_MESSAGE}"))
+        self.assertNotIn("detail", text)
+
+    def test_a_tools_own_refusal_is_returned_as_written(self):
+        self.assertEqual(
+            self._tool_call_text(ValueError("meetingId is required")),
+            "Error: meetingId is required",
+        )
+        self.assertEqual(self._tool_call_text(PermissionError("not yours")), "Error: not yours")
+
+    def test_an_unexpected_failure_returns_a_fixed_message(self):
+        body = {"jsonrpc": "2.0", "id": 8, "method": "tools/list"}
+        with patch.object(index, "handle_mcp_jsonrpc", side_effect=AttributeError("detail x.y")):
+            result = index.lambda_handler(api_gw_event(body), None)
+        self.assertEqual(result["statusCode"], 500)
+        message = json.loads(result["body"])["error"]["message"]
+        self.assertTrue(message.startswith(index.INTERNAL_ERROR_MESSAGE))
+        self.assertNotIn("detail", message)
+
+
 if __name__ == "__main__":
     unittest.main()

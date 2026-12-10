@@ -28,6 +28,7 @@ Access to each meeting is decided in tools/access.py, on both paths.
 import json
 import logging
 import os
+import uuid
 from typing import Any, Callable, Dict, List, NamedTuple
 
 import gateway_identity
@@ -65,6 +66,7 @@ logger.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
 # The roles of the "mcp-access" capability in appsync/role-matrix.json.
 MCP_ROLES = ("Admin", "User")
 ROLE_REFUSAL_MESSAGE = "This LMA account's role does not include access to the MCP server."
+INTERNAL_ERROR_MESSAGE = "The MCP server could not complete this request. Try again in a moment."
 
 # Headers on every response this function returns. On the MCP API key endpoint
 # the API's gateway responses (MCPApiKeyGatewayResponseDefault4XX/5XX in
@@ -201,6 +203,9 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
         logger.info(f"API Gateway path - User: {username}, Admin: {is_admin}, Scope: {scope}")
 
+        if not isinstance(tool_input, dict):
+            return error_response(400, "The request body must be a JSON object")
+
         # Handle MCP JSON-RPC protocol messages
         if "jsonrpc" in tool_input and "method" in tool_input:
             return handle_mcp_jsonrpc(tool_input, user_id, username, is_admin, scope)
@@ -232,9 +237,12 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         logger.warning(f"Invalid input: {e}")
         return error_response(400, str(e))
 
-    except Exception as e:
-        logger.error(f"Error processing tool call: {e}", exc_info=True)
-        return error_response(500, f"Internal error: {str(e)}")
+    except Exception as e:  # pylint: disable=broad-except
+        # Any other failure is answered with fixed text; the error is logged
+        # with a reference the answer carries.
+        reference = uuid.uuid4().hex
+        logger.error(f"Error processing tool call (reference {reference}): {e}", exc_info=True)
+        return error_response(500, f"{INTERNAL_ERROR_MESSAGE} (Reference: {reference})")
 
 
 def handle_gateway_call(event: Dict[str, Any], gateway: Dict[str, Any]) -> Dict[str, Any]:
@@ -1093,6 +1101,8 @@ def handle_mcp_jsonrpc(msg, user_id, username, is_admin, scope=READ_SCOPE):
         return jsonrpc_response(msg_id, {"tools": tools_for_scope(scope)})
 
     if method == "tools/call":
+        if not isinstance(params, dict):
+            return jsonrpc_error(msg_id, -32602, "Invalid params: params must be an object")
         tool_name = params.get("name")
         arguments = params.get("arguments") or {}
         return execute_tool_call(msg_id, tool_name, arguments, user_id, username, is_admin, scope)
@@ -1129,12 +1139,19 @@ def execute_tool_call(  # pylint: disable=too-many-arguments
                 "content": [{"type": "text", "text": json.dumps(result, indent=2, default=str)}],
             },
         )
-    except Exception as e:
-        logger.error(f"Tool call error: {e}", exc_info=True)
+    except Exception as e:  # pylint: disable=broad-except
+        if isinstance(e, (ValueError, PermissionError)):
+            # A tool's own refusal, written for the caller.
+            logger.warning(f"Tool call refused: {e}")
+            text = f"Error: {e}"
+        else:
+            reference = uuid.uuid4().hex
+            logger.error(f"Tool call error (reference {reference}): {e}", exc_info=True)
+            text = f"Error: {INTERNAL_ERROR_MESSAGE} (Reference: {reference})"
         return jsonrpc_response(
             msg_id,
             {
-                "content": [{"type": "text", "text": f"Error: {str(e)}"}],
+                "content": [{"type": "text", "text": text}],
                 "isError": True,
             },
         )
