@@ -45,6 +45,7 @@ import argparse
 import fnmatch
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -181,6 +182,28 @@ WALK_PRUNE_TOP_LEVEL: set[str] = {
 }
 
 
+def _tracked_files(root: Path) -> set[str] | None:
+    """Every path git tracks under ``root``, relative to it, or None without git.
+
+    A rule above can match a directory that is committed (a ``dist/`` of
+    release files, say); a clean must never remove what a checkout holds.
+    """
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-z"],
+            capture_output=True, check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return {name for name in out.decode("utf-8", "surrogateescape").split("\0") if name}
+
+
+def _holds_tracked(rel: str, tracked: set[str]) -> bool:
+    """Whether the path ``rel`` is, or is a directory holding, a tracked file."""
+    prefix = rel.rstrip("/") + "/"
+    return rel in tracked or any(name.startswith(prefix) for name in tracked)
+
+
 def _gather_targets() -> list[Path]:
     """Return the de-duplicated list of paths to remove.
 
@@ -194,9 +217,12 @@ def _gather_targets() -> list[Path]:
     """
     seen: set[Path] = set()
     targets: list[Path] = []
+    tracked = _tracked_files(PROJECT_ROOT)
 
     def add(p: Path) -> None:
         if p in seen or _is_preserved(p):
+            return
+        if tracked is not None and _holds_tracked(p.relative_to(PROJECT_ROOT).as_posix(), tracked):
             return
         seen.add(p)
         targets.append(p)
