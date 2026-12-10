@@ -9,21 +9,21 @@ Counts only, curated by `scripts/security/curate_snapshot.py` from the local rep
 | Release version (`VERSION`) | `0.4.2` |
 | Snapshot written | 2026-12-10 |
 | Stack version (its template description) | 0.4.2 |
-| SRT (static analysis, dependencies, infrastructure as code) | measured 2026-12-10, tests at commit `a3e85a65265bb3bcd7558901a96b45ea430531e1` |
+| SRT (static analysis, dependencies, infrastructure as code) | measured 2026-12-10, tests at commit `ba261bf249e0c6392ee1c6d33d1aff756154ccad` |
 | Static role checks | measured 2026-12-10, tests at commit `a3e85a65265bb3bcd7558901a96b45ea430531e1` |
 | Live access tests | measured 2026-12-10, tests at commit `a3e85a65265bb3bcd7558901a96b45ea430531e1` |
 | ZAP DAST | measured 2026-12-10, tests at commit `a3e85a65265bb3bcd7558901a96b45ea430531e1` |
-| AWS Continuum penetration test | not run |
+| AWS Continuum penetration test | measured 2026-12-10 |
 
 ## Results
 
 | Test | Result |
 |---|---|
-| SRT (static analysis, dependencies, infrastructure as code) | Critical and High: 33 open, 0 reopened, 177 suppressed; all priorities: 12417 open, 8719 suppressed |
+| SRT (static analysis, dependencies, infrastructure as code) | Critical and High: 0 open, 0 reopened, 183 suppressed; all priorities: 12452 open, 8687 suppressed |
 | Static role checks | passed: 1293 passed, 0 failed |
 | Live access tests | 857 passed, 0 failed, 0 not run |
 | ZAP DAST | 3 of 3 targets scanned; High 0, Medium 1 |
-| [AWS Continuum penetration test](./continuum.md) | not run |
+| [AWS Continuum penetration test](./continuum.md) | 10 not false positive (8 confirmed): 9 fixed, 1 accepted; see continuum.md |
 
 ## SRT (static analysis, dependencies, infrastructure as code)
 
@@ -32,14 +32,14 @@ Findings by priority and status. *Suppressed* findings were marked suppressed in
 | Priority | Open | Reopened | Suppressed | Resolved |
 |---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 |
-| High | 33 | 0 | 177 | 19 |
+| High | 0 | 0 | 183 | 1 |
 | Medium | 107 | 0 | 128 | 29 |
-| Low | 12275 | 0 | 8412 | 1829 |
+| Low | 12343 | 0 | 8374 | 1867 |
 | Info | 2 | 0 | 2 | 2 |
-| **Total** | 12417 | 0 | 8719 | 1879 |
+| **Total** | 12452 | 0 | 8687 | 1899 |
 
-Suppressed with a recorded decision: 8719; suppressed without a reason: 0.
-Decisions tracked in `.srt/suppressions.json`: 10598.
+Suppressed with a recorded decision: 8687; suppressed without a reason: 0.
+Decisions tracked in `.srt/suppressions.json`: 10586.
 
 ## Static role checks
 
@@ -78,7 +78,6 @@ Scan mode: passive. WARN-only: alerts are reported and do not fail the run. Rule
 ## Not run in this snapshot
 
 - ZAP active scan: not run (the snapshot's scan is passive).
-- AWS Continuum penetration test: no triaged export was given (it is run by hand, once per release).
 
 ## What these tests do not exercise
 

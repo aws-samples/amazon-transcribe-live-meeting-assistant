@@ -6,7 +6,7 @@
   "parts": {
     "srt": {
       "ran": true,
-      "commit": "a3e85a65265bb3bcd7558901a96b45ea430531e1",
+      "commit": "ba261bf249e0c6392ee1c6d33d1aff756154ccad",
       "measured": "2026-12-10",
       "byPriority": {
         "Critical": {
@@ -16,10 +16,10 @@
           "resolved": 0
         },
         "High": {
-          "Open": 33,
+          "Open": 0,
           "reopened": 0,
-          "suppressed": 177,
-          "resolved": 19
+          "suppressed": 183,
+          "resolved": 1
         },
         "Medium": {
           "Open": 107,
@@ -28,10 +28,10 @@
           "resolved": 29
         },
         "Low": {
-          "Open": 12275,
+          "Open": 12343,
           "reopened": 0,
-          "suppressed": 8412,
-          "resolved": 1829
+          "suppressed": 8374,
+          "resolved": 1867
         },
         "Info": {
           "Open": 2,
@@ -41,14 +41,14 @@
         }
       },
       "total": {
-        "Open": 12417,
+        "Open": 12452,
         "reopened": 0,
-        "suppressed": 8719,
-        "resolved": 1879
+        "suppressed": 8687,
+        "resolved": 1899
       },
-      "suppressedWithRecordedDecision": 8719,
+      "suppressedWithRecordedDecision": 8687,
       "suppressedWithoutReason": 0,
-      "trackedDecisions": 10598
+      "trackedDecisions": 10586
     },
     "static-roles": {
       "ran": true,
@@ -172,8 +172,31 @@
     }
   },
   "continuum": {
-    "ran": false,
-    "reason": "no triaged export was given (it is run by hand, once per release)"
+    "ran": true,
+    "measured": "2026-12-10",
+    "jobStatus": "COMPLETED",
+    "taskHoursUsed": 19.9,
+    "taskHourCap": 20.0,
+    "endedByCap": "not indicated by the export",
+    "reported": 37,
+    "falsePositives": 27,
+    "byRiskLevel": {
+      "CRITICAL": 0,
+      "HIGH": 0,
+      "MEDIUM": 8,
+      "LOW": 2,
+      "INFORMATIONAL": 0,
+      "UNKNOWN": 0
+    },
+    "byValidation": {
+      "CONFIRMED": 8,
+      "NOT_VALIDATED": 2,
+      "VALIDATING": 0,
+      "NOT_REPRODUCED": 0,
+      "VALIDATION_FAILED": 0
+    },
+    "fixed": 9,
+    "accepted": 1
   },
   "notExercised": [
     "GraphQL subscriptions are held to the role matrix by the schema contract test only; no live test opens one.",
