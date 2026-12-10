@@ -222,7 +222,7 @@ def _gather_targets() -> list[Path]:
     def add(p: Path) -> None:
         if p in seen or _is_preserved(p):
             return
-        if tracked is not None and _holds_tracked(str(p.relative_to(PROJECT_ROOT)), tracked):
+        if tracked is not None and _holds_tracked(p.relative_to(PROJECT_ROOT).as_posix(), tracked):
             return
         seen.add(p)
         targets.append(p)

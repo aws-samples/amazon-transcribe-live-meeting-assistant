@@ -448,6 +448,7 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # the assessment to running with SRT's scanner venv first on PATH (test_srt_run.py).
     ("scripts/srt/setup.py", "security_tests"),
     ("scripts/srt/run.py", "security_tests"),
+    ("scripts/srt/clean.py", "security_tests"),
     # ...hold the snapshot's scope list to the testing doc's (test_curate_snapshot.py),
     # and hold the Continuum driver to the parameters and outputs lma-main.yaml
     # declares and to the context documents it uploads (test_continuum_pentest.py).
