@@ -449,8 +449,10 @@ AWS_PROFILE=default LMA_TEST_MEET_URL=https://meet.google.com/abc-defg-hij \
 Participant with `client.vp.create`, the path `lma vp create` uses, into a real
 meeting that nobody else attends, and runs two tests with one VP each. In both,
 the VP must be admitted, start transcribing (`ACTIVE`), and get a meeting record
-`c#<CallId>`. In the first, the VP is left alone and must leave by itself, as
-`COMPLETED` with the `attendees-left` trigger. In the second, the test ends it with
+`c#<CallId>`. In the first, the VP is left alone and must leave by itself once its
+five-minute wait for a first attendee is over, as `COMPLETED` with the
+`attendees-left` or (Zoom's participants-pane poll) `participants-watchdog` trigger.
+In the second, the test ends it with
 `endVirtualParticipant` and the row must carry the test's end reason. Under
 `VPLaunchType` `FARGATE` or `EC2` it must be `COMPLETED`; under `MICROVM` it may be
 `ENDED`. Both tests then require the meeting record to reach `ENDED`. It takes
