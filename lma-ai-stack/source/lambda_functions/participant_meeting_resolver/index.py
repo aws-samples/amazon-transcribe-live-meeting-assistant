@@ -44,6 +44,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from urllib.parse import unquote, urlparse
 
 import boto3
+import lma_media_types as media_types  # configuration layer
 import participant_view
 from boto3.dynamodb.conditions import Attr, Key
 from botocore.config import Config as BotoCoreConfig
@@ -366,9 +367,11 @@ def signed_recordings(meeting: Mapping[str, Any]) -> List[dict]:
         key = _recording_key(link["url"], prefixes[kind])
         if key is None:
             continue
+        # The response's Content-Type and Content-Disposition are set by the
+        # link, from the key, not taken from the object's stored metadata.
         url = S3_CLIENT.generate_presigned_url(
             "get_object",
-            Params={"Bucket": RECORDINGS_BUCKET_NAME, "Key": key},
+            Params=media_types.recording_get_params(RECORDINGS_BUCKET_NAME, key),
             ExpiresIn=RECORDING_LINK_SECONDS,
         )
         recordings.append(

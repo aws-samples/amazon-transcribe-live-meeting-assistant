@@ -7,7 +7,8 @@ Upload Meeting Initiator — AppSync Lambda resolver for the `createUploadMeetin
 
 When a signed-in user requests to upload a pre-recorded meeting file, this Lambda:
 
-1. Validates the request (content-type, diarization args).
+1. Validates the request (a supported media content type, the meeting time,
+   diarization args).
 2. Decides the transcription language: the request's ``languageCode`` when set,
    else the Configuration page's Amazon Transcribe settings, refused here when an
    upload cannot use them.
@@ -36,6 +37,7 @@ from datetime import datetime, timedelta, timezone
 
 import boto3
 import botocore.session
+import lma_media_types as media_types  # configuration layer
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from lma_config import (  # configuration layer
@@ -72,36 +74,17 @@ MAX_SPEAKERS = 30
 CALL_ID_ATTEMPTS = 3
 UPLOAD_NOT_STARTED = "The upload could not be started. Try again."
 
-ALLOWED_CONTENT_TYPE_PREFIXES = ("audio/", "video/")
-
 # The media formats Amazon Transcribe accepts as StartTranscriptionJob's
-# MediaFormat. An upload whose format is one of these is keyed with it as the
-# extension and the format is stored on the UploadJob row for Stage 2 to pass.
-SUPPORTED_MEDIA_FORMATS = frozenset({"mp3", "mp4", "wav", "flac", "ogg", "amr", "webm", "m4a"})
+# MediaFormat, and the content types an upload is accepted with (each names one
+# of them). An upload is keyed with its format as the extension and the format is
+# stored on the UploadJob row for Stage 2 to pass.
+SUPPORTED_MEDIA_FORMATS = media_types.SUPPORTED_MEDIA_FORMATS
+CONTENT_TYPE_MEDIA_FORMATS = media_types.CONTENT_TYPE_MEDIA_FORMATS
 
-# The format for a browser-reported content type, used when the file name has no
-# supported extension. Browsers report the same format under several types.
-CONTENT_TYPE_MEDIA_FORMATS = {
-    "audio/mpeg": "mp3",
-    "audio/mp3": "mp3",
-    "audio/mpeg3": "mp3",
-    "audio/x-mpeg-3": "mp3",
-    "audio/mp4": "m4a",
-    "audio/m4a": "m4a",
-    "audio/x-m4a": "m4a",
-    "video/mp4": "mp4",
-    "audio/wav": "wav",
-    "audio/wave": "wav",
-    "audio/x-wav": "wav",
-    "audio/vnd.wave": "wav",
-    "audio/flac": "flac",
-    "audio/x-flac": "flac",
-    "audio/ogg": "ogg",
-    "video/ogg": "ogg",
-    "audio/amr": "amr",
-    "audio/webm": "webm",
-    "video/webm": "webm",
-}
+# How far ahead of this function's clock a meetingDateTime may be, for a client
+# whose clock is ahead or in another day, and the earliest one accepted.
+MEETING_TIME_MAX_AHEAD = timedelta(days=1)
+MEETING_TIME_EARLIEST = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 # The languages a batch transcription job accepts as LanguageCode: the enum in
 # the Amazon Transcribe service model of the botocore this function runs with.
@@ -296,12 +279,39 @@ def _split_media_extension(base: str) -> tuple[str, str | None]:
 
 def _media_format(filename: str, content_type: str) -> str | None:
     """The upload's media format: the file name's extension when it is a
-    supported one, else the format the content type names, else None (the key
-    then has no extension and Transcribe is left to detect the format)."""
+    supported one, else the format the content type names. Every accepted
+    content type names one, so an accepted upload always has a format."""
     _, ext = _split_media_extension(os.path.basename(filename or ""))
     if ext:
         return ext
-    return CONTENT_TYPE_MEDIA_FORMATS.get(content_type.split(";", 1)[0].strip())
+    return media_types.media_format_for(content_type)
+
+
+#: The answer to an upload whose type is not one of the supported media types.
+UNSUPPORTED_TYPE_MESSAGE = (
+    "This file type is not supported. Upload a wav, mp3, m4a, mp4, flac, ogg, amr or "
+    "webm file (contentType must be one of the supported media types)."
+)
+
+#: A media type in the audio or video family, without parameters or spaces.
+_MEDIA_FAMILY_TYPE = re.compile(r"(audio|video)/[a-z0-9][a-z0-9.+-]*")
+
+
+def _accepted_content_type(requested_type: str, filename: str) -> str:
+    """The content type the upload is signed for and the response returns.
+
+    A listed media type is accepted as itself, without parameters. Browsers
+    report some files under other types, so an ``audio/`` or ``video/`` type
+    for a file whose name ends in a supported format is accepted as that
+    format's usual type. Anything else raises ValidationError.
+    """
+    content_type = media_types.base_content_type(requested_type)
+    if content_type in CONTENT_TYPE_MEDIA_FORMATS:
+        return content_type
+    _, ext = _split_media_extension(os.path.basename(filename))
+    if ext and _MEDIA_FAMILY_TYPE.fullmatch(content_type):
+        return media_types.FORMAT_CONTENT_TYPES[ext]
+    raise ValidationError(UNSUPPORTED_TYPE_MESSAGE)
 
 
 def _sanitize_filename(name: str, media_format: str | None) -> str:
@@ -327,6 +337,28 @@ def _get_username(event: dict) -> str:
 def _get_user_groups(event: dict) -> list:
     identity = event.get("identity") or {}
     return list(identity.get("groups") or [])
+
+
+def _check_meeting_date_time(value: object) -> None:
+    """Accept an ISO-8601 meetingDateTime from 1970-01-01T00:00:00Z up to
+    MEETING_TIME_MAX_AHEAD past now; raise ValidationError otherwise.
+
+    The value becomes the meeting's CreatedAt, which the meeting list is
+    ordered and queried by. A time without an offset is read as UTC.
+    """
+    if not isinstance(value, str):
+        raise ValidationError("meetingDateTime must be an ISO-8601 timestamp")
+    try:
+        when = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError as err:
+        raise ValidationError("meetingDateTime must be an ISO-8601 timestamp") from err
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    latest = datetime.now(timezone.utc) + MEETING_TIME_MAX_AHEAD
+    if when < MEETING_TIME_EARLIEST or when > latest:
+        raise ValidationError(
+            "meetingDateTime must be between 1970-01-01T00:00:00Z and one day from now"
+        )
 
 
 def _parse_and_validate_input(arguments: dict) -> dict:
@@ -357,13 +389,10 @@ def _parse_and_validate_input(arguments: dict) -> dict:
     )
     to_number = (raw.get("toNumber") or "").strip() or "System"
 
-    content_type = (raw.get("contentType") or "").strip().lower()
-    if not content_type:
+    requested_type = raw.get("contentType")
+    if not isinstance(requested_type, str) or not requested_type.strip():
         raise ValidationError("contentType is required")
-    if not content_type.startswith(ALLOWED_CONTENT_TYPE_PREFIXES):
-        raise ValidationError(
-            f"contentType must start with one of: {', '.join(ALLOWED_CONTENT_TYPE_PREFIXES)}"
-        )
+    content_type = _accepted_content_type(requested_type, raw.get("filename") or "")
 
     media_format = _media_format(raw.get("filename") or "", content_type)
     filename = _sanitize_filename(raw.get("filename") or "", media_format)
@@ -394,10 +423,7 @@ def _parse_and_validate_input(arguments: dict) -> dict:
 
     meeting_date_time = raw.get("meetingDateTime")
     if meeting_date_time:
-        try:
-            datetime.fromisoformat(meeting_date_time.replace("Z", "+00:00"))
-        except ValueError as err:
-            raise ValidationError("meetingDateTime must be an ISO-8601 timestamp") from err
+        _check_meeting_date_time(meeting_date_time)
 
     language_code = (raw.get("languageCode") or "").strip() or None
     if language_code and language_code not in BATCH_LANGUAGE_CODES:
@@ -494,8 +520,8 @@ def _write_upload_job(
         "ToNumber": normalized["toNumber"],
         "Filename": normalized["filename"],
         "ContentType": normalized["contentType"],
-        # Absent when neither the file name nor the content type names a format
-        # Transcribe accepts; Stage 2 then leaves MediaFormat for it to detect.
+        # Always one of SUPPORTED_MEDIA_FORMATS: every accepted content type
+        # names one. Stage 3 names the promoted recording after it.
         "MediaFormat": normalized.get("mediaFormat"),
         "FileSize": normalized.get("fileSize"),
         "EnableDiarization": normalized["enableDiarization"],

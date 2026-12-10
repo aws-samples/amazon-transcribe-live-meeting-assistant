@@ -67,6 +67,7 @@
   "test_transcriber_token_protocol.py": 6,
   "test_transcript_deletion.py": 0,
   "test_upload_failure_reason.py": 49,
+  "test_upload_media_constraints.py": 20,
   "test_upload_meeting_id.py": 11,
   "test_user_last_active.py": 12,
   "test_user_last_sign_in.py": 14,

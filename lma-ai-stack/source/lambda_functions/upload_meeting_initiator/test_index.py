@@ -395,8 +395,7 @@ def test_a_name_outside_the_character_set_still_keeps_its_extension(
         ("notes.txt", "audio/mpeg", "notes.txt.mp3", "mp3"),
         ("clip", "audio/webm;codecs=opus", "clip.webm", "webm"),
         ("clip.mp3", "audio/mp4", "clip.mp3", "mp3"),
-        ("clip.mov", "video/quicktime", "clip.mov", None),
-        ("clip", "audio/aac", "clip", None),
+        ("clip.html", "audio/wav", "clip.html.wav", "wav"),
     ],
     ids=[
         "extension-in-upper-case",
@@ -406,11 +405,10 @@ def test_a_name_outside_the_character_set_still_keeps_its_extension(
         "unsupported-extension-uses-content-type",
         "content-type-with-parameters",
         "name-extension-wins-over-content-type",
-        "unsupported-name-and-type",
-        "no-extension-unsupported-type",
+        "unsupported-extension-is-kept-as-part-of-the-name",
     ],
 )
-def test_the_extension_is_a_supported_media_format_or_absent(
+def test_the_extension_is_always_a_supported_media_format(
     env, filename, content_type, expected_name, expected_format
 ) -> None:
     """The extension is taken only from a format Transcribe accepts, from the
@@ -419,9 +417,8 @@ def test_the_extension_is_a_supported_media_format_or_absent(
     table, _ = env
     result = invoke_with_id("call-abc", filename=filename, contentType=content_type)
     assert result["uploadKey"] == f"lma-uploads-pending/call-abc/{expected_name}"
-    assert table.item.get("MediaFormat") == expected_format
-    if expected_format is None:
-        assert "MediaFormat" not in table.item
+    assert table.item["MediaFormat"] == expected_format
+    assert table.item["MediaFormat"] in index.SUPPORTED_MEDIA_FORMATS
 
 
 @pytest.mark.parametrize(
@@ -795,8 +792,8 @@ def test_presigned_urls_are_signed_with_sigv4(env) -> None:
         ({"localSpeakerName": ""}, r"localSpeakerName \(or agentId\) is required"),
         ({"localSpeakerName": "a" * 201}, "200 characters or fewer"),
         ({"contentType": ""}, "contentType is required"),
-        ({"contentType": "application/pdf"}, "contentType must start with"),
-        ({"contentType": "text/plain"}, "contentType must start with"),
+        ({"contentType": "application/pdf"}, "contentType must be one of the supported"),
+        ({"contentType": "text/plain"}, "contentType must be one of the supported"),
         ({"fileSize": "not-a-number"}, "fileSize must be an integer"),
         ({"fileSize": 0}, "fileSize must be positive"),
         ({"fileSize": -1}, "fileSize must be positive"),
@@ -822,18 +819,94 @@ def test_malformed_input_is_rejected_before_anything_is_written(env, overrides, 
 
 @pytest.mark.parametrize(
     "content_type",
-    ["audio/mpeg", "audio/wav", "video/mp4", "video/webm", " AUDIO/MP4 "],
-    ids=["mpeg", "wav", "mp4", "webm", "padded-uppercase"],
+    [
+        "audio/mpeg",
+        "audio/wav",
+        "video/mp4",
+        "video/webm",
+        " AUDIO/MP4 ",
+        "audio/x-m4a",
+        "audio/webm;codecs=opus",
+    ],
+    ids=["mpeg", "wav", "mp4", "webm", "padded-uppercase", "x-m4a", "with-parameters"],
 )
 def test_audio_and_video_uploads_are_accepted_and_normalized(env, content_type) -> None:
-    """Transcribe reads both families. The value is normalized once, here, so the
-    row, the signature and the response all agree on it."""
+    """Transcribe reads both families. The value is normalized once, here, to
+    the media type without parameters, so the row, the signature and the
+    response all agree on it."""
     table, s3_client = env
     result = invoke(contentType=content_type)
-    expected = content_type.strip().lower()
+    expected = content_type.split(";", 1)[0].strip().lower()
     assert result["contentType"] == expected
     assert table.item["ContentType"] == expected
     assert s3_client.calls[0]["Params"]["ContentType"] == expected
+
+
+@pytest.mark.parametrize(
+    "content_type",
+    [
+        "audio/x-weird",
+        "audio/wav followed-by-anything",
+        "video/quicktime",
+        "audio/aac",
+        "audio/",
+        "text/html",
+    ],
+    ids=["unknown-audio", "trailing-text", "quicktime", "aac", "bare-family", "html"],
+)
+def test_rejects_unsupported_upload_content_type(env, content_type) -> None:
+    """For a file whose name names no supported format, only the listed media
+    types are accepted; a type that merely starts with audio/ or video/ is
+    refused before any row or URL exists."""
+    table, s3_client = env
+    with pytest.raises(index.ValidationError, match="supported media types"):
+        invoke(contentType=content_type, filename="probe.html")
+    assert table.calls == []
+    assert s3_client.calls == []
+
+
+@pytest.mark.parametrize(
+    ("filename", "reported", "accepted"),
+    [
+        ("meeting.m4a", "audio/x-unlisted-m4a", "audio/mp4"),
+        ("meeting.wav", "audio/x-unlisted", "audio/wav"),
+        ("talk.MP4", "video/x-unlisted", "video/mp4"),
+    ],
+    ids=["m4a", "wav", "mp4-upper-case"],
+)
+def test_a_supported_extension_is_accepted_under_its_formats_type(
+    env, filename, reported, accepted
+) -> None:
+    """Browsers report some files under unlisted audio/ or video/ types; a
+    file named with a supported format is accepted, signed and returned as
+    that format's usual type."""
+    table, s3_client = env
+    result = invoke(contentType=reported, filename=filename)
+    assert result["contentType"] == accepted
+    assert table.item["ContentType"] == accepted
+    assert s3_client.calls[0]["Params"]["ContentType"] == accepted
+
+
+@pytest.mark.parametrize(
+    "reported",
+    ["text/html", "application/octet-stream", "audio/wav followed-by-anything", "audio/"],
+    ids=["html", "octet-stream", "trailing-text", "bare-family"],
+)
+def test_rejects_non_media_type_even_with_a_supported_extension(env, reported) -> None:
+    table, s3_client = env
+    with pytest.raises(index.ValidationError, match="supported media types"):
+        invoke(contentType=reported, filename="meeting.wav")
+    assert table.calls == []
+    assert s3_client.calls == []
+
+
+@pytest.mark.parametrize("content_type", sorted(index.CONTENT_TYPE_MEDIA_FORMATS))
+def test_every_supported_upload_content_type_is_accepted(env, content_type) -> None:
+    """Each listed type starts an upload, signed and returned as listed."""
+    _, s3_client = env
+    result = invoke(contentType=content_type, filename="recording")
+    assert result["contentType"] == content_type
+    assert s3_client.calls[0]["Params"]["ContentType"] == content_type
 
 
 @pytest.mark.parametrize("max_speakers", [2, 4, 30])
@@ -865,6 +938,83 @@ def test_an_iso_meeting_time_is_stored_exactly_as_supplied(env, supplied) -> Non
     table, _ = env
     invoke(meetingDateTime=supplied)
     assert table.item["MeetingDateTime"] == supplied
+
+
+def _iso(when: datetime) -> str:
+    return when.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+@pytest.mark.parametrize(
+    "supplied",
+    ["9999-12-31T23:59:59.999Z", "2999-01-01T00:00:00Z"],
+    ids=["year-9999", "year-2999"],
+)
+def test_rejects_meeting_date_in_far_future(env, supplied) -> None:
+    table, s3_client = env
+    with pytest.raises(index.ValidationError, match="meetingDateTime must be between"):
+        invoke(meetingDateTime=supplied)
+    assert table.calls == []
+    assert s3_client.calls == []
+
+
+def test_rejects_meeting_date_more_than_a_day_ahead(env) -> None:
+    table, _ = env
+    ahead = FROZEN_NOW + timedelta(days=1, hours=1)
+    with pytest.raises(index.ValidationError, match="meetingDateTime must be between"):
+        invoke(meetingDateTime=_iso(ahead))
+    assert table.calls == []
+
+
+@pytest.mark.parametrize(
+    "supplied",
+    ["0001-01-02T12:00:00.000Z", "1969-12-31T23:59:59Z", "1900-06-01T00:00:00+00:00"],
+    ids=["year-1", "just-before-1970", "year-1900"],
+)
+def test_rejects_meeting_date_before_1970(env, supplied) -> None:
+    table, _ = env
+    with pytest.raises(index.ValidationError, match="meetingDateTime must be between"):
+        invoke(meetingDateTime=supplied)
+    assert table.calls == []
+
+
+def test_rejects_meeting_date_that_is_not_a_string(env) -> None:
+    table, _ = env
+    with pytest.raises(index.ValidationError, match="ISO-8601"):
+        invoke(meetingDateTime=1700000000)
+    assert table.calls == []
+
+
+@pytest.mark.parametrize(
+    "offset",
+    [
+        timedelta(hours=-1),
+        timedelta(hours=20),
+        timedelta(days=-365 * 20),
+        timedelta(days=-365 * 50),
+    ],
+    ids=["an-hour-ago", "within-a-day-ahead", "twenty-years-ago", "fifty-years-ago"],
+)
+def test_accepts_meeting_date_within_the_supported_range(env, offset) -> None:
+    """Old recordings, years back, and a client clock running up to a day ahead
+    are accepted and stored as supplied."""
+    table, _ = env
+    supplied = _iso(FROZEN_NOW + offset)
+    invoke(meetingDateTime=supplied)
+    assert table.item["MeetingDateTime"] == supplied
+
+
+def test_accepts_meeting_date_at_the_start_of_1970(env) -> None:
+    table, _ = env
+    invoke(meetingDateTime="1970-01-01T00:00:00Z")
+    assert table.item["MeetingDateTime"] == "1970-01-01T00:00:00Z"
+
+
+def test_a_meeting_date_without_an_offset_is_read_as_utc(env) -> None:
+    table, _ = env
+    with pytest.raises(index.ValidationError, match="meetingDateTime must be between"):
+        invoke(meetingDateTime="1969-12-31T23:00:00")
+    invoke(meetingDateTime="2020-05-01T09:30:00")
+    assert table.item["MeetingDateTime"] == "2020-05-01T09:30:00"
 
 
 def test_the_file_size_ceiling_is_five_gibibytes(env) -> None:

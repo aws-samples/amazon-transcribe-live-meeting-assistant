@@ -801,6 +801,25 @@ def test_recording_links_are_signed_for_an_hour_and_stored_urls_are_not_returned
     assert record["linksExpireInSeconds"] == 3600 and record["linksExpireAt"].endswith("Z")
 
 
+def test_recording_links_set_the_response_content_type_and_disposition(
+    calls_table, appsync, signed
+):
+    """The link states the response's Content-Type and Content-Disposition
+    itself, from the key, so the object's stored metadata never decides them."""
+    audio = f"s3://{BUCKET}/lma-audio-recordings/m1.html"
+    video = f"https://{BUCKET}.s3.us-east-1.amazonaws.com/lma-video-recordings/m1_2026.mp4"
+    calls_table.put(meeting_row(RecordingUrl=audio, VideoRecordingUrl=video))
+    record = meeting_record.execute(caller(), "m1", include=["recordings"])
+    audio_query = parse_qs(urlparse(record["recordings"]["audioUrl"]).query)
+    video_query = parse_qs(urlparse(record["recordings"]["videoUrl"]).query)
+    assert audio_query["response-content-type"] == ["application/octet-stream"]
+    assert audio_query["response-content-disposition"][0].startswith('inline; filename="m1.html"')
+    assert video_query["response-content-type"] == ["video/mp4"]
+    assert video_query["response-content-disposition"][0].startswith(
+        'inline; filename="m1_2026.mp4"'
+    )
+
+
 def test_key_frames_and_attachments_come_from_their_resolvers_signed_links(calls_table, appsync):
     calls_table.put(meeting_row())
     appsync.answers["getVideoKeyframes"] = {

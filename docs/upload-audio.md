@@ -49,12 +49,24 @@ every upload with *Uploading a recording is turned off on this deployment (Meeti
 
 ## Supported File Formats
 
-Any audio or video format Amazon Transcribe accepts for batch jobs, including:
+The audio and video formats Amazon Transcribe accepts for batch jobs:
 
 | Type   | Extensions                           |
 | ------ | ------------------------------------ |
 | Audio  | `wav`, `mp3`, `m4a`, `flac`, `ogg`, `amr` |
 | Video  | `mp4`, `webm` (audio track only is transcribed) |
+
+An upload starts only when the browser reports the file as one of these
+formats' media types: `audio/mpeg` (or `audio/mp3`, `audio/mpeg3`,
+`audio/x-mpeg-3`), `audio/mp4` (or `audio/m4a`, `audio/x-m4a`), `video/mp4`,
+`audio/wav` (or `audio/wave`, `audio/x-wav`, `audio/vnd.wave`), `audio/flac`
+(or `audio/x-flac`), `audio/ogg` (or `audio/opus`, `video/ogg`), `audio/amr`,
+`audio/webm` or `video/webm`. A file whose name ends in one of the extensions
+above is also accepted when the browser reports another `audio/` or `video/`
+type for it, and is uploaded as that format's usual type. Any other file, such
+as a `.mov` file reported as `video/quicktime`, is refused with a message naming
+the supported formats; convert it to one of the formats above first. The stored recording is named
+with its format's extension.
 
 The file is selected from the user's device via the standard `<input type="file">`
 picker; no drag-and-drop of URLs and no cloud-storage browsing.
@@ -167,6 +179,11 @@ a random suffix, such as `Weekly-Sync-20250102T030405-1a2b3c4d`. The response's
 `callId` is that ID; use it to open, read or delete the meeting. A `callId` in
 the request is not used. If the upload cannot be started, the mutation answers
 *The upload could not be started. Try again.*
+
+A client can set `meetingDateTime` to when the meeting took place, such as
+`2024-03-05T14:00:00Z`; the meeting is then listed at that time instead of the
+upload time. It is accepted from `1970-01-01T00:00:00Z` up to one day after
+the current time, and refused outside that range. The web UI does not send it.
 
 ## What Happens After the Upload
 

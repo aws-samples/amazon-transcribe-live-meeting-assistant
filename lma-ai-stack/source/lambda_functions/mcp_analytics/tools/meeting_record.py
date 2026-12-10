@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import unquote, urlparse
 
 import boto3
+import lma_media_types as media_types  # configuration layer
 from botocore.config import Config as BotoCoreConfig
 
 from tools.access import Caller, can_manage, require_meeting
@@ -230,9 +231,11 @@ def sign(url: Any) -> Optional[str]:
             s3={"addressing_style": "virtual", "us_east_1_regional_endpoint": "regional"},
         ),
     )
+    # The response's Content-Type and Content-Disposition are set by the link,
+    # from the key, not taken from the object's stored metadata.
     return client.generate_presigned_url(
         "get_object",
-        Params={"Bucket": location[0], "Key": location[1]},
+        Params=media_types.recording_get_params(location[0], location[1]),
         ExpiresIn=LINK_SECONDS,
     )
 
