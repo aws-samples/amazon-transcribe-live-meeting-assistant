@@ -76,3 +76,10 @@ def test_the_summary_names_every_step_and_its_outcome() -> None:
     assert "| live-rbac | failed | 0 | 3 failed |" in text
     assert "| zap | not run |" in text
     assert "offline only" in security_results.to_markdown([passed], "now", None)
+
+
+def test_the_tests_see_no_stack_from_the_environment() -> None:
+    """``make security-results STACK=<name>`` runs these tests with STACK set."""
+    import os
+
+    assert "STACK" not in os.environ and "REGION" not in os.environ
