@@ -168,13 +168,30 @@ def test_a_failed_query_returns_a_fixed_message_without_the_error_text(store, mo
     assert "r-123" not in answer["markdown"]
 
 
+def _client_error(code):
+    from botocore.exceptions import ClientError
+
+    return ClientError({"Error": {"Code": code, "Message": "m"}}, "RetrieveAndGenerate")
+
+
 def test_a_session_that_is_not_continued_starts_a_new_one(store, monkeypatch) -> None:
-    kb = _FailingKB(RuntimeError("session not valid"), refuse_sessions_only=True)
-    answer = _answer(monkeypatch, store, kb, session_id="ended-session")
-    assert answer["markdown"] == "ok"
-    assert answer["sessionId"] == "new-session"
-    assert "ResponseMetadata" not in answer
-    assert [r.get("sessionId") for r in kb.requests] == ["ended-session", None]
+    from botocore.exceptions import ParamValidationError
+
+    for error in (_client_error("ValidationException"), ParamValidationError(report="short")):
+        kb = _FailingKB(error, refuse_sessions_only=True)
+        answer = _answer(monkeypatch, store, kb, session_id="ended-session")
+        assert answer["markdown"] == "ok"
+        assert answer["sessionId"] == "new-session"
+        assert "ResponseMetadata" not in answer
+        assert [r.get("sessionId") for r in kb.requests] == ["ended-session", None]
+
+
+def test_a_failure_other_than_the_session_is_not_retried_without_it(store, monkeypatch) -> None:
+    for error in (_client_error("ThrottlingException"), RuntimeError("other")):
+        kb = _FailingKB(error, refuse_sessions_only=True)
+        answer = _answer(monkeypatch, store, kb, session_id="live-session")
+        assert answer["systemMessage"].startswith(index.FAILED_MESSAGE)
+        assert [r.get("sessionId") for r in kb.requests] == ["live-session"]
 
 
 def test_an_empty_question_is_not_sent(store, monkeypatch) -> None:

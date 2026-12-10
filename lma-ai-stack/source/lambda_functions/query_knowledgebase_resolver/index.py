@@ -10,6 +10,7 @@ import uuid
 
 import boto3
 from botocore.config import Config
+from botocore.exceptions import ClientError, ParamValidationError
 
 # pylint: disable=import-error
 from lma_config import (  # configuration layer
@@ -61,7 +62,23 @@ KB_CLIENT = boto3.client(
 )
 
 
+def session_not_continued(error):
+    """Whether the error is the service refusing the session id given.
+
+    An id the service does not know, or one that has ended, is refused as a
+    ValidationException; a malformed one is refused by the SDK before sending.
+    """
+    if isinstance(error, ParamValidationError):
+        return True
+    return (
+        isinstance(error, ClientError)
+        and error.response.get("Error", {}).get("Code") == "ValidationException"
+    )
+
+
 def get_kb_response(query, userId, isAdminUser, sessionId):
+    if not isinstance(query, str) or not query.strip():
+        return {"systemMessage": EMPTY_QUESTION_MESSAGE}
     input = {
         "input": {"text": query},
         "retrieveAndGenerateConfiguration": {
@@ -83,15 +100,13 @@ def get_kb_response(query, userId, isAdminUser, sessionId):
         input["retrieveAndGenerateConfiguration"]["knowledgeBaseConfiguration"].pop(
             "retrievalConfiguration", None
         )
-    if not isinstance(query, str) or not query.strip():
-        return {"systemMessage": EMPTY_QUESTION_MESSAGE}
     if sessionId:
         input["sessionId"] = sessionId
     LOGGER.debug("Amazon Bedrock KB Request: %s", input)
     try:
         resp = KB_CLIENT.retrieve_and_generate(**input)
     except Exception as e:  # pylint: disable=broad-except
-        if not sessionId:
+        if not sessionId or not session_not_continued(e):
             return failed_response(e)
         # A session that has ended, or an id that names none, starts a new one.
         LOGGER.info("Amazon Bedrock KB session not continued, starting a new one: %s", e)
