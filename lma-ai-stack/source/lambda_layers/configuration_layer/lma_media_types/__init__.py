@@ -37,6 +37,9 @@ CONTENT_TYPE_MEDIA_FORMATS = {
     "audio/m4a": "m4a",
     "audio/x-m4a": "m4a",
     "video/mp4": "mp4",
+    # A QuickTime movie (.mov) is the MPEG-4 file family: Amazon Transcribe
+    # transcribes it as mp4.
+    "video/quicktime": "mp4",
     "audio/wav": "wav",
     "audio/wave": "wav",
     "audio/x-wav": "wav",
@@ -50,6 +53,10 @@ CONTENT_TYPE_MEDIA_FORMATS = {
     "audio/webm": "webm",
     "video/webm": "webm",
 }
+
+#: The file name extensions an upload is accepted with, and the format each
+#: names: each supported format's own, and ``mov`` for a QuickTime movie.
+EXTENSION_MEDIA_FORMATS = {**{fmt: fmt for fmt in SUPPORTED_MEDIA_FORMATS}, "mov": "mp4"}
 
 #: The content type a recording of each format is stored and served with, for
 #: the formats an upload can have and the ones live recordings are written in.
@@ -74,6 +81,14 @@ def base_content_type(content_type: object) -> str:
     if not isinstance(content_type, str):
         return ""
     return content_type.split(";", 1)[0].strip().lower()
+
+
+def media_format_for_extension(extension: object) -> Optional[str]:
+    """The media format a file name extension names (``mp4`` for ``MOV``), or
+    None when the extension is not one an upload is accepted with."""
+    if not isinstance(extension, str):
+        return None
+    return EXTENSION_MEDIA_FORMATS.get(extension.strip().lower())
 
 
 def media_format_for(content_type: object) -> Optional[str]:
