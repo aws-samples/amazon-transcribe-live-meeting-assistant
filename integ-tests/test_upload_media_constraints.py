@@ -10,7 +10,7 @@ invitation message and signed in through SRP, as in test_upload_meeting_id.py.
 
 - ``createUploadMeeting`` refuses a content type outside the supported list and
   a ``meetingDateTime`` outside 1970-01-01 to one day ahead, and accepts a
-  supported type with parameters, signing and returning the media type alone
+  supported type with parameters and a QuickTime movie (keyed as mp4), signing and returning the media type alone
   and keying the pending file with its format's extension. Nothing is PUT.
 - A meeting the User owns is stored through the CallDataStream, with an audio
   recording whose object was stored with a different Content-Type and a
@@ -84,12 +84,12 @@ def _key(prefix: str, call_id: str) -> dict:
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"contentType": "video/quicktime"},
+        {"contentType": "audio/aac"},
         {"contentType": "audio/x-unlisted"},
         {"meetingDateTime": "9999-12-31T23:59:59.999Z"},
         {"meetingDateTime": "1969-12-31T00:00:00.000Z"},
     ],
-    ids=["quicktime", "unlisted-audio", "far-future-date", "date-before-1970"],
+    ids=["raw-aac", "unlisted-audio", "far-future-date", "date-before-1970"],
 )
 def test_rejects_upload_outside_the_supported_range(deployment, uploader, overrides) -> None:
     response = probe.call(deployment, uploader, CREATE_UPLOAD, _upload_input(**overrides))
@@ -97,7 +97,17 @@ def test_rejects_upload_outside_the_supported_range(deployment, uploader, overri
     assert not (response.get("data") or {}).get("createUploadMeeting"), response
 
 
-def test_accepts_supported_type_and_keys_it_with_its_format(deployment, uploader) -> None:
+@pytest.mark.parametrize(
+    ("content_type", "signed_type", "extension"),
+    [
+        ("audio/webm;codecs=opus", "audio/webm", ".webm"),
+        ("video/quicktime", "video/quicktime", ".mp4"),
+    ],
+    ids=["webm-with-codecs", "quicktime-as-mp4"],
+)
+def test_accepts_supported_type_and_keys_it_with_its_format(
+    deployment, uploader, content_type, signed_type, extension
+) -> None:
     created: dict = {}
     try:
         response = probe.call(
@@ -105,14 +115,14 @@ def test_accepts_supported_type_and_keys_it_with_its_format(deployment, uploader
             uploader,
             CREATE_UPLOAD,
             _upload_input(
-                contentType="audio/webm;codecs=opus",
+                contentType=content_type,
                 meetingDateTime="2001-02-03T04:05:06.000Z",
             ),
         )
         assert not response.get("errors"), response.get("errors")
         created = response["data"]["createUploadMeeting"]
-        assert created["contentType"] == "audio/webm"
-        assert created["uploadKey"].endswith(".webm"), created["uploadKey"]
+        assert created["contentType"] == signed_type
+        assert created["uploadKey"].endswith(extension), created["uploadKey"]
     finally:
         if created.get("callId"):
             ddb = deployment.session.client("dynamodb")
