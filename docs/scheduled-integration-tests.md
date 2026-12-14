@@ -172,8 +172,8 @@ Four independent paths, so a red nightly cannot go unnoticed:
    of them does per run: `nightly_publish` and `nightly_deploy` post only when
    they fail, the test shards never post, and `nightly_integ_report` posts pass
    or fail for all shards together. The message carries
-   the stack name, the counts, the template that was deployed, **every check
-   that ran and how it ended**, the assertion messages of any failures, and a
+   the stack name, the counts, the template that was deployed, each failure
+   with the start of its assertion message, a one-line tally of modules, and a
    link to the job — or, when an earlier stage failed, which stage it was,
    why, and what that leaves the stack in. For a failed publish the reason is
    the decisive lines of the job's output; for a failed deploy it is read from
@@ -184,12 +184,9 @@ Four independent paths, so a red nightly cannot go unnoticed:
    [step 4](#4-cicd-variables); absent, the job logs one line and skips the
    post. Setup is in [step 6](#6-optional-the-slack-notification).
 
-   The per-check list is grouped by test module, and a module is listed in full
-   only when it has few enough distinct checks to read — the live suite always
-   is; the pipeline's own plumbing tests are numerous and uniform, so they
-   collapse to a tally. Parametrised checks collapse to one line with a count.
-   The point of the list is to make a *missing* check visible: counts alone
-   cannot show that the test you care about never ran.
+   Modules whose every check passed are counted, not named; the modules that
+   skipped checks are named on one line with how many each skipped. The JUnit
+   report in the job artifacts names every check that ran.
 
    When some failures are not LMA's own, the failures are listed in three
    groups, LMA's first: **LMA failures**; **run setup**, a test that

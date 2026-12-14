@@ -60,7 +60,7 @@ _DEFAULT_MAX_CHARS = 2000
 
 # Per-failure budget. A pytest assertion message can be hundreds of lines of
 # diff; the first few lines are what identifies the failure in a chat message.
-_MAX_FAILURE_CHARS = 400
+_MAX_FAILURE_CHARS = 240
 _MAX_FAILURES_LISTED = 8
 
 # The triage agent's report gets its own budget on top of the body's, so a
@@ -73,11 +73,8 @@ _MAX_AGENT_CHARS = 1200
 # budget rather than on top of it: for those stages it is most of the message.
 _MAX_CAUSE_CHARS = 1400
 
-# Above this many distinct checks, a module is summarised by its count rather
-# than listed. The live suite sits well under it and is listed in full; the
-# pipeline's own plumbing tests are numerous, uniform and not what anyone reads
-# this notification for.
-_MAX_CASES_PER_MODULE = 16
+# The one-line list of modules that skipped checks, and how many each.
+_MAX_SKIPS_CHARS = 300
 
 # The nightly builds the branch, deploys it, then tests it, and each of those is
 # a separate job so that each gets its own freshly vended AWS credentials. Any
@@ -148,24 +145,6 @@ class _Case:
     outcome: str  # "passed", "failed", "error" or "skipped"
     module: str = ""
     duration: float = 0.0
-
-    @property
-    def icon(self) -> str:
-        return {"passed": "✓", "failed": "✗", "error": "✗", "skipped": "⏭"}.get(
-            self.outcome, "?"
-        )
-
-    @property
-    def base_name(self) -> str:
-        """The test's name without its ``test_`` prefix or parametrisation.
-
-        ``required_output_present[LMAWebsocketEndpoint]`` and its six siblings
-        are one check applied to seven values; listing them separately spends
-        seven lines of a capped message saying one thing.
-        """
-        name = self.name[5:] if self.name.startswith("test_") else self.name
-        bracket = name.find("[")
-        return name[:bracket] if bracket != -1 else name
 
 
 @dataclass
@@ -352,74 +331,50 @@ def merge_reports(reports: list[_Report]) -> _Report:
 
 
 def _case_lines(report: _Report) -> list[str]:
-    """What the run actually checked, grouped by test module.
+    """What the run covered, in at most two lines.
 
-    The counts say how the run went; this says what it covered, which is the
-    thing a reader cannot reconstruct from counts and the thing they need in
-    order to notice that an expected check is missing entirely.
-
-    Grouped by module because the modules mean different things — one is the
-    live end-to-end suite, another is the pipeline's own plumbing — and a flat
-    list of forty names buries that. Parametrised cases collapse to one line
-    with a count, and a module whose every test passed collapses to a single
-    line: the detail that earns its place in a capped message is the detail
-    that is not uniform.
+    The failures are already listed by name above this, so the only coverage
+    detail worth a line of chat is the part that did not run: the skipped
+    checks, grouped by module with a count. Modules whose every check passed
+    are counted, not named; the JUnit report in the job artifacts names every
+    check. (The full per-module listing this replaced ran to a hundred-odd
+    lines of ticks and was cut by the character cap before it ended.)
     """
     if not report.cases:
         return []
 
     by_module: dict[str, list[_Case]] = {}
     for case in report.cases:
-        by_module.setdefault(case.module or "tests", []).append(case)
+        label = (case.module or "tests").rsplit(".", 1)[-1] or case.module
+        by_module.setdefault(label, []).append(case)
 
-    # Listed-in-full modules first: the live suite is what this notification is
-    # for, and a reader should not have to scroll past the plumbing to find it.
-    def detail_first(item: tuple[str, list[_Case]]) -> tuple[int, str]:
-        module, cases = item
-        distinct = len({c.base_name for c in cases})
-        return (1 if distinct > _MAX_CASES_PER_MODULE else 0, module)
+    clean = failing = 0
+    skips: dict[str, int] = {}
+    for module, cases in by_module.items():
+        outcomes = {case.outcome for case in cases}
+        if outcomes & {"failed", "error"}:
+            failing += 1
+        skipped = sum(1 for case in cases if case.outcome == "skipped")
+        if skipped:
+            skips[module] = skipped
+        if outcomes == {"passed"}:
+            clean += 1
 
-    lines: list[str] = []
-    for module, cases in sorted(by_module.items(), key=detail_first):
-        label = module.rsplit(".", 1)[-1] or module
-        bad = [c for c in cases if c.outcome in ("failed", "error")]
-        skipped = [c for c in cases if c.outcome == "skipped"]
-
-        # Collapse parametrisation: one entry per distinct check, carrying the
-        # worst outcome among its variants and how many there were.
-        checks: dict[str, _Case] = {}
-        counts: dict[str, int] = {}
-        for case in cases:
-            counts[case.base_name] = counts.get(case.base_name, 0) + 1
-            kept = checks.get(case.base_name)
-            if kept is None or (kept.outcome == "passed" and case.outcome != "passed"):
-                checks[case.base_name] = case
-
-        passed = len(cases) - len(bad) - len(skipped)
-        tally = (
-            f"all {len(cases)} passed" if not bad and not skipped
-            else f"{passed}/{len(cases)} passed"
-        )
-
-        if lines:
-            lines.append("")
-
-        if len(checks) > _MAX_CASES_PER_MODULE:
-            # Too many distinct checks to read in a chat message. Give the
-            # tally, and name whatever did not pass — the part that cannot be
-            # summarised away without losing the point of the message.
-            lines.append(f"{label} — {tally}")
-            for name, case in checks.items():
-                if case.outcome != "passed":
-                    suffix = f" (×{counts[name]})" if counts[name] > 1 else ""
-                    lines.append(f"• {name} {case.icon}{suffix}")
-            continue
-
-        lines.append(f"{label} — {tally}:")
-        for name, case in checks.items():
-            suffix = f" (×{counts[name]})" if counts[name] > 1 else ""
-            lines.append(f"• {name} {case.icon}{suffix}")
+    parts = [f"{clean} all passed"]
+    if failing:
+        parts.append(f"{failing} with failures")
+    if skips:
+        parts.append(f"{len(skips)} with skips")
+    lines = [f"Modules ({len(by_module)}): " + ", ".join(parts)]
+    if skips:
+        named = ", ".join(f"{module} ({count})" for module, count in skips.items())
+        lines.append("Skipped in: " + _first_lines(named, _MAX_SKIPS_CHARS))
     return lines
+
+
+def _duration(seconds: float) -> str:
+    """"95s" under two minutes, "75 min" above."""
+    return f"{seconds:.0f}s" if seconds < 120 else f"{seconds / 60:.0f} min"
 
 
 def build_summary(
@@ -466,7 +421,7 @@ def build_summary(
         lines.append(
             f"Stack {where} — {report.passed} passed, "
             f"{report.failures + report.errors} failed, "
-            f"{report.skipped} skipped, in {report.duration:.0f}s"
+            f"{report.skipped} skipped, in {_duration(report.duration)}"
         )
         for gap in report.gaps:
             lines.append(f"⚠️ Part of the suite has no result. {gap}")
@@ -522,21 +477,8 @@ def build_summary(
 
         case_lines = _case_lines(report)
         if case_lines:
-            # No heading: the counts line above already says how it went, and
-            # each module names its own tally.
             lines.append("")
             lines.extend(case_lines)
-
-    if not ok:
-        lines.append("")
-        # Plain text, no backticks or asterisks: a message composed in Slack's
-        # Workflow Builder renders those literally rather than as formatting.
-        lines.append(
-            "The stack was built and deployed from this commit before the tests "
-            "ran, so a failure here is the branch's behaviour rather than a "
-            "stale deployment. Triage with the JUnit report first, then the job "
-            "log."
-        )
 
     body = "\n".join(lines).strip()
 

@@ -827,7 +827,7 @@ def test_a_stuck_rollback_is_resumed_without_skipping_resources_and_awaited():
     cfn.get_waiter.return_value.wait.assert_called_once()
 
 
-# ── the per-test listing ────────────────────────────────────────────────────
+# ── the coverage lines ────────────────────────────────────────────────────
 
 _GROUPED_REPORT = """<?xml version="1.0" encoding="utf-8"?>
 <testsuites><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="5" time="100.0">
@@ -842,39 +842,38 @@ _GROUPED_REPORT = """<?xml version="1.0" encoding="utf-8"?>
 """
 
 
-def test_every_test_is_named_in_the_summary(tmp_path: Path, capsys):
-    """The counts say how it went; the list says what it covered."""
+def test_passing_modules_are_counted_and_failures_named(tmp_path: Path, capsys):
+    """A green module is one count; only what did not pass gets a name."""
     report = _write(tmp_path, _GROUPED_REPORT)
     junit_summary.main(["--report", str(report), "--status", "failed", "--stack", "s"])
     summary = json.loads(capsys.readouterr().out)["summary"]
-    assert "stack_status_is_complete ✓" in summary
-    assert "appsync_reachable ✓" in summary
-    assert "ws_stream_transcribes_to_meeting ✗" in summary
+    assert "FAILED test_ws_stream_transcribes_to_meeting" in summary
+    assert "Modules (1): 0 all passed, 1 with failures" in summary
+    assert "stack_status_is_complete" not in summary
+    assert "output_present" not in summary
 
 
-def test_parametrised_cases_collapse_to_one_line_with_a_count(tmp_path: Path, capsys):
-    """Seven values of one check are one check, not seven lines of a capped message."""
-    report = _write(tmp_path, _GROUPED_REPORT)
-    junit_summary.main(["--report", str(report), "--status", "failed", "--stack", "s"])
-    summary = json.loads(capsys.readouterr().out)["summary"]
-    assert "output_present ✓ (×2)" in summary
-    assert "output_present[A]" not in summary
-
-
-def test_a_module_with_too_many_checks_is_summarised_not_listed(tmp_path: Path, capsys):
-    """The plumbing suite is numerous and uniform; it must not bury the live suite."""
+def test_skipped_checks_are_counted_by_module(tmp_path: Path, capsys):
+    """What did not run is the coverage detail worth a line of chat."""
     cases = "".join(
         f'<testcase classname="integ-tests.test_ci_plumbing" name="test_p{i}" time="0.01"/>'
         for i in range(30)
     )
+    cases += (
+        '<testcase classname="integ-tests.test_asr" name="test_a"><skipped message="off"/></testcase>'
+        '<testcase classname="integ-tests.test_asr" name="test_b"><skipped message="off"/></testcase>'
+        '<testcase classname="integ-tests.test_asr" name="test_c" time="1.0"/>'
+    )
     report = _write(
         tmp_path,
         '<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" '
-        f'errors="0" failures="0" skipped="0" tests="30" time="1.0">{cases}</testsuite></testsuites>',
+        f'errors="0" failures="0" skipped="2" tests="33" time="200.0">{cases}</testsuite></testsuites>',
     )
     junit_summary.main(["--report", str(report), "--status", "success", "--stack", "s"])
     summary = json.loads(capsys.readouterr().out)["summary"]
-    assert "test_ci_plumbing — all 30 passed" in summary
+    assert "31 passed, 0 failed, 2 skipped, in 3 min" in summary
+    assert "Modules (2): 1 all passed, 1 with skips" in summary
+    assert "Skipped in: test_asr (2)" in summary
     assert "p17" not in summary
 
 

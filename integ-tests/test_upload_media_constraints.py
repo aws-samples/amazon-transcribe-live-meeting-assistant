@@ -84,12 +84,11 @@ def _key(prefix: str, call_id: str) -> dict:
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"contentType": "video/quicktime"},
         {"contentType": "audio/x-unlisted"},
         {"meetingDateTime": "9999-12-31T23:59:59.999Z"},
         {"meetingDateTime": "1969-12-31T00:00:00.000Z"},
     ],
-    ids=["quicktime", "unlisted-audio", "far-future-date", "date-before-1970"],
+    ids=["unlisted-audio", "far-future-date", "date-before-1970"],
 )
 def test_rejects_upload_outside_the_supported_range(deployment, uploader, overrides) -> None:
     response = probe.call(deployment, uploader, CREATE_UPLOAD, _upload_input(**overrides))
@@ -97,7 +96,19 @@ def test_rejects_upload_outside_the_supported_range(deployment, uploader, overri
     assert not (response.get("data") or {}).get("createUploadMeeting"), response
 
 
-def test_accepts_supported_type_and_keys_it_with_its_format(deployment, uploader) -> None:
+@pytest.mark.parametrize(
+    ("content_type", "signed_type", "extension"),
+    [
+        ("audio/webm;codecs=opus", "audio/webm", ".webm"),
+        # A QuickTime recording is accepted and keyed as mp4, the format
+        # Amazon Transcribe reads it as (docs/upload-audio.md).
+        ("video/quicktime", "video/quicktime", ".mp4"),
+    ],
+    ids=["webm-with-parameters", "quicktime"],
+)
+def test_accepts_supported_type_and_keys_it_with_its_format(
+    deployment, uploader, content_type, signed_type, extension
+) -> None:
     created: dict = {}
     try:
         response = probe.call(
@@ -105,14 +116,14 @@ def test_accepts_supported_type_and_keys_it_with_its_format(deployment, uploader
             uploader,
             CREATE_UPLOAD,
             _upload_input(
-                contentType="audio/webm;codecs=opus",
+                contentType=content_type,
                 meetingDateTime="2001-02-03T04:05:06.000Z",
             ),
         )
         assert not response.get("errors"), response.get("errors")
         created = response["data"]["createUploadMeeting"]
-        assert created["contentType"] == "audio/webm"
-        assert created["uploadKey"].endswith(".webm"), created["uploadKey"]
+        assert created["contentType"] == signed_type
+        assert created["uploadKey"].endswith(extension), created["uploadKey"]
     finally:
         if created.get("callId"):
             ddb = deployment.session.client("dynamodb")
