@@ -1013,8 +1013,8 @@ const main = async (): Promise<void> => {
                 ) {
                     throw error;
                 }
-                log.always(acsFallbackLogLine(fallback));
                 if (fallback.kind === 'unavailable') log.error(`[teams-sdk] ${(error as Error).message}`);
+                log.always(acsFallbackLogLine(fallback));
                 noteAcsFallback(fallback);
                 if (statusManager) {
                     await statusManager.setJoiningSubstep(acsFallbackSubstep(fallback));

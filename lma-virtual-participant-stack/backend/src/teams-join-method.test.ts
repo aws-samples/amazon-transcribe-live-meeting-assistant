@@ -180,6 +180,8 @@ test('index.ts falls back to the browser join on a refused or unavailable ACS jo
     assert.ok(start > 0, 'joinMeeting was not found');
     const body = index.slice(start, index.indexOf('exitInfo = await Promise.race([joinMeeting(), pageCrashLatch]);', start));
     assert.ok(body.length > 0, 'joinMeeting is not what the crash latch races');
+    // The ACS failure is logged before the line saying the browser join follows.
+    assert.match(body, /log\.error\(`\[teams-sdk\] \$\{\(error as Error\)\.message\}`\);\s*log\.always\(acsFallbackLogLine\(fallback\)\)/);
     // The three conditions, all of which must hold, before anything else.
     const guard = body.indexOf('throw error;');
     const guardText = body.slice(0, guard);
@@ -224,8 +226,14 @@ test('the ACS join throws the refusal error for a fallback subCode, from both si
 
 test('the ACS join throws the unavailable error for an identity it was not issued, and for a client that did not load', () => {
     const sdk = source('teams-sdk.ts');
-    assert.match(sdk, /issued = await identityClient\.createUserAndToken\([\s\S]{0,200}\} catch \(err\) \{[\s\S]{0,300}throw new AcsUnavailableError\('identity'/);
+    assert.match(sdk, /issued = await identityClient\.createUserAndToken\([\s\S]{0,200}\} catch \(err\) \{[\s\S]{0,600}throw new AcsUnavailableError\('identity'/);
     assert.match(sdk, /throw new AcsUnavailableError\('setup', `the meeting client did not load/);
+    // The identity refusal is thrown before the try whose finally takes the
+    // listeners off, so it takes them off itself.
+    assert.match(
+        sdk,
+        /for \(const \[event, handler\] of listeners\) page\.off\(event as any, handler\);\s*throw new AcsUnavailableError\('identity'/,
+    );
     assert.match(sdk, /if \(initError\) \{[\s\S]{0,200}throw new AcsUnavailableError\('setup', initError\.reason/);
     // Both come before the join is asked of Teams.
     const join = sdk.indexOf('__lmaTeamsJoin()');

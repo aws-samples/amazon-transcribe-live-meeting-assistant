@@ -341,6 +341,9 @@ export default class TeamsSdk {
         } catch (err) {
             const e = err as { statusCode?: number; code?: string; message?: string };
             const status = [e.statusCode, e.code].filter((part) => part !== undefined && part !== '').join(' ');
+            // Before the try whose finally takes the listeners off, so they
+            // come off here: the browser join may run next on this page.
+            for (const [event, handler] of listeners) page.off(event as any, handler);
             throw new AcsUnavailableError('identity', `${status ? `${status}: ` : ''}${e.message || String(err)}`);
         }
         const { user, token } = issued;
@@ -384,6 +387,8 @@ export default class TeamsSdk {
                     { timeout: 60_000 },
                 );
             } catch (err) {
+                // A closed page is the VP's browser ending, not ACS: the
+                // browser join could not run on it either, so no fallback.
                 if (page.isClosed()) throw err;
                 throw new AcsUnavailableError('setup', `the meeting client did not load (${(err as Error).message})`);
             }
