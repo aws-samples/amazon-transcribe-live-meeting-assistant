@@ -1025,7 +1025,9 @@ const main = async (): Promise<void> => {
                 // the Teams web client loads.
                 await page.goto('about:blank').catch(() => {});
                 meeting = new Teams();
-                log.info(`Teams join method: ${details.teamsMethod} (after Teams refused the ACS join)`);
+                log.info(
+                    `Teams join method: ${details.teamsMethod} (${fallback.kind === 'refused' ? 'after Teams refused the ACS join' : 'because Azure Communication Services was unavailable'})`,
+                );
                 return meeting.initialize(page, { prepareAvatar });
             }
         };

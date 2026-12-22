@@ -20,9 +20,10 @@
  * access key), or the embedded ACS meeting client does not load. The browser
  * join needs neither, so the meeting is still joined, and the log and the VP
  * row's `joinMethod` say that ACS was unavailable, for an administrator to
- * act on. Everything else stays a failure: it is something the browser join
- * would hit as well (a wrong meeting ID, a declined admission, a meeting that
- * has ended).
+ * act on. Everything else stays a failure: it is either something the
+ * browser join would hit as well (a wrong meeting ID, a declined admission, a
+ * meeting that has ended) or a configuration problem an administrator has to
+ * see (a connection string without an endpoint or access key).
  *
  * See docs/teams-acs-sdk.md.
  */
