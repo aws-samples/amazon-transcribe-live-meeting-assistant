@@ -14,10 +14,15 @@
  * separately from browser guests, so a meeting the browser join is admitted to
  * can still turn the ACS join away. For the refusals that are the meeting's
  * tenant or meeting type deciding, the VP then joins the same meeting with the
- * browser (teams.ts) instead of ending FAILED. Everything else stays a
- * failure: it is either something the browser join would hit as well (a wrong
- * meeting ID, a declined admission, a meeting that has ended) or a
- * configuration problem an administrator has to see.
+ * browser (teams.ts) instead of ending FAILED. The same happens when the VP
+ * cannot use ACS at all before it asks Teams anything: the ACS resource
+ * refuses to issue an identity (a disabled subscription or resource, a rotated
+ * access key), or the embedded ACS meeting client does not load. The browser
+ * join needs neither, so the meeting is still joined, and the log and the VP
+ * row's `joinMethod` say that ACS was unavailable, for an administrator to
+ * act on. Everything else stays a failure: it is something the browser join
+ * would hit as well (a wrong meeting ID, a declined admission, a meeting that
+ * has ended).
  *
  * See docs/teams-acs-sdk.md.
  */
@@ -94,46 +99,95 @@ export class AcsJoinRefusedError extends Error {
     }
 }
 
+/** The step of the ACS join that could not be completed before Teams was asked. */
+export type AcsUnavailableStage = 'identity' | 'setup';
+
+/**
+ * Thrown by the ACS join when ACS could not be used before the VP asked Teams
+ * anything: `identity` when the ACS resource did not issue an identity and
+ * token, `setup` when the embedded ACS meeting client did not load. The
+ * message keeps the "Teams SDK setup failed: …" form setup failures have
+ * always had, and names the identity step, so where no fallback runs the
+ * failure says which part of ACS refused.
+ */
+export class AcsUnavailableError extends Error {
+    constructor(
+        readonly stage: AcsUnavailableStage,
+        reason: string,
+    ) {
+        super(
+            stage === 'identity'
+                ? `Teams SDK setup failed: Azure Communication Services did not issue an identity (${reason})`
+                : `Teams SDK setup failed: ${reason}`,
+        );
+        this.name = 'AcsUnavailableError';
+    }
+}
+
+/** Why the browser join took over from the ACS join. */
+export type AcsFallback = { kind: 'refused'; subCode: number } | { kind: 'unavailable'; stage: AcsUnavailableStage };
+
+/** The fallback an ACS join error leads to, or null when the error is not one that falls back. */
+export function acsFallbackOf(error: unknown): AcsFallback | null {
+    if (error instanceof AcsJoinRefusedError) return { kind: 'refused', subCode: error.subCode };
+    if (error instanceof AcsUnavailableError) return { kind: 'unavailable', stage: error.stage };
+    return null;
+}
+
+const UNAVAILABLE_REASONS: Readonly<Record<AcsUnavailableStage, string>> = {
+    identity: 'the Azure Communication Services resource did not issue an identity',
+    setup: 'the Azure Communication Services meeting client did not load',
+};
+
 /** The log line written when the browser join takes over. */
-export function acsFallbackLogLine(subCode: number): string {
-    const why = ACS_FALLBACK_SUBCODES[subCode] ?? 'Teams refused it';
-    return `[teams-sdk] Teams refused the ACS join (subCode ${subCode}: ${why}); joining with the browser instead`;
+export function acsFallbackLogLine(fallback: AcsFallback): string {
+    if (fallback.kind === 'unavailable') {
+        return `[teams-sdk] Azure Communication Services is unavailable (${UNAVAILABLE_REASONS[fallback.stage]}); joining with the browser instead`;
+    }
+    const why = ACS_FALLBACK_SUBCODES[fallback.subCode] ?? 'Teams refused it';
+    return `[teams-sdk] Teams refused the ACS join (subCode ${fallback.subCode}: ${why}); joining with the browser instead`;
 }
 
 /** The JOINING sub-step shown while the browser join takes over. */
-export function acsFallbackSubstep(subCode: number): string {
-    const why = ACS_FALLBACK_SUBCODES[subCode] ?? 'Teams refused it';
+export function acsFallbackSubstep(fallback: AcsFallback): string {
+    if (fallback.kind === 'unavailable') {
+        return `Azure Communication Services is unavailable (${UNAVAILABLE_REASONS[fallback.stage]}); joining with the browser instead…`;
+    }
+    const why = ACS_FALLBACK_SUBCODES[fallback.subCode] ?? 'Teams refused it';
     return `Teams did not accept the Azure Communication Services join (${why}); joining with the browser instead…`;
 }
 
 export type TeamsJoinMethod = 'acs' | 'browser';
 
 /**
- * The value stored in the VP row's `joinMethod`: `acs`, `browser`, or
+ * The value stored in the VP row's `joinMethod`: `acs`, `browser`,
  * `browser:acs-refused:<subCode>` when the browser join took over from a
- * refused ACS join. The UI turns it into words (vp-details.js).
+ * refused ACS join, or `browser:acs-unavailable` when it took over because
+ * ACS could not be used. The UI turns it into words (vp-details.js).
  */
-export function teamsJoinMethodValue(method: TeamsJoinMethod, refusedSubCode: number | null): string {
+export function teamsJoinMethodValue(method: TeamsJoinMethod, fallback: AcsFallback | null): string {
     if (method === 'acs') return 'acs';
-    return refusedSubCode === null ? 'browser' : `browser:acs-refused:${refusedSubCode}`;
+    if (fallback === null) return 'browser';
+    return fallback.kind === 'refused' ? `browser:acs-refused:${fallback.subCode}` : 'browser:acs-unavailable';
 }
 
 /** The always-level log line written once Teams has admitted the VP. */
-export function teamsJoinedLogLine(method: TeamsJoinMethod, refusedSubCode: number | null): string {
+export function teamsJoinedLogLine(method: TeamsJoinMethod, fallback: AcsFallback | null): string {
     if (method === 'acs') return '[teams] joined with Azure Communication Services';
-    return refusedSubCode === null
-        ? '[teams] joined with the browser'
-        : `[teams] joined with the browser after Teams refused the ACS join (subCode ${refusedSubCode})`;
+    if (fallback === null) return '[teams] joined with the browser';
+    return fallback.kind === 'refused'
+        ? `[teams] joined with the browser after Teams refused the ACS join (subCode ${fallback.subCode})`
+        : `[teams] joined with the browser because Azure Communication Services was unavailable (${fallback.stage})`;
 }
 
-// The ACS refusal the browser join took over from, if one did. Module state:
+// Why the browser join took over from the ACS join, if it did. Module state:
 // one container joins one meeting, and the two handlers that report the join
 // are separate objects.
-let refusedSubCode: number | null = null;
+let acsFallback: AcsFallback | null = null;
 
-/** Record that the browser join is taking over from a refused ACS join. */
-export function noteAcsRefusal(subCode: number): void {
-    refusedSubCode = subCode;
+/** Record that the browser join is taking over from the ACS join. */
+export function noteAcsFallback(fallback: AcsFallback): void {
+    acsFallback = fallback;
 }
 
 /**
@@ -143,12 +197,12 @@ export function noteAcsRefusal(subCode: number): void {
  * VP. Never throws: the VP is in the meeting either way.
  */
 export async function reportTeamsJoined(method: TeamsJoinMethod): Promise<void> {
-    log.always(teamsJoinedLogLine(method, refusedSubCode));
+    log.always(teamsJoinedLogLine(method, acsFallback));
     const vpId = details.invite.virtualParticipantId;
     if (!vpId || process.env.LOCAL_TEST === 'true') return;
     try {
         const { createStatusManager } = await import('./status-manager.js');
-        await createStatusManager(vpId).setJoinMethod(teamsJoinMethodValue(method, refusedSubCode));
+        await createStatusManager(vpId).setJoinMethod(teamsJoinMethodValue(method, acsFallback));
     } catch (err) {
         log.warn('[teams] could not record the join method on the VP row (non-fatal):', err);
     }

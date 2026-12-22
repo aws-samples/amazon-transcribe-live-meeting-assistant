@@ -129,6 +129,9 @@ describe('the join method on the detail page', () => {
     expect(describeJoinMethod('browser:acs-refused:5723')).toBe(
       'Browser, after Teams refused the Azure Communication Services join (subCode 5723)',
     );
+    expect(describeJoinMethod('browser:acs-unavailable')).toBe(
+      'Browser, because Azure Communication Services was unavailable',
+    );
     expect(describeJoinMethod(null)).toBeNull();
     expect(describeJoinMethod('')).toBeNull();
   });

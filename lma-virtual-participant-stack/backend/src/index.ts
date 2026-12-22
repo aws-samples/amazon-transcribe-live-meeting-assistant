@@ -6,10 +6,10 @@ import ZoomSdk from './zoom-sdk.js';
 import Teams from './teams.js';
 import TeamsSdk from './teams-sdk.js';
 import {
-    AcsJoinRefusedError,
     acsFallbackLogLine,
+    acsFallbackOf,
     acsFallbackSubstep,
-    noteAcsRefusal,
+    noteAcsFallback,
     teamsSdkFallbackAllowed,
 } from './teams-join-method.js';
 import Webex from './webex.js';
@@ -991,8 +991,10 @@ const main = async (): Promise<void> => {
         //
         // A Teams join through Azure Communication Services hands over to the
         // browser join, in the same meeting and on the same page, when Teams
-        // refuses it for a reason the meeting's tenant or meeting type decides
-        // (teams-join-method.ts) and the join method was chosen automatically.
+        // refuses it for a reason the meeting's tenant or meeting type decides,
+        // or when ACS could not be used before Teams was asked (the ACS
+        // resource issued no identity, or the embedded client did not load;
+        // teams-join-method.ts), and the join method was chosen automatically.
         // TeamsSdk.initialize has by then left the call, closed its embed
         // server, deleted the ACS identity and taken its listeners off the
         // page, in its own finally. It refuses before admission, so nothing
@@ -1003,17 +1005,19 @@ const main = async (): Promise<void> => {
             try {
                 return await meeting.initialize(page, { prepareAvatar });
             } catch (error) {
+                const fallback = acsFallbackOf(error);
                 if (
                     !(meeting instanceof TeamsSdk) ||
-                    !(error instanceof AcsJoinRefusedError) ||
+                    fallback === null ||
                     !teamsSdkFallbackAllowed(process.env.MEETING_TEAMS_METHOD)
                 ) {
                     throw error;
                 }
-                log.always(acsFallbackLogLine(error.subCode));
-                noteAcsRefusal(error.subCode);
+                log.always(acsFallbackLogLine(fallback));
+                if (fallback.kind === 'unavailable') log.error(`[teams-sdk] ${(error as Error).message}`);
+                noteAcsFallback(fallback);
                 if (statusManager) {
-                    await statusManager.setJoiningSubstep(acsFallbackSubstep(error.subCode));
+                    await statusManager.setJoiningSubstep(acsFallbackSubstep(fallback));
                 }
                 // Read again by the screen-share probe above, at each sample.
                 details.teamsMethod = 'dom';
