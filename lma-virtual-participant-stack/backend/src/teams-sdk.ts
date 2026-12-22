@@ -17,7 +17,13 @@ import { agentSpeakingDetector } from './agent-speaking-detector.js';
 import { simliAvatar } from './simli-avatar.js';
 import { startTeamsSdkServer, TeamsSdkServerHandle } from './teams-sdk-server.js';
 import { createLogger } from './logger.js';
-import { ACS_FALLBACK_SUBCODES, AcsJoinRefusedError, acsRefusalFallsBack, reportTeamsJoined } from './teams-join-method.js';
+import {
+    ACS_FALLBACK_SUBCODES,
+    AcsJoinRefusedError,
+    AcsUnavailableError,
+    acsRefusalFallsBack,
+    reportTeamsJoined,
+} from './teams-join-method.js';
 import { FirstAttendeeWait } from './first-attendee-wait.js';
 
 const log = createLogger('teams-sdk');
@@ -323,9 +329,24 @@ export default class TeamsSdk {
         // 60..1440 minutes), and delete the identity on exit so tokens can't
         // outlive the meeting and identities don't accumulate on the resource.
         const tokenMinutes = Math.min(1440, Math.max(60, Math.ceil(details.meetingTimeout / 60_000) + 30));
-        const { user, token } = await identityClient.createUserAndToken(['voip', 'chat'], {
-            tokenExpiresInMinutes: tokenMinutes,
-        });
+        // A refusal here is the ACS resource's, not the meeting's (measured: a
+        // 401 "Denied by the resource provider." from an Azure resource that
+        // stopped accepting its access key), so the browser join can still
+        // join; index.ts decides whether it does.
+        let issued: Awaited<ReturnType<CommunicationIdentityClient['createUserAndToken']>>;
+        try {
+            issued = await identityClient.createUserAndToken(['voip', 'chat'], {
+                tokenExpiresInMinutes: tokenMinutes,
+            });
+        } catch (err) {
+            const e = err as { statusCode?: number; code?: string; message?: string };
+            const status = [e.statusCode, e.code].filter((part) => part !== undefined && part !== '').join(' ');
+            // Before the try whose finally takes the listeners off, so they
+            // come off here: the browser join may run next on this page.
+            for (const [event, handler] of listeners) page.off(event as any, handler);
+            throw new AcsUnavailableError('identity', `${status ? `${status}: ` : ''}${e.message || String(err)}`);
+        }
+        const { user, token } = issued;
         this.acsUser = user;
         this.identityClient = identityClient;
 
@@ -355,17 +376,26 @@ export default class TeamsSdk {
                 },
             );
             await substep('Loading Teams meeting client…');
-            await page.goto(`${this.server.origin}/`, { waitUntil: 'domcontentloaded' });
-
-            await page.waitForFunction(
-                () => (window as any).__lmaSdkReady === true || (window as any).__lmaJoinError !== null,
-                undefined,
-                { timeout: 60_000 },
-            );
+            // Nothing has been asked of Teams until __lmaTeamsJoin below, so a
+            // client that does not load is ACS being unavailable, which the
+            // browser join can still take over from.
+            try {
+                await page.goto(`${this.server.origin}/`, { waitUntil: 'domcontentloaded' });
+                await page.waitForFunction(
+                    () => (window as any).__lmaSdkReady === true || (window as any).__lmaJoinError !== null,
+                    undefined,
+                    { timeout: 60_000 },
+                );
+            } catch (err) {
+                // A closed page is the VP's browser ending, not ACS: the
+                // browser join could not run on it either, so no fallback.
+                if (page.isClosed()) throw err;
+                throw new AcsUnavailableError('setup', `the meeting client did not load (${(err as Error).message})`);
+            }
             const initError = await page.evaluate(() => (window as any).__lmaJoinError).catch(() => null);
             if (initError) {
                 if (initError.detail) log.error(`[teams-sdk] init error detail: ${initError.detail}`);
-                throw new Error(`Teams SDK setup failed: ${initError.reason || 'unknown'}`);
+                throw new AcsUnavailableError('setup', initError.reason || 'unknown');
             }
 
             await substep('Joining the meeting…');

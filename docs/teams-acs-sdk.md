@@ -29,7 +29,7 @@ An optional task-definition env var `MEETING_TEAMS_METHOD` can force a method re
 
 | `MEETING_TEAMS_METHOD` | Behavior |
 |------------------------|----------|
-| `auto` (default) | SDK when the connection string is present, otherwise `dom`. When Teams refuses the SDK join for a reason the meeting's tenant or meeting type decides, the VP joins with `dom` instead, in the same run. |
+| `auto` (default) | SDK when the connection string is present, otherwise `dom`. When Teams refuses the SDK join for a reason the meeting's tenant or meeting type decides, or ACS cannot be used at all, the VP joins with `dom` instead, in the same run. |
 | `sdk` | Force the SDK (errors at join if the connection string is missing). A refused join ends the VP **FAILED**; there is no fallback. |
 | `dom` | Force web-client automation even if the connection string is present. |
 
@@ -108,9 +108,24 @@ The VP recognises these from Teams' refusal of the join request, or from the cal
 
 and the VP's status detail in LMA, still **JOINING**, reads *"Teams did not accept the Azure Communication Services join (…); joining with the browser instead…"* until the browser join's own steps replace it.
 
-Everything else stays a failure, because the browser join would meet it too or because an administrator has to see it: not being admitted from the lobby before the timeout, being declined from the lobby (the ACS page `accessDeniedTeamsMeeting`, which the ACS UI Library shows for subCode 5854 only and describes as not being granted entry to the call), the meeting having ended, subCode 5751 (invalid meeting identifier), a malformed connection string, and any ACS setup or initialisation error.
+The VP also joins with the browser when it cannot use ACS at all, before it has asked Teams anything:
 
-**`MEETING_TEAMS_METHOD=sdk` turns the fallback off.** Forcing the SDK means ACS and nothing else, so a refused join ends the VP **FAILED** with Teams' reason.
+| Stage | What happened |
+|-------|---------------|
+| **identity** | The ACS resource did not issue the VP an identity and token. This is the resource's answer, not the meeting's, for example a 401 `Denied by the resource provider.` when the Azure subscription or the ACS resource is disabled or no longer accepts the access key in the connection string. |
+| **setup** | The embedded ACS meeting client did not load or did not initialise. |
+
+The browser join needs neither, so the meeting is still joined. Because ACS will keep failing for every Teams meeting until it is fixed, the VP log has the failure at error level, followed by one line saying the browser join follows:
+
+```
+[teams-sdk] Azure Communication Services is unavailable (the Azure Communication Services resource did not issue an identity); joining with the browser instead
+```
+
+and the VP's join method reads *Browser, because Azure Communication Services was unavailable* (see [Which method joined](#which-method-joined)). Check the subscription, the ACS resource and its **Keys** in the Azure portal, or clear the connection string to stop trying ACS.
+
+Everything else stays a failure, because the browser join would meet it too or because an administrator has to see it: not being admitted from the lobby before the timeout, being declined from the lobby (the ACS page `accessDeniedTeamsMeeting`, which the ACS UI Library shows for subCode 5854 only and describes as not being granted entry to the call), the meeting having ended, subCode 5751 (invalid meeting identifier), a connection string without an `endpoint=` or `accesskey=` segment, and any ACS error after the join has been asked of Teams.
+
+**`MEETING_TEAMS_METHOD=sdk` turns the fallback off.** Forcing the SDK means ACS and nothing else, so a refused join ends the VP **FAILED** with Teams' reason, and ACS being unavailable ends it **FAILED** with `Teams SDK setup failed: …`.
 
 A browser join after a fallback differs in two ways from one chosen from the start: the browser was launched with the WebRTC settings the ACS join needs (the same ones the Simli avatar uses on every platform), and a fresh browser profile is not warmed up first, because the warmup runs before the join and is skipped for the ACS join, which does not visit the Teams website. The fallback is covered by unit tests only; it has not yet been run against a live meeting that refuses ACS.
 
@@ -122,9 +137,10 @@ Once Teams has admitted the VP, the VP log has one line saying which join got it
 |----------|---------|
 | `[teams] joined with Azure Communication Services` | The ACS join. |
 | `[teams] joined with the browser` | The browser join, chosen from the start. |
-| `[teams] joined with the browser after Teams refused the ACS join (subCode 5723)` | The browser join, after a fallback. |
+| `[teams] joined with the browser after Teams refused the ACS join (subCode 5723)` | The browser join, after Teams refused the ACS join. |
+| `[teams] joined with the browser because Azure Communication Services was unavailable (identity)` | The browser join, after ACS could not be used (`identity` or `setup`). |
 
-The Virtual Participant's page in LMA shows the same under **Connection Details → Join method** (*Azure Communication Services*, *Browser*, or *Browser, after Teams refused the Azure Communication Services join (subCode 5723)*). The meeting's page shows it too, as **Join method** in the **Details** tab's **Capture and processing** section, so a meeting that fell back to the browser join can be told apart, with Teams' refusal subCode, without opening the Virtual Participant's page. It is stored in the VP record's `joinMethod` field, which is written once after admission and, unlike the status detail line, is not cleared when the status changes. It is absent until the VP is admitted, for platforms other than Teams, and for VPs that ran on a release that did not record it.
+The Virtual Participant's page in LMA shows the same under **Connection Details → Join method** (*Azure Communication Services*, *Browser*, *Browser, after Teams refused the Azure Communication Services join (subCode 5723)*, or *Browser, because Azure Communication Services was unavailable*). The meeting's page shows it too, as **Join method** in the **Details** tab's **Capture and processing** section, so a meeting that fell back to the browser join can be told apart, with Teams' refusal subCode, without opening the Virtual Participant's page. It is stored in the VP record's `joinMethod` field, which is written once after admission and, unlike the status detail line, is not cleared when the status changes. It is absent until the VP is admitted, for platforms other than Teams, and for VPs that ran on a release that did not record it.
 
 ## Is ACS more reliable?
 
@@ -167,7 +183,9 @@ When set, the generated `.env.local` will contain it and `MEETING_TEAMS_METHOD=a
 | Symptom | Likely cause / fix |
 |---------|--------------------|
 | `Teams SDK method selected but ACS_CONNECTION_STRING is not set` | `MEETING_TEAMS_METHOD=sdk` was forced without the connection string. Set it, or use `auto`/`dom`. |
-| `Teams SDK setup failed` right after page load | Malformed connection string (must contain both `endpoint=` and `accesskey=`), or the ACS resource was deleted/regenerated its keys. Re-copy the full connection string from **Keys** in the Azure portal. |
+| `Azure Communication Services is unavailable (…); joining with the browser instead` | ACS could not be used, so the VP joined with the browser. With `(… did not issue an identity)`, the error line before it gives Azure's answer: a 401 `Denied by the resource provider.` means the subscription or the ACS resource is disabled, or the resource no longer accepts the access key (deleted, or its keys regenerated). Re-enable it, or re-copy the full connection string from **Keys** in the Azure portal. |
+| `Teams SDK setup failed: …`, VP **FAILED** | ACS was unavailable with `MEETING_TEAMS_METHOD=sdk` forced, so there is no fallback. Fix the ACS resource as above, or use `auto`. |
+| `ACS_CONNECTION_STRING is missing an endpoint= segment` or `Invalid connection string …`, VP **FAILED** | The connection string is not a whole ACS connection string (it must contain both `endpoint=` and `accesskey=`). Re-copy the full connection string from **Keys** in the Azure portal. |
 | `Teams refused the ACS join (subCode 5723 …); joining with the browser instead` | The meeting's tenant does not let ACS users join. The VP carries on with the browser join; nothing to fix unless you want ACS for that tenant's meetings, in which case see the settings in [Supported meeting types and tenant requirements](#supported-meeting-types-and-tenant-requirements). |
 | `Teams SDK join failed: Teams refused the Azure Communication Services join … (subCode 5723 …)`, VP **FAILED** | The same refusal with `MEETING_TEAMS_METHOD=sdk` forced, so there is no fallback. Use `auto`, or ask the meeting's tenant administrator about the settings listed above. |
 | `This meeting is a personal (Teams Free / teams.live.com) meeting (subCode 5222)` | The meeting was created by a personal Microsoft account. Not supported by ACS interop; with `auto` the VP joins with the browser instead, and with `sdk` forced it fails (see [Supported meeting types and tenant requirements](#supported-meeting-types-and-tenant-requirements)). |
