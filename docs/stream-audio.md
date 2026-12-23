@@ -55,7 +55,8 @@ Use Stream Audio/Video with any browser-based audio application when you want to
 
 ![Stream Audio/Video UI](../images/readme-stream-audio.png)
 
-8. Select the Chrome tab with your audio source, then click **Allow** to share the tab audio.
+8. Select the Chrome tab with your audio source, make sure the picker's audio
+   switch is on, then click **Share**. See [Sharing audio](#sharing-audio).
 
 9. Use the "Open in progress meeting" link to view live transcription. It may take a few seconds for the first transcript segments to appear.
 
@@ -74,6 +75,20 @@ Use Stream Audio/Video with any browser-based audio application when you want to
 13. A link to the recorded meeting appears at the bottom of the Stream Audio/Video page.
 
 ![Open Recorded Meeting](../images/readme-stream-audio-open-recorded.png)
+
+### Sharing audio
+
+The audio of the meeting comes from the tab, window or screen you share, and is
+shared only when the audio switch in Chrome's share picker is on: **Share tab
+audio** for a tab, or **Also share system audio** for a window or the entire
+screen. The switch is usually on for a tab and off for a window or a screen.
+Whether a window or the screen can share audio at all depends on the operating
+system and the Chrome version; a Chrome tab always can.
+
+If the share has no audio, the page does not start: it says *The shared tab,
+window or screen has no audio, so nothing was streamed*, stops the share, and
+no meeting is created. Click **Start Streaming** again and turn the switch on
+in the picker.
 
 ## Continue an existing meeting
 

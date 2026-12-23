@@ -12,7 +12,9 @@ other (``stream_page_probe.run_stream_page_audio``). Then checks the meeting:
 transcript segments on both channels, ended, with an audio recording and no
 video. A second meeting runs with Meeting Consent in Notify mode: the page
 shows the notice, the notice is confirmed as posted in the meeting chat, and
-the meeting's consent record keeps the notice the page showed.
+the meeting's consent record keeps the notice the page showed. A third start
+shares the tab without its audio, as when the share picker's audio switch is
+left off: the page says the share has no audio and starts no meeting.
 ``test_stream_page_video.py`` covers the page with screen video on.
 
 Opt-in. It runs only with ``LMA_TEST_STREAM_PAGE_AUDIO=1``, because it needs
@@ -167,6 +169,24 @@ def notified(setup, audio_only):
         _cleanup(setup, result["run"].call_id)
 
 
+@pytest.fixture(scope="module")
+def without_share_audio(setup, notified):
+    """A start whose share has no audio track. Runs after ``notified``, in Notify mode."""
+    from stream_page_probe import run_stream_page_audio
+
+    topic = f"stream-page-no-audio {datetime.now(UTC).strftime('%Y%m%dT%H%M%S')}"
+    run = run_stream_page_audio(
+        setup["url"], setup["user"]["email"], setup["user"]["password"], seconds=0, topic=topic,
+        meeting_url=setup["meeting_url"], microphone_wav=setup["microphone"], confirm_notice=True,
+        share_without_audio=True,
+    )
+    print(f"stream page run without share audio: message {run.start_error!r}, errors {run.errors}")
+    try:
+        yield run
+    finally:
+        _cleanup(setup, run.start_frame.get("callId"))
+
+
 def test_the_page_streams_audio_without_video(audio_only) -> None:
     run = audio_only["run"]
     assert run.streaming_shown, f"{run.errors}; last console lines: {run.console[-15:]}"
@@ -207,3 +227,12 @@ def test_the_page_shows_the_notice_and_the_meeting_records_it(notified) -> None:
     notices = consent.get("Notices") or []
     assert notices and (notices[0].get("Text") or "").strip() == run.notice_shown, notices
     assert notified["segments"], f"no transcript segments for {run.call_id}"
+
+
+def test_a_share_without_audio_is_reported_and_starts_no_meeting(without_share_audio) -> None:
+    run = without_share_audio
+    assert "has no audio" in run.start_error and "Also share system audio" in run.start_error, (
+        f"{run.errors}; last console lines: {run.console[-15:]}"
+    )
+    assert not run.start_frame, f"the page sent START for a share without audio: {run.start_frame}"
+    assert run.audio_frames == 0, f"the page sent {run.audio_frames} audio frames"
