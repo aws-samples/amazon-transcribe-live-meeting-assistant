@@ -185,16 +185,17 @@ def _check(label: str, result: dict, turns: list[tuple[float, float, str, str]])
             f"{label}: no final result for the turn {text!r} ({start:.1f}-{end:.1f}s); "
             f"finals at {[(round(f['start'], 1), round(f['end'], 1)) for f in result['finals']]}"
         )
-        first = min(overlapping, key=lambda f: f["sent_at"])
-        assert first["before_eos"], (
-            f"{label}: the turn {text!r} was finalised only when the stream ended"
+        # Timed on the final that completes the turn, and no part of it may wait for eos.
+        last = max(overlapping, key=lambda f: f["end"])
+        assert all(f["before_eos"] for f in overlapping), (
+            f"{label}: part of the turn {text!r} was finalised only when the stream ended"
         )
-        late = first["sent_at"] - end
+        late = max(f["sent_at"] for f in overlapping) - end
         assert late <= FINAL_WITHIN_S, (
             f"{label}: the turn {text!r} was finalised {late:.1f}s after it ended "
             f"(more than {FINAL_WITHIN_S}s)"
         )
-        matched.append(first)
+        matched.append(last)
     return matched
 
 
