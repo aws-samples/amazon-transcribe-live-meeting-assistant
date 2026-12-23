@@ -1,0 +1,5852 @@
+{
+ "_comment": "GENERATED FILE - do not edit. What AppSync's evaluate API rendered for each case of cases/meeting_writes.py. Re-record with python3 scripts/api/record_appsync_fixtures.py meeting_writes.",
+ "sub_values": {
+  "EventSourcingTable": "EventSourcingTable",
+  "VirtualParticipantTable": "VirtualParticipantTable",
+  "MeetingRecordExpirationInDays": "90",
+  "AWS::Region": "us-east-1",
+  "AWS::Partition": "aws",
+  "AWS::AccountId": "123456789012",
+  "AWS::URLSuffix": "amazonaws.com"
+ },
+ "cases": [
+  {
+   "id": "createCall-request-minimal",
+   "template": "CreateCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "CreatedAt": "2026-03-05T14:23:45.678Z"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "TransactWriteItems",
+     "transactItems": [
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "c#c1"
+        },
+        "SK": {
+         "S": "c#c1"
+        }
+       },
+       "attributeValues": {
+        "Status": {
+         "S": "STARTED"
+        },
+        "CallId": {
+         "S": "c1"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        }
+       },
+       "condition": {
+        "expression": "attribute_not_exists(#PK)",
+        "expressionNames": {
+         "#PK": "PK"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "cls#2026-03-05#s#03"
+        },
+        "SK": {
+         "S": "ts#2026-03-05T14:23:45.678Z#id#c1"
+        }
+       },
+       "attributeValues": {
+        "CallId": {
+         "S": "c1"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        },
+        "ExpiresAfter": {
+         "NULL": null
+        },
+        "Owner": {
+         "NULL": null
+        },
+        "ItemType": {
+         "S": "call"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "UpdateItem",
+       "key": {
+        "PK": {
+         "S": "sn#c1"
+        },
+        "SK": {
+         "S": "sn#c1"
+        }
+       },
+       "update": {
+        "expression": "SET #CallId = if_not_exists(#CallId, :callId)",
+        "expressionNames": {
+         "#CallId": "CallId"
+        },
+        "expressionValues": {
+         ":callId": {
+          "S": "c1"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "createCall-request-full",
+   "template": "CreateCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "CreatedAt": "2026-03-05T14:23:45.678Z",
+      "AgentId": "agent",
+      "ExpiresAfter": 1800000000,
+      "Owner": "owner@example.com",
+      "SharedWith": "alice@example.com,bob@example.com",
+      "Labels": [
+       {
+        "Name": "x",
+        "Color": "red"
+       }
+      ],
+      "GuidanceEnabled": false,
+      "WhiteboardsEnabled": true,
+      "Metadatajson": "{}"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "TransactWriteItems",
+     "transactItems": [
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "c#c1"
+        },
+        "SK": {
+         "S": "c#c1"
+        }
+       },
+       "attributeValues": {
+        "Status": {
+         "S": "STARTED"
+        },
+        "Owner": {
+         "S": "owner@example.com"
+        },
+        "SharedWith": {
+         "S": "alice@example.com,bob@example.com"
+        },
+        "CallId": {
+         "S": "c1"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        },
+        "WhiteboardsEnabled": {
+         "BOOL": true
+        },
+        "Labels": {
+         "L": [
+          {
+           "M": {
+            "Color": {
+             "S": "red"
+            },
+            "Name": {
+             "S": "x"
+            }
+           }
+          }
+         ]
+        },
+        "AgentId": {
+         "S": "agent"
+        },
+        "GuidanceEnabled": {
+         "BOOL": false
+        },
+        "Metadatajson": {
+         "S": "{}"
+        },
+        "ExpiresAfter": {
+         "N": 1800000000
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        }
+       },
+       "condition": {
+        "expression": "attribute_not_exists(#PK)",
+        "expressionNames": {
+         "#PK": "PK"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "cls#2026-03-05#s#03"
+        },
+        "SK": {
+         "S": "ts#2026-03-05T14:23:45.678Z#id#c1"
+        }
+       },
+       "attributeValues": {
+        "CallId": {
+         "S": "c1"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        },
+        "ExpiresAfter": {
+         "N": 1800000000
+        },
+        "Owner": {
+         "S": "owner@example.com"
+        },
+        "SharedWith": {
+         "S": "alice@example.com,bob@example.com"
+        },
+        "ItemType": {
+         "S": "call"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "UpdateItem",
+       "key": {
+        "PK": {
+         "S": "sn#c1"
+        },
+        "SK": {
+         "S": "sn#c1"
+        }
+       },
+       "update": {
+        "expression": "SET #CallId = if_not_exists(#CallId, :callId), #ExpiresAfter = if_not_exists(#ExpiresAfter, :expiresAfter)",
+        "expressionNames": {
+         "#CallId": "CallId",
+         "#ExpiresAfter": "ExpiresAfter"
+        },
+        "expressionValues": {
+         ":callId": {
+          "S": "c1"
+         },
+         ":expiresAfter": {
+          "N": 1800000000
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "createCall-request-blank-shared-with",
+   "template": "CreateCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "CreatedAt": "2026-03-05T14:23:45.678Z",
+      "SharedWith": "  ",
+      "Owner": "owner@example.com"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "TransactWriteItems",
+     "transactItems": [
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "c#c1"
+        },
+        "SK": {
+         "S": "c#c1"
+        }
+       },
+       "attributeValues": {
+        "Status": {
+         "S": "STARTED"
+        },
+        "Owner": {
+         "S": "owner@example.com"
+        },
+        "SharedWith": {
+         "S": "  "
+        },
+        "CallId": {
+         "S": "c1"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        }
+       },
+       "condition": {
+        "expression": "attribute_not_exists(#PK)",
+        "expressionNames": {
+         "#PK": "PK"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "cls#2026-03-05#s#03"
+        },
+        "SK": {
+         "S": "ts#2026-03-05T14:23:45.678Z#id#c1"
+        }
+       },
+       "attributeValues": {
+        "CallId": {
+         "S": "c1"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        },
+        "ExpiresAfter": {
+         "NULL": null
+        },
+        "Owner": {
+         "S": "owner@example.com"
+        },
+        "ItemType": {
+         "S": "call"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "UpdateItem",
+       "key": {
+        "PK": {
+         "S": "sn#c1"
+        },
+        "SK": {
+         "S": "sn#c1"
+        }
+       },
+       "update": {
+        "expression": "SET #CallId = if_not_exists(#CallId, :callId)",
+        "expressionNames": {
+         "#CallId": "CallId"
+        },
+        "expressionValues": {
+         ":callId": {
+          "S": "c1"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "createCall-request-empty-shared-with",
+   "template": "CreateCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "CreatedAt": "2026-03-05T14:23:45.678Z",
+      "SharedWith": ""
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "TransactWriteItems",
+     "transactItems": [
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "c#c1"
+        },
+        "SK": {
+         "S": "c#c1"
+        }
+       },
+       "attributeValues": {
+        "Status": {
+         "S": "STARTED"
+        },
+        "SharedWith": {
+         "S": ""
+        },
+        "CallId": {
+         "S": "c1"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        }
+       },
+       "condition": {
+        "expression": "attribute_not_exists(#PK)",
+        "expressionNames": {
+         "#PK": "PK"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "cls#2026-03-05#s#03"
+        },
+        "SK": {
+         "S": "ts#2026-03-05T14:23:45.678Z#id#c1"
+        }
+       },
+       "attributeValues": {
+        "CallId": {
+         "S": "c1"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        },
+        "ExpiresAfter": {
+         "NULL": null
+        },
+        "Owner": {
+         "NULL": null
+        },
+        "ItemType": {
+         "S": "call"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "UpdateItem",
+       "key": {
+        "PK": {
+         "S": "sn#c1"
+        },
+        "SK": {
+         "S": "sn#c1"
+        }
+       },
+       "update": {
+        "expression": "SET #CallId = if_not_exists(#CallId, :callId)",
+        "expressionNames": {
+         "#CallId": "CallId"
+        },
+        "expressionValues": {
+         ":callId": {
+          "S": "c1"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "createCall-request-midnight",
+   "template": "CreateCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "CreatedAt": "2026-03-05T00:00:00.000Z"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "TransactWriteItems",
+     "transactItems": [
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "c#c1"
+        },
+        "SK": {
+         "S": "c#c1"
+        }
+       },
+       "attributeValues": {
+        "Status": {
+         "S": "STARTED"
+        },
+        "CallId": {
+         "S": "c1"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T00:00:00.000Z"
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T00:00:00.000Z"
+        }
+       },
+       "condition": {
+        "expression": "attribute_not_exists(#PK)",
+        "expressionNames": {
+         "#PK": "PK"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "cls#2026-03-05#s#00"
+        },
+        "SK": {
+         "S": "ts#2026-03-05T00:00:00.000Z#id#c1"
+        }
+       },
+       "attributeValues": {
+        "CallId": {
+         "S": "c1"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T00:00:00.000Z"
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T00:00:00.000Z"
+        },
+        "ExpiresAfter": {
+         "NULL": null
+        },
+        "Owner": {
+         "NULL": null
+        },
+        "ItemType": {
+         "S": "call"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "UpdateItem",
+       "key": {
+        "PK": {
+         "S": "sn#c1"
+        },
+        "SK": {
+         "S": "sn#c1"
+        }
+       },
+       "update": {
+        "expression": "SET #CallId = if_not_exists(#CallId, :callId)",
+        "expressionNames": {
+         "#CallId": "CallId"
+        },
+        "expressionValues": {
+         ":callId": {
+          "S": "c1"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "createCall-request-late",
+   "template": "CreateCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "CreatedAt": "2026-03-05T23:59:59Z"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "TransactWriteItems",
+     "transactItems": [
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "c#c1"
+        },
+        "SK": {
+         "S": "c#c1"
+        }
+       },
+       "attributeValues": {
+        "Status": {
+         "S": "STARTED"
+        },
+        "CallId": {
+         "S": "c1"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T23:59:59Z"
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T23:59:59Z"
+        }
+       },
+       "condition": {
+        "expression": "attribute_not_exists(#PK)",
+        "expressionNames": {
+         "#PK": "PK"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "cls#2026-03-05#s#05"
+        },
+        "SK": {
+         "S": "ts#2026-03-05T23:59:59Z#id#c1"
+        }
+       },
+       "attributeValues": {
+        "CallId": {
+         "S": "c1"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T23:59:59Z"
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T23:59:59Z"
+        },
+        "ExpiresAfter": {
+         "NULL": null
+        },
+        "Owner": {
+         "NULL": null
+        },
+        "ItemType": {
+         "S": "call"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "UpdateItem",
+       "key": {
+        "PK": {
+         "S": "sn#c1"
+        },
+        "SK": {
+         "S": "sn#c1"
+        }
+       },
+       "update": {
+        "expression": "SET #CallId = if_not_exists(#CallId, :callId)",
+        "expressionNames": {
+         "#CallId": "CallId"
+        },
+        "expressionValues": {
+         ":callId": {
+          "S": "c1"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "createCall-request-hour-four",
+   "template": "CreateCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "CreatedAt": "2026-03-05T04:00:00Z"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "TransactWriteItems",
+     "transactItems": [
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "c#c1"
+        },
+        "SK": {
+         "S": "c#c1"
+        }
+       },
+       "attributeValues": {
+        "Status": {
+         "S": "STARTED"
+        },
+        "CallId": {
+         "S": "c1"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T04:00:00Z"
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T04:00:00Z"
+        }
+       },
+       "condition": {
+        "expression": "attribute_not_exists(#PK)",
+        "expressionNames": {
+         "#PK": "PK"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "cls#2026-03-05#s#01"
+        },
+        "SK": {
+         "S": "ts#2026-03-05T04:00:00Z#id#c1"
+        }
+       },
+       "attributeValues": {
+        "CallId": {
+         "S": "c1"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T04:00:00Z"
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T04:00:00Z"
+        },
+        "ExpiresAfter": {
+         "NULL": null
+        },
+        "Owner": {
+         "NULL": null
+        },
+        "ItemType": {
+         "S": "call"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "UpdateItem",
+       "key": {
+        "PK": {
+         "S": "sn#c1"
+        },
+        "SK": {
+         "S": "sn#c1"
+        }
+       },
+       "update": {
+        "expression": "SET #CallId = if_not_exists(#CallId, :callId)",
+        "expressionNames": {
+         "#CallId": "CallId"
+        },
+        "expressionValues": {
+         ":callId": {
+          "S": "c1"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "createCall-request-hour-nine",
+   "template": "CreateCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "CreatedAt": "2026-03-05T09:10:00Z"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "TransactWriteItems",
+     "transactItems": [
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "c#c1"
+        },
+        "SK": {
+         "S": "c#c1"
+        }
+       },
+       "attributeValues": {
+        "Status": {
+         "S": "STARTED"
+        },
+        "CallId": {
+         "S": "c1"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T09:10:00Z"
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T09:10:00Z"
+        }
+       },
+       "condition": {
+        "expression": "attribute_not_exists(#PK)",
+        "expressionNames": {
+         "#PK": "PK"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "cls#2026-03-05#s#02"
+        },
+        "SK": {
+         "S": "ts#2026-03-05T09:10:00Z#id#c1"
+        }
+       },
+       "attributeValues": {
+        "CallId": {
+         "S": "c1"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T09:10:00Z"
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T09:10:00Z"
+        },
+        "ExpiresAfter": {
+         "NULL": null
+        },
+        "Owner": {
+         "NULL": null
+        },
+        "ItemType": {
+         "S": "call"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "UpdateItem",
+       "key": {
+        "PK": {
+         "S": "sn#c1"
+        },
+        "SK": {
+         "S": "sn#c1"
+        }
+       },
+       "update": {
+        "expression": "SET #CallId = if_not_exists(#CallId, :callId)",
+        "expressionNames": {
+         "#CallId": "CallId"
+        },
+        "expressionValues": {
+         ":callId": {
+          "S": "c1"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "createCall-request-storage-name",
+   "template": "CreateCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "__My Meeting: 2026/03/05 ü.mp4__",
+      "CreatedAt": "2026-03-05T14:23:45.678Z"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "TransactWriteItems",
+     "transactItems": [
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "c#__My Meeting: 2026/03/05 ü.mp4__"
+        },
+        "SK": {
+         "S": "c#__My Meeting: 2026/03/05 ü.mp4__"
+        }
+       },
+       "attributeValues": {
+        "Status": {
+         "S": "STARTED"
+        },
+        "CallId": {
+         "S": "__My Meeting: 2026/03/05 ü.mp4__"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        }
+       },
+       "condition": {
+        "expression": "attribute_not_exists(#PK)",
+        "expressionNames": {
+         "#PK": "PK"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "cls#2026-03-05#s#03"
+        },
+        "SK": {
+         "S": "ts#2026-03-05T14:23:45.678Z#id#__My Meeting: 2026/03/05 ü.mp4__"
+        }
+       },
+       "attributeValues": {
+        "CallId": {
+         "S": "__My Meeting: 2026/03/05 ü.mp4__"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        },
+        "ExpiresAfter": {
+         "NULL": null
+        },
+        "Owner": {
+         "NULL": null
+        },
+        "ItemType": {
+         "S": "call"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "UpdateItem",
+       "key": {
+        "PK": {
+         "S": "sn#My_Meeting__2026_03_05__.mp4"
+        },
+        "SK": {
+         "S": "sn#My_Meeting__2026_03_05__.mp4"
+        }
+       },
+       "update": {
+        "expression": "SET #CallId = if_not_exists(#CallId, :callId)",
+        "expressionNames": {
+         "#CallId": "CallId"
+        },
+        "expressionValues": {
+         ":callId": {
+          "S": "__My Meeting: 2026/03/05 ü.mp4__"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "createCall-request-storage-name-astral",
+   "template": "CreateCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "a😀b",
+      "CreatedAt": "2026-03-05T14:23:45.678Z"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "TransactWriteItems",
+     "transactItems": [
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "c#a😀b"
+        },
+        "SK": {
+         "S": "c#a😀b"
+        }
+       },
+       "attributeValues": {
+        "Status": {
+         "S": "STARTED"
+        },
+        "CallId": {
+         "S": "a😀b"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        }
+       },
+       "condition": {
+        "expression": "attribute_not_exists(#PK)",
+        "expressionNames": {
+         "#PK": "PK"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "cls#2026-03-05#s#03"
+        },
+        "SK": {
+         "S": "ts#2026-03-05T14:23:45.678Z#id#a😀b"
+        }
+       },
+       "attributeValues": {
+        "CallId": {
+         "S": "a😀b"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        },
+        "ExpiresAfter": {
+         "NULL": null
+        },
+        "Owner": {
+         "NULL": null
+        },
+        "ItemType": {
+         "S": "call"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "UpdateItem",
+       "key": {
+        "PK": {
+         "S": "sn#a_b"
+        },
+        "SK": {
+         "S": "sn#a_b"
+        }
+       },
+       "update": {
+        "expression": "SET #CallId = if_not_exists(#CallId, :callId)",
+        "expressionNames": {
+         "#CallId": "CallId"
+        },
+        "expressionValues": {
+         ":callId": {
+          "S": "a😀b"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "createCall-request-updated-at-given",
+   "template": "CreateCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "CreatedAt": "2026-03-05T14:23:45.678Z",
+      "UpdatedAt": "2020-01-01T00:00:00Z"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "TransactWriteItems",
+     "transactItems": [
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "c#c1"
+        },
+        "SK": {
+         "S": "c#c1"
+        }
+       },
+       "attributeValues": {
+        "Status": {
+         "S": "STARTED"
+        },
+        "CallId": {
+         "S": "c1"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        }
+       },
+       "condition": {
+        "expression": "attribute_not_exists(#PK)",
+        "expressionNames": {
+         "#PK": "PK"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "PutItem",
+       "key": {
+        "PK": {
+         "S": "cls#2026-03-05#s#03"
+        },
+        "SK": {
+         "S": "ts#2026-03-05T14:23:45.678Z#id#c1"
+        }
+       },
+       "attributeValues": {
+        "CallId": {
+         "S": "c1"
+        },
+        "CreatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        },
+        "UpdatedAt": {
+         "S": "2026-03-05T14:23:45.678Z"
+        },
+        "ExpiresAfter": {
+         "NULL": null
+        },
+        "Owner": {
+         "NULL": null
+        },
+        "ItemType": {
+         "S": "call"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "UpdateItem",
+       "key": {
+        "PK": {
+         "S": "sn#c1"
+        },
+        "SK": {
+         "S": "sn#c1"
+        }
+       },
+       "update": {
+        "expression": "SET #CallId = if_not_exists(#CallId, :callId)",
+        "expressionNames": {
+         "#CallId": "CallId"
+        },
+        "expressionValues": {
+         ":callId": {
+          "S": "c1"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "createCall-request-no-created-at",
+   "template": "CreateCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "org.apache.velocity.exception.MethodInvocationException: Invocation of method 'parseInt' in  class java.lang.Integer threw exception java.lang.NumberFormatException: Cannot parse null string at velocity[line 8, column 24]",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "createCall-response-ok",
+   "template": "createCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "Owner": "owner@example.com"
+     }
+    },
+    "result": {
+     "keys": [
+      {
+       "PK": "c#c1",
+       "SK": "c#c1"
+      },
+      {
+       "PK": "cls#x",
+       "SK": "ts#y"
+      }
+     ],
+     "cancellationReasons": null
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "CallId": "c1",
+     "Owner": "owner@example.com"
+    }
+   }
+  },
+  {
+   "id": "createCall-response-no-owner",
+   "template": "createCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1"
+     }
+    },
+    "result": {
+     "keys": [
+      {
+       "PK": "c#c1",
+       "SK": "c#c1"
+      }
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "CallId": "c1",
+     "Owner": null
+    }
+   }
+  },
+  {
+   "id": "createCall-response-exists",
+   "template": "createCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "Owner": "owner@example.com"
+     }
+    },
+    "error": {
+     "type": "DynamoDB:TransactionCanceledException",
+     "message": "Transaction cancelled"
+    },
+    "result": {
+     "keys": null,
+     "cancellationReasons": [
+      {
+       "type": "ConditionalCheckFailed",
+       "message": "x"
+      },
+      {
+       "type": "None"
+      }
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "Item already exists",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "createCall-response-cancelled-otherwise",
+   "template": "createCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "Owner": "owner@example.com"
+     }
+    },
+    "error": {
+     "type": "DynamoDB:TransactionCanceledException",
+     "message": "Transaction cancelled"
+    },
+    "result": {
+     "keys": null,
+     "cancellationReasons": [
+      {
+       "type": "None"
+      },
+      {
+       "type": "ConditionalCheckFailed"
+      }
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "Transaction cancelled",
+     "type": "DynamoDB:TransactionCanceledException"
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-updateCallStatus-status",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "Status": "ENDED"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "info": {
+     "fieldName": "updateCallStatus",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #CallId = :CallId, #Status = :Status, #UpdatedAt = :UpdatedAt",
+      "expressionNames": {
+       "#CallId": "CallId",
+       "#Status": "Status",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":CallId": {
+        "S": "c1"
+       },
+       ":Status": {
+        "S": "ENDED"
+       },
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:10.233Z"
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:10.233Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-updateCallStatus-status-dated",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "Status": "ENDED",
+      "UpdatedAt": "2026-01-01T00:00:00Z",
+      "Owner": "owner@example.com"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "info": {
+     "fieldName": "updateCallStatus",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #CallId = :CallId, #Status = :Status, #UpdatedAt = :UpdatedAt, #Owner = :Owner",
+      "expressionNames": {
+       "#CallId": "CallId",
+       "#Status": "Status",
+       "#UpdatedAt": "UpdatedAt",
+       "#Owner": "Owner"
+      },
+      "expressionValues": {
+       ":CallId": {
+        "S": "c1"
+       },
+       ":Status": {
+        "S": "ENDED"
+       },
+       ":UpdatedAt": {
+        "S": "2026-01-01T00:00:00Z"
+       },
+       ":Owner": {
+        "S": "owner@example.com"
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-01-01T00:00:00Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-updateCallStatus-status-blank-fields",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "Status": "ENDED",
+      "Owner": "",
+      "SharedWith": " ",
+      "FailureReason": null
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "info": {
+     "fieldName": "updateCallStatus",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #CallId = :CallId, #Status = :Status, #UpdatedAt = :UpdatedAt",
+      "expressionNames": {
+       "#CallId": "CallId",
+       "#Status": "Status",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":CallId": {
+        "S": "c1"
+       },
+       ":Status": {
+        "S": "ENDED"
+       },
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:11.809Z"
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:11.809Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-updateCallStatus-status-updated-at-first",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "UpdatedAt": "2026-01-01T00:00:00Z",
+      "CallId": "c1",
+      "Status": "FAILED"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "info": {
+     "fieldName": "updateCallStatus",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #UpdatedAt = :UpdatedAt, #CallId = :CallId, #Status = :Status",
+      "expressionNames": {
+       "#UpdatedAt": "UpdatedAt",
+       "#CallId": "CallId",
+       "#Status": "Status"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-01-01T00:00:00Z"
+       },
+       ":CallId": {
+        "S": "c1"
+       },
+       ":Status": {
+        "S": "FAILED"
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-01-01T00:00:00Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-updateCallStatus-status-created-at",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "Status": "ENDED",
+      "CreatedAt": "2026-03-05T14:23:45.678Z"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "info": {
+     "fieldName": "updateCallStatus",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #CallId = :CallId, #Status = :Status, #CreatedAt = :CreatedAt, #UpdatedAt = :UpdatedAt",
+      "expressionNames": {
+       "#CallId": "CallId",
+       "#Status": "Status",
+       "#CreatedAt": "CreatedAt",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":CallId": {
+        "S": "c1"
+       },
+       ":Status": {
+        "S": "ENDED"
+       },
+       ":CreatedAt": {
+        "S": "2026-03-05T14:23:45.678Z"
+       },
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:12.516Z"
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:12.516Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-updateRecordingUrl-recording",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "RecordingUrl": "s3://b/k.wav"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "info": {
+     "fieldName": "updateRecordingUrl",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #CallId = :CallId, #RecordingUrl = :RecordingUrl, #UpdatedAt = :UpdatedAt, #RecordingUrls = list_append(if_not_exists(#RecordingUrls, :emptyList), :RecordingUrls), #RecordingUrlSessions = list_append(if_not_exists(#RecordingUrlSessions, :emptyList), :RecordingUrlSessions)",
+      "expressionNames": {
+       "#CallId": "CallId",
+       "#RecordingUrl": "RecordingUrl",
+       "#UpdatedAt": "UpdatedAt",
+       "#RecordingUrls": "RecordingUrls",
+       "#RecordingUrlSessions": "RecordingUrlSessions"
+      },
+      "expressionValues": {
+       ":CallId": {
+        "S": "c1"
+       },
+       ":RecordingUrl": {
+        "S": "s3://b/k.wav"
+       },
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:12.873Z"
+       },
+       ":RecordingUrls": {
+        "L": [
+         {
+          "S": "s3://b/k.wav"
+         }
+        ]
+       },
+       ":RecordingUrlSessions": {
+        "L": [
+         {
+          "NULL": true
+         }
+        ]
+       },
+       ":emptyList": {
+        "L": []
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:12.873Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-updateRecordingUrl-recording-session",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "RecordingUrl": "s3://b/k.wav",
+      "RecordingUrlSession": 2
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "info": {
+     "fieldName": "updateRecordingUrl",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #CallId = :CallId, #RecordingUrl = :RecordingUrl, #UpdatedAt = :UpdatedAt, #RecordingUrls = list_append(if_not_exists(#RecordingUrls, :emptyList), :RecordingUrls), #RecordingUrlSessions = list_append(if_not_exists(#RecordingUrlSessions, :emptyList), :RecordingUrlSessions)",
+      "expressionNames": {
+       "#CallId": "CallId",
+       "#RecordingUrl": "RecordingUrl",
+       "#UpdatedAt": "UpdatedAt",
+       "#RecordingUrls": "RecordingUrls",
+       "#RecordingUrlSessions": "RecordingUrlSessions"
+      },
+      "expressionValues": {
+       ":CallId": {
+        "S": "c1"
+       },
+       ":RecordingUrl": {
+        "S": "s3://b/k.wav"
+       },
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:13.268Z"
+       },
+       ":RecordingUrls": {
+        "L": [
+         {
+          "S": "s3://b/k.wav"
+         }
+        ]
+       },
+       ":RecordingUrlSessions": {
+        "L": [
+         {
+          "N": 2
+         }
+        ]
+       },
+       ":emptyList": {
+        "L": []
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:13.268Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-updateRecordingUrl-recording-additional",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "RecordingUrl": "s3://b/k2.wav",
+      "RecordingUrlSession": 2,
+      "AdditionalRecording": true
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "info": {
+     "fieldName": "updateRecordingUrl",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #CallId = :CallId, #UpdatedAt = :UpdatedAt, #RecordingUrls = list_append(if_not_exists(#RecordingUrls, :emptyList), :RecordingUrls), #RecordingUrlSessions = list_append(if_not_exists(#RecordingUrlSessions, :emptyList), :RecordingUrlSessions)",
+      "expressionNames": {
+       "#CallId": "CallId",
+       "#UpdatedAt": "UpdatedAt",
+       "#RecordingUrls": "RecordingUrls",
+       "#RecordingUrlSessions": "RecordingUrlSessions"
+      },
+      "expressionValues": {
+       ":CallId": {
+        "S": "c1"
+       },
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:13.516Z"
+       },
+       ":RecordingUrls": {
+        "L": [
+         {
+          "S": "s3://b/k2.wav"
+         }
+        ]
+       },
+       ":RecordingUrlSessions": {
+        "L": [
+         {
+          "N": 2
+         }
+        ]
+       },
+       ":emptyList": {
+        "L": []
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:13.516Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-updateRecordingUrl-recording-not-additional",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "RecordingUrl": "s3://b/k.wav",
+      "AdditionalRecording": false
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "info": {
+     "fieldName": "updateRecordingUrl",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #CallId = :CallId, #RecordingUrl = :RecordingUrl, #UpdatedAt = :UpdatedAt, #RecordingUrls = list_append(if_not_exists(#RecordingUrls, :emptyList), :RecordingUrls), #RecordingUrlSessions = list_append(if_not_exists(#RecordingUrlSessions, :emptyList), :RecordingUrlSessions)",
+      "expressionNames": {
+       "#CallId": "CallId",
+       "#RecordingUrl": "RecordingUrl",
+       "#UpdatedAt": "UpdatedAt",
+       "#RecordingUrls": "RecordingUrls",
+       "#RecordingUrlSessions": "RecordingUrlSessions"
+      },
+      "expressionValues": {
+       ":CallId": {
+        "S": "c1"
+       },
+       ":RecordingUrl": {
+        "S": "s3://b/k.wav"
+       },
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:13.940Z"
+       },
+       ":RecordingUrls": {
+        "L": [
+         {
+          "S": "s3://b/k.wav"
+         }
+        ]
+       },
+       ":RecordingUrlSessions": {
+        "L": [
+         {
+          "NULL": true
+         }
+        ]
+       },
+       ":emptyList": {
+        "L": []
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:13.940Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-updateRecordingUrl-recording-blank",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "RecordingUrl": " ",
+      "RecordingUrlSession": 3
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "info": {
+     "fieldName": "updateRecordingUrl",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #CallId = :CallId, #UpdatedAt = :UpdatedAt",
+      "expressionNames": {
+       "#CallId": "CallId",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":CallId": {
+        "S": "c1"
+       },
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:14.331Z"
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:14.331Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-updateRecordingUrl-recording-session-text",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "RecordingUrl": "s3://b/k.wav",
+      "RecordingUrlSession": "2"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "info": {
+     "fieldName": "updateRecordingUrl",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #CallId = :CallId, #RecordingUrl = :RecordingUrl, #UpdatedAt = :UpdatedAt, #RecordingUrls = list_append(if_not_exists(#RecordingUrls, :emptyList), :RecordingUrls), #RecordingUrlSessions = list_append(if_not_exists(#RecordingUrlSessions, :emptyList), :RecordingUrlSessions)",
+      "expressionNames": {
+       "#CallId": "CallId",
+       "#RecordingUrl": "RecordingUrl",
+       "#UpdatedAt": "UpdatedAt",
+       "#RecordingUrls": "RecordingUrls",
+       "#RecordingUrlSessions": "RecordingUrlSessions"
+      },
+      "expressionValues": {
+       ":CallId": {
+        "S": "c1"
+       },
+       ":RecordingUrl": {
+        "S": "s3://b/k.wav"
+       },
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:14.699Z"
+       },
+       ":RecordingUrls": {
+        "L": [
+         {
+          "S": "s3://b/k.wav"
+         }
+        ]
+       },
+       ":RecordingUrlSessions": {
+        "L": [
+         {
+          "NULL": true
+         }
+        ]
+       },
+       ":emptyList": {
+        "L": []
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:14.699Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-updateVideoRecordingUrl-video",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "VideoRecordingUrl": "s3://b/v.webm",
+      "VideoRecordingUrlSession": 1
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "info": {
+     "fieldName": "updateVideoRecordingUrl",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #CallId = :CallId, #VideoRecordingUrl = :VideoRecordingUrl, #UpdatedAt = :UpdatedAt, #VideoRecordingUrls = list_append(if_not_exists(#VideoRecordingUrls, :emptyList), :VideoRecordingUrls), #VideoRecordingUrlSessions = list_append(if_not_exists(#VideoRecordingUrlSessions, :emptyList), :VideoRecordingUrlSessions)",
+      "expressionNames": {
+       "#CallId": "CallId",
+       "#VideoRecordingUrl": "VideoRecordingUrl",
+       "#UpdatedAt": "UpdatedAt",
+       "#VideoRecordingUrls": "VideoRecordingUrls",
+       "#VideoRecordingUrlSessions": "VideoRecordingUrlSessions"
+      },
+      "expressionValues": {
+       ":CallId": {
+        "S": "c1"
+       },
+       ":VideoRecordingUrl": {
+        "S": "s3://b/v.webm"
+       },
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:15.211Z"
+       },
+       ":VideoRecordingUrls": {
+        "L": [
+         {
+          "S": "s3://b/v.webm"
+         }
+        ]
+       },
+       ":VideoRecordingUrlSessions": {
+        "L": [
+         {
+          "N": 1
+         }
+        ]
+       },
+       ":emptyList": {
+        "L": []
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:15.211Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-updateVideoRecordingUrl-video-no-session",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "VideoRecordingUrl": "s3://b/v.webm"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "info": {
+     "fieldName": "updateVideoRecordingUrl",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #CallId = :CallId, #VideoRecordingUrl = :VideoRecordingUrl, #UpdatedAt = :UpdatedAt, #VideoRecordingUrls = list_append(if_not_exists(#VideoRecordingUrls, :emptyList), :VideoRecordingUrls), #VideoRecordingUrlSessions = list_append(if_not_exists(#VideoRecordingUrlSessions, :emptyList), :VideoRecordingUrlSessions)",
+      "expressionNames": {
+       "#CallId": "CallId",
+       "#VideoRecordingUrl": "VideoRecordingUrl",
+       "#UpdatedAt": "UpdatedAt",
+       "#VideoRecordingUrls": "VideoRecordingUrls",
+       "#VideoRecordingUrlSessions": "VideoRecordingUrlSessions"
+      },
+      "expressionValues": {
+       ":CallId": {
+        "S": "c1"
+       },
+       ":VideoRecordingUrl": {
+        "S": "s3://b/v.webm"
+       },
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:15.719Z"
+       },
+       ":VideoRecordingUrls": {
+        "L": [
+         {
+          "S": "s3://b/v.webm"
+         }
+        ]
+       },
+       ":VideoRecordingUrlSessions": {
+        "L": [
+         {
+          "NULL": true
+         }
+        ]
+       },
+       ":emptyList": {
+        "L": []
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:15.719Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-updateCaptureContext-capture",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "CaptureSource": "browser",
+      "TranscriptionEngine": "transcribe"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "info": {
+     "fieldName": "updateCaptureContext",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #CallId = :CallId, #CaptureSource = :CaptureSource, #TranscriptionEngine = :TranscriptionEngine, #UpdatedAt = :UpdatedAt",
+      "expressionNames": {
+       "#CallId": "CallId",
+       "#CaptureSource": "CaptureSource",
+       "#TranscriptionEngine": "TranscriptionEngine",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":CallId": {
+        "S": "c1"
+       },
+       ":CaptureSource": {
+        "S": "browser"
+       },
+       ":TranscriptionEngine": {
+        "S": "transcribe"
+       },
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:16.926Z"
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:16.926Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-updateTranscriptionPause-pause",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "TranscriptionPause": "PAUSED"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "info": {
+     "fieldName": "updateTranscriptionPause",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #CallId = :CallId, #TranscriptionPause = :TranscriptionPause, #UpdatedAt = :UpdatedAt",
+      "expressionNames": {
+       "#CallId": "CallId",
+       "#TranscriptionPause": "TranscriptionPause",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":CallId": {
+        "S": "c1"
+       },
+       ":TranscriptionPause": {
+        "S": "PAUSED"
+       },
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:19.420Z"
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:19.420Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-updateAgent-agent",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "AgentId": "a1",
+      "Owner": "owner@example.com",
+      "SharedWith": "bob@example.com"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "info": {
+     "fieldName": "updateAgent",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #CallId = :CallId, #AgentId = :AgentId, #Owner = :Owner, #SharedWith = :SharedWith, #UpdatedAt = :UpdatedAt",
+      "expressionNames": {
+       "#CallId": "CallId",
+       "#AgentId": "AgentId",
+       "#Owner": "Owner",
+       "#SharedWith": "SharedWith",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":CallId": {
+        "S": "c1"
+       },
+       ":AgentId": {
+        "S": "a1"
+       },
+       ":Owner": {
+        "S": "owner@example.com"
+       },
+       ":SharedWith": {
+        "S": "bob@example.com"
+       },
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:19.886Z"
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:19.886Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-addCallSummaryText-summary",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "CallSummaryText": "text",
+      "CallSummaryState": "DONE",
+      "ActionItems": [
+       {
+        "Text": "do it"
+       }
+      ]
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "info": {
+     "fieldName": "addCallSummaryText",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #CallId = :CallId, #CallSummaryText = :CallSummaryText, #CallSummaryState = :CallSummaryState, #ActionItems = :ActionItems, #UpdatedAt = :UpdatedAt",
+      "expressionNames": {
+       "#CallId": "CallId",
+       "#CallSummaryText": "CallSummaryText",
+       "#CallSummaryState": "CallSummaryState",
+       "#ActionItems": "ActionItems",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":CallId": {
+        "S": "c1"
+       },
+       ":CallSummaryText": {
+        "S": "text"
+       },
+       ":CallSummaryState": {
+        "S": "DONE"
+       },
+       ":ActionItems": {
+        "L": [
+         {
+          "M": {
+           "Text": {
+            "S": "do it"
+           }
+          }
+         }
+        ]
+       },
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:20.126Z"
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:20.126Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-addCallSummaryText-summary-empty-items",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "CallSummaryText": "text",
+      "ActionItems": []
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "info": {
+     "fieldName": "addCallSummaryText",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #CallId = :CallId, #CallSummaryText = :CallSummaryText, #ActionItems = :ActionItems, #UpdatedAt = :UpdatedAt",
+      "expressionNames": {
+       "#CallId": "CallId",
+       "#CallSummaryText": "CallSummaryText",
+       "#ActionItems": "ActionItems",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":CallId": {
+        "S": "c1"
+       },
+       ":CallSummaryText": {
+        "S": "text"
+       },
+       ":ActionItems": {
+        "L": []
+       },
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:20.620Z"
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:20.620Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-updateCallAggregation-aggregation",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "TotalConversationDurationMillis": 1234.5,
+      "Sentiment": {
+       "OverallSentiment": {
+        "AGENT": 1.5
+       },
+       "SentimentByPeriod": {}
+      }
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "info": {
+     "fieldName": "updateCallAggregation",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #CallId = :CallId, #TotalConversationDurationMillis = :TotalConversationDurationMillis, #Sentiment = :Sentiment, #UpdatedAt = :UpdatedAt",
+      "expressionNames": {
+       "#CallId": "CallId",
+       "#TotalConversationDurationMillis": "TotalConversationDurationMillis",
+       "#Sentiment": "Sentiment",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":CallId": {
+        "S": "c1"
+       },
+       ":TotalConversationDurationMillis": {
+        "N": 1234.5
+       },
+       ":Sentiment": {
+        "M": {
+         "OverallSentiment": {
+          "M": {
+           "AGENT": {
+            "N": 1.5
+           }
+          }
+         },
+         "SentimentByPeriod": {
+          "M": {}
+         }
+        }
+       },
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:20.862Z"
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:20.862Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-updateCallAggregation-aggregation-zero",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "TotalConversationDurationMillis": 0
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "info": {
+     "fieldName": "updateCallAggregation",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #CallId = :CallId, #TotalConversationDurationMillis = :TotalConversationDurationMillis, #UpdatedAt = :UpdatedAt",
+      "expressionNames": {
+       "#CallId": "CallId",
+       "#TotalConversationDurationMillis": "TotalConversationDurationMillis",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":CallId": {
+        "S": "c1"
+       },
+       ":TotalConversationDurationMillis": {
+        "N": 0
+       },
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:21.321Z"
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:21.321Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-updateCallAggregation-aggregation-empty-map",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "Sentiment": {}
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "info": {
+     "fieldName": "updateCallAggregation",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #CallId = :CallId, #Sentiment = :Sentiment, #UpdatedAt = :UpdatedAt",
+      "expressionNames": {
+       "#CallId": "CallId",
+       "#Sentiment": "Sentiment",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":CallId": {
+        "S": "c1"
+       },
+       ":Sentiment": {
+        "M": {}
+       },
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:21.567Z"
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:21.567Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "updateCall-request-only-call-id",
+   "template": "updateCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "UpdatedAt": null
+     }
+    },
+    "info": {
+     "fieldName": "updateCallStatus",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #CallId = :CallId, #UpdatedAt = :UpdatedAt",
+      "expressionNames": {
+       "#CallId": "CallId",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":CallId": {
+        "S": "c1"
+       },
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:21.926Z"
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND #UpdatedAt < :UpdatedAt",
+      "expressionNames": {
+       "#PK": "PK",
+       "#UpdatedAt": "UpdatedAt"
+      },
+      "expressionValues": {
+       ":UpdatedAt": {
+        "S": "2026-12-23T23:30:21.926Z"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "startCallSession-request-plain",
+   "template": "startCallSession.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "SessionNumber": 2
+     }
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #Status = :Status, #SessionStartedNumber = :SessionNumber, #SessionStartedAt = :now, #UpdatedAt = :now REMOVE #CallSummaryState",
+      "expressionNames": {
+       "#Status": "Status",
+       "#SessionStartedNumber": "SessionStartedNumber",
+       "#SessionStartedAt": "SessionStartedAt",
+       "#UpdatedAt": "UpdatedAt",
+       "#CallSummaryState": "CallSummaryState"
+      },
+      "expressionValues": {
+       ":Status": {
+        "S": "STARTED"
+       },
+       ":SessionNumber": {
+        "N": 2
+       },
+       ":now": {
+        "S": "2026-12-23T23:30:22.813Z"
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#cPK) AND #cAllowed = :cSession AND (attribute_not_exists(#cStarted) OR #cStarted < :cSession) AND attribute_not_exists(#cDeleted)",
+      "expressionNames": {
+       "#cPK": "PK",
+       "#cAllowed": "SessionNumber",
+       "#cStarted": "SessionStartedNumber",
+       "#cDeleted": "TranscriptDeletedAt"
+      },
+      "expressionValues": {
+       ":cSession": {
+        "N": 2
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "startCallSession-request-offset",
+   "template": "startCallSession.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "SessionNumber": 3,
+      "SessionOffsetSeconds": 125.5
+     }
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #Status = :Status, #SessionStartedNumber = :SessionNumber, #SessionStartedAt = :now, #UpdatedAt = :now, #Sessions = list_append(if_not_exists(#Sessions, :emptyList), :session) REMOVE #CallSummaryState",
+      "expressionNames": {
+       "#Status": "Status",
+       "#SessionStartedNumber": "SessionStartedNumber",
+       "#SessionStartedAt": "SessionStartedAt",
+       "#UpdatedAt": "UpdatedAt",
+       "#CallSummaryState": "CallSummaryState",
+       "#Sessions": "Sessions"
+      },
+      "expressionValues": {
+       ":Status": {
+        "S": "STARTED"
+       },
+       ":SessionNumber": {
+        "N": 3
+       },
+       ":now": {
+        "S": "2026-12-23T23:30:23.168Z"
+       },
+       ":emptyList": {
+        "L": []
+       },
+       ":session": {
+        "L": [
+         {
+          "M": {
+           "SessionNumber": {
+            "N": 3
+           },
+           "StartedAt": {
+            "S": "2026-12-23T23:30:23.168Z"
+           },
+           "OffsetSeconds": {
+            "N": 125.5
+           }
+          }
+         }
+        ]
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#cPK) AND #cAllowed = :cSession AND (attribute_not_exists(#cStarted) OR #cStarted < :cSession) AND attribute_not_exists(#cDeleted)",
+      "expressionNames": {
+       "#cPK": "PK",
+       "#cAllowed": "SessionNumber",
+       "#cStarted": "SessionStartedNumber",
+       "#cDeleted": "TranscriptDeletedAt"
+      },
+      "expressionValues": {
+       ":cSession": {
+        "N": 3
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "startCallSession-request-offset-zero",
+   "template": "startCallSession.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "SessionNumber": 2,
+      "SessionOffsetSeconds": 0
+     }
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #Status = :Status, #SessionStartedNumber = :SessionNumber, #SessionStartedAt = :now, #UpdatedAt = :now, #Sessions = list_append(if_not_exists(#Sessions, :emptyList), :session) REMOVE #CallSummaryState",
+      "expressionNames": {
+       "#Status": "Status",
+       "#SessionStartedNumber": "SessionStartedNumber",
+       "#SessionStartedAt": "SessionStartedAt",
+       "#UpdatedAt": "UpdatedAt",
+       "#CallSummaryState": "CallSummaryState",
+       "#Sessions": "Sessions"
+      },
+      "expressionValues": {
+       ":Status": {
+        "S": "STARTED"
+       },
+       ":SessionNumber": {
+        "N": 2
+       },
+       ":now": {
+        "S": "2026-12-23T23:30:23.519Z"
+       },
+       ":emptyList": {
+        "L": []
+       },
+       ":session": {
+        "L": [
+         {
+          "M": {
+           "SessionNumber": {
+            "N": 2
+           },
+           "StartedAt": {
+            "S": "2026-12-23T23:30:23.519Z"
+           },
+           "OffsetSeconds": {
+            "N": 0
+           }
+          }
+         }
+        ]
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#cPK) AND #cAllowed = :cSession AND (attribute_not_exists(#cStarted) OR #cStarted < :cSession) AND attribute_not_exists(#cDeleted)",
+      "expressionNames": {
+       "#cPK": "PK",
+       "#cAllowed": "SessionNumber",
+       "#cStarted": "SessionStartedNumber",
+       "#cDeleted": "TranscriptDeletedAt"
+      },
+      "expressionValues": {
+       ":cSession": {
+        "N": 2
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "startCallSession-request-offset-null",
+   "template": "startCallSession.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "SessionNumber": 2,
+      "SessionOffsetSeconds": null
+     }
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #Status = :Status, #SessionStartedNumber = :SessionNumber, #SessionStartedAt = :now, #UpdatedAt = :now REMOVE #CallSummaryState",
+      "expressionNames": {
+       "#Status": "Status",
+       "#SessionStartedNumber": "SessionStartedNumber",
+       "#SessionStartedAt": "SessionStartedAt",
+       "#UpdatedAt": "UpdatedAt",
+       "#CallSummaryState": "CallSummaryState"
+      },
+      "expressionValues": {
+       ":Status": {
+        "S": "STARTED"
+       },
+       ":SessionNumber": {
+        "N": 2
+       },
+       ":now": {
+        "S": "2026-12-23T23:30:24.073Z"
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#cPK) AND #cAllowed = :cSession AND (attribute_not_exists(#cStarted) OR #cStarted < :cSession) AND attribute_not_exists(#cDeleted)",
+      "expressionNames": {
+       "#cPK": "PK",
+       "#cAllowed": "SessionNumber",
+       "#cStarted": "SessionStartedNumber",
+       "#cDeleted": "TranscriptDeletedAt"
+      },
+      "expressionValues": {
+       ":cSession": {
+        "N": 2
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "addCallDetectedLanguage-request-en",
+   "template": "addCallDetectedLanguage.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "LanguageCode": "en-US"
+     }
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     },
+     "update": {
+      "expression": "SET #DetectedLanguages = list_append(if_not_exists(#DetectedLanguages, :empty), :languages)",
+      "expressionNames": {
+       "#DetectedLanguages": "DetectedLanguages"
+      },
+      "expressionValues": {
+       ":empty": {
+        "L": []
+       },
+       ":languages": {
+        "L": [
+         {
+          "S": "en-US"
+         }
+        ]
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND (attribute_not_exists(#DetectedLanguages) OR NOT contains(#DetectedLanguages, :language))",
+      "expressionNames": {
+       "#PK": "PK",
+       "#DetectedLanguages": "DetectedLanguages"
+      },
+      "expressionValues": {
+       ":language": {
+        "S": "en-US"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "addCallDetectedLanguage-request-null-call",
+   "template": "addCallDetectedLanguage.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "LanguageCode": "fr-FR"
+     }
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "UpdateItem",
+     "key": {
+      "PK": {
+       "S": "c#${ctx.args.input.CallId}"
+      },
+      "SK": {
+       "S": "c#${ctx.args.input.CallId}"
+      }
+     },
+     "update": {
+      "expression": "SET #DetectedLanguages = list_append(if_not_exists(#DetectedLanguages, :empty), :languages)",
+      "expressionNames": {
+       "#DetectedLanguages": "DetectedLanguages"
+      },
+      "expressionValues": {
+       ":empty": {
+        "L": []
+       },
+       ":languages": {
+        "L": [
+         {
+          "S": "fr-FR"
+         }
+        ]
+       }
+      }
+     },
+     "condition": {
+      "expression": "attribute_exists(#PK) AND (attribute_not_exists(#DetectedLanguages) OR NOT contains(#DetectedLanguages, :language))",
+      "expressionNames": {
+       "#PK": "PK",
+       "#DetectedLanguages": "DetectedLanguages"
+      },
+      "expressionValues": {
+       ":language": {
+        "S": "fr-FR"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "dDbPutCondition-response-list",
+   "template": "dDbPutCondition.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {},
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "ENDED",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "ENDED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   }
+  },
+  {
+   "id": "dDbPutCondition-response-comma-separated",
+   "template": "dDbPutCondition.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {},
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "ENDED",
+     "SharedWith": "alice@example.com,bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "ENDED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   }
+  },
+  {
+   "id": "dDbPutCondition-response-comma-and-space",
+   "template": "dDbPutCondition.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {},
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "ENDED",
+     "SharedWith": "alice@example.com, bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "ENDED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   }
+  },
+  {
+   "id": "dDbPutCondition-response-bracketed",
+   "template": "dDbPutCondition.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {},
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "ENDED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "ENDED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   }
+  },
+  {
+   "id": "dDbPutCondition-response-single",
+   "template": "dDbPutCondition.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {},
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "ENDED",
+     "SharedWith": "bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "ENDED",
+     "SharedWith": "[bob@example.com]"
+    }
+   }
+  },
+  {
+   "id": "dDbPutCondition-response-separator-inside",
+   "template": "dDbPutCondition.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {},
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "ENDED",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "ENDED",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    }
+   }
+  },
+  {
+   "id": "dDbPutCondition-response-layout-around",
+   "template": "dDbPutCondition.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {},
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "ENDED",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "ENDED",
+     "SharedWith": "[bob@example.com]"
+    }
+   }
+  },
+  {
+   "id": "dDbPutCondition-response-empty",
+   "template": "dDbPutCondition.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {},
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "ENDED",
+     "SharedWith": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "ENDED",
+     "SharedWith": ""
+    }
+   }
+  },
+  {
+   "id": "dDbPutCondition-response-absent",
+   "template": "dDbPutCondition.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {},
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "ENDED"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "ENDED"
+    }
+   }
+  },
+  {
+   "id": "dDbPutCondition-response-null-result",
+   "template": "dDbPutCondition.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {},
+    "result": null
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": null
+   }
+  },
+  {
+   "id": "dDbPutCondition-response-shared-with-null",
+   "template": "dDbPutCondition.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {},
+    "result": {
+     "PK": "c#c1",
+     "SharedWith": null
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SharedWith": null
+    }
+   }
+  },
+  {
+   "id": "dDbPutCondition-response-condition-failed",
+   "template": "dDbPutCondition.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {},
+    "result": null,
+    "error": {
+     "type": "DynamoDB:ConditionalCheckFailedException",
+     "message": "The conditional request failed"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "item put condition failure",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "dDbPutCondition-response-other-error",
+   "template": "dDbPutCondition.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {},
+    "result": null,
+    "error": {
+     "type": "DynamoDB:ValidationException",
+     "message": "bad expression"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "bad expression",
+     "type": "DynamoDB:ValidationException"
+    }
+   }
+  },
+  {
+   "id": "shareCall-request-ok",
+   "template": "ShareCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "ListPK": "cls#2026-03-05#s#03",
+      "ListSK": "ts#2026-03-05T14:23:45.678Z#id#c1",
+      "SharedWith": [
+       "alice@example.com",
+       "bob@example.com"
+      ],
+      "Owner": "owner@example.com"
+     }
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "TransactWriteItems",
+     "transactItems": [
+      {
+       "table": "EventSourcingTable",
+       "operation": "UpdateItem",
+       "key": {
+        "PK": {
+         "S": "c#c1"
+        },
+        "SK": {
+         "S": "c#c1"
+        }
+       },
+       "update": {
+        "expression": "SET SharedWith = :val",
+        "expressionValues": {
+         ":val": {
+          "L": [
+           {
+            "S": "alice@example.com"
+           },
+           {
+            "S": "bob@example.com"
+           }
+          ]
+         }
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "UpdateItem",
+       "key": {
+        "PK": {
+         "S": "cls#2026-03-05#s#03"
+        },
+        "SK": {
+         "S": "ts#2026-03-05T14:23:45.678Z#id#c1"
+        }
+       },
+       "update": {
+        "expression": "SET SharedWith = :val",
+        "expressionValues": {
+         ":val": {
+          "L": [
+           {
+            "S": "alice@example.com"
+           },
+           {
+            "S": "bob@example.com"
+           }
+          ]
+         }
+        }
+       },
+       "condition": {
+        "expression": "attribute_not_exists(#PK) OR #CallId = :callId",
+        "expressionNames": {
+         "#PK": "PK",
+         "#CallId": "CallId"
+        },
+        "expressionValues": {
+         ":callId": {
+          "S": "c1"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "shareCall-request-unshare-all",
+   "template": "ShareCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "ListPK": "cls#2026-03-05#s#03",
+      "ListSK": "ts#2026-03-05T14:23:45.678Z#id#c1",
+      "SharedWith": []
+     }
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "TransactWriteItems",
+     "transactItems": [
+      {
+       "table": "EventSourcingTable",
+       "operation": "UpdateItem",
+       "key": {
+        "PK": {
+         "S": "c#c1"
+        },
+        "SK": {
+         "S": "c#c1"
+        }
+       },
+       "update": {
+        "expression": "SET SharedWith = :val",
+        "expressionValues": {
+         ":val": {
+          "L": []
+         }
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "UpdateItem",
+       "key": {
+        "PK": {
+         "S": "cls#2026-03-05#s#03"
+        },
+        "SK": {
+         "S": "ts#2026-03-05T14:23:45.678Z#id#c1"
+        }
+       },
+       "update": {
+        "expression": "SET SharedWith = :val",
+        "expressionValues": {
+         ":val": {
+          "L": []
+         }
+        }
+       },
+       "condition": {
+        "expression": "attribute_not_exists(#PK) OR #CallId = :callId",
+        "expressionNames": {
+         "#PK": "PK",
+         "#CallId": "CallId"
+        },
+        "expressionValues": {
+         ":callId": {
+          "S": "c1"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "shareCall-request-null-shared-with",
+   "template": "ShareCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "ListPK": "cls#2026-03-05#s#03",
+      "ListSK": "ts#2026-03-05T14:23:45.678Z#id#c1"
+     }
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "TransactWriteItems",
+     "transactItems": [
+      {
+       "table": "EventSourcingTable",
+       "operation": "UpdateItem",
+       "key": {
+        "PK": {
+         "S": "c#c1"
+        },
+        "SK": {
+         "S": "c#c1"
+        }
+       },
+       "update": {
+        "expression": "SET SharedWith = :val",
+        "expressionValues": {
+         ":val": {
+          "NULL": null
+         }
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "UpdateItem",
+       "key": {
+        "PK": {
+         "S": "cls#2026-03-05#s#03"
+        },
+        "SK": {
+         "S": "ts#2026-03-05T14:23:45.678Z#id#c1"
+        }
+       },
+       "update": {
+        "expression": "SET SharedWith = :val",
+        "expressionValues": {
+         ":val": {
+          "NULL": null
+         }
+        }
+       },
+       "condition": {
+        "expression": "attribute_not_exists(#PK) OR #CallId = :callId",
+        "expressionNames": {
+         "#PK": "PK",
+         "#CallId": "CallId"
+        },
+        "expressionValues": {
+         ":callId": {
+          "S": "c1"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "shareCall-request-null-entry",
+   "template": "ShareCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "ListPK": "cls#2026-03-05#s#03",
+      "ListSK": "ts#2026-03-05T14:23:45.678Z#id#c1",
+      "SharedWith": [
+       null,
+       "bob@example.com"
+      ]
+     }
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "TransactWriteItems",
+     "transactItems": [
+      {
+       "table": "EventSourcingTable",
+       "operation": "UpdateItem",
+       "key": {
+        "PK": {
+         "S": "c#c1"
+        },
+        "SK": {
+         "S": "c#c1"
+        }
+       },
+       "update": {
+        "expression": "SET SharedWith = :val",
+        "expressionValues": {
+         ":val": {
+          "L": [
+           {
+            "NULL": null
+           },
+           {
+            "S": "bob@example.com"
+           }
+          ]
+         }
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "UpdateItem",
+       "key": {
+        "PK": {
+         "S": "cls#2026-03-05#s#03"
+        },
+        "SK": {
+         "S": "ts#2026-03-05T14:23:45.678Z#id#c1"
+        }
+       },
+       "update": {
+        "expression": "SET SharedWith = :val",
+        "expressionValues": {
+         ":val": {
+          "L": [
+           {
+            "NULL": null
+           },
+           {
+            "S": "bob@example.com"
+           }
+          ]
+         }
+        }
+       },
+       "condition": {
+        "expression": "attribute_not_exists(#PK) OR #CallId = :callId",
+        "expressionNames": {
+         "#PK": "PK",
+         "#CallId": "CallId"
+        },
+        "expressionValues": {
+         ":callId": {
+          "S": "c1"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "shareCall-request-comma",
+   "template": "ShareCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "ListPK": "cls#2026-03-05#s#03",
+      "ListSK": "ts#2026-03-05T14:23:45.678Z#id#c1",
+      "SharedWith": [
+       "alice@example.com,bob@example.com"
+      ]
+     }
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "A SharedWith entry cannot contain '[', ']' or ','",
+     "type": "BadRequest"
+    }
+   }
+  },
+  {
+   "id": "shareCall-request-bracket-open",
+   "template": "ShareCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "ListPK": "cls#2026-03-05#s#03",
+      "ListSK": "ts#2026-03-05T14:23:45.678Z#id#c1",
+      "SharedWith": [
+       "[x"
+      ]
+     }
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "A SharedWith entry cannot contain '[', ']' or ','",
+     "type": "BadRequest"
+    }
+   }
+  },
+  {
+   "id": "shareCall-request-bracket-close",
+   "template": "ShareCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "ListPK": "cls#2026-03-05#s#03",
+      "ListSK": "ts#2026-03-05T14:23:45.678Z#id#c1",
+      "SharedWith": [
+       "bob@example.com",
+       "x]"
+      ]
+     }
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "A SharedWith entry cannot contain '[', ']' or ','",
+     "type": "BadRequest"
+    }
+   }
+  },
+  {
+   "id": "shareCall-request-bad-list-pk",
+   "template": "ShareCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "ListPK": "c#c1",
+      "ListSK": "ts#2026-03-05T14:23:45.678Z#id#c1",
+      "SharedWith": [
+       "bob@example.com"
+      ]
+     }
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "ListPK and ListSK must name the meeting's row in the meetings list",
+     "type": "ValidationError"
+    }
+   }
+  },
+  {
+   "id": "shareCall-request-bad-list-sk",
+   "template": "ShareCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "ListPK": "cls#2026-03-05#s#03",
+      "ListSK": "s#1",
+      "SharedWith": [
+       "bob@example.com"
+      ]
+     }
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "ListPK and ListSK must name the meeting's row in the meetings list",
+     "type": "ValidationError"
+    }
+   }
+  },
+  {
+   "id": "shareCall-request-other-meetings-row",
+   "template": "ShareCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "ListPK": "cls#2026-03-05#s#03",
+      "ListSK": "ts#2026-03-05T14:23:45.678Z#id#c2",
+      "SharedWith": [
+       "bob@example.com"
+      ]
+     }
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "ListPK and ListSK must name the meeting's row in the meetings list",
+     "type": "ValidationError"
+    }
+   }
+  },
+  {
+   "id": "shareCall-request-suffix-meeting-row",
+   "template": "ShareCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "1",
+      "ListPK": "cls#2026-03-05#s#03",
+      "ListSK": "ts#2026-03-05T14:23:45.678Z#id#c1",
+      "SharedWith": [
+       "bob@example.com"
+      ]
+     }
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "ListPK and ListSK must name the meeting's row in the meetings list",
+     "type": "ValidationError"
+    }
+   }
+  },
+  {
+   "id": "shareCall-request-no-list-keys",
+   "template": "ShareCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "SharedWith": [
+       "bob@example.com"
+      ]
+     }
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "ListPK and ListSK must name the meeting's row in the meetings list",
+     "type": "ValidationError"
+    }
+   }
+  },
+  {
+   "id": "shareCall-response-ok",
+   "template": "shareCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "Owner": "owner@example.com",
+      "SharedWith": [
+       "bob@example.com"
+      ],
+      "ListPK": "cls#2026-03-05#s#03"
+     }
+    },
+    "result": {
+     "keys": []
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": [
+      "bob@example.com"
+     ]
+    }
+   }
+  },
+  {
+   "id": "shareCall-response-error",
+   "template": "shareCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "Owner": "owner@example.com",
+      "SharedWith": [
+       "bob@example.com"
+      ],
+      "ListPK": "cls#2026-03-05#s#03"
+     }
+    },
+    "result": {
+     "keys": []
+    },
+    "error": {
+     "type": "DynamoDB:TransactionCanceledException",
+     "message": "cancelled"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "cancelled",
+     "type": "DynamoDB:TransactionCanceledException"
+    }
+   }
+  },
+  {
+   "id": "shareCall-response-no-owner",
+   "template": "shareCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1"
+     }
+    },
+    "result": {}
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "CallId": "c1",
+     "Owner": null,
+     "SharedWith": null
+    }
+   }
+  },
+  {
+   "id": "deleteCall-request-ok",
+   "template": "DeleteCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "ListPK": "cls#2026-03-05#s#03",
+      "ListSK": "ts#2026-03-05T14:23:45.678Z#id#c1",
+      "Owner": "owner@example.com"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "TransactWriteItems",
+     "transactItems": [
+      {
+       "table": "EventSourcingTable",
+       "operation": "DeleteItem",
+       "key": {
+        "PK": {
+         "S": "c#c1"
+        },
+        "SK": {
+         "S": "c#c1"
+        }
+       }
+      },
+      {
+       "table": "EventSourcingTable",
+       "operation": "DeleteItem",
+       "key": {
+        "PK": {
+         "S": "cls#2026-03-05#s#03"
+        },
+        "SK": {
+         "S": "ts#2026-03-05T14:23:45.678Z#id#c1"
+        }
+       },
+       "condition": {
+        "expression": "attribute_not_exists(#PK) OR #CallId = :callId",
+        "expressionNames": {
+         "#PK": "PK",
+         "#CallId": "CallId"
+        },
+        "expressionValues": {
+         ":callId": {
+          "S": "c1"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "deleteCall-request-bad-list-pk",
+   "template": "DeleteCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "ListPK": "x",
+      "ListSK": "ts#2026-03-05T14:23:45.678Z#id#c1"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "ListPK and ListSK must name the meeting's row in the meetings list",
+     "type": "ValidationError"
+    }
+   }
+  },
+  {
+   "id": "deleteCall-request-other-meetings-row",
+   "template": "DeleteCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "ListPK": "cls#2026-03-05#s#03",
+      "ListSK": "ts#2026-03-05T14:23:45.678Z#id#c9"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "ListPK and ListSK must name the meeting's row in the meetings list",
+     "type": "ValidationError"
+    }
+   }
+  },
+  {
+   "id": "deleteCall-request-no-list-keys",
+   "template": "DeleteCallAppSyncResolver.RequestMappingTemplate",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1"
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "ListPK and ListSK must name the meeting's row in the meetings list",
+     "type": "ValidationError"
+    }
+   }
+  },
+  {
+   "id": "deleteCall-response-list",
+   "template": "deleteCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "Owner": "owner@example.com",
+      "SharedWith": [
+       "alice@example.com",
+       "bob@example.com"
+      ]
+     }
+    },
+    "result": {}
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   }
+  },
+  {
+   "id": "deleteCall-response-comma-separated",
+   "template": "deleteCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "Owner": "owner@example.com",
+      "SharedWith": "alice@example.com,bob@example.com"
+     }
+    },
+    "result": {}
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   }
+  },
+  {
+   "id": "deleteCall-response-comma-and-space",
+   "template": "deleteCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "Owner": "owner@example.com",
+      "SharedWith": "alice@example.com, bob@example.com"
+     }
+    },
+    "result": {}
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   }
+  },
+  {
+   "id": "deleteCall-response-bracketed",
+   "template": "deleteCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "Owner": "owner@example.com",
+      "SharedWith": "[alice@example.com, bob@example.com]"
+     }
+    },
+    "result": {}
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   }
+  },
+  {
+   "id": "deleteCall-response-single",
+   "template": "deleteCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "Owner": "owner@example.com",
+      "SharedWith": "bob@example.com"
+     }
+    },
+    "result": {}
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "[bob@example.com]"
+    }
+   }
+  },
+  {
+   "id": "deleteCall-response-separator-inside",
+   "template": "deleteCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "Owner": "owner@example.com",
+      "SharedWith": [
+       "alice@example.com, bob@example.com"
+      ]
+     }
+    },
+    "result": {}
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    }
+   }
+  },
+  {
+   "id": "deleteCall-response-layout-around",
+   "template": "deleteCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "Owner": "owner@example.com",
+      "SharedWith": [
+       "​bob@example.com "
+      ]
+     }
+    },
+    "result": {}
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "[bob@example.com]"
+    }
+   }
+  },
+  {
+   "id": "deleteCall-response-empty",
+   "template": "deleteCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "Owner": "owner@example.com",
+      "SharedWith": ""
+     }
+    },
+    "result": {}
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": ""
+    }
+   }
+  },
+  {
+   "id": "deleteCall-response-absent",
+   "template": "deleteCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "Owner": "owner@example.com"
+     }
+    },
+    "result": {}
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": null
+    }
+   }
+  },
+  {
+   "id": "deleteCall-response-error",
+   "template": "deleteCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1"
+     }
+    },
+    "result": null,
+    "error": {
+     "type": "DynamoDB:TransactionCanceledException",
+     "message": "no"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "no",
+     "type": "DynamoDB:TransactionCanceledException"
+    }
+   }
+  },
+  {
+   "id": "unshareCall-request-owner",
+   "template": "unshareCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "SharedWith": [
+       "bob@example.com"
+      ]
+     }
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "source": null,
+    "info": {
+     "fieldName": "unshareCall",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    },
+    "request": {
+     "headers": {
+      "user-agent": "test"
+     }
+    },
+    "stash": {},
+    "prev": null
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "payload": {
+      "identity": {
+       "claims": {
+        "sub": "sub-owner@example.com",
+        "cognito:username": "owner@example.com",
+        "cognito:groups": [
+         "User"
+        ],
+        "token_use": "id"
+       },
+       "defaultAuthStrategy": "ALLOW",
+       "groups": [
+        "User"
+       ],
+       "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+       "sourceIp": [
+        "203.0.113.10"
+       ],
+       "sub": "sub-owner@example.com",
+       "username": "owner@example.com"
+      },
+      "result": null,
+      "request": {
+       "headers": {
+        "user-agent": "test"
+       },
+       "domainName": null
+      },
+      "info": {
+       "fieldName": "unshareCall",
+       "parentTypeName": "Mutation",
+       "selectionSetGraphQL": "",
+       "selectionSetList": [],
+       "variables": {}
+      },
+      "error": null,
+      "prev": null,
+      "stash": {},
+      "outErrors": [],
+      "arguments": {
+       "input": {
+        "CallId": "c1",
+        "SharedWith": [
+         "bob@example.com"
+        ]
+       }
+      },
+      "source": null
+     }
+    }
+   }
+  },
+  {
+   "id": "unshareCall-request-backend",
+   "template": "unshareCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "SharedWith": [
+       "bob@example.com"
+      ]
+     }
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "source": null,
+    "info": {
+     "fieldName": "unshareCall",
+     "parentTypeName": "Mutation",
+     "variables": {},
+     "selectionSetList": [],
+     "selectionSetGraphQL": ""
+    },
+    "request": {
+     "headers": {
+      "user-agent": "test"
+     }
+    },
+    "stash": {},
+    "prev": null
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "payload": {
+      "identity": {
+       "accountId": "123456789012",
+       "cognitoIdentityAuthProvider": null,
+       "cognitoIdentityAuthType": null,
+       "cognitoIdentityId": null,
+       "cognitoIdentityPoolId": null,
+       "sourceIp": [
+        "10.0.0.1"
+       ],
+       "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+       "username": "AROAEXAMPLE:session"
+      },
+      "result": null,
+      "request": {
+       "headers": {
+        "user-agent": "test"
+       },
+       "domainName": null
+      },
+      "info": {
+       "fieldName": "unshareCall",
+       "parentTypeName": "Mutation",
+       "selectionSetGraphQL": "",
+       "selectionSetList": [],
+       "variables": {}
+      },
+      "error": null,
+      "prev": null,
+      "stash": {},
+      "outErrors": [],
+      "arguments": {
+       "input": {
+        "CallId": "c1",
+        "SharedWith": [
+         "bob@example.com"
+        ]
+       }
+      },
+      "source": null
+     }
+    }
+   }
+  },
+  {
+   "id": "unshareCall-response-ok",
+   "template": "unshareCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "SharedWith": [
+       "bob@example.com"
+      ]
+     }
+    },
+    "result": {}
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "CallId": "c1",
+     "SharedWith": [
+      "bob@example.com"
+     ]
+    }
+   }
+  },
+  {
+   "id": "unshareCall-response-error",
+   "template": "unshareCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1",
+      "SharedWith": [
+       "bob@example.com"
+      ]
+     }
+    },
+    "result": {},
+    "error": {
+     "type": "Custom",
+     "message": "nope"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "nope",
+     "type": "Custom"
+    }
+   }
+  },
+  {
+   "id": "unshareCall-response-no-list",
+   "template": "unshareCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "input": {
+      "CallId": "c1"
+     }
+    },
+    "result": {}
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "CallId": "c1",
+     "SharedWith": null
+    }
+   }
+  }
+ ]
+}

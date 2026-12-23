@@ -550,7 +550,9 @@ def test_chat_subscriptions_are_filtered_on_the_callers_own_username() -> None:
     assert "const filter = { Requester: { eq: username } };" in code
     # Set for an Admin as well, before the early return that skips the meeting read.
     admin = code.index("if (isAdmin(ctx.identity)) {")
-    assert code.index("setChatFilter(ctx);", admin) < code.index("runtime.earlyReturn(null);", admin)
+    assert code.index("setChatFilter(ctx);", admin) < code.index(
+        "runtime.earlyReturn(null);", admin
+    )
 
 
 @pytest.mark.parametrize(
@@ -565,7 +567,11 @@ def test_every_chat_publisher_selects_the_requester(path: str) -> None:
     """AppSync filters a published message on the fields its mutation selected
     (measured), so a publisher that does not select Requester reaches nobody."""
     text = (REPO / path).read_text(encoding="utf-8")
-    field = "addChatToken(input: $input)" if "addChatToken(input" in text else "sendChatMessage(input: $input)"
+    field = (
+        "addChatToken(input: $input)"
+        if "addChatToken(input" in text
+        else "sendChatMessage(input: $input)"
+    )
     selection = text[text.index(field) : text.index("}", text.index(field))]
     assert "Requester" in selection.split(), path
 
@@ -779,10 +785,18 @@ PYTHON_READERS = [
 ]
 PY_BEGIN = "# BEGIN shared_with_entries"
 PY_END = "# END shared_with_entries"
+LAYERS = AI_STACK / "source" / "lambda_layers"
+#: The layer modules that read SharedWith: lma_access, the REST dispatcher's and
+#: the realtime publisher's copy of the access rule.
+LAYER_READERS = ["configuration_layer/lma_access/__init__.py"]
 
 
 def _python_block(rel: str) -> str:
     return _block((LAMBDA_FUNCTIONS / rel).read_text(encoding="utf-8"), PY_BEGIN, PY_END)
+
+
+def _layer_block(rel: str) -> str:
+    return _block((LAYERS / rel).read_text(encoding="utf-8"), PY_BEGIN, PY_END)
 
 
 def _lambda_sources() -> list:
@@ -797,6 +811,7 @@ def test_each_python_reader_has_one_text() -> None:
     """Each Lambda is packaged on its own, so the rule is copied into each one
     that reads SharedWith; the copies are held to one text."""
     blocks = {rel: _python_block(rel) for rel in PYTHON_READERS}
+    blocks.update({rel: _layer_block(rel) for rel in LAYER_READERS})
     first = blocks[PYTHON_READERS[0]]
     for rel, block in blocks.items():
         assert block == first, f"{rel}: shared_with_entries has drifted from {PYTHON_READERS[0]}"
@@ -809,6 +824,31 @@ def test_every_python_reader_is_listed_here() -> None:
         if PY_BEGIN in p.read_text(encoding="utf-8")
     )
     assert having == sorted(PYTHON_READERS)
+
+
+def test_every_layer_reader_is_listed_here() -> None:
+    having = sorted(
+        p.relative_to(LAYERS).as_posix()
+        for p in LAYERS.rglob("*.py")
+        if not p.name.startswith("test_") and PY_BEGIN in p.read_text(encoding="utf-8")
+    )
+    assert having == sorted(LAYER_READERS)
+
+
+def test_the_layer_rule_publishes_shared_with_as_the_templates_do() -> None:
+    """lma_access.published_shared_with is the "SharedWith published" block:
+    the canonical entries in "[a, b]" form, and a value without entries kept."""
+    namespace: dict = {}
+    source = (LAYERS / LAYER_READERS[0]).read_text(encoding="utf-8")
+    exec(compile(source, LAYER_READERS[0], "exec"), namespace)  # noqa: S102 - the repository's own source
+    published = namespace["published_shared_with"]
+    assert published([OTHER_LISTED, LISTED]) == f"[{OTHER_LISTED}, {LISTED}]"
+    assert published(f" {OTHER_LISTED} ,{LISTED}") == f"[{OTHER_LISTED}, {LISTED}]"
+    assert published(f"[{LISTED}]") == f"[{LISTED}]"
+    assert published("") == ""
+    assert published(None) is None
+    assert _matches(published(f"{OTHER_LISTED},{LISTED}"), LISTED)
+    assert not _matches(published(f"{OTHER_LISTED},{LISTED}"), "ob@example.com")
 
 
 def test_no_lambda_splits_shared_with_outside_the_shared_rule() -> None:

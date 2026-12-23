@@ -1,0 +1,494 @@
+# Copyright (c) 2025 Amazon.com
+# This file is licensed under the MIT-0 License.
+# See the LICENSE file in the project root for full license information.
+"""Unit tests of lma_api: identity, group floor, validation, projection, errors, dispatch.
+
+The ports' templates are held to AppSync's recorded output in
+lma-ai-stack/test/test_api_ops_match_appsync.py; these tests cover the request
+path around them. No AWS: DynamoDB and Lambda are stubbed.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+from decimal import Decimal
+
+import boto3
+import pytest
+from botocore.stub import Stubber
+
+from lma_api import authz, errors, identity, ops, payloads, projection, specs, validation
+from lma_api.dispatcher import CallableInvoker, Dispatcher, LambdaInvoker
+
+OWNER = "owner@example.com"
+LISTED = "bob@example.com"
+
+
+def rest_event(
+    field: str,
+    arguments: dict | None = None,
+    *,
+    role: str = "User",
+    username: str = OWNER,
+    groups=None,
+    body=None,
+) -> dict:
+    authorizer = {
+        "username": username,
+        "sub": f"sub-{username}",
+        "email": username,
+        "role": role,
+        "groups": ",".join(groups if groups is not None else [role]),
+        "exp": "1900000000",
+        "iat": "1800000000",
+        "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+    }
+    return {
+        "resource": "/op/{field}",
+        "path": f"/op/{field}",
+        "httpMethod": "POST",
+        "headers": {"User-Agent": "test-agent", "Content-Type": "application/json"},
+        "pathParameters": {"field": field},
+        "requestContext": {
+            "resourcePath": "/op/{field}",
+            "authorizer": authorizer,
+            "identity": {"sourceIp": "203.0.113.5"},
+        },
+        "body": json.dumps(body if body is not None else {"arguments": arguments or {}}),
+    }
+
+
+def iam_event(field: str, arguments: dict | None = None, *, arn: str | None = None) -> dict:
+    return {
+        "resource": "/iam/op/{field}",
+        "pathParameters": {"field": field},
+        "headers": {},
+        "requestContext": {
+            "resourcePath": "/iam/op/{field}",
+            "identity": {
+                "sourceIp": "10.0.0.1",
+                "userArn": arn or "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+                "accountId": "123456789012",
+                "user": "AROAEXAMPLE:session",
+            },
+        },
+        "body": json.dumps({"arguments": arguments or {}}),
+    }
+
+
+# ── identity ────────────────────────────────────────────────────────────────
+
+
+def test_a_user_pool_caller_is_named_by_cognito_username() -> None:
+    request = identity.normalize(
+        rest_event("getCall", {"CallId": "c1"}, username="alice-uuid-name")
+    )
+    assert request.identity["username"] == "alice-uuid-name"
+    assert request.identity["claims"]["cognito:username"] == "alice-uuid-name"
+    assert request.identity["groups"] == ["User"]
+    assert request.identity["sourceIp"] == ["203.0.113.5"]
+    assert request.role == "User" and request.auth_mode == identity.COGNITO
+    assert request.headers["user-agent"] == "test-agent"
+
+
+def test_an_iam_caller_has_the_identity_appsync_gave_it() -> None:
+    request = identity.normalize(iam_event("getCall", {"CallId": "c1"}))
+    assert request.identity["userArn"].endswith(":assumed-role/LambdaRole/session")
+    assert request.identity["username"] == "AROAEXAMPLE:session"
+    assert request.identity["accountId"] == "123456789012"
+    assert request.is_iam and request.role is None
+
+
+def test_a_body_naming_an_identity_is_refused() -> None:
+    event = rest_event(
+        "getCall", body={"arguments": {"CallId": "c1"}, "identity": {"username": "x"}}
+    )
+    with pytest.raises(errors.ApiError) as raised:
+        identity.normalize(event)
+    assert raised.value.status == 403 and raised.value.error_type == "Unauthorized"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda e: e["requestContext"].pop("authorizer"),
+        lambda e: e["requestContext"]["authorizer"].update(role="Owner"),
+        lambda e: e["requestContext"]["authorizer"].update(username=""),
+    ],
+)
+def test_a_user_pool_route_without_a_verified_caller_is_refused(change) -> None:
+    event = rest_event("getCall", {"CallId": "c1"})
+    change(event)
+    with pytest.raises(errors.ApiError) as raised:
+        identity.normalize(event)
+    assert raised.value.status == 403
+
+
+def test_an_iam_route_without_a_signed_caller_is_refused() -> None:
+    event = iam_event("getCall")
+    event["requestContext"]["identity"].pop("userArn")
+    with pytest.raises(errors.ApiError) as raised:
+        identity.normalize(event)
+    assert raised.value.status == 403
+
+
+def test_an_unknown_route_or_body_key_is_refused() -> None:
+    event = rest_event("getCall")
+    event["resource"] = "/other/{field}"
+    event["requestContext"]["resourcePath"] = "/other/{field}"
+    with pytest.raises(errors.ApiError) as raised:
+        identity.normalize(event)
+    assert raised.value.status == 404
+    with pytest.raises(errors.ApiError) as raised:
+        identity.normalize(rest_event("getCall", body={"arguments": {}, "query": "{ x }"}))
+    assert raised.value.status == 400
+
+
+# ── the group floor ─────────────────────────────────────────────────────────
+
+
+def test_the_floor_admits_the_roles_the_schema_names() -> None:
+    assert authz.enforce(identity.normalize(rest_event("getCall", {"CallId": "c1"}))) == "Query"
+    assert authz.enforce(identity.normalize(iam_event("getCall", {"CallId": "c1"}))) == "Query"
+
+
+def test_the_floor_refuses_in_appsyncs_words() -> None:
+    request = identity.normalize(rest_event("listUsers", role="User"))
+    with pytest.raises(errors.ApiError) as raised:
+        authz.enforce(request)
+    body = raised.value.body()["errors"][0]
+    assert body["message"] == "Not Authorized to access listUsers on type Query"
+    assert body["errorType"] == "Unauthorized"
+    assert body["authzControl"] == "api-group-floor"
+    assert raised.value.status == 403
+
+
+def test_a_backend_only_field_is_refused_to_every_signed_in_role() -> None:
+    for role in identity.ROLES:
+        with pytest.raises(errors.ApiError):
+            authz.enforce(identity.normalize(rest_event("addTranscriptSegment", role=role)))
+    assert authz.enforce(identity.normalize(iam_event("addTranscriptSegment"))) == "Mutation"
+
+
+def test_an_unlisted_field_and_a_subscription_field_are_refused() -> None:
+    for field in ("noSuchField", "onUpdateCall"):
+        with pytest.raises(errors.ApiError) as raised:
+            authz.enforce(identity.normalize(rest_event(field, role="Admin")))
+        assert raised.value.status == 403
+
+
+def test_an_unusable_manifest_refuses_everything(monkeypatch, caplog) -> None:
+    authz.reset_cache()
+    monkeypatch.setattr(
+        specs, "rbac_manifest", lambda: {"version": 1, "fields": {"getCall": "Admin"}}
+    )
+    try:
+        with pytest.raises(errors.ApiError):
+            authz.enforce(identity.normalize(rest_event("getCall", {"CallId": "c1"}, role="Admin")))
+        assert authz.DENY_ALL_MARKER in caplog.text
+    finally:
+        monkeypatch.undo()
+        authz.reset_cache()
+
+
+# ── validation ──────────────────────────────────────────────────────────────
+
+
+def test_arguments_are_coerced_as_graphql_coerces_them() -> None:
+    args = validation.validate_arguments("getCall", {"CallId": 42})
+    assert args == {"CallId": "42"}
+
+
+@pytest.mark.parametrize(
+    "arguments,message",
+    [
+        ({}, "argument 'CallId' is required"),
+        ({"CallId": None}, "argument 'CallId' must not be null"),
+        ({"CallId": "c1", "Other": 1}, "argument 'Other' is not declared"),
+        ({"CallId": True}, "argument 'CallId' must be a string or an integer"),
+    ],
+)
+def test_invalid_arguments_are_refused(arguments: dict, message: str) -> None:
+    with pytest.raises(errors.ApiError) as raised:
+        validation.validate_arguments("getCall", arguments)
+    assert message in raised.value.message
+    assert raised.value.error_type == "ValidationError" and raised.value.status == 400
+
+
+def test_input_objects_are_checked_field_by_field() -> None:
+    good = {
+        "input": {
+            "CallId": "c1",
+            "Status": "STARTED",
+            "SegmentId": "s1",
+            "StartTime": 1,
+            "EndTime": 2.5,
+            "Transcript": "hi",
+            "IsPartial": False,
+            "Channel": "CALLER",
+        }
+    }
+    spec = specs.validation_spec()["inputs"]["AddTranscriptSegmentInput"]
+    required = {f["name"] for f in spec if f["type"].endswith("!")}
+    good["input"] = {k: v for k, v in good["input"].items() if k in {f["name"] for f in spec}}
+    for name in required - set(good["input"]):
+        good["input"][name] = "x"
+    validation.validate_arguments("addTranscriptSegment", good)
+    bad = {"input": {**good["input"], "Unexpected": 1}}
+    with pytest.raises(errors.ApiError) as raised:
+        validation.validate_arguments("addTranscriptSegment", bad)
+    assert "input.Unexpected" in raised.value.message
+
+
+def test_an_enum_value_must_be_declared() -> None:
+    enum_inputs = specs.validation_spec()["enums"]
+    name, values = next(iter(enum_inputs.items()))
+    assert values
+    with pytest.raises(validation._Invalid):
+        validation._coerce_named("NOT_A_VALUE", name, "x", specs.validation_spec())
+
+
+def test_a_list_argument_given_one_value_becomes_a_list() -> None:
+    spec = specs.validation_spec()
+    assert validation._coerce("a", specs.parse_type_ref("[String]"), "x", spec) == ["a"]
+
+
+def test_awsjson_accepts_json_text_and_parsed_values() -> None:
+    spec = specs.validation_spec()
+    assert validation._coerce_named('{"a": 1}', "AWSJSON", "x", spec) == '{"a": 1}'
+    assert validation._coerce_named({"a": 1}, "AWSJSON", "x", spec) == {"a": 1}
+    with pytest.raises(validation._Invalid):
+        validation._coerce_named("{not json", "AWSJSON", "x", spec)
+
+
+# ── projection ──────────────────────────────────────────────────────────────
+
+
+def test_a_result_keeps_only_its_types_fields() -> None:
+    stored = {
+        "PK": "c#c1",
+        "SK": "c#c1",
+        "CallId": "c1",
+        "Owner": OWNER,
+        "Internal": "x",
+        "CreatedAt": "2026-01-01T00:00:00Z",
+        "UpdatedAt": "2026-01-01T00:00:00Z",
+        "TotalConversationDurationMillis": Decimal("12.5"),
+    }
+    out = projection.project_field(stored, "getCall", auth_mode=identity.COGNITO, role="User").value
+    assert "Internal" not in out
+    assert out["CallId"] == "c1" and out["TotalConversationDurationMillis"] == 12.5
+
+
+def test_awsjson_values_are_carried_as_json_text() -> None:
+    projector = projection.Projector()
+    assert projector._scalar({"a": Decimal("1")}, "AWSJSON") == '{"a":1}'
+    assert projector._scalar('{"a":1}', "AWSJSON") == '{"a":1}'
+    assert projector._scalar(Decimal("3"), "Int") == 3
+    assert projector._scalar(7, "ID") == "7"
+
+
+def test_a_type_that_does_not_admit_the_caller_is_null() -> None:
+    result = projection.project(
+        {"CallId": "c1"}, "CreateCallOutput", auth_mode=identity.COGNITO, role="Admin"
+    )
+    assert result.value is None and result.errors[0]["errorType"] == "Unauthorized"
+    allowed = projection.project({"CallId": "c1"}, "CreateCallOutput", auth_mode=identity.IAM)
+    assert allowed.value == {"CallId": "c1"}
+
+
+def test_a_missing_non_null_field_is_left_out_and_strict_mode_nulls_the_parent() -> None:
+    lenient = projection.project({"Owner": OWNER}, "CreateCallOutput!", auth_mode=identity.IAM)
+    assert lenient.value == {"Owner": OWNER} and not lenient.errors
+    strict = projection.project(
+        {"CallId": None}, "CreateCallOutput!", auth_mode=identity.IAM, strict=True
+    )
+    assert strict.value is None and strict.errors
+
+
+# ── errors ──────────────────────────────────────────────────────────────────
+
+
+def test_messages_passed_through_lose_arns_and_account_ids() -> None:
+    error = errors.ApiError(
+        "User: arn:aws:sts::123456789012:assumed-role/R/s is not authorized on 210987654321",
+        "AccessDenied",
+    )
+    message = error.body()["errors"][0]["message"]
+    assert "123456789012" not in message and "210987654321" not in message
+    assert error.status == 403
+
+
+@pytest.mark.parametrize(
+    "error_type,status",
+    [
+        ("ValidationError", 400),
+        ("BadRequest", 400),
+        ("AuthorizationError", 403),
+        ("NotFound", 404),
+        ("DynamoDB:ConditionalCheckFailedException", 409),
+        ("Timeout", 504),
+        ("SomethingElse", 500),
+        (None, 500),
+    ],
+)
+def test_the_status_follows_the_error_type(error_type, status) -> None:
+    assert errors.status_for(error_type) == status
+
+
+# ── payloads and shapes ─────────────────────────────────────────────────────
+
+
+def test_every_lambda_route_has_a_payload_and_shape_this_module_builds() -> None:
+    for field, route in specs.routes()["fields"].items():
+        if route["route"] != "lambda":
+            continue
+        payloads.build(
+            route["payload"], field=field, parent_type=route["type"], arguments={}, identity={}
+        )
+        assert route["response"] in payloads.SHAPES, field
+
+
+# ── dispatch ────────────────────────────────────────────────────────────────
+
+
+def _dynamodb():
+    client = boto3.client("dynamodb", region_name="us-east-1")
+    return client, Stubber(client)
+
+
+def _dispatcher(dynamodb=None, functions=None) -> Dispatcher:
+    runtime = ops.Runtime(
+        dynamodb=dynamodb, tables={"EventSourcingTable": "events", "VirtualParticipantTable": "vps"}
+    )
+    return Dispatcher(invoker=CallableInvoker(functions or {}), runtime=runtime)
+
+
+def test_a_ported_field_reads_dynamodb_and_answers_the_projected_item() -> None:
+    client, stub = _dynamodb()
+    stub.add_response(
+        "get_item",
+        {
+            "Item": {
+                "PK": {"S": "c#c1"},
+                "SK": {"S": "c#c1"},
+                "CallId": {"S": "c1"},
+                "Owner": {"S": OWNER},
+                "SharedWith": {"L": [{"S": LISTED}]},
+                "Secret": {"S": "x"},
+            }
+        },
+        {"TableName": "events", "Key": {"PK": {"S": "c#c1"}, "SK": {"S": "c#c1"}}},
+    )
+    with stub:
+        answer = _dispatcher(client).handle(
+            rest_event("getCall", {"CallId": "c1"}, username=LISTED)
+        )
+    assert answer["statusCode"] == 200, answer
+    body = json.loads(answer["body"])
+    assert body["CallId"] == "c1" and "Secret" not in body and "PK" in body
+    assert answer["headers"]["X-Content-Type-Options"] == "nosniff"
+
+
+def test_a_ported_fields_refusal_keeps_its_message_and_type() -> None:
+    client, stub = _dynamodb()
+    stub.add_response(
+        "get_item",
+        {"Item": {"PK": {"S": "c#c1"}, "SK": {"S": "c#c1"}, "Owner": {"S": OWNER}}},
+        {"TableName": "events", "Key": {"PK": {"S": "c#c1"}, "SK": {"S": "c#c1"}}},
+    )
+    with stub:
+        answer = _dispatcher(client).handle(
+            rest_event("getCall", {"CallId": "c1"}, username="carol@example.com")
+        )
+    assert answer["statusCode"] == 403
+    assert json.loads(answer["body"])["errors"][0] == {
+        "message": "User carol@example.com is not authorized",
+        "errorType": "AuthorizationError",
+    }
+
+
+def test_a_lambda_field_receives_its_profiles_payload() -> None:
+    seen = {}
+
+    def handler(event, context):
+        seen.update(event)
+        return [{"UserId": "u1", "Email": "a@example.com"}]
+
+    route = specs.routes()["fields"]["listUsers"]
+    answer = _dispatcher(functions={route["function"]: handler}).handle(
+        rest_event("listUsers", role="Admin")
+    )
+    assert answer["statusCode"] == 200, answer
+    assert seen["info"] == {"fieldName": "listUsers"}
+    assert seen["identity"]["username"] == OWNER and seen["identity"]["groups"] == ["Admin"]
+
+
+def test_a_lambda_error_is_answered_with_its_class_as_the_type() -> None:
+    def handler(event, context):
+        raise PermissionError("Only Admins may list users")
+
+    route = specs.routes()["fields"]["listUsers"]
+    answer = _dispatcher(functions={route["function"]: handler}).handle(
+        rest_event("listUsers", role="Admin")
+    )
+    assert answer["statusCode"] == 403
+    assert json.loads(answer["body"])["errors"][0]["errorType"] == "PermissionError"
+
+
+def test_a_field_whose_function_is_not_deployed_is_not_found() -> None:
+    answer = _dispatcher().handle(rest_event("listUsers", role="Admin"))
+    assert answer["statusCode"] == 404
+
+
+class _Payload(io.BytesIO):
+    pass
+
+
+def test_the_lambda_invoker_reports_a_function_error_by_class() -> None:
+    client = boto3.client("lambda", region_name="us-east-1")
+    stub = Stubber(client)
+    stub.add_response(
+        "invoke",
+        {
+            "StatusCode": 200,
+            "FunctionError": "Unhandled",
+            "Payload": _Payload(
+                json.dumps({"errorType": "ValidationError", "errorMessage": "bad"}).encode()
+            ),
+        },
+    )
+    invoker = LambdaInvoker(
+        {"F": "arn:aws:lambda:us-east-1:123456789012:function:F"}, client=client
+    )
+    with stub, pytest.raises(ops.LambdaError) as raised:
+        invoker.invoke("F", {"a": 1})
+    assert raised.value.error_type == "ValidationError" and raised.value.message == "bad"
+
+
+def test_a_mutation_that_feeds_subscriptions_is_published_and_failures_are_contained() -> None:
+    published = []
+
+    class Publisher:
+        def publish(self, field, value):
+            published.append((field, value))
+            raise RuntimeError("the realtime table is unavailable")
+
+        def revoke_meeting(self, call_id, meeting):
+            raise AssertionError("not a sharing change")
+
+    route = specs.routes()["fields"]["updateCallMeetingContext"]
+
+    def handler(event, context):
+        return {"CallId": "c1", "Owner": OWNER, "SharedWith": [LISTED]}
+
+    dispatcher = _dispatcher(functions={route["function"]: handler})
+    dispatcher.publisher = Publisher()
+    answer = dispatcher.handle(
+        rest_event("updateCallMeetingContext", {"input": {"CallId": "c1", "MeetingContext": "x"}})
+    )
+    assert answer["statusCode"] == 200, answer
+    assert published == [
+        ("updateCallMeetingContext", {"CallId": "c1", "Owner": OWNER, "SharedWith": f"[{LISTED}]"})
+    ]

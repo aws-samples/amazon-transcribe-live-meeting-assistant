@@ -1,0 +1,317 @@
+# Copyright (c) 2025 Amazon.com
+# This file is licensed under the MIT-0 License.
+# See the LICENSE file in the project root for full license information.
+"""One API request, from the API Gateway event to the response.
+
+``Dispatcher.handle(event)`` serves ``POST /op/{field}`` and ``POST
+/iam/op/{field}`` (REST API, Lambda proxy integration):
+
+1. ``identity.normalize`` -- the field, its arguments and the caller as AppSync
+   gave it, from what API Gateway verified;
+2. ``authz.enforce`` -- the group floor;
+3. ``validation.validate_arguments`` -- the arguments against the schema;
+4. the route (``specs/api_routes.json``): invoke the field's resolver Lambda
+   with the payload its request template built and shape the result as its
+   response template did (``payloads``), or run the Python port of its
+   templates (``ops``);
+5. ``projection`` -- the value reduced to the return type's fields;
+6. publish -- a mutation that feeds subscriptions is published to them
+   (``lma_realtime``), and one that changes a meeting's sharing closes the
+   subscriptions it no longer allows; neither can fail the response;
+7. the response: the field's value as the JSON body, or ``{"errors":
+   [{"message", "errorType"}]}`` with the status of its type.
+
+``Dispatcher.call`` is steps 3 to 6 for a caller already identified, which the
+in-process transport of the hot-path publishers uses.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+from decimal import Decimal
+from typing import Any, Callable, Mapping
+
+from . import authz, errors, ops, payloads, projection, specs, validation
+from .appsync import AppSyncError, Context
+from .identity import IAM, Request, normalize
+from .ops import LambdaError
+
+LOGGER = logging.getLogger(__name__)
+
+RESPONSE_HEADERS = {
+    "Content-Type": "application/json",
+    "Access-Control-Allow-Origin": "*",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+}
+
+#: Mutations after which open subscriptions to the meetings they name are
+#: checked again: name -> how to find the meetings (from arguments and value).
+SHARING_CHANGES: dict[str, Callable[[dict, Any], list]] = {
+    "shareCall": lambda args, value: [(args.get("input") or {}).get("CallId")],
+    "unshareCall": lambda args, value: [(args.get("input") or {}).get("CallId")],
+    "deleteCall": lambda args, value: [(args.get("input") or {}).get("CallId")],
+    "shareMeetings": lambda args, value: [
+        item.get("CallId") for item in (args.get("input") or {}).get("Calls") or [] if item
+    ],
+    "deleteMeetings": lambda args, value: [
+        item.get("CallId") for item in (args.get("input") or {}).get("Calls") or [] if item
+    ],
+}
+#: Of those, the ones after which the meetings are gone.
+DELETIONS = frozenset({"deleteCall", "deleteMeetings"})
+
+
+def _json_default(value: Any) -> Any:
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
+    if isinstance(value, (set, frozenset)):
+        return sorted(value)
+    return str(value)
+
+
+def response(status: int, body: Any) -> dict:
+    return {
+        "statusCode": status,
+        "headers": dict(RESPONSE_HEADERS),
+        "body": json.dumps(body, default=_json_default, ensure_ascii=False),
+    }
+
+
+def error_response(error: errors.ApiError) -> dict:
+    return response(error.status, error.body())
+
+
+class Dispatcher:
+    """Serves API requests.
+
+    ``invoker`` invokes resolver Lambdas by their template logical id (see
+    ``LambdaInvoker``); ``runtime`` is where the ports' tables are; ``publisher``
+    (an ``lma_realtime.publisher.Publisher``) is optional: without one nothing
+    is published.
+    """
+
+    def __init__(self, *, invoker: Any, runtime: ops.Runtime, publisher: Any = None) -> None:
+        self.invoker = invoker
+        self.runtime = runtime
+        if runtime.invoker is None:
+            runtime.invoker = invoker
+        self.publisher = publisher
+
+    # ── the REST request ────────────────────────────────────────────────────
+
+    def handle(self, event: Mapping[str, Any]) -> dict:
+        try:
+            request = normalize(event)
+            authz.enforce(request)
+            value = self.call(request)
+            return response(200, value)
+        except errors.ApiError as error:
+            if error.status >= 500:
+                LOGGER.error("API error %s: %s", error.error_type, errors.redact(error.message))
+            return error_response(error)
+        except Exception:  # noqa: BLE001
+            LOGGER.exception("unexpected API failure")
+            return error_response(errors.internal())
+
+    # ── one field ───────────────────────────────────────────────────────────
+
+    def call(self, request: Request) -> Any:
+        """The projected value of ``request.field`` (group floor already applied)."""
+        field = request.field
+        arguments = validation.validate_arguments(field, request.arguments)
+        route = specs.routes()["fields"].get(field)
+        if route is None:
+            raise errors.ApiError(f"Field '{field}' is not served", "FieldUndefined", status=404)
+        try:
+            if route["route"] == "lambda":
+                value = self._lambda(route, field, arguments, request)
+            else:
+                value = self._port(route, field, arguments, request)
+        except AppSyncError as error:
+            raise errors.ApiError(error.message, error.error_type, data=error.data) from None
+        projected = projection.project_field(
+            value, field, auth_mode=request.auth_mode, role=request.role
+        )
+        if value is not None and projected.value is None and projected.errors:
+            if any(e.get("errorType") == "Unauthorized" for e in projected.errors):
+                raise errors.unauthorized(field, route["type"], "api-type-auth")
+        if projected.errors:
+            LOGGER.warning("projection of %s: %s", field, projected.errors[:5])
+        if route["type"] == "Mutation":
+            self._after_mutation(field, arguments, value)
+        return projected.value
+
+    def _lambda(self, route: dict, field: str, arguments: dict, request: Request) -> Any:
+        payload = payloads.build(
+            route["payload"],
+            field=field,
+            parent_type=route["type"],
+            arguments=arguments,
+            identity=request.identity,
+            headers=request.headers,
+        )
+        error = None
+        try:
+            result = self.invoker.invoke(route["function"], payload)
+        except LambdaError as raised:
+            result = raised.payload
+            error = {"type": raised.error_type, "message": raised.message}
+        return payloads.shape(route["response"], result, error)
+
+    def _port(self, route: dict, field: str, arguments: dict, request: Request) -> Any:
+        resolver = ops.registry().get(field)
+        if resolver is None:
+            raise errors.ApiError(f"Field '{field}' has no port", "FieldUndefined", status=404)
+        ctx = Context(
+            arguments,
+            request.identity,
+            info={
+                "fieldName": field,
+                "parentTypeName": route["type"],
+                "variables": {},
+                "selectionSetList": [],
+                "selectionSetGraphQL": "",
+            },
+            request={"headers": dict(request.headers)},
+        )
+        return ops.run(resolver, ctx, self.runtime)
+
+    def _after_mutation(self, field: str, arguments: dict, value: Any) -> None:
+        if self.publisher is None:
+            return
+        try:
+            if field in specs.subscription_map()["mutations"]:
+                self.publisher.publish(field, value)
+            finder = SHARING_CHANGES.get(field)
+            if finder:
+                for call_id in [c for c in finder(arguments, value) if c]:
+                    meeting = None if field in DELETIONS else self._meeting(call_id)
+                    self.publisher.revoke_meeting(call_id, meeting)
+        except Exception:  # noqa: BLE001 - never fail the write that preceded
+            LOGGER.exception("realtime work after %s failed", field)
+
+    def _meeting(self, call_id: str) -> dict | None:
+        from .dynamodb import execute  # noqa: PLC0415
+
+        key = f"c#{call_id}"
+        return execute(
+            {
+                "operation": "GetItem",
+                "key": {"PK": {"S": key}, "SK": {"S": key}},
+                "consistentRead": True,
+            },
+            self.runtime.table("EventSourcingTable"),
+            self.runtime.dynamodb,
+        )
+
+
+# ── invokers ────────────────────────────────────────────────────────────────
+
+#: Invoke failures that never ran the resolver, worth one more attempt.
+RETRYABLE_INVOKE_ERRORS = frozenset(
+    {
+        "TooManyRequestsException",
+        "ServiceException",
+        "EC2ThrottledException",
+        "ENILimitReachedException",
+    }
+)
+
+
+class LambdaInvoker:
+    """Invokes resolver Lambdas by logical id, through a map of id -> ARN.
+
+    The map comes from ``FIELD_FUNCTION_MAP`` (JSON) or the SSM parameter named
+    by ``FIELD_FUNCTION_MAP_PARAM``. One attempt, retried once only for an
+    error that never ran the resolver; connect 3 s, read 25 s (the REST
+    integration ends at 29 s).
+    """
+
+    def __init__(self, functions: Mapping[str, str] | None = None, client: Any = None) -> None:
+        self.functions = dict(functions) if functions is not None else self._load_map()
+        if client is None:
+            import boto3  # noqa: PLC0415
+            from botocore.config import Config  # noqa: PLC0415
+
+            client = boto3.client(
+                "lambda",
+                config=Config(
+                    connect_timeout=3,
+                    read_timeout=25,
+                    retries={"mode": "standard", "total_max_attempts": 1},
+                ),
+            )
+        self.client = client
+
+    @staticmethod
+    def _load_map() -> dict:
+        inline = os.environ.get("FIELD_FUNCTION_MAP")
+        if inline:
+            return json.loads(inline)
+        name = os.environ.get("FIELD_FUNCTION_MAP_PARAM")
+        if not name:
+            return {}
+        import boto3  # noqa: PLC0415
+
+        value = boto3.client("ssm").get_parameter(Name=name)["Parameter"]["Value"]
+        return json.loads(value)
+
+    def invoke(self, function: str, payload: Any) -> Any:
+        from botocore.exceptions import ClientError, ConnectTimeoutError, ReadTimeoutError  # noqa: PLC0415
+
+        arn = self.functions.get(function)
+        if not arn:
+            raise errors.ApiError(
+                "This operation is not available on this stack", "NotFound", status=404
+            )
+        body = json.dumps(payload, default=_json_default).encode("utf-8")
+        for attempt in (1, 2):
+            try:
+                answer = self.client.invoke(
+                    FunctionName=arn, InvocationType="RequestResponse", Payload=body
+                )
+                break
+            except (ReadTimeoutError, ConnectTimeoutError) as error:
+                raise errors.ApiError(
+                    "The resolver did not answer in time", "Timeout", status=504
+                ) from error
+            except ClientError as error:
+                code = error.response.get("Error", {}).get("Code", "")
+                status = (error.response.get("ResponseMetadata") or {}).get("HTTPStatusCode") or 0
+                if attempt == 2 or not (code in RETRYABLE_INVOKE_ERRORS or status >= 500):
+                    raise errors.internal() from error
+        raw = answer["Payload"].read()
+        data = json.loads(raw) if raw else None
+        if answer.get("FunctionError"):
+            data = data if isinstance(data, dict) else {}
+            raise LambdaError(
+                data.get("errorType"), str(data.get("errorMessage") or "The resolver failed"), None
+            )
+        return data
+
+
+class CallableInvoker:
+    """Invokes Python callables by logical id (tests, and the local API server)."""
+
+    def __init__(self, functions: Mapping[str, Callable[[Any, Any], Any]]) -> None:
+        self.functions = dict(functions)
+
+    def invoke(self, function: str, payload: Any) -> Any:
+        handler = self.functions.get(function)
+        if handler is None:
+            raise errors.ApiError(
+                "This operation is not available on this stack", "NotFound", status=404
+            )
+        try:
+            return handler(json.loads(json.dumps(payload, default=_json_default)), None)
+        except Exception as error:  # a resolver raising, as Lambda reports it
+            raise LambdaError(type(error).__name__, str(error), None) from error
+
+
+__all__ = ["CallableInvoker", "Dispatcher", "IAM", "LambdaInvoker", "error_response", "response"]

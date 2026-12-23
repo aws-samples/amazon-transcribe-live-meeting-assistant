@@ -1,0 +1,344 @@
+# Copyright (c) 2025 Amazon.com
+# This file is licensed under the MIT-0 License.
+# See the LICENSE file in the project root for full license information.
+"""Publishing a mutation's result to its subscribers, right after the write.
+
+``Publisher.publish(mutation, result)`` (or ``publish_batch`` for several
+results of one mutation, as the call event processor writes them):
+
+1. finds the subscription fields the mutation feeds (``subscription_map.json``);
+2. projects the result onto each field's return type (for the Participant
+   transcript, onto the fields its resolver allowed);
+3. records it in the journal: the meeting's (``j#m#<CallId>``) and, for
+   list-level fields, the owner's, each SharedWith entry's and the Admins'
+   (``j#l#...``); transcript partials and chat tokens are not recorded;
+4. reads the subscriptions naming the meeting and those naming none, keeps the
+   ones the message reaches (``filters.matches``), and sends each one frame:
+   ``{"type": "data", "id", "seq", "data"}``, or ``"batch"`` when several
+   messages of one call reach it. A frame over 120 KB is sent as a ``stub``
+   naming the item, for the client to read it again.
+
+Within a batch only the last partial of each transcript segment is sent
+(finals always are). A subscription whose token expired more than five minutes
+ago is sent ``reauth`` and its connection's items are deleted; a connection
+that has gone has its items deleted.
+
+Publishing never fails the write that preceded it: errors are logged, counted
+in the ``RealtimePublishFailures`` metric, and the work stops at the time
+budget (1.5 s by default).
+
+``revoke_meeting`` closes subscriptions to a meeting whose sharing changed or
+which was deleted; ``revoke_user`` closes a user's connections after a role
+change or deletion.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from concurrent.futures import ThreadPoolExecutor, wait
+from dataclasses import dataclass, field
+from typing import Any, Iterable
+
+from lma_access import published_shared_with, shared_with_entries
+from lma_api import projection, specs
+
+from . import keys
+from .filters import matches
+from .sender import ConnectionGone, Sender
+from .store import Store
+from .subscribe import still_allowed
+
+LOGGER = logging.getLogger(__name__)
+
+MAX_FRAME_BYTES = 120_000
+MAX_JOURNAL_PAYLOAD_BYTES = 64_000
+TOKEN_GRACE_SECONDS = 300
+STUB_KEYS = ("CallId", "SegmentId", "WhiteboardId", "MessageId", "NotificationId", "id")
+
+
+@dataclass
+class Report:
+    """What one publish did."""
+
+    sent: int = 0
+    journaled: int = 0
+    failures: int = 0
+    gone: list = field(default_factory=list)
+    reauth: list = field(default_factory=list)
+    over_budget: bool = False
+
+
+def _dumps(value: Any) -> bytes:
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False, default=str).encode("utf-8")
+
+
+def _stub_ref(message: dict) -> dict:
+    return {
+        name: message[name] for name in STUB_KEYS if isinstance(message, dict) and name in message
+    }
+
+
+def coalesce(mutation: str, results: list) -> list:
+    """The results of a batch worth sending: for transcript segments, only the
+    last partial of each segment, and every final, in their order."""
+    if mutation != "addTranscriptSegment":
+        return list(results)
+    last_partial: dict = {}
+    for index, result in enumerate(results):
+        if isinstance(result, dict) and result.get("IsPartial"):
+            last_partial[(result.get("CallId"), result.get("SegmentId"))] = index
+    return [
+        result
+        for index, result in enumerate(results)
+        if not (isinstance(result, dict) and result.get("IsPartial"))
+        or last_partial.get((result.get("CallId"), result.get("SegmentId"))) == index
+    ]
+
+
+class Publisher:
+    def __init__(
+        self,
+        store: Store,
+        sender: Sender,
+        *,
+        sequence: keys.SequenceSource | None = None,
+        clock=time.time,
+        workers: int = 16,
+        budget_seconds: float = 1.5,
+        journal: bool = True,
+    ) -> None:
+        self.store = store
+        self.sender = sender
+        self.sequence = sequence or keys.SequenceSource(clock=clock)
+        self.clock = clock
+        self.workers = workers
+        self.budget_seconds = budget_seconds
+        self.journal_enabled = journal
+
+    # ── messages ────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def message(field_name: str, plan: dict, result: Any) -> Any:
+        if plan.get("fields"):
+            return projection.project_fields(
+                result, specs.named_type(plan["returns"]), plan["fields"]
+            ).value
+        return projection.project(result, plan["returns"], apply_type_auth=False).value
+
+    def _journal(self, mutation: str, seq: str, result: dict, messages: dict, plans: dict) -> int:
+        if not self.journal_enabled or mutation in specs.subscription_map().get(
+            "not_journaled", []
+        ):
+            return 0
+        partitions: dict = {}
+        for field_name, message in messages.items():
+            plan = plans[field_name]
+            if plan.get("journal_finals_only") and result.get("IsPartial"):
+                continue
+            for scope in plan.get("journal", []):
+                if scope == "meeting" and result.get("CallId"):
+                    partitions.setdefault(keys.meeting_journal(result["CallId"]), {})[
+                        field_name
+                    ] = message
+                elif scope == "list":
+                    owners = {keys.ADMIN_LIST}
+                    if isinstance(result.get("Owner"), str) and result["Owner"]:
+                        owners.add(result["Owner"])
+                    owners.update(shared_with_entries(result.get("SharedWith")))
+                    for user in owners:
+                        partitions.setdefault(keys.list_journal(user), {})[field_name] = message
+        written = 0
+        now = self.clock()
+        for partition, payload in partitions.items():
+            body = _dumps(payload)
+            attributes: dict = {
+                "Fields": sorted(payload),
+                "Owner": result.get("Owner"),
+                "SharedWith": published_shared_with(result.get("SharedWith")),
+                "Channel": result.get("Channel"),
+                "Mutation": mutation,
+            }
+            if len(body) <= MAX_JOURNAL_PAYLOAD_BYTES:
+                attributes["Payload"] = body.decode("utf-8")
+            else:
+                attributes["Stub"] = {name: _stub_ref(m) for name, m in payload.items()}
+            self.store.put_journal(partition, seq, attributes, now=now)
+            written += 1
+        return written
+
+    # ── publishing ──────────────────────────────────────────────────────────
+
+    def publish(self, mutation: str, result: Any) -> Report:
+        return self.publish_batch(mutation, [result])
+
+    def publish_batch(self, mutation: str, results: Iterable[Any]) -> Report:
+        report = Report()
+        started = self.clock()
+        try:
+            self._publish(mutation, coalesce(mutation, list(results)), report, started)
+        except Exception:  # noqa: BLE001 - never fail the write that preceded
+            LOGGER.exception("realtime publish of %s failed", mutation)
+            report.failures += 1
+        if report.failures:
+            self._metric(report.failures)
+        return report
+
+    def _publish(self, mutation: str, results: list, report: Report, started: float) -> None:
+        subscription_map = specs.subscription_map()
+        fields = subscription_map["mutations"].get(mutation) or []
+        if not fields or not results:
+            return
+        plans = {name: subscription_map["subscriptions"][name] for name in fields}
+        # (connection, subscription id) -> [frames items]; and subscription items.
+        outgoing: dict = {}
+        cache: dict = {}
+        now = self.clock()
+        expired: set = set()
+        for result in results:
+            if not isinstance(result, dict):
+                continue
+            seq = self.sequence.next()
+            messages = {name: self.message(name, plans[name], result) for name in fields}
+            report.journaled += self._journal(mutation, seq, result, messages, plans)
+            call_id = result.get("CallId")
+            for name in fields:
+                message = messages[name]
+                if not isinstance(message, dict):
+                    continue
+                # Filtered on the whole result (the Participant transcript is
+                # matched on a SharedWith it does not carry), sent as projected.
+                view = {**result, **message}
+                key = (name, call_id)
+                if key not in cache:
+                    cache[key] = self.store.subscriptions(name, call_id)
+                for subscription in cache[key]:
+                    connection = subscription.get("ConnId")
+                    token_exp = subscription.get("TokenExp")
+                    if (
+                        isinstance(token_exp, (int, float))
+                        and token_exp + TOKEN_GRACE_SECONDS < now
+                    ):
+                        expired.add(connection)
+                        continue
+                    if not matches(plans[name], subscription, view):
+                        continue
+                    target = (connection, subscription.get("SubId"))
+                    outgoing.setdefault(target, []).append({"seq": seq, "data": message})
+            if self.clock() - started > self.budget_seconds:
+                report.over_budget = True
+                LOGGER.warning("realtime publish of %s stopped at its time budget", mutation)
+                break
+        for connection in expired:
+            self._send_frame(connection, {"type": "reauth"}, report)
+            self.store.delete_connection(connection)
+            report.reauth.append(connection)
+        self._send_all(outgoing, report, started)
+
+    def _frame(self, subscription_id: str, items: list) -> dict:
+        if len(items) == 1:
+            frame = {"type": "data", "id": subscription_id, **items[0]}
+        else:
+            frame = {"type": "data", "id": subscription_id, "batch": items}
+        if len(_dumps(frame)) <= MAX_FRAME_BYTES:
+            return frame
+        last = items[-1]
+        return {
+            "type": "stub",
+            "id": subscription_id,
+            "seq": last["seq"],
+            "ref": _stub_ref(last["data"]),
+        }
+
+    def _send_frame(self, connection: str, frame: dict, report: Report) -> None:
+        try:
+            self.sender.post(connection, _dumps(frame))
+            report.sent += 1
+        except ConnectionGone:
+            report.gone.append(connection)
+        except Exception:  # noqa: BLE001
+            LOGGER.exception("realtime post to a connection failed")
+            report.failures += 1
+
+    def _send_all(self, outgoing: dict, report: Report, started: float) -> None:
+        if not outgoing:
+            return
+        by_connection: dict = {}
+        for (connection, subscription_id), items in outgoing.items():
+            by_connection.setdefault(connection, []).append(self._frame(subscription_id, items))
+
+        def send(connection: str, frames: list) -> None:
+            for frame in frames:
+                self._send_frame(connection, frame, report)
+
+        remaining = max(self.budget_seconds - (self.clock() - started), 0.05)
+        with ThreadPoolExecutor(max_workers=min(self.workers, len(by_connection))) as pool:
+            futures = [pool.submit(send, c, f) for c, f in by_connection.items()]
+            done, pending = wait(futures, timeout=remaining)
+            if pending:
+                report.over_budget = True
+                report.failures += len(pending)
+        for connection in set(report.gone):
+            try:
+                self.store.delete_connection(connection)
+            except Exception:  # noqa: BLE001
+                LOGGER.exception("deleting a gone connection failed")
+
+    @staticmethod
+    def _metric(failures: int) -> None:
+        print(
+            json.dumps(
+                {
+                    "_aws": {
+                        "Timestamp": int(time.time() * 1000),
+                        "CloudWatchMetrics": [
+                            {
+                                "Namespace": "LMA/Realtime",
+                                "Dimensions": [[]],
+                                "Metrics": [{"Name": "RealtimePublishFailures", "Unit": "Count"}],
+                            }
+                        ],
+                    },
+                    "RealtimePublishFailures": failures,
+                }
+            )
+        )
+
+    # ── revocation ──────────────────────────────────────────────────────────
+
+    def revoke_meeting(self, call_id: str, meeting: dict | None) -> list:
+        """Close the subscriptions to ``call_id`` that its sharing no longer allows
+        (all of them when ``meeting`` is None: deleted). Returns the closed ones."""
+        subscription_map = specs.subscription_map()["subscriptions"]
+        closed = []
+        for name, plan in subscription_map.items():
+            if not any(arg["name"] == "CallId" for arg in plan["args"]):
+                continue
+            for subscription in self.store.query(keys.subscription_partition(name, call_id)):
+                if meeting is not None and still_allowed(plan, subscription, meeting):
+                    continue
+                reason = "deleted" if meeting is None else "revoked"
+                report = Report()
+                self._send_frame(
+                    subscription["ConnId"],
+                    {"type": "complete", "id": subscription["SubId"], "reason": reason},
+                    report,
+                )
+                self.store.delete_subscription(subscription["ConnId"], subscription["SubId"])
+                closed.append((name, subscription["ConnId"], subscription["SubId"]))
+        return closed
+
+    def revoke_user(self, username: str) -> list:
+        """Record that ``username``'s tokens issued until now are refused, and close
+        their connections (the client reconnects with a new token)."""
+        self.store.revoke_user(username, now=self.clock())
+        closed = []
+        for connection in self.store.connections_of(username):
+            try:
+                self.sender.close(connection)
+            except Exception:  # noqa: BLE001
+                LOGGER.exception("closing a connection failed")
+            self.store.delete_connection(connection)
+            closed.append(connection)
+        return closed
