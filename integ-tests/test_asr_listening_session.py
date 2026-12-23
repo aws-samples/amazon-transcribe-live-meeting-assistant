@@ -59,7 +59,9 @@ RATE = 16000
 CHUNK = 3200  # 100 ms, the VP's ASR_SEND_CHUNK_BYTES
 GAP_S = 8.0
 # Measured about 1.3 s; the bound leaves room for a slower MicroVM and network.
-FINAL_WITHIN_S = 8.0
+# Well under GAP_S, and a final must also arrive before eos is sent, so a final
+# that only the end of the stream flushes out can never pass.
+FINAL_WITHIN_S = 5.0
 
 TURNS = [
     ("Joanna", "Hello everyone, thanks for joining. Let's get started with the weekly update."),
@@ -116,6 +118,7 @@ async def _session(lease: dict, pcm: bytes, diarize: bool) -> dict:
     finals: list[dict] = []
     result: dict = {"finals": finals, "ready": None, "termination": None}
     sent = [0.0]
+    eos_sent = [False]
     async with websockets.connect(
         f"wss://{lease['endpoint']}", subprotocols=protocols, max_size=None, open_timeout=60
     ) as ws:
@@ -134,7 +137,6 @@ async def _session(lease: dict, pcm: bytes, diarize: bool) -> dict:
                 }
             )
         )
-        ended = asyncio.Event()
 
         async def read() -> None:
             async for message in ws:
@@ -147,13 +149,13 @@ async def _session(lease: dict, pcm: bytes, diarize: bool) -> dict:
                 elif kind == "final" and data.get("text", "").strip():
                     # Seconds of audio sent when it arrived, on the session's clock.
                     data["sent_at"] = sent[0]
+                    data["before_eos"] = not eos_sent[0]
                     finals.append(data)
                 elif kind == "error":
                     result["error"] = data
                 elif kind == "termination":
                     result["termination"] = data
-                    break
-            ended.set()
+                    return
 
         reader = asyncio.create_task(read())
         started = time.monotonic()
@@ -163,11 +165,10 @@ async def _session(lease: dict, pcm: bytes, diarize: bool) -> dict:
             delay = started + sent[0] - time.monotonic()
             if delay > 0:
                 await asyncio.sleep(delay)
+        eos_sent[0] = True
         await ws.send(json.dumps({"type": "eos"}))
-        try:
-            await asyncio.wait_for(ended.wait(), timeout=120)
-        finally:
-            reader.cancel()
+        # Awaiting the reader itself, so a socket that fails raises its own error.
+        await asyncio.wait_for(reader, timeout=120)
     return result
 
 
@@ -185,6 +186,9 @@ def _check(label: str, result: dict, turns: list[tuple[float, float, str, str]])
             f"finals at {[(round(f['start'], 1), round(f['end'], 1)) for f in result['finals']]}"
         )
         first = min(overlapping, key=lambda f: f["sent_at"])
+        assert first["before_eos"], (
+            f"{label}: the turn {text!r} was finalised only when the stream ended"
+        )
         late = first["sent_at"] - end
         assert late <= FINAL_WITHIN_S, (
             f"{label}: the turn {text!r} was finalised {late:.1f}s after it ended "
@@ -213,24 +217,32 @@ def test_listening_then_transcription_on_one_microvm_finalise_every_utterance(
     lease = _launcher(
         lam, launcher, {"action": "acquire", "callId": f"integ-asr-sessions-{uuid.uuid4()}"}
     )
+    passed = False
     try:
         listening = asyncio.run(_session(lease, pcm, diarize=False))
-        assert (
-            listening["ready"]
-            and listening["ready"].get("effective_config", {}).get("diarize") is False
+        assert listening["ready"], "the listening session never got its ready message"
+        assert listening["ready"].get("effective_config", {}).get("diarize") is False, (
+            "the listening session asked for no speaker labels but the engine turned them on"
         )
         _check("listening session (no speaker labels)", listening, turns)
 
         lease.update(_launcher(lam, launcher, {"action": "token", "microvmId": lease["microvmId"]}))
         transcription = asyncio.run(_session(lease, pcm, diarize=True))
+        assert transcription["ready"], "the transcription session never got its ready message"
         matched = _check("transcription session on the same MicroVM", transcription, turns)
         if transcription["ready"].get("effective_config", {}).get("diarize"):
             by_voice: dict[str, set] = {}
             for (_s, _e, voice, _t), final in zip(turns, matched):
                 by_voice.setdefault(voice, set()).add(final.get("speaker"))
             labels = [next(iter(v)) for v in by_voice.values() if len(v) == 1]
-            assert len(labels) == 2 and labels[0] != labels[1], (
+            assert len(labels) == 2 and None not in labels and labels[0] != labels[1], (
                 f"the two voices were not labelled as two speakers: {by_voice}"
             )
+        passed = True
     finally:
-        _launcher(lam, launcher, {"action": "release", "microvmId": lease["microvmId"]})
+        try:
+            _launcher(lam, launcher, {"action": "release", "microvmId": lease["microvmId"]})
+        except AssertionError:
+            # A failed release must not hide the test's own failure.
+            if passed:
+                raise
