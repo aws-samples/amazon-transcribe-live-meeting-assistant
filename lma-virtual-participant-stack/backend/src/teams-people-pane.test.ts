@@ -135,7 +135,10 @@ test('once disabled, the People pane is never opened again and no list is answer
 
 test('teams.ts leaves out the name the VP joined Teams under, as well as the configured one', () => {
     const source = readFileSync(new URL('../src/teams.ts', import.meta.url), 'utf8');
-    assert.match(source, /const ownNames = \[details\.lmaIdentity, details\.scribeIdentity, details\.scribeName, sanitizeTeamsDisplayName\(details\.scribeIdentity\)\];/);
+    assert.match(source, /private ownPeopleNames\(\): string\[\] \{\s*return \[details\.lmaIdentity, details\.scribeIdentity, details\.scribeName, sanitizeTeamsDisplayName\(details\.scribeIdentity\)\];/);
+    // Both readings of the pane leave them out.
+    assert.match(source, /const ownNames = this\.ownPeopleNames\(\);/);
+    assert.match(source, /parsePeopleTree\(settled\.rows, this\.ownPeopleNames\(\)\)/);
 });
 
 test('teams.ts treats a chat lost after the People pane like a chat turned off', () => {
@@ -231,5 +234,5 @@ test('the VP reads the People pane, and takes its participant-list screenshot, f
     const roster = source.slice(source.indexOf('private async readPeopleRoster'), source.indexOf('/** The toolbar DOM has been logged'));
     assert.match(roster, /settled = await readSettledPeopleTree\(\(\) => this\.readPeopleRows\(page\)\);\s*rows = settled\.rows;/);
     const shot = source.slice(source.indexOf('showParticipants: async'), source.indexOf('restore: async'));
-    assert.match(shot, /await readSettledPeopleTree\(\(\) => this\.readPeopleRows\(page\)\);\s*return true;/);
+    assert.match(shot, /this\.notePeopleSettled\(await readSettledPeopleTree\(\(\) => this\.readPeopleRows\(page\)\)\);\s*return true;/);
 });

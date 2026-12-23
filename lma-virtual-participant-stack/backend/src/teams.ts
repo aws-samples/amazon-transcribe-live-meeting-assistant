@@ -781,6 +781,29 @@ export default class Teams {
         return peopleCountAfterRead(this.lastPeopleCount, before, Date.now());
     }
 
+    /**
+     * The names the VP itself may be listed under in the People pane. The name
+     * Teams shows for the VP is the one it joined under, which
+     * sanitizeTeamsDisplayName may have changed from the configured one.
+     */
+    private ownPeopleNames(): string[] {
+        return [details.lmaIdentity, details.scribeIdentity, details.scribeName, sanitizeTeamsDisplayName(details.scribeIdentity)];
+    }
+
+    /**
+     * A settled list read with the pane open for a participant-list
+     * screenshot: its count is used as a reading's would be, so the next
+     * watchdog or consent request need not open the pane again.
+     */
+    private notePeopleSettled(settled: SettledPeopleTree): void {
+        const reading = settled.rows ? parsePeopleTree(settled.rows, this.ownPeopleNames()) : null;
+        if (!reading?.ok || this.peopleGuard.disabled) return;
+        this.peopleGuard.noteRead(reading.names);
+        this.lastPeopleCount = { count: reading.count, at: Date.now() };
+        meetingConsent.noteAttendeeCount(reading.count);
+        log.info(`[teams-people] People pane read for the participant-list screenshot: ${reading.count} in the meeting, the VP included; ${reading.names.length} other name(s) (read over ${(settled.openMs / 1000).toFixed(1)} s${settled.changed ? '; the list changed while the pane was open' : ''}).`);
+    }
+
     /** The open People pane's list, as rows for parsePeopleTree; null when it is not on screen. Never throws. */
     private readPeopleRows(page: Page): Promise<PeopleTreeRow[] | null> {
         return page
@@ -816,7 +839,8 @@ export default class Teams {
     /**
      * The participant list for the consent flow (consent-runtime.ts,
      * readRoster), from the People pane on the light-meetings client: opened,
-     * read and closed at once, at most once every PEOPLE_READ_INTERVAL_MS
+     * read until its list settles (readSettledPeopleTree, 4-10 s) and closed,
+     * at most once every PEOPLE_READ_INTERVAL_MS
      * (the last list read answers the requests in between), only while no
      * post or screenshot holds the chat pane, and never once PeoplePaneGuard
      * is disabled. Its "In this meeting (N)" count goes to the consent flow as
@@ -828,9 +852,7 @@ export default class Teams {
         const step = this.peopleGuard.next();
         if (step === 'off') return null;
         if (step === 'cached') return this.peopleGuard.cached;
-        // The name Teams shows for the VP is the one it joined under, which
-        // sanitizeTeamsDisplayName may have changed from the configured one.
-        const ownNames = [details.lmaIdentity, details.scribeIdentity, details.scribeName, sanitizeTeamsDisplayName(details.scribeIdentity)];
+        const ownNames = this.ownPeopleNames();
         return this.chatLock.runIfFree(async () => {
             const opened = await this.openPeoplePane(page);
             let rows: PeopleTreeRow[] | null = null;
@@ -2080,8 +2102,10 @@ export default class Teams {
                         log.info(`[consent] no participant-list screenshot: ${opened === 'no-button' ? 'no People button found' : 'the People pane showed no list'}.`);
                         return false;
                     }
-                    // The list the screenshot shows is the settled one, as for a reading.
-                    await readSettledPeopleTree(() => this.readPeopleRows(page));
+                    // The list the screenshot shows is the settled one, as for a
+                    // reading. This holds the chat lock 4-10 s longer, so a post
+                    // queued behind the evidence capture waits that much more.
+                    this.notePeopleSettled(await readSettledPeopleTree(() => this.readPeopleRows(page)));
                     return true;
                 },
                 restore: async () => {
