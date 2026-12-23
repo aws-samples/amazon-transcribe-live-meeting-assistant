@@ -491,9 +491,9 @@ The MCP API Gateway includes the following security controls regardless of WAF e
   (`WebAppOriginAccessControl` in `lma-main.yaml`), and the bucket policy
   (`WebAppBucketPolicy` in `lma-ai-stack/deployment/lma-ai-stack.yaml`) allows
   the CloudFront service principal, on behalf of the stack's own web UI
-  distribution only, to read objects and list the bucket. Listing lets S3 answer 404 for a file
-  that does not exist; the distribution answers both 403 and 404 with the web
-  UI's `index.html`, which routes the request in the browser. The bucket is
+  distribution only, to read objects and list the bucket. Listing lets S3
+  answer 404 for a file that does not exist; the distribution answers both 403
+  and 404 with the web UI's `index.html`, which routes the request in the browser. The bucket is
   otherwise private, with every public access block setting on, and refuses
   requests that do not use TLS. The origin access identity (OAI) the
   distribution used in releases up to 0.4.1 is no longer created, and the

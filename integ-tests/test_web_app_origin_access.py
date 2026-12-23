@@ -10,9 +10,9 @@ web UI through CloudFront:
   identity;
 - the bucket policy allows the CloudFront service principal on behalf of this
   stack's distribution only, and grants no origin access identity;
-- the web UI and a key that does not exist are both answered 200 with HTML (a
-  missing key is answered with ``index.html``), so the distribution reads the
-  bucket through the policy.
+- the web UI and a key that does not exist are both answered 200 with HTML (the
+  distribution answers a missing key, whether S3 refuses it with 403 or 404,
+  with ``index.html``), so the distribution can read the bucket.
 
 lma-ai-stack/test/test_web_app_origin_access.py pins the same in the template.
 Needs CloudFormation, CloudFront and S3 bucket policy read access.
@@ -54,7 +54,8 @@ def web_app(client) -> dict:
 
     bucket = physical("WebAppBucket")
     distribution_id = physical("WebAppCloudFrontDistribution")
-    account = session.client("sts").get_caller_identity()["Account"]
+    caller = session.client("sts").get_caller_identity()
+    account, partition = caller["Account"], caller["Arn"].split(":")[1]
     policy = json.loads(session.client("s3").get_bucket_policy(Bucket=bucket)["Policy"])
     config = session.client("cloudfront").get_distribution_config(Id=distribution_id)[
         "DistributionConfig"
@@ -66,7 +67,7 @@ def web_app(client) -> dict:
     ]
     return {
         "bucket": bucket,
-        "distribution_arn": f"arn:aws:cloudfront::{account}:distribution/{distribution_id}",
+        "distribution_arn": f"arn:{partition}:cloudfront::{account}:distribution/{distribution_id}",
         "statements": policy["Statement"],
         "config": config,
         "resources": resources,
@@ -101,8 +102,7 @@ def test_bucket_policy_allows_only_this_distribution(web_app) -> None:
     ]
     assert operators, f"no aws:SourceArn condition: {condition}"
     source = condition[operators[0]]["aws:SourceArn"]
-    # Compared without the partition, which the policy names and the ARN built here assumes.
-    assert source.split(":", 2)[2] == web_app["distribution_arn"].split(":", 2)[2], source
+    assert source == web_app["distribution_arn"], source
     assert "CanonicalUser" not in json.dumps(web_app["statements"])
 
 
