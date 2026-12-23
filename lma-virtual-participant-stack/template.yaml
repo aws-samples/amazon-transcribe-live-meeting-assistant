@@ -1541,7 +1541,10 @@ Resources:
             fi
             if command -v aws >/dev/null 2>&1; then
               aws ecr get-login-password --region ${AWS::Region} | docker login --username AWS --password-stdin ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com >> /var/log/lma-vp-ecr-login.log 2>&1 || true
-              docker pull ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/${ImageRepo}:latest >> /var/log/lma-vp-docker-pull.log 2>&1 || true
+              # The digest the task definition pins, so the first task on this
+              # host starts from the cache (ECS_IMAGE_PULL_BEHAVIOR=prefer-cached
+              # pulls any digest it does not have, so a newer one still arrives).
+              docker pull ${AWS::AccountId}.dkr.ecr.${AWS::Region}.${AWS::URLSuffix}/${ImageRepo}@<IMAGE_DIGEST:virtual-participant> >> /var/log/lma-vp-docker-pull.log 2>&1 || true
             fi
             # ecs.service is already enabled on the AMI; using --now would deadlock
             # against cloud-final.service (ecs.service has After=cloud-final.service).

@@ -670,10 +670,10 @@ test-coverage-python: ## Coverage for the Python suites only (faster; no npm)
         test-vp test-vp-template test-vp-microvm-e2e test-ai-stack \
         test-integ-plumbing test-coverage test-coverage-python test-asr \
         test-pr-review ai-pr-review test-browser-extension-e2e
-# Build the container images the SAME way the in-stack CodeBuild projects do,
-# locally, to catch Dockerfile / build-context regressions (e.g. a COPY of a
-# renamed/deleted file) in ~1-2 min instead of via a ~40-min deploy that then
-# rolls back. The transcriber image runs 'tsc && eslint' at build time, so this
+# Build the container images from the same Dockerfiles and contexts the publish
+# builds (lib/lma_sdk/lma_sdk/_core/images.py), locally, to catch Dockerfile /
+# build-context regressions (e.g. a COPY of a renamed/deleted file) in ~1-2 min
+# without a publish. The transcriber image runs 'tsc && eslint' at build time, so this
 # also catches missing lint/build config. Requires a running Docker daemon.
 # A failed image build fails the target. Only removing the throwaway tag
 # afterwards is allowed to fail. A missing docker CLI or a stopped daemon is
@@ -684,7 +684,7 @@ DOCKER_BUILD_CHECK_PREFLIGHT = command -v docker >/dev/null 2>&1 \
 	docker info >/dev/null 2>&1 \
 	|| { echo -e "$(RED)ERROR: Docker daemon not reachable (is it running?); docker-build-check needs it.$(NC)"; exit 1; }
 
-docker-build-check: docker-build-check-transcriber ## Build container images locally as CodeBuild does (transcriber; use docker-build-check-all for VP too)
+docker-build-check: docker-build-check-transcriber ## Build container images locally from the publish's Dockerfiles (transcriber; use docker-build-check-all for VP too)
 	@echo -e "$(GREEN)✅ Docker build check passed!$(NC)"
 
 docker-build-check-transcriber: ## Build the WebSocket transcriber image (fast; runs tsc + eslint 10)

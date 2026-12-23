@@ -22,7 +22,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import index  # noqa: E402  pylint: disable=wrong-import-position
 
-
 CONFIG = {
     "VITE_USER_POOL_ID": "us-east-1_abc",
     "VITE_AWS_REGION": "us-east-1",
@@ -112,7 +111,13 @@ def test_copies_bundle_writes_runtime_config_and_invalidates(fakes) -> None:
     assert result["Status"] == index.SUCCESS
     keys = [put["Key"] for put in fakes["s3"].puts]
     assert sorted(keys) == sorted(
-        ["index.html", "assets/index-abc.js", "assets/index-abc.css", "favicon.ico", "runtime-config.json"]
+        [
+            "index.html",
+            "assets/index-abc.js",
+            "assets/index-abc.css",
+            "favicon.ico",
+            "runtime-config.json",
+        ]
     )
     # index.html goes last, after the config and every asset it names.
     assert keys[-2:] == ["runtime-config.json", "index.html"]

@@ -394,7 +394,7 @@ Check the VP task logs for WebSocket or Bedrock session errors. Voice assistant 
 
 ### MCP Server Installation Fails
 
-1. Check the CodeBuild logs for build and installation errors.
+1. Check the logs of the MCP layer build (the AI stack's `MCPLayerBuildProject` CodeBuild project, log group `/<ai-stack-name>/codebuild/MCPLayerBuildProject`) for build and installation errors.
 2. Verify that the MCP server package is compatible with the LMA environment.
 3. Note that there is a maximum of 5 MCP servers per account.
 

@@ -47,9 +47,9 @@ functional; slated for a fastify-6 follow-up) — not a failure.
 
 ## Step 0.5 — Docker build check (no deploy, ~1–2 min)
 
-The transcriber and VP images build via in-stack CodeBuild during deploy, so a
-Dockerfile regression only surfaces mid-deploy and rolls the stack back. Catch
-it locally first:
+The transcriber and VP images are built by the publish (`docker buildx`), so a
+Dockerfile regression fails the publish rather than a deployment. Catch it
+before a full publish:
 
 ```bash
 make docker-build-check        # transcriber (runs tsc + eslint 10 at build)
