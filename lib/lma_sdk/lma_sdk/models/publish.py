@@ -28,6 +28,10 @@ class StackPackageType(str, Enum):
     # the zip ROOT) plus one deployment package per Lambda under
     # lambda_functions/. Used by lma-asr-microvm-stack.
     ASR_MICROVM = "asr_microvm"
+    # A plain template whose task definition runs a container image the publish
+    # builds; the image is uploaded as an OCI layout and the template is stamped
+    # with its digest. Used by lma-websocket-transcriber-stack.
+    CONTAINER_IMAGE = "container_image"
 
 
 class StackDefinition(BaseModel):

@@ -213,34 +213,6 @@ Parameters:
     Type: String
     Description: Update LMA Settings Lambda function ARN
 
-  # NOTE: These parameters are dynamically updated during release
-  BootstrapBucketBaseName:
-    Type: String
-    Default: ai-ml-blog
-    Description: >
-      Base name of bootstrap S3 bucket. The region is appended to the bucket name.
-      For example if
-      you provide a base name `mybucket`, a bucket with a region suffix must exist
-      in the region
-      you are deploying (e.g. `mybucket-us-east-1`)
-      The bucket contains pre-staged packaged templates and source artifacts
-    # yamllint disable rule:line-length
-    AllowedPattern: '(?=^.{3,63}$)(?!^(\d+\.)+\d+$)(^(([a-z0-9]|[a-z0-9][a-z0-9\-]*[a-z0-9])\.)*([a-z0-9]|[a-z0-9][a-z0-9\-]*[a-z0-9])$)'
-    # yamllint enable rule:line-length
-
-  BootstrapS3Prefix:
-    Type: String
-    Default: artifacts/lca/lma-websocket
-    Description: >
-      S3 prefix where the templates and source are stored under
-
-  BootstrapVersion:
-    Type: String
-    Default: 0.2.1
-    Description: >
-      Artifacts version (semver). Used to point to a specific release in the S3
-      bootstrap bucket
-
   RecordingDisclaimer:
     Type: String
     Description: Disclaimer used for the extension message popup
@@ -618,11 +590,11 @@ Outputs:
 
 Resources:
   ##########################################################################
-  # CodeBuild
+  # Container image
   ##########################################################################
   TranscriberECRRepository:
     Type: AWS::ECR::Repository
-    # checkov:skip=CKV_AWS_51: "MUTABLE required to support rolling :latest deployments from CodeBuild; IMMUTABLE would break redeployment model. Push is restricted to the CodeBuild service role, repo is private and KMS-encrypted with ScanOnPush enabled."
+    # checkov:skip=CKV_AWS_51: "Images are written only by ImageBootstrap and named by digest in the task definition, which no tag change can redirect; the repository is private and KMS-encrypted with ScanOnPush enabled."
     Properties:
       ImageScanningConfiguration:
         ScanOnPush: true
@@ -794,183 +766,11 @@ Resources:
       ServiceToken: !GetAtt EcrImagesDeleteLambda.Arn
       RepositoryName: !Ref TranscriberECRRepository
 
-  TranscriberCodeBuildServiceRole:
-    Type: AWS::IAM::Role
-    Properties:
-      Path: /
-      AssumeRolePolicyDocument:
-        Version: 2012-10-17
-        Statement:
-          - Action: sts:AssumeRole
-            Effect: Allow
-            Principal:
-              Service: codebuild.amazonaws.com
-      PermissionsBoundary: !If
-        - HasPermissionsBoundary
-        - !Ref PermissionsBoundaryArn
-        - !Ref AWS::NoValue
-      Policies:
-        - PolicyName: ecs-service
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Resource:
-                  - !Sub "arn:aws:s3:::${BootstrapBucketBaseName}-${AWS::Region}"
-                  - !Sub "arn:aws:s3:::${BootstrapBucketBaseName}-${AWS::Region}/${BootstrapS3Prefix}/*"
-                Effect: Allow
-                Action:
-                  - s3:GetObject
-                  - s3:GetObjectVersion
-                  - s3:GetBucketAcl
-                  - s3:GetBucketLocation
-                  - s3:PutObject
-                  - s3:ListBucket
-              - Resource:
-                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${WebsocketTranscriberCodeBuildProjectLogGroup}"
-                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${WebsocketTranscriberCodeBuildProjectLogGroup}:*"
-                Effect: Allow
-                Action:
-                  - logs:CreateLogStream
-                  - logs:PutLogEvents
-              - Resource: !Sub "arn:aws:ecr:${AWS::Region}:${AWS::AccountId}:repository/${TranscriberECRRepository}"
-                Effect: Allow
-                Action:
-                  - ecr:DescribeImages
-                  - ecr:ListImages
-                  - ecr:PutImage
-                  - ecr:BatchCheckLayerAvailability
-                  - ecr:BatchGetImage
-                  - ecr:CompleteLayerUpload
-                  - ecr:GetDownloadUrlForLayer
-                  - ecr:GetRepositoryPolicy
-                  - ecr:InitiateLayerUpload
-                  - ecr:UploadLayerPart
-              - Resource: "*"
-                Effect: Allow
-                Action:
-                  - ecr:GetAuthorizationToken
-
-    Metadata:
-      cfn_nag:
-        rules_to_suppress:
-          - id: W11
-            reason: >-
-              ECR do not support resource-level permissions for GetAuthorizationToken
-              and therefore
-              cannot be specificed directly.
-
-  # The project's build output. Without LogsConfig, CodeBuild writes to
-  # /aws/codebuild/<project>, a group it creates with no expiry and the AWS-owned
-  # key. Named outside /aws/codebuild/ because that group already exists in any
-  # stack that has run a build, and CloudFormation cannot take ownership of an
-  # existing log group.
-  WebsocketTranscriberCodeBuildProjectLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub "/${AWS::StackName}/codebuild/WebsocketTranscriberCodeBuildProject"
-      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
-      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
-
-  WebsocketTranscriberCodeBuildProject:
-    Type: AWS::CodeBuild::Project
-    Properties:
-      Description: !Sub >-
-        Builds docker images : ${AWS::StackName}
-      ServiceRole: !Ref TranscriberCodeBuildServiceRole
-      LogsConfig:
-        CloudWatchLogs:
-          Status: ENABLED
-          GroupName: !Ref WebsocketTranscriberCodeBuildProjectLogGroup
-      EncryptionKey: alias/aws/s3
-      Artifacts:
-        Type: NO_ARTIFACTS
-      Source:
-        Location: !Sub "arn:aws:s3:::${BootstrapBucketBaseName}-${AWS::Region}/${BootstrapS3Prefix}/${BootstrapVersion}/<LMA_WEBSOCKET_ZIP_FILENAME>"
-        Type: S3
-        BuildSpec: |
-          version: 0.2
-          phases:
-            pre_build:
-              commands:
-                - echo ${SOURCE_CODE_LOCATION}
-                - echo `pwd`
-                - echo `ls -lhrt`
-                - echo Logging in to Amazon ECR...
-                - >
-                  aws ecr get-login-password --region $AWS_DEFAULT_REGION |
-                  docker login --username AWS
-                  --password-stdin $AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com
-                - npm install -g npm@8.4.1
-                - cd source/app
-                - npm install
-            build:
-              commands:
-                - echo Build started on `date`
-                - echo Building websocket container image
-                - cd $CODEBUILD_SRC_DIR
-                - echo `pwd`
-                # --pull + --no-cache force a fresh base-image pull and a re-run
-                # of the Dockerfile's `apt-get upgrade` security-patch layer on
-                # every build. Without these, CodeBuild can reuse a cached base
-                # layer and re-bake stale OS packages (e.g. the vulnerable
-                # liblzma5 5.4.1-1 flagged by Mirador/CVE-2026-34743) even though
-                # the Dockerfile already applies the fix. Patching happens here at
-                # build time, so it adds zero container-startup cost.
-                #
-                # Retried, up to three attempts, when the failure is a network
-                # fetch (a registry, apt or npm timing out or resetting the
-                # connection): one such blip otherwise fails the whole stack
-                # update and rolls it back. Only the end of the log is matched,
-                # so a network warning the build recovered from does not get an
-                # unrelated failure retried.
-                - |
-                  for attempt in 1 2 3; do
-                    # Streamed through tee, so the build's output reaches the log
-                    # as it runs; its exit status is carried out of the pipe in
-                    # a file, which works in any POSIX sh.
-                    { docker build --pull --no-cache -t "${REPOSITORY_URI}:${IMAGE_TAG}" source/app/; echo $? > /tmp/docker-build.rc; } 2>&1 | tee /tmp/docker-build.log
-                    if [ "$(cat /tmp/docker-build.rc)" = 0 ]; then
-                      break
-                    fi
-                    if [ "$attempt" = 3 ] || ! tail -n 50 /tmp/docker-build.log | grep -Eq 'TLS handshake timeout|i/o timeout|connection reset|Client\.Timeout|unexpected EOF|toomanyrequests|ETIMEDOUT|ECONNRESET|EAI_AGAIN|Temporary failure resolving|Could not connect'; then
-                      exit 1
-                    fi
-                    echo "docker build hit a network error (attempt $attempt of 3); retrying in $((attempt * 30))s"
-                    sleep $((attempt * 30))
-                  done
-                - >
-                  printf '{"RepositoryUri":"%s","ProjectName":"%s","ArtifactBucket":"%s"}'
-                  $REPOSITORY_URI $PROJECT_NAME $ARTIFACT_BUCKET > build.json
-            post_build:
-              commands:
-                - echo Build completed on `date`
-                - echo "Pushing Docker image to ECR"
-                - docker push "${REPOSITORY_URI}:${IMAGE_TAG}"
-
-          artifacts:
-            files:
-              - build.json
-      Environment:
-        ComputeType: BUILD_GENERAL1_MEDIUM
-        Image: aws/codebuild/amazonlinux2-x86_64-standard:3.0
-        Type: LINUX_CONTAINER
-        PrivilegedMode: true
-        EnvironmentVariables:
-          - Name: AWS_DEFAULT_REGION
-            Value: !Ref AWS::Region
-          - Name: AWS_ACCOUNT_ID
-            Value: !Ref AWS::AccountId
-          - Name: REPOSITORY_URI
-            Value: !Sub "${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/${TranscriberECRRepository}"
-          - Name: IMAGE_TAG
-            Value: !Ref BootstrapVersion
-          - Name: SOURCE_CODE_LOCATION
-            Value: !Sub "${BootstrapBucketBaseName}-${AWS::Region}/${BootstrapS3Prefix}/${BootstrapVersion}"
-      # A build takes about 2.5 minutes; this leaves room for the docker build's
-      # three attempts and their back-off.
-      TimeoutInMinutes: 20
-
-  LambdaCodeBuildStartBuildExecutionRole:
+  # Copies the image the publish built (an OCI layout in the artifacts bucket)
+  # into TranscriberECRRepository, byte for byte, so the task definition can pin
+  # its digest. Nothing is built while the stack deploys. The code is
+  # lib/lma_sdk/lma_sdk/_core/image_bootstrap/, inlined by the publish.
+  ImageBootstrapRole:
     Type: AWS::IAM::Role
     Properties:
       AssumeRolePolicyDocument:
@@ -978,92 +778,114 @@ Resources:
         Statement:
           - Effect: Allow
             Principal:
-              Service:
-                - lambda.amazonaws.com
-            Action:
-              - sts:AssumeRole
-      Path: "/"
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      # Tracing is on, and the role writes the function's traces.
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXRayDaemonWriteAccess"
+      PermissionsBoundary: !If
+        - HasPermissionsBoundary
+        - !Ref PermissionsBoundaryArn
+        - !Ref AWS::NoValue
       Policies:
-        - PolicyName: root
+        - PolicyName: FunctionLogGroup
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
               - Effect: Allow
                 Action:
-                  - codebuild:StartBuild
-                  - codebuild:BatchGetBuilds
-                Resource: !GetAtt WebsocketTranscriberCodeBuildProject.Arn
-              - Effect: Allow
-                Action:
                   - logs:CreateLogStream
                   - logs:PutLogEvents
-                Resource: !GetAtt LambdaCodeBuildStartBuildLogGroup.Arn
-          # Used by custom resource helper poller
-          # https://github.com/aws-cloudformation/custom-resource-helper
-        - PolicyName: CustomResourcePoller
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action:
-                  - events:PutRule
-                  - events:DeleteRule
-                  - events:PutTargets
-                  - events:RemoveTargets
-                Resource:
-                  - !Sub "arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/*"
-              - Effect: Allow
-                Action:
-                  - lambda:AddPermission
-                  - lambda:RemovePermission
-                Resource:
-                  - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:*"
+                Resource: !GetAtt ImageBootstrapFunctionLogGroup.Arn
 
-  CodeBuildRun:
-    Type: Custom::CodeBuildRun
+  # The copy's grants. A policy of its own, so it can name the function (for the
+  # continuation that carries a long copy into a second invocation) without a
+  # circular reference; ImageBootstrap waits for it.
+  ImageBootstrapPolicy:
+    Type: AWS::IAM::Policy
     Properties:
-      ServiceToken: !GetAtt LambdaCodeBuildStartBuild.Arn
-      BuildProjectName: !Ref WebsocketTranscriberCodeBuildProject
-      # pass code location to support upgrades
-      CodeLocation: !Sub "arn:aws:s3:::${BootstrapBucketBaseName}-${AWS::Region}/${BootstrapS3Prefix}/${BootstrapVersion}/<LMA_WEBSOCKET_ZIP_FILENAME>"
+      PolicyName: CopyImages
+      Roles:
+        - !Ref ImageBootstrapRole
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: s3:GetObject
+            Resource: !Sub "arn:${AWS::Partition}:s3:::<IMAGES_SOURCE_BUCKET_TOKEN>/<IMAGES_READ_PREFIX_TOKEN>/*/images/*"
+          - Effect: Allow
+            Action:
+              - ecr:BatchCheckLayerAvailability
+              - ecr:InitiateLayerUpload
+              - ecr:UploadLayerPart
+              - ecr:CompleteLayerUpload
+              - ecr:PutImage
+              - ecr:ListImages
+              - ecr:DescribeImages
+              - ecr:BatchDeleteImage
+            Resource: !GetAtt TranscriberECRRepository.Arn
+          - Effect: Allow
+            Action: cloudformation:DescribeStacks
+            Resource: !Ref AWS::StackId
+          - Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource: !GetAtt ImageBootstrapFunction.Arn
 
-  LambdaCodeBuildStartBuild:
-    Type: AWS::Serverless::Function
+  ImageBootstrapFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
     Properties:
-      Role: !GetAtt LambdaCodeBuildStartBuildExecutionRole.Arn
-      Runtime: python3.12
-      Timeout: 60
-      MemorySize: 128
-      Handler: lambda_start_codebuild.handler
-      CodeUri: ../source/lambda_functions/start_codebuild
-      Description: This AWS Lambda Function kicks off a code build job.
-      Environment:
-        Variables:
-          LOG_LEVEL: !Ref LogLevel
-      LoggingConfig:
-        LogGroup:
-          Fn::Sub: /${AWS::StackName}/lambda/LambdaCodeBuildStartBuild
+      LogGroupName: !Sub "/${AWS::StackName}/lambda/ImageBootstrapFunction"
+      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  ImageBootstrapFunction:
+    Type: AWS::Lambda::Function
+    DependsOn:
+      - ImageBootstrapFunctionLogGroup
     Metadata:
       cfn_nag:
         rules_to_suppress:
           - id: W89
-            reason: Customer can use VPC if desired
+            reason: Function does not require VPC access as it only interacts with AWS services via APIs
           - id: W92
-            reason: Customer can choose reserved concurrency based on their requirement.
-    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency as it scales based on demand"
+            reason: Function does not require reserved concurrency as it runs only during stack operations
+    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency as it runs only during stack operations"
     # checkov:skip=CKV_AWS_116: "DLQ not required for Cfn Custom Resource function"
     # checkov:skip=CKV_AWS_117: "Function does not require VPC access as it only interacts with AWS services via APIs"
-    DependsOn:
-      - LambdaCodeBuildStartBuildLogGroup
-
-  LambdaCodeBuildStartBuildLogGroup:
-    Type: AWS::Logs::LogGroup
+    # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data"
     Properties:
-      LogGroupName:
-        Fn::Sub: /${AWS::StackName}/lambda/LambdaCodeBuildStartBuild
-      RetentionInDays:
-        Ref: CloudWatchLogsExpirationInDays
-      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+      Role: !GetAtt ImageBootstrapRole.Arn
+      Runtime: python3.12
+      Handler: index.handler
+      # The copier's measured sizing: 16 upload threads need about 1 GB.
+      MemorySize: 2048
+      Timeout: 900
+      Description: Copies the published container image into this stack's image repository.
+      TracingConfig:
+        Mode: Active
+      Environment:
+        Variables:
+          LOG_LEVEL: INFO
+      LoggingConfig:
+        LogGroup: !Ref ImageBootstrapFunctionLogGroup
+      Code:
+        ZipFile: <IMAGE_BOOTSTRAP_CODE_TOKEN>
+
+  ImageBootstrap:
+    Type: Custom::LmaImageBootstrap
+    DependsOn:
+      - ImageBootstrapPolicy
+    Properties:
+      ServiceToken: !GetAtt ImageBootstrapFunction.Arn
+      # CloudFormation's own wait for the answer: a long copy continues in a
+      # second invocation, and the chain must answer within this.
+      ServiceTimeout: 3600
+      Mode: copy
+      RepositoryUri: !GetAtt TranscriberECRRepository.RepositoryUri
+      UrlSuffix: !Ref AWS::URLSuffix
+      SourceBucket: <IMAGES_SOURCE_BUCKET_TOKEN>
+      ManifestKey: <IMAGES_MANIFEST_KEY_TOKEN>
+      ManifestSha256: <IMAGES_MANIFEST_SHA256_TOKEN>
 
   ##########################################################################
   # ELB
@@ -1507,7 +1329,6 @@ Resources:
 
   TranscriberWebsocketTaskDef:
     Type: AWS::ECS::TaskDefinition
-    DependsOn: CodeBuildRun
     Properties:
       ContainerDefinitions:
         - Environment:
@@ -1575,8 +1396,6 @@ Resources:
             # amazonaws.com.cn, ...) for the recording URLs the UI presigns.
             - Name: AWS_URL_SUFFIX
               Value: !Ref AWS::URLSuffix
-            - Name: CodeLocation
-              Value: !Sub "arn:aws:s3:::${BootstrapBucketBaseName}-${AWS::Region}/${BootstrapS3Prefix}/${BootstrapVersion}/<LMA_WEBSOCKET_ZIP_FILENAME>"
             # MicroVM ASR engine. With no launcher ARN the engine is unavailable
             # and every meeting is transcribed by Amazon Transcribe.
             - Name: ASR_LAUNCHER_FUNCTION_ARN
@@ -1618,7 +1437,9 @@ Resources:
             - Name: DEBUG
               Value: "false"
           Essential: true
-          Image: !Sub "${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/${TranscriberECRRepository}:${BootstrapVersion}"
+          # Pinned by digest: the image ImageBootstrap copied, which is the one
+          # the publish built. A new image is a new digest, so a new revision.
+          Image: !Sub "${ImageBootstrap.RepositoryUri}@<IMAGE_DIGEST:websocket-transcriber>"
           LogConfiguration:
             LogDriver: awslogs
             Options:

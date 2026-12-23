@@ -680,7 +680,19 @@ class TestBrowserExtensionPackage:
         s3 = MagicMock()
         s3.upload_file.side_effect = capture_upload
         publisher = Publisher(client)
-        with patch.object(Publisher, "_s3", new=s3), patch.object(Publisher, "_validate_template"):
+
+        def fake_build(directory: Path, _region: str) -> None:
+            # What `npm run build` leaves: public/ copied into build/, plus a bundle.
+            import shutil
+
+            shutil.copytree(directory / "public", directory / "build")
+            (directory / "build" / "index.js").write_text("bundle")
+            builds.append(json.loads((directory / "package.json").read_text()))
+
+        builds: list = []
+        with patch.object(Publisher, "_s3", new=s3), patch.object(
+            Publisher, "_validate_template"
+        ), patch.object(Publisher, "_build_browser_extension", side_effect=fake_build):
             result = publisher._publish_zip_with_token_replace(
                 stack_def=stack_def,
                 project_dir=self.REPO,
@@ -690,12 +702,18 @@ class TestBrowserExtensionPackage:
                 version=version,
                 tmpdir=tmp_path,
             )
-        zip_key = result["browser_ext_src_s3_location"].split("/", 1)[1]
+        zip_key = result["browser_ext_package_s3_key"]
         with zipfile.ZipFile(io.BytesIO(uploaded[zip_key])) as zf:
-            manifest = json.loads(zf.read("public/manifest.json"))
-            package = json.loads(zf.read("package.json"))
+            manifest = json.loads(zf.read("manifest.json"))
+            names = zf.namelist()
         template = uploaded[f"prefix/{version}/lma-browser-extension-stack/template.yaml"].decode()
-        return {"manifest": manifest, "package": package, "template": template}
+        return {
+            "manifest": manifest,
+            "package": builds[0],
+            "template": template,
+            "names": names,
+            "zip_key": zip_key,
+        }
 
     @pytest.mark.parametrize("version", ["0.4.1.dev1", "0.4.1rc1", "0.4.1"])
     def test_packaged_manifest_version_satisfies_chrome_rule(self, client, tmp_path, version):
@@ -710,6 +728,26 @@ class TestBrowserExtensionPackage:
         assert "lma-chrome-extension-v0.4.1.dev1.zip" in out["template"]
         for body in (json.dumps(out["manifest"]), json.dumps(out["package"]), out["template"]):
             assert "VERSION_TOKEN>" not in body
+
+    def test_zip_is_the_build_output_without_the_deployment_config(self, client, tmp_path):
+        out = self._publish(client, tmp_path, "0.4.1.dev1")
+        assert "index.js" in out["names"]
+        assert "lma_config.json" not in out["names"]
+        assert not any(name.startswith(("src/", "public/")) for name in out["names"])
+        assert re.fullmatch(r"prefix/0\.4\.1\.dev1/lma-browser-extension-stack/ext-[0-9a-f]+\.zip", out["zip_key"])
+
+    def test_template_carries_the_package_stamper_code(self, client, tmp_path):
+        import yaml
+
+        out = self._publish(client, tmp_path, "0.4.1.dev1")
+        assert "<PACKAGE_STAMPER_CODE_TOKEN>" not in out["template"]
+        loader = type("L", (yaml.SafeLoader,), {})
+        loader.add_multi_constructor("!", lambda _l, _s, node: None)
+        resources = yaml.load(out["template"], Loader=loader)["Resources"]
+        code = resources["PackageStamperFunction"]["Properties"]["Code"]["ZipFile"]
+        source = (self.REPO / "lib/lma_sdk/lma_sdk/_core/package_stamper.py").read_text()
+        assert code == source
+        compile(code, "inline", "exec")
 
     def test_tracked_manifest_is_left_unmodified(self, client, tmp_path):
         manifest = self.REPO / "lma-browser-extension-stack" / "public" / "manifest.json"

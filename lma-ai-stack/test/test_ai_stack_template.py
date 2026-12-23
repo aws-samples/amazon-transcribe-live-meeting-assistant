@@ -654,17 +654,54 @@ def test_configuration_readers_are_ordered_behind_the_seeder(resources: dict):
     assert len(readers) >= 2, f"only found {len(readers)} functions reading the config table"
 
 
-def test_the_web_ui_is_built_after_the_graphql_schema(resources: dict):
+def test_the_web_ui_is_deployed_after_the_graphql_schema(resources: dict):
     """The UI's queries name fields the schema in the same update adds, and AppSync
-    refuses a query that names a field its schema lacks. Ordering the UI build
+    refuses a query that names a field its schema lacks. Ordering the UI deployment
     behind the schema keeps an update from serving a page whose queries fail."""
     assert resources["AppSyncSchema"]["Type"] == "AWS::AppSync::GraphQLSchema"
     assert "Condition" not in resources["AppSyncSchema"]
-    build = resources["CodeBuildRun"]
-    assert build["Properties"]["BuildProjectName"] == {"Ref": "LMAUICodeBuildProject"}
-    declared = build.get("DependsOn")
+    deployment = resources["WebUIDeployment"]
+    assert "WebUIDeployerFunction" in str(deployment["Properties"]["ServiceToken"])
+    declared = deployment.get("DependsOn")
     declared = [declared] if isinstance(declared, str) else (declared or [])
     assert "AppSyncSchema" in declared
+
+
+def test_no_codebuild_project_but_the_mcp_layer_builder(resources: dict):
+    """The stack builds nothing while it deploys: the web UI is built at publish.
+    The MCP layer builder is the one project left, and it runs when an admin
+    installs an MCP server (and once per stack update)."""
+    projects = sorted(n for n, r in resources.items() if r["Type"] == "AWS::CodeBuild::Project")
+    assert projects == ["MCPLayerBuildProject"]
+    runs = sorted(n for n, r in resources.items() if r["Type"] == "Custom::CodeBuildRun")
+    assert runs == ["MCPLayerCodeBuildRun"]
+
+
+def test_the_web_ui_deployment_names_the_published_bundle(resources: dict):
+    """The Makefile replaces ui-hash.zip with the bundle's content-named key, so a
+    new UI changes the property and the UI is deployed again."""
+    props = resources["WebUIDeployment"]["Properties"]
+    assert props["AssetsKey"] == {"Fn::Sub": "${BootstrapS3Prefix}/${BootstrapVersion}/ui-hash.zip"}
+    assert props["WebAppBucket"] == {"Ref": "WebAppBucket"}
+    assert props["DistributionId"] == {"Ref": "WebAppCloudFrontDistribution"}
+
+
+def test_runtime_config_carries_every_value_the_ui_reads(resources: dict):
+    """Each name the UI reads through runtime-env.js is written at deployment,
+    and each name written is one LocalUITestingEnv also gives a local build,
+    except those that only a deployment can know."""
+    import re
+    from pathlib import Path
+
+    ui_src = Path(__file__).resolve().parents[1] / "source" / "ui" / "src"
+    read = set()
+    for path in list(ui_src.rglob("*.js")) + list(ui_src.rglob("*.jsx")):
+        if ".test." in path.name:
+            continue
+        read |= set(re.findall(r"runtimeEnv\.(VITE_[A-Z0-9_]+)", path.read_text(encoding="utf-8")))
+    written = set(resources["WebUIDeployment"]["Properties"]["RuntimeConfig"])
+    assert read, "no runtimeEnv reads found in the UI"
+    assert read <= written, sorted(read - written)
 
 
 def test_the_upload_initiator_can_read_the_transcription_section(resources: dict):

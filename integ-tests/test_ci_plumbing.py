@@ -3281,17 +3281,23 @@ def test_removing_the_control_rule_from_a_stack_without_a_bus_is_reported(monkey
     ]
 
 
-def test_the_served_ui_embed_check_skips_as_an_optional_feature_where_no_origins_are_set() -> None:
-    """With AllowedEmbedOrigins empty, the default, the check has nothing to look
-    for; its skip must carry optional_feature so --no-skips leaves it a skip."""
+def test_the_served_embed_origins_check_holds_the_empty_default_too(monkeypatch) -> None:
+    """The origins reach the UI through runtime-config.json, which carries the
+    parameter whatever its value, so the check compares the empty default too
+    rather than skipping it."""
     import test_embed_origins  # noqa: PLC0415
 
-    added: list = []
-    request = mock.Mock()
-    request.node.add_marker.side_effect = added.append
-    with pytest.raises(pytest.skip.Exception, match="AllowedEmbedOrigins is empty"):
-        test_embed_origins.test_served_ui_is_built_with_the_embed_origins({}, "", request)
-    assert [m.name for m in added] == ["optional_feature"]
+    monkeypatch.setattr(
+        test_embed_origins, "_get", lambda _url: json.dumps({"VITE_ALLOWED_EMBED_ORIGINS": ""})
+    )
+    test_embed_origins.test_served_runtime_config_carries_the_embed_origins(
+        {"CloudfrontEndpoint": "https://d.example.net/"}, ""
+    )
+    monkeypatch.setattr(test_embed_origins, "_get", lambda _url: "<html>index</html>")
+    with pytest.raises(pytest.fail.Exception, match="no runtime-config.json"):
+        test_embed_origins.test_served_runtime_config_carries_the_embed_origins(
+            {"CloudfrontEndpoint": "https://d.example.net/"}, ""
+        )
 
 
 class _FakeProfileStore:

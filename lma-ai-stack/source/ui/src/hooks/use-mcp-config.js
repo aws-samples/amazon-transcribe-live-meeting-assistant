@@ -3,10 +3,11 @@
  * This file is licensed under the MIT-0 License.
  * See the LICENSE file in the project root for full license information.
  */
+import runtimeEnv from '../runtime-env';
 
 /**
  * Exposes MCP Server connection info (sourced from CloudFormation outputs
- * and injected into the Vite build via VITE_* environment variables).
+ * and written to the runtime configuration under VITE_* names at deploy time).
  *
  * These values let the UI surface everything a user needs to connect an
  * external MCP client (Claude Desktop, Amazon Quick Suite, custom agents)
@@ -26,7 +27,7 @@ export const clientSecretCommand = (region, userPoolId, clientId) =>
   '--query UserPoolClient.ClientSecret --output text';
 
 const useMcpConfig = () => {
-  const env = import.meta.env || {};
+  const env = runtimeEnv;
 
   const enabled = String(env.VITE_ENABLE_MCP_SERVER || '').toLowerCase() === 'true';
 

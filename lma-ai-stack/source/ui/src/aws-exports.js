@@ -4,8 +4,9 @@
  * See the LICENSE file in the project root for full license information.
  */
 /* eslint-disable */
-// The values in this file are generated in CodeBuild (or sourced from
-// a .env.local file when running locally with Vite).
+// The values come from /runtime-config.json, which the stack writes to the
+// web bucket at deploy time (or from .env.local when running locally with Vite).
+import runtimeEnv from './runtime-env';
 
 const {
   VITE_USER_POOL_ID,
@@ -13,7 +14,7 @@ const {
   VITE_IDENTITY_POOL_ID,
   VITE_APPSYNC_GRAPHQL_URL,
   VITE_AWS_REGION,
-} = import.meta.env;
+} = runtimeEnv;
 
 const awsmobile = {
   aws_project_region: VITE_AWS_REGION,

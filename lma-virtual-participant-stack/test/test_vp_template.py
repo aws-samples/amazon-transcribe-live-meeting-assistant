@@ -684,18 +684,22 @@ def test_build_role_reads_the_microvm_artifact(template: dict) -> None:
     assert "MicrovmSourceCodeLocation" in text
 
 
-def test_codebuild_skips_container_pipeline_under_microvm(raw: str) -> None:
-    """Under MICROVM there is no ECR image, SOCI index, or ECS service.
+def test_the_image_is_copied_only_for_the_ecs_launch_types(template: dict) -> None:
+    """Under MICROVM Lambda builds the MicroVM image, so nothing is copied; the
+    ECS launch types run the image the publish built, which ImageBootstrap copies
+    into ImageRepo. No CodeBuild project builds anything while the stack deploys."""
+    resources = template["Resources"]
+    assert not [n for n, r in resources.items() if r["Type"] == "AWS::CodeBuild::Project"]
+    for name in ("ImageBootstrap", "ImageBootstrapFunction", "ImageBootstrapPolicy", "ImageBootstrapRole"):
+        assert resources[name]["Condition"] == "UseECSLaunchType", name
 
-    All three buildspec phases must short-circuit, and VP_LAUNCH_TYPE must
-    actually reach the build environment or the guards never fire.
-    """
-    assert raw.count('if [ "$VP_LAUNCH_TYPE" = "MICROVM" ]') >= 3, (
-        "expected guards in pre_build, build and post_build"
-    )
-    assert "- Name: VP_LAUNCH_TYPE" in raw, (
-        "VP_LAUNCH_TYPE must be passed to the CodeBuild environment"
-    )
+
+def test_the_task_definition_pins_the_image_by_digest(template: dict) -> None:
+    (container,) = template["Resources"]["TaskDefinition"]["Properties"]["ContainerDefinitions"]
+    image = json.dumps(container["Image"])
+    assert "@<IMAGE_DIGEST:virtual-participant>" in image
+    assert ":latest" not in image
+    assert "ImageBootstrap.RepositoryUri" in image
 
 
 def test_microvm_image_sets_launch_type_env(template: dict) -> None:

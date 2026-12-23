@@ -64,6 +64,7 @@ import useDarkPage, { isDarkPage } from '../../hooks/use-dark-page';
 import { AccessDenied } from '../common/AdminOnly';
 import { isConflict } from '../common/config-conflict';
 import MCPServersModal from '../mcp-servers';
+import runtimeEnv from '../../runtime-env';
 
 const client = generateClient();
 const logger = new ConsoleLogger('MeetingAssistantPanel');
@@ -582,7 +583,7 @@ const MeetingAssistantPanel = ({
   // Note: encodeURIComponent is required because callId may contain characters like '+'
   // which URLSearchParams.get() would otherwise decode as a space.
   const iframeSrc = `/strands-chat.html?callId=${encodeURIComponent(callId)}`;
-  logger.debug(`Agent Assist Mode: ${import.meta.env.VITE_AGENT_ASSIST_MODE}, using frame ${iframeSrc}`);
+  logger.debug(`Agent Assist Mode: ${runtimeEnv.VITE_AGENT_ASSIST_MODE}, using frame ${iframeSrc}`);
 
   useEffect(() => {
     frameLoadedRef.current = false;
@@ -628,7 +629,7 @@ const MeetingAssistantPanel = ({
             }
             actions={
               <SpaceBetween direction="horizontal" size="xxs" alignItems="center">
-                {!participantMode && isAdmin && import.meta.env.VITE_AGENT_ASSIST_MODE === 'LAMBDA' ? (
+                {!participantMode && isAdmin && runtimeEnv.VITE_AGENT_ASSIST_MODE === 'LAMBDA' ? (
                   <ButtonDropdown
                     items={[
                       { text: 'Edit Chat Buttons', id: 'edit-buttons' },

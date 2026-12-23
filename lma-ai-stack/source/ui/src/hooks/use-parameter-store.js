@@ -8,8 +8,9 @@ import { useState, useEffect } from 'react';
 import { SSMClient, GetParameterCommand } from '@aws-sdk/client-ssm';
 // import { useState, useEffect } from 'react';
 import awsExports from '../aws-exports';
+import runtimeEnv from '../runtime-env';
 
-const LCA_PARAMETER_NAME = import.meta.env.VITE_SETTINGS_PARAMETER;
+const LCA_PARAMETER_NAME = runtimeEnv.VITE_SETTINGS_PARAMETER;
 
 const useParameterStore = (creds) => {
   const [settings, setSettings] = useState({});

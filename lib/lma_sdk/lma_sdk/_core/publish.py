@@ -10,6 +10,7 @@ reporting, change detection, and per-stack control.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import re
@@ -25,6 +26,8 @@ from typing import TYPE_CHECKING, Any, Callable
 import boto3
 import botocore.exceptions
 
+from lma_sdk._core import images as image_build
+from lma_sdk._core.image_bootstrap import inline as image_bootstrap_inline
 from lma_sdk.exceptions import LMAPublishError, LMAValidationError
 from lma_sdk.models.publish import (
     PublishConfig,
@@ -102,10 +105,12 @@ STACK_DEFINITIONS: list[StackDefinition] = [
     ),
     StackDefinition(
         name="lma-websocket-transcriber-stack",
-        package_type=StackPackageType.BUILD_SCRIPT,
-        build_script="build-s3-dist.sh",
+        package_type=StackPackageType.CONTAINER_IMAGE,
+        template_file="lma-websocket-transcriber.yaml",
         deployment_subdir="deployment",
-        supports_change_detection=True,
+        # Always published: the image build is cached by its sources, and the
+        # template also carries the image bootstrap's code from lib/lma_sdk.
+        supports_change_detection=False,
     ),
     StackDefinition(
         name="lma-ai-stack",
@@ -145,6 +150,18 @@ STACK_DEFINITIONS: list[StackDefinition] = [
 ]
 
 STACK_NAMES = [s.name for s in STACK_DEFINITIONS]
+
+#: The container images the publish builds, by stack: (image key, build context
+#: relative to the stack directory, platform). Both run on x86_64 today, as the
+#: in-stack builds they replace did (Fargate's default platform, and the VP's
+#: t3/c5/m5 hosts). Each stack's ImageBootstrap copies its image into the
+#: stack's own repository, and its task definition pins the digest.
+CONTAINER_IMAGES: dict[str, tuple[tuple[str, str, str], ...]] = {
+    "lma-websocket-transcriber-stack": (("websocket-transcriber", "source/app", "linux/amd64"),),
+    "lma-virtual-participant-stack": (("virtual-participant", "backend", "linux/amd64"),),
+}
+#: The local OCI layout and build cache, under the checkout (gitignored).
+IMAGE_LAYOUT_DIR = Path(".lma-publish", "images")
 
 
 # ──────────────────────────────────────────────────────────────
@@ -289,14 +306,11 @@ def _compare_versions(v1: str, v2: str) -> int:
 def check_prerequisites() -> list[str]:
     """Check all publish prerequisites. Returns list of error messages (empty = all OK)."""
     errors = []
-    # Docker is only a prerequisite because SAM builds the Lambda bundles in a
-    # container. A builder that sets SAM_BUILD_IN_CONTAINER=false has taken
-    # responsibility for already being the Lambda platform (see the flag in
-    # lma-ai-stack/Makefile), and needs no daemon -- so demanding one here would
-    # reject a build that is going to succeed.
-    checks: list[Callable[[], str | None]] = []
-    if os.environ.get("SAM_BUILD_IN_CONTAINER", "true").strip().lower() != "false":
-        checks.append(_check_docker_running)
+    # Docker with buildx builds the transcriber and Virtual Participant container
+    # images, which the stacks then copy rather than build. (SAM_BUILD_IN_CONTAINER
+    # =false still builds the Lambda bundles without a container; the images
+    # need the daemon either way.)
+    checks: list[Callable[[], str | None]] = [_check_docker_running, image_build.check_buildx]
     for check in checks + [
         _check_sam_version,
         lambda: _check_command("zip", "Install zip."),
@@ -477,6 +491,53 @@ def _inject_source_hash(template_path: Path, field: str, content_hash: str) -> N
 #: Everything whose contents decide what the configuration seeder writes: the
 #: shipped baseline content and the handler that reads it, plus the accessor
 #: that encodes it. Relative to the project root.
+#: The source of the deploy-time function that adds a stack's configuration to the
+#: browser extension and desktop app zips, inlined into both templates.
+PACKAGE_STAMPER_SOURCE = Path("lib", "lma_sdk", "lma_sdk", "_core", "package_stamper.py")
+PACKAGE_STAMPER_TOKEN = "<PACKAGE_STAMPER_CODE_TOKEN>"
+#: Any publish token a template can still hold after substitution.
+_UNRESOLVED_TOKEN = re.compile(r"<IMAGE_DIGEST:[^>\s]*>|<[A-Z0-9_]*_TOKEN>")
+
+
+def _with_package_stamper_code(text: str, project_dir: Path) -> str:
+    """``text`` with the package stamper's source as the ``ZipFile`` scalar.
+
+    The source is read from the tree being published, not from the installed
+    SDK, and written as one JSON string, which is a valid YAML double-quoted
+    scalar.
+    """
+    if PACKAGE_STAMPER_TOKEN not in text:
+        return text
+    code = (project_dir / PACKAGE_STAMPER_SOURCE).read_text(encoding="utf-8")
+    return text.replace(PACKAGE_STAMPER_TOKEN, json.dumps(code, ensure_ascii=True))
+
+
+def _refuse_unresolved_tokens(text: str, where: str) -> None:
+    """Refuse a template that still holds a publish token: it would deploy a
+    value that names nothing."""
+    found = sorted(set(_UNRESOLVED_TOKEN.findall(text)))
+    if found:
+        raise LMAPublishError(f"{where} still holds publish tokens: {', '.join(found[:10])}")
+
+
+def _zip_tree(
+    root: Path,
+    zip_path: Path,
+    *,
+    skip_dirs: set[str] | frozenset[str] = frozenset(),
+    skip_files: set[str] | frozenset[str] = frozenset(),
+) -> None:
+    """Zip every file under ``root``, rooted at it, in a stable order."""
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for current, dirs, files in os.walk(root):
+            dirs[:] = sorted(d for d in dirs if d not in skip_dirs)
+            for fname in sorted(files):
+                if fname in skip_files:
+                    continue
+                fpath = Path(current) / fname
+                zf.write(fpath, fpath.relative_to(root))
+
+
 CONFIGURATION_SEED_PATHS = (
     "lma-ai-stack/source/lambda_functions/configuration_seeder",
     "lma-ai-stack/source/lambda_layers/configuration_layer",
@@ -756,12 +817,12 @@ class Publisher:
         )
 
         # Track S3 locations for main template substitution
-        vp_src_s3_location = ""
         vp_microvm_src_s3_location = ""
         vp_launcher_s3_key = ""
         artifact_bucket = ""
-        browser_ext_src_s3_location = ""
-        desktop_capture_app_src_s3_location = ""
+        browser_ext_package_s3_key = ""
+        desktop_macos_package_s3_key = ""
+        desktop_windows_package_s3_key = ""
         asr_microvm_src_s3_location = ""
         asr_launcher_s3_key = ""
         asr_image_source_s3_key = ""
@@ -789,9 +850,9 @@ class Publisher:
                 # Even when skipped, compute S3 locations needed for main template tokens
                 if stack_def.name == "lma-browser-extension-stack":
                     content_hash = _calculate_dir_hash(stack_dir)
-                    zip_filename = f"src-{content_hash}.zip"
-                    s3_zip_key = f"{prefix_and_version}/{stack_def.name}/{zip_filename}"
-                    browser_ext_src_s3_location = f"{bucket}/{s3_zip_key}"
+                    browser_ext_package_s3_key = (
+                        f"{prefix_and_version}/{stack_def.name}/ext-{content_hash}.zip"
+                    )
 
                 if progress_callback:
                     progress_callback(stack_def.name, "Skipped (unchanged)")
@@ -816,20 +877,22 @@ class Publisher:
                     region=region,
                     version=version,
                     tmpdir=tmpdir,
+                    force=config.force,
                 )
 
                 # Capture source locations for main template
-                if stack_def.name == "lma-virtual-participant-stack" and result.get("vp_src_s3_location"):
-                    vp_src_s3_location = result["vp_src_s3_location"]
                 if stack_def.name == "lma-virtual-participant-stack" and result.get("vp_microvm_src_s3_location"):
                     vp_microvm_src_s3_location = result["vp_microvm_src_s3_location"]
                 if stack_def.name == "lma-virtual-participant-stack" and result.get("vp_launcher_s3_key"):
                     vp_launcher_s3_key = result["vp_launcher_s3_key"]
                     artifact_bucket = result.get("artifact_bucket", "")
-                if stack_def.name == "lma-browser-extension-stack" and result.get("browser_ext_src_s3_location"):
-                    browser_ext_src_s3_location = result["browser_ext_src_s3_location"]
-                if stack_def.name == "lma-desktop-capture-app-stack" and result.get("desktop_capture_app_src_s3_location"):
-                    desktop_capture_app_src_s3_location = result["desktop_capture_app_src_s3_location"]
+                if stack_def.name == "lma-browser-extension-stack" and result.get("browser_ext_package_s3_key"):
+                    browser_ext_package_s3_key = result["browser_ext_package_s3_key"]
+                    artifact_bucket = artifact_bucket or bucket
+                if stack_def.name == "lma-desktop-capture-app-stack" and result.get("desktop_macos_package_s3_key"):
+                    desktop_macos_package_s3_key = result["desktop_macos_package_s3_key"]
+                    desktop_windows_package_s3_key = result.get("desktop_windows_package_s3_key", "")
+                    artifact_bucket = artifact_bucket or bucket
                 if stack_def.name == "lma-asr-microvm-stack" and result.get("asr_microvm_src_s3_location"):
                     asr_microvm_src_s3_location = result["asr_microvm_src_s3_location"]
                     asr_launcher_s3_key = result.get("asr_launcher_s3_key", "")
@@ -875,12 +938,12 @@ class Publisher:
             prefix_and_version=prefix_and_version,
             region=region,
             version=version,
-            vp_src_s3_location=vp_src_s3_location,
             vp_microvm_src_s3_location=vp_microvm_src_s3_location,
             vp_launcher_s3_key=vp_launcher_s3_key,
             artifact_bucket=artifact_bucket,
-            browser_ext_src_s3_location=browser_ext_src_s3_location,
-            desktop_capture_app_src_s3_location=desktop_capture_app_src_s3_location,
+            browser_ext_package_s3_key=browser_ext_package_s3_key,
+            desktop_macos_package_s3_key=desktop_macos_package_s3_key,
+            desktop_windows_package_s3_key=desktop_windows_package_s3_key,
             asr_microvm_src_s3_location=asr_microvm_src_s3_location,
             asr_launcher_s3_key=asr_launcher_s3_key,
             asr_image_source_s3_key=asr_image_source_s3_key,
@@ -961,6 +1024,7 @@ class Publisher:
         region: str,
         version: str,
         tmpdir: Path,
+        force: bool = False,
     ) -> dict[str, Any]:
         """Publish a single stack based on its definition."""
         handlers = {
@@ -972,6 +1036,7 @@ class Publisher:
             StackPackageType.BUILD_SCRIPT: self._publish_build_script,
             StackPackageType.HASH_AND_PACKAGE: self._publish_hash_and_package,
             StackPackageType.ASR_MICROVM: self._publish_asr_microvm,
+            StackPackageType.CONTAINER_IMAGE: self._publish_container_image_stack,
         }
         handler = handlers.get(stack_def.package_type)
         if not handler:
@@ -985,38 +1050,161 @@ class Publisher:
             region=region,
             version=version,
             tmpdir=tmpdir,
+            force=force,
         )
 
-    def _publish_zip_and_upload(self, *, stack_def, project_dir, bucket, prefix_and_version, region, tmpdir, **_kw) -> dict:
-        """Zip source and upload (for lma-virtual-participant-stack)."""
+    # ── Container images ──────────────────────────────────────
+
+    def _publish_container_images(
+        self, *, stack_def, project_dir: Path, bucket: str, prefix_and_version: str, force: bool
+    ) -> dict[str, str]:
+        """Build the stack's images and upload them; the template tokens to stamp.
+
+        The images are built with ``docker buildx`` into one local OCI layout
+        (reused when their sources have not changed, unless ``force``), and the
+        blobs they need are uploaded to ``<prefix>/<version>/images/`` with an
+        image list named by its own SHA-256. The stack's ImageBootstrap reads that
+        list and copies the images into the stack's repository at deployment.
+        """
+        stack_dir = project_dir / stack_def.name
+        specs = []
+        for key, context, platform in CONTAINER_IMAGES[stack_def.name]:
+            context_dir = stack_dir / context
+            build_args = {}
+            if stack_def.name == "lma-virtual-participant-stack":
+                # Recorded in the image's /srv/build-info.json. A content hash
+                # rather than the commit, so that an unchanged backend is not
+                # rebuilt for a commit elsewhere in the repository.
+                build_args = {
+                    "BUILD_SOURCE": "publish",
+                    "GIT_COMMIT": _calculate_dir_hash(context_dir),
+                }
+            specs.append(
+                image_build.ImageSpec(
+                    key=key,
+                    context=context_dir,
+                    platform=platform,
+                    build_args=build_args,
+                    stacks=(stack_def.name,),
+                )
+            )
+        layout_dir = project_dir / IMAGE_LAYOUT_DIR
+        try:
+            records = image_build.build_images(
+                specs, layout_dir, no_cache=force, log=lambda line: logger.info("%s", line)
+            )
+            list_path, list_sha256 = image_build.write_image_list(
+                layout_dir, records.values(), stack_def.name
+            )
+            uploaded = image_build.upload_layout(
+                self._s3,
+                bucket,
+                f"{prefix_and_version}/images",
+                layout_dir,
+                list(records.values()),
+                list_path,
+                list_sha256,
+                log=lambda line: logger.info("%s", line),
+            )
+            code = image_bootstrap_inline.yaml_scalar(
+                image_bootstrap_inline.build_inline_code(project_dir)
+            )
+        except (image_build.ImageBuildError, image_bootstrap_inline.InlineBuildError) as error:
+            raise LMAPublishError(f"{stack_def.name}: {error}") from error
+        logger.info(
+            "%s: %d image(s), %d of %d blobs uploaded (%.1f MB), list %s",
+            stack_def.name,
+            len(records),
+            uploaded.blobs_uploaded,
+            uploaded.blobs_total,
+            uploaded.bytes_uploaded / 1e6,
+            uploaded.manifest_key,
+        )
+        prefix = prefix_and_version.rsplit("/", 1)[0] if "/" in prefix_and_version else ""
+        return {
+            "digests": {key: record["digest"] for key, record in records.items()},
+            "tokens": {
+                image_bootstrap_inline.PLACEHOLDER: code,
+                "<IMAGES_SOURCE_BUCKET_TOKEN>": bucket,
+                "<IMAGES_READ_PREFIX_TOKEN>": prefix,
+                "<IMAGES_MANIFEST_KEY_TOKEN>": uploaded.manifest_key,
+                "<IMAGES_MANIFEST_SHA256_TOKEN>": uploaded.manifest_sha256,
+            },
+        }
+
+    @staticmethod
+    def _stamp_images(text: str, images: dict, where: str) -> str:
+        """``text`` with the image digests and bootstrap tokens filled in."""
+        stamped, used = image_build.stamp_image_digests(text, images["digests"], where)
+        unused = sorted(set(images["digests"]) - used)
+        if unused:
+            raise LMAPublishError(f"{where} names no image {', '.join(unused)} it built")
+        for token, value in images["tokens"].items():
+            # The bootstrap code is a quoted scalar of its own; replace the token
+            # with any quotes a YAML tool may have put around it.
+            if token == image_bootstrap_inline.PLACEHOLDER:
+                pattern = re.escape(token)
+                stamped = re.sub(
+                    rf"'{pattern}'|\"{pattern}\"|{pattern}", lambda _m, code=value: code, stamped
+                )
+            else:
+                stamped = stamped.replace(token, value)
+        _refuse_unresolved_tokens(stamped, where)
+        return stamped
+
+    def _publish_container_image_stack(
+        self, *, stack_def, project_dir, bucket, prefix_and_version, region, version, tmpdir, force=False, **_kw
+    ) -> dict:
+        """Build the stack's image, and upload its template stamped with the digest.
+
+        For lma-websocket-transcriber-stack, whose template has no Lambda code of
+        its own to package: its one function, the image bootstrap, is inline.
+        """
+        images = self._publish_container_images(
+            stack_def=stack_def,
+            project_dir=project_dir,
+            bucket=bucket,
+            prefix_and_version=prefix_and_version,
+            force=force,
+        )
+        deployment_dir = project_dir / stack_def.name / (stack_def.deployment_subdir or ".")
+        text = (deployment_dir / stack_def.template_file).read_text(encoding="utf-8")
+        text = self._stamp_images(text, images, stack_def.name)
+        out = tmpdir / f"{stack_def.name}-template.yaml"
+        out.write_text(text, encoding="utf-8")
+        # lma-main.yaml names this template under a version subdirectory.
+        s3_template_key = f"{prefix_and_version}/{stack_def.name}/{version}/template.yaml"
+        self._s3.upload_file(str(out), bucket, s3_template_key)
+        https_url = f"https://s3.{region}.amazonaws.com/{bucket}/{s3_template_key}"
+        self._validate_template(https_url)
+        return {
+            "s3_template_url": https_url,
+            "message": f"Image {', '.join(sorted(images['digests'].values()))} published",
+        }
+
+    def _publish_zip_and_upload(
+        self, *, stack_def, project_dir, bucket, prefix_and_version, region, tmpdir, force=False, **_kw
+    ) -> dict:
+        """Publish lma-virtual-participant-stack: its ECS image, MicroVM build context
+        and MicroVM launcher, and its template stamped with the image's digest."""
         stack_dir = project_dir / stack_def.name
         content_hash = _calculate_dir_hash(stack_dir)
-        zip_filename = f"src-{content_hash}.zip"
-        zip_path = tmpdir / zip_filename
-
-        # Create zip excluding node_modules, build, dist
         skip_dirs = {"node_modules", "build", "dist", ".git", "__pycache__"}
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-            for root, dirs, files in os.walk(stack_dir):
-                dirs[:] = [d for d in dirs if d not in skip_dirs]
-                for fname in files:
-                    fpath = Path(root) / fname
-                    arcname = fpath.relative_to(stack_dir)
-                    zf.write(fpath, arcname)
 
-        # Upload zip
-        s3_zip_key = f"{prefix_and_version}/{stack_def.name}/{zip_filename}"
-        vp_src_s3_location = f"{bucket}/{s3_zip_key}"
-        logger.info("Uploading %s to s3://%s", zip_filename, vp_src_s3_location)
-        self._s3.upload_file(str(zip_path), bucket, s3_zip_key)
+        # The container image the ECS launch types run, built here rather than
+        # while the stack deploys; the stack's ImageBootstrap copies it.
+        images = self._publish_container_images(
+            stack_def=stack_def,
+            project_dir=project_dir,
+            bucket=bucket,
+            prefix_and_version=prefix_and_version,
+            force=force,
+        )
 
-        # Second artifact: the MicroVM build context.
-        #
-        # CreateMicrovmImage requires the Dockerfile at the ROOT of the zip, but
-        # the zip above is rooted at the stack directory (so the Dockerfile lands
-        # at backend/Dockerfile) and codeArtifact takes only a URI — there is no
-        # way to point at a subdirectory. So package backend/ separately, rooted
-        # at backend/, for VPLaunchType=MICROVM.
+        # The MicroVM build context, for VPLaunchType=MICROVM, where Lambda
+        # builds the image (VPMicrovmImage). CreateMicrovmImage requires the
+        # Dockerfile at the ROOT of the zip and codeArtifact takes only a URI,
+        # so backend/ is packaged rooted at backend/.
         microvm_zip_filename = f"microvm-{content_hash}.zip"
         microvm_zip_path = tmpdir / microvm_zip_filename
         backend_dir = stack_dir / "backend"
@@ -1035,7 +1223,7 @@ class Publisher:
             )
             self._s3.upload_file(str(microvm_zip_path), bucket, s3_microvm_key)
 
-        # Third artifact: the MicroVM launcher Lambda deployment package.
+        # The MicroVM launcher Lambda deployment package.
         #
         # It cannot be inline `Code: ZipFile` — that is a single file capped at
         # 4 KB, and the handler imports microvm_client.py (which exists because
@@ -1056,22 +1244,23 @@ class Publisher:
             logger.info("Uploading %s to s3://%s/%s", launcher_zip.name, bucket, vp_launcher_s3_key)
             self._s3.upload_file(str(launcher_zip), bucket, vp_launcher_s3_key)
 
-        # Upload template
-        template_path = stack_dir / stack_def.template_file
+        # Upload the template, stamped with the image digest and its bootstrap.
+        text = (stack_dir / stack_def.template_file).read_text(encoding="utf-8")
+        template_out = tmpdir / f"{stack_def.name}-template.yaml"
+        template_out.write_text(self._stamp_images(text, images, stack_def.name), encoding="utf-8")
         s3_template_key = f"{prefix_and_version}/{stack_def.name}/template.yaml"
-        self._s3.upload_file(str(template_path), bucket, s3_template_key)
+        self._s3.upload_file(str(template_out), bucket, s3_template_key)
 
         # Validate template
         https_url = f"https://s3.{region}.amazonaws.com/{bucket}/{s3_template_key}"
         self._validate_template(https_url)
 
         return {
-            "vp_src_s3_location": vp_src_s3_location,
             "vp_microvm_src_s3_location": vp_microvm_src_s3_location,
             "vp_launcher_s3_key": vp_launcher_s3_key,
             "artifact_bucket": bucket,
             "s3_template_url": https_url,
-            "message": f"Zipped and uploaded ({zip_filename})",
+            "message": f"Image {', '.join(sorted(images['digests'].values()))} published",
         }
 
     def _publish_asr_microvm(
@@ -1143,10 +1332,16 @@ class Publisher:
     def _publish_zip_with_token_replace(
         self, *, stack_def, project_dir, bucket, prefix_and_version, region, version, tmpdir, **_kw
     ) -> dict:
-        """Zip source with VERSION token replacement, upload zip and template (for browser extension)."""
+        """Build the browser extension and upload it, unconfigured, with its template.
+
+        A version-stamped copy of the stack directory is built with ``npm run
+        build``, and its ``build/`` output is zipped without ``lma_config.json``:
+        each stack adds its own at deployment (``package_stamper``), so nothing
+        is built while a stack deploys.
+        """
         stack_dir = project_dir / stack_def.name
         content_hash = _calculate_dir_hash(stack_dir)
-        zip_filename = f"src-{content_hash}.zip"
+        zip_filename = f"ext-{content_hash}.zip"
 
         # Copy to temp dir for token replacement
         temp_stack_dir = tmpdir / f"{stack_def.name}-temp"
@@ -1168,26 +1363,26 @@ class Publisher:
                 for token, value in replacements.items():
                     content = content.replace(token, value)
                 fpath.write_text(content)
+        template_path = temp_stack_dir / stack_def.template_file
+        template_path.write_text(_with_package_stamper_code(template_path.read_text(), project_dir))
 
-        # Create zip from token-replaced copy
+        # npm install, as the in-stack build did: `npm ci` refuses a lockfile
+        # that a dependency update left without a nested entry.
+        self._build_browser_extension(temp_stack_dir, region)
+        build_dir = temp_stack_dir / "build"
+        if not (build_dir / "manifest.json").is_file():
+            raise LMAPublishError(f"npm run build produced no build/manifest.json in {temp_stack_dir}")
+
         zip_path = tmpdir / zip_filename
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-            for root, dirs, files in os.walk(temp_stack_dir):
-                dirs[:] = [d for d in dirs if d not in skip_dirs]
-                for fname in files:
-                    fpath = Path(root) / fname
-                    arcname = fpath.relative_to(temp_stack_dir)
-                    zf.write(fpath, arcname)
+        _zip_tree(build_dir, zip_path, skip_files={"lma_config.json"})
 
-        # Upload zip
         s3_zip_key = f"{prefix_and_version}/{stack_def.name}/{zip_filename}"
-        src_s3_location = f"{bucket}/{s3_zip_key}"
-        logger.info("Uploading %s to s3://%s", zip_filename, src_s3_location)
+        logger.info("Uploading %s to s3://%s/%s", zip_filename, bucket, s3_zip_key)
         self._s3.upload_file(str(zip_path), bucket, s3_zip_key)
 
         # Upload token-replaced template
-        template_path = temp_stack_dir / stack_def.template_file
         s3_template_key = f"{prefix_and_version}/{stack_def.name}/template.yaml"
+        _refuse_unresolved_tokens(template_path.read_text(), stack_def.name)
         self._s3.upload_file(str(template_path), bucket, s3_template_key)
 
         # Validate template
@@ -1198,20 +1393,37 @@ class Publisher:
         shutil.rmtree(temp_stack_dir, ignore_errors=True)
 
         return {
-            "browser_ext_src_s3_location": src_s3_location,
+            "browser_ext_package_s3_key": s3_zip_key,
             "s3_template_url": https_url,
-            "message": f"Zipped with token replacement and uploaded ({zip_filename})",
+            "message": f"Built and uploaded ({zip_filename})",
         }
+
+    def _build_browser_extension(self, directory: Path, region: str) -> None:
+        """``npm install`` and ``npm run build`` in ``directory`` (tests replace this)."""
+        self._run_command(
+            ["npm", "install", "--no-audit", "--no-fund"],
+            cwd=str(directory),
+            desc="npm install (browser extension)",
+            region=region,
+        )
+        self._run_command(
+            ["npm", "run", "build"],
+            cwd=str(directory),
+            desc="npm run build (browser extension)",
+            region=region,
+        )
 
     def _publish_zip_app_src_with_token_replace(
         self, *, stack_def, project_dir, bucket, prefix_and_version, region, version, tmpdir, **_kw
     ) -> dict:
-        """Zip an app source subtree (source_dir, relative to the stack dir) with
-        <VERSION_TOKEN> replacement, and upload both the zip and the stack's
-        template. Used by lma-desktop-capture-app-stack, whose downloadable app
-        lives under source/macos/ (kept separate from the stack's template.yaml
-        so the template isn't shipped in the download). CodeBuild later bakes the
-        deployment config into the zip.
+        """Zip each platform's desktop app source, and upload the zips and the template.
+
+        Used by lma-desktop-capture-app-stack, whose downloadable app sources
+        live under ``source/macos/`` and ``source/windows/`` (kept apart from the
+        stack's template.yaml so the template is not shipped in the download).
+        ``<VERSION_TOKEN>`` is replaced throughout. Each zip is rooted at its
+        platform directory and holds no ``lma-config.json``: each stack adds its
+        own at deployment (``package_stamper``).
         """
         stack_dir = project_dir / stack_def.name
         src_dir = (stack_dir / stack_def.source_dir).resolve()
@@ -1219,7 +1431,6 @@ class Publisher:
             raise LMAPublishError(f"App source dir not found: {src_dir}")
 
         content_hash = _calculate_dir_hash(src_dir)
-        zip_filename = f"src-{content_hash}.zip"
 
         # Copy source to a temp dir for token replacement (skip build artifacts
         # and any local/dev secrets so they never ship in the public download).
@@ -1244,26 +1455,30 @@ class Publisher:
                 if "<VERSION_TOKEN>" in content:
                     fpath.write_text(content.replace("<VERSION_TOKEN>", version))
 
-        # Zip the token-replaced source tree.
-        zip_path = tmpdir / zip_filename
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-            for root, dirs, files in os.walk(temp_src_dir):
-                dirs[:] = [d for d in dirs if d not in skip_dirs]
-                for fname in files:
-                    fpath = Path(root) / fname
-                    arcname = fpath.relative_to(temp_src_dir)
-                    zf.write(fpath, arcname)
-
-        # Upload the source zip.
-        s3_zip_key = f"{prefix_and_version}/{stack_def.name}/{zip_filename}"
-        src_s3_location = f"{bucket}/{s3_zip_key}"
-        logger.info("Uploading %s to s3://%s", zip_filename, src_s3_location)
-        self._s3.upload_file(str(zip_path), bucket, s3_zip_key)
+        # One zip per platform. The Windows client also leaves bin/ and obj/
+        # behind when built locally; neither belongs in the download.
+        keys: dict[str, str] = {}
+        platforms = (("macos", set()), ("windows", {"bin", "obj"}))
+        for platform_name, extra_skip in platforms:
+            platform_dir = temp_src_dir / platform_name
+            if not platform_dir.is_dir():
+                continue
+            zip_path = tmpdir / f"{platform_name}-{content_hash}.zip"
+            _zip_tree(platform_dir, zip_path, skip_dirs=skip_dirs | extra_skip)
+            key = f"{prefix_and_version}/{stack_def.name}/{zip_path.name}"
+            logger.info("Uploading %s to s3://%s/%s", zip_path.name, bucket, key)
+            self._s3.upload_file(str(zip_path), bucket, key)
+            keys[platform_name] = key
+        if "macos" not in keys:
+            raise LMAPublishError(f"No macos/ client under {src_dir}")
 
         # Upload the stack template (with VERSION token replaced).
         template_src = stack_dir / stack_def.template_file
         template_out = tmpdir / f"{stack_def.name}-template.yaml"
-        template_out.write_text(template_src.read_text().replace("<VERSION_TOKEN>", version))
+        text = template_src.read_text().replace("<VERSION_TOKEN>", version)
+        text = _with_package_stamper_code(text, project_dir)
+        _refuse_unresolved_tokens(text, stack_def.name)
+        template_out.write_text(text)
         s3_template_key = f"{prefix_and_version}/{stack_def.name}/template.yaml"
         self._s3.upload_file(str(template_out), bucket, s3_template_key)
 
@@ -1273,9 +1488,10 @@ class Publisher:
         shutil.rmtree(temp_src_dir, ignore_errors=True)
 
         return {
-            "desktop_capture_app_src_s3_location": src_s3_location,
+            "desktop_macos_package_s3_key": keys["macos"],
+            "desktop_windows_package_s3_key": keys.get("windows", ""),
             "s3_template_url": https_url,
-            "message": f"Zipped app source with token replacement and uploaded ({zip_filename})",
+            "message": f"Zipped {', '.join(sorted(keys))} app source and uploaded",
         }
 
     def _publish_cfn_package(self, *, stack_def, project_dir, bucket, prefix_and_version, region, tmpdir, **_kw) -> dict:
@@ -1400,12 +1616,12 @@ class Publisher:
         prefix_and_version: str,
         region: str,
         version: str,
-        vp_src_s3_location: str,
         vp_microvm_src_s3_location: str,
         vp_launcher_s3_key: str,
         artifact_bucket: str,
-        browser_ext_src_s3_location: str = "",
-        desktop_capture_app_src_s3_location: str = "",
+        browser_ext_package_s3_key: str = "",
+        desktop_macos_package_s3_key: str = "",
+        desktop_windows_package_s3_key: str = "",
         asr_microvm_src_s3_location: str = "",
         asr_launcher_s3_key: str = "",
         asr_image_source_s3_key: str = "",
@@ -1424,9 +1640,9 @@ class Publisher:
             "<ARTIFACT_PREFIX_TOKEN>": prefix_and_version,
             "<VERSION_TOKEN>": version,
             "<REGION_TOKEN>": region,
-            "<BROWSER_EXTENSION_SRC_S3_LOCATION_TOKEN>": browser_ext_src_s3_location,
-            "<DESKTOP_CAPTURE_APP_SRC_S3_LOCATION_TOKEN>": desktop_capture_app_src_s3_location,
-            "<VIRTUAL_PARTICIPANT_SRC_S3_LOCATION_TOKEN>": vp_src_s3_location,
+            "<BROWSER_EXTENSION_PACKAGE_S3_KEY_TOKEN>": browser_ext_package_s3_key,
+            "<DESKTOP_CAPTURE_APP_MACOS_PACKAGE_S3_KEY_TOKEN>": desktop_macos_package_s3_key,
+            "<DESKTOP_CAPTURE_APP_WINDOWS_PACKAGE_S3_KEY_TOKEN>": desktop_windows_package_s3_key,
             "<VIRTUAL_PARTICIPANT_MICROVM_SRC_S3_LOCATION_TOKEN>": vp_microvm_src_s3_location,
             "<VIRTUAL_PARTICIPANT_LAUNCHER_S3_KEY_TOKEN>": vp_launcher_s3_key,
             "<ASR_MICROVM_SRC_S3_LOCATION_TOKEN>": asr_microvm_src_s3_location,

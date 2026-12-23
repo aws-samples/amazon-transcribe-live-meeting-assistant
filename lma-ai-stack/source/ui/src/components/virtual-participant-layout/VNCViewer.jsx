@@ -51,6 +51,7 @@ import {
   fetchMicrovmAuthToken,
   fetchVncEdgeToken,
 } from './vncConnection';
+import runtimeEnv from '../../runtime-env';
 
 // Used to mint the short-lived VNC token for whichever transport is in play.
 const gqlClient = generateClient();
@@ -163,8 +164,8 @@ const VNCViewer = ({
     // Connect only to an address this deployment serves, built from the
     // deployment's own web host and Region; anything else gets no token.
     const endpoint = deploymentVncEndpoint(vncEndpoint, vpId, {
-      webHost: deploymentWebHost(import.meta.env.VITE_CLOUDFRONT_DOMAIN, window.location.host),
-      region: import.meta.env.VITE_AWS_REGION,
+      webHost: deploymentWebHost(runtimeEnv.VITE_CLOUDFRONT_DOMAIN, window.location.host),
+      region: runtimeEnv.VITE_AWS_REGION,
     });
     if (!endpoint) {
       session.ended = true;

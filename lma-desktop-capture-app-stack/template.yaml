@@ -10,10 +10,11 @@ Description: Amazon Transcribe Live Meeting Assist - Desktop Capture App (downlo
 # browser-extension download.
 #
 # Why source (not a prebuilt binary): a macOS app using ScreenCaptureKit cannot
-# be cross-compiled by the Linux LMA build pipeline, and Apple's signing tools
-# are macOS-only. So CodeBuild here does NOT compile the app — it only bakes the
-# deployment's endpoint + Cognito identifiers into lma-config.json and zips the
-# source + install scripts. The user runs the included install script on their
+# be cross-compiled on Linux, and Apple's signing tools are macOS-only. So
+# nothing here compiles the app. The publish zips each platform's source and
+# install scripts once; at deployment a custom resource adds the deployment's
+# endpoint and Cognito identifiers to each zip as lma-config.json and writes the
+# result to the web bucket. The user runs the included install script on their
 # own machine to build and install. (The same reasoning applies to the Windows
 # package: a WASAPI/WPF app can't be cross-compiled on Linux and Authenticode
 # signing is Windows-only.)
@@ -61,9 +62,22 @@ Parameters:
     Type: String
     Description: Web App Bucket (the zip is uploaded here for download)
 
-  SourceCodeLocation:
+  ArtifactBucket:
     Type: String
-    Description: S3 location (bucket/key) of the desktop capture app source zip
+    Description: The artifacts bucket the publish uploaded the source zips to.
+
+  MacosPackageS3Key:
+    Type: String
+    Description: >-
+      Key in ArtifactBucket of the macOS source zip the publish prepared, without
+      the deployment's lma-config.json, which this stack adds.
+
+  WindowsPackageS3Key:
+    Type: String
+    Default: ""
+    Description: >-
+      Key in ArtifactBucket of the Windows source zip, or empty when the source
+      tree has no Windows client.
 
   RecordingDisclaimer:
     Type: String
@@ -90,305 +104,132 @@ Parameters:
 
 Conditions:
   HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, ""]]
+  HasWindowsPackage: !Not [!Equals [!Ref WindowsPackageS3Key, ""]]
 
 Resources:
 
-  DesktopCaptureAppCodeBuildServiceRole:
-    Type: AWS::IAM::Role
-    Metadata:
-      cdk_nag:
-        rules_to_suppress:
-          - id: AwsSolutions-IAM5
-            reason: 'Wildcards scoped by service/resource or PassedToService condition; standard CFN least-privilege pattern'
-    Properties:
-      Path: /
-      AssumeRolePolicyDocument:
-        Version: 2012-10-17
-        Statement:
-        - Action: sts:AssumeRole
-          Effect: Allow
-          Principal:
-            Service: codebuild.amazonaws.com
-      PermissionsBoundary: !If
-        - HasPermissionsBoundary
-        - !Ref PermissionsBoundaryArn
-        - !Ref AWS::NoValue
-      Policies:
-      - PolicyName: S3AndLogsAccess
-        PolicyDocument:
-          Version: 2012-10-17
-          Statement:
-          - Resource:
-            - !Sub "arn:aws:s3:::${SourceCodeLocation}"
-            Effect: Allow
-            Action:
-            - s3:GetObject
-          - Effect: Allow
-            Action:
-            - s3:PutObject
-            - s3:DeleteObject
-            Resource:
-            - !Sub "arn:aws:s3:::${WebAppBucket}/*"
-          - Resource:
-            - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${DesktopCaptureAppCodeBuildProjectLogGroup}"
-            - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${DesktopCaptureAppCodeBuildProjectLogGroup}:*"
-            Effect: Allow
-            Action:
-            - logs:CreateLogStream
-            - logs:PutLogEvents
-          - Effect: Allow
-            Action:
-            - cloudfront:CreateInvalidation
-            Resource:
-            - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${WebAppCloudFrontDistribution}"
-
-  # The project's build output. Without LogsConfig, CodeBuild writes to
-  # /aws/codebuild/<project>, a group it creates with no expiry and the AWS-owned
-  # key. Named outside /aws/codebuild/ because that group already exists in any
-  # stack that has run a build, and CloudFormation cannot take ownership of an
-  # existing log group.
-  DesktopCaptureAppCodeBuildProjectLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub "/${AWS::StackName}/codebuild/DesktopCaptureAppCodeBuildProject"
-      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
-      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
-
-  DesktopCaptureAppCodeBuildProject:
-    Type: AWS::CodeBuild::Project
-    Metadata:
-      cdk_nag:
-        rules_to_suppress:
-          - id: AwsSolutions-CB4
-            reason: 'CodeBuild encryption uses AWS-managed KMS (default)'
-    Properties:
-      Description: !Sub >-
-        Packages preconfigured desktop capture app source for stack: ${AWS::StackName}
-      ServiceRole: !Ref DesktopCaptureAppCodeBuildServiceRole
-      LogsConfig:
-        CloudWatchLogs:
-          Status: ENABLED
-          GroupName: !Ref DesktopCaptureAppCodeBuildProjectLogGroup
-      EncryptionKey: alias/aws/s3
-      Artifacts:
-        Type: NO_ARTIFACTS
-      Environment:
-        ComputeType: BUILD_GENERAL1_SMALL
-        Image: aws/codebuild/amazonlinux2-x86_64-standard:5.0
-        Type: LINUX_CONTAINER
-        EnvironmentVariables:
-        - Name: SOURCE_CODE_LOCATION
-          Value: !Sub "${SourceCodeLocation}"
-        - Name: WEBSOCKET_ENDPOINT
-          Value: !Ref WebSocketEndpoint
-        - Name: COGNITO_USER_POOL_ID
-          Value: !Ref CognitoUserPoolId
-        - Name: COGNITO_CLIENT_ID
-          Value: !Ref CognitoClientId
-        - Name: COGNITO_REGION
-          Value: !Ref Region
-        - Name: WEB_ENDPOINT
-          Value: !Ref CloudfrontEndpoint
-        - Name: GRAPHQL_ENDPOINT
-          Value: !Ref AppSyncGraphQLUrl
-        - Name: WEBAPP_BUCKET
-          Value: !Ref WebAppBucket
-        - Name: CLOUDFRONT_DISTRIBUTION_ID
-          Value: !Ref WebAppCloudFrontDistribution
-        - Name: RECORDING_DISCLAIMER
-          Value: !Ref RecordingDisclaimer
-        # Baked into lma-config.json so the app can (a) label itself with the
-        # stack it belongs to and (b) derive per-stack identifiers (bundle id,
-        # registry key, mutex, install path) — letting the apps for multiple LMA
-        # stacks coexist on one machine without colliding.
-        - Name: LMA_STACK_NAME
-          Value: !Ref LMAStackName
-        - Name: APP_VERSION
-          Value: <VERSION_TOKEN>
-      Source:
-        Location: !Sub "arn:aws:s3:::${SourceCodeLocation}"
-        Type: S3
-        BuildSpec: |
-          version: 0.2
-          phases:
-            build:
-              commands:
-                - echo Packaging LMA Desktop Capture App from s3://${SOURCE_CODE_LOCATION}
-                - echo `pwd` && ls -altr
-                # The source zip root is the stack's source/ dir with per-platform
-                # subdirs (macos/, windows/). Tolerate the older layout where the
-                # macOS sources were the zip root, so both zip shapes work.
-                # Bake the deployment config into each package so the end user only
-                # needs their LMA username/password. The app reads lma-config.json
-                # from next to its executable (see Config.swift loadConfigFile()).
-                - |
-                  MAC_DIR=.
-                  if [ -d ./source/macos ]; then MAC_DIR=./source/macos; fi
-                  if [ -d ./macos ]; then MAC_DIR=./macos; fi
-                  # JSON-escape the free-text values (may contain quotes/newlines).
-                  DISCLAIMER_JSON=$(python3 -c 'import json,os; print(json.dumps(os.environ.get("RECORDING_DISCLAIMER","")))')
-                  STACK_JSON=$(python3 -c 'import json,os; print(json.dumps(os.environ.get("LMA_STACK_NAME","")))')
-                  printf '{\n  "wssEndpoint": "%s",\n  "webEndpoint": "%s",\n  "graphqlEndpoint": "%s",\n  "userPoolId": "%s",\n  "clientId": "%s",\n  "region": "%s",\n  "recordingDisclaimer": %s,\n  "stackName": %s,\n  "appVersion": "%s"\n}\n' \
-                    "$WEBSOCKET_ENDPOINT" "$WEB_ENDPOINT" "$GRAPHQL_ENDPOINT" "$COGNITO_USER_POOL_ID" "$COGNITO_CLIENT_ID" "$COGNITO_REGION" "$DISCLAIMER_JSON" "$STACK_JSON" "$APP_VERSION" > "$MAC_DIR/lma-config.json"
-                  cat "$MAC_DIR/lma-config.json"
-                  # Zip the preconfigured macOS source tree (source + install
-                  # scripts + baked config), excluding any build artifacts.
-                  zipfile=lma-desktop-capture-app-macos-v<VERSION_TOKEN>.zip
-                  (cd "$MAC_DIR" && rm -rf .build build .git && zip -r "$CODEBUILD_SRC_DIR/../${zipfile}" . -x '*.build/*' -x '*/build/*')
-                  aws s3 cp ../${zipfile} s3://${WEBAPP_BUCKET}/
-                  echo Artifact Location - s3://${WEBAPP_BUCKET}/${zipfile}
-                # --- Windows package (purely additive; guarded so it is a no-op
-                # if this source tree has no Windows client, leaving the macOS
-                # behavior above completely unchanged). The Windows client is
-                # ALSO shipped as build-from-source: CodeBuild only bakes the
-                # deployment config into its lma-config.json and zips the source
-                # (a native WASAPI/WPF app cannot be cross-compiled on Linux, and
-                # Authenticode signing is Windows-only — same reasoning as macOS).
-                - |
-                  WIN_DIR=""
-                  if [ -d ./source/windows ]; then WIN_DIR=./source/windows; fi
-                  if [ -d ./windows ]; then WIN_DIR=./windows; fi
-                  if [ -n "$WIN_DIR" ]; then
-                    DISCLAIMER_JSON=$(python3 -c 'import json,os; print(json.dumps(os.environ.get("RECORDING_DISCLAIMER","")))')
-                    STACK_JSON=$(python3 -c 'import json,os; print(json.dumps(os.environ.get("LMA_STACK_NAME","")))')
-                    printf '{\n  "wssEndpoint": "%s",\n  "webEndpoint": "%s",\n  "graphqlEndpoint": "%s",\n  "userPoolId": "%s",\n  "clientId": "%s",\n  "region": "%s",\n  "recordingDisclaimer": %s,\n  "stackName": %s,\n  "appVersion": "%s"\n}\n' \
-                      "$WEBSOCKET_ENDPOINT" "$WEB_ENDPOINT" "$GRAPHQL_ENDPOINT" "$COGNITO_USER_POOL_ID" "$COGNITO_CLIENT_ID" "$COGNITO_REGION" "$DISCLAIMER_JSON" "$STACK_JSON" "$APP_VERSION" > "$WIN_DIR/lma-config.json"
-                    cat "$WIN_DIR/lma-config.json"
-                    winzip=lma-desktop-capture-app-windows-v<VERSION_TOKEN>.zip
-                    (cd "$WIN_DIR" && rm -rf bin obj && zip -r "$OLDPWD/../${winzip}" . -x '*/bin/*' -x '*/obj/*')
-                    aws s3 cp ../${winzip} s3://${WEBAPP_BUCKET}/
-                    echo Artifact Location - s3://${WEBAPP_BUCKET}/${winzip}
-                  else
-                    echo "No Windows client in this source tree; skipping Windows package."
-                  fi
-            post_build:
-              commands:
-                - echo Invalidating CloudFront Distribution
-                - >
-                  aws cloudfront create-invalidation
-                  --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" --paths '/*'
-                - echo Build completed on `date`
-
-  LambdaExecutionRole:
+  # Adds the deployment's lma-config.json to each prebuilt source zip and writes
+  # the results to the web bucket as the downloads the web UI links to. The code
+  # is lib/lma_sdk/lma_sdk/_core/package_stamper.py, inlined by the publish.
+  PackageStamperRole:
     Type: AWS::IAM::Role
     Properties:
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
-        - Effect: Allow
-          Principal:
-            Service:
-            - lambda.amazonaws.com
-          Action:
-          - sts:AssumeRole
-      Path: "/"
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      # Tracing is on, and the role writes the function's traces.
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXRayDaemonWriteAccess"
       PermissionsBoundary: !If
         - HasPermissionsBoundary
         - !Ref PermissionsBoundaryArn
         - !Ref AWS::NoValue
       Policies:
-      - PolicyName: root
-        PolicyDocument:
-          Version: "2012-10-17"
-          Statement:
-          - Effect: Allow
-            Action:
-            - codebuild:StartBuild
-            - codebuild:BatchGetBuilds
-            Resource: !GetAtt DesktopCaptureAppCodeBuildProject.Arn
-          - Effect: Allow
-            Action:
-            - logs:CreateLogStream
-            - logs:PutLogEvents
-            Resource: !GetAtt CodeBuildTriggerFunctionLogGroup.Arn
+        - PolicyName: StampPackage
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:s3:::${ArtifactBucket}/${MacosPackageS3Key}"
+                  - !If
+                    - HasWindowsPackage
+                    - !Sub "arn:${AWS::Partition}:s3:::${ArtifactBucket}/${WindowsPackageS3Key}"
+                    - !Ref AWS::NoValue
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${WebAppBucket}/lma-desktop-capture-app-*"
+              - Effect: Allow
+                Action: cloudfront:CreateInvalidation
+                Resource: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${WebAppCloudFrontDistribution}"
+              - Effect: Allow
+                Action: cloudformation:DescribeStacks
+                Resource: !Ref AWS::StackId
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt PackageStamperFunctionLogGroup.Arn
 
-  CodeBuildTriggerFunction:
+  PackageStamperFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/${AWS::StackName}/lambda/PackageStamperFunction"
+      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  PackageStamperFunction:
     Type: AWS::Lambda::Function
+    DependsOn:
+      - PackageStamperFunctionLogGroup
     Metadata:
       cfn_nag:
         rules_to_suppress:
           - id: W89
             reason: Function does not require VPC access as it only interacts with AWS services via APIs
           - id: W92
-            reason: Function does not require reserved concurrency as it scales based on demand
-      cdk_nag:
-        rules_to_suppress:
-          - id: AwsSolutions-L1
-            reason: 'python3.12 is an actively supported Lambda runtime'
+            reason: Function does not require reserved concurrency as it runs only during stack operations
+    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency as it runs only during stack operations"
+    # checkov:skip=CKV_AWS_116: "DLQ not required for Cfn Custom Resource function"
+    # checkov:skip=CKV_AWS_117: "Function does not require VPC access as it only interacts with AWS services via APIs"
     Properties:
-      Role: !GetAtt LambdaExecutionRole.Arn
+      Role: !GetAtt PackageStamperRole.Arn
       Runtime: python3.12
       Timeout: 300
-      MemorySize: 128
+      MemorySize: 512
       Handler: index.handler
-      Description: Kicks off the desktop-capture-app packaging CodeBuild job.
+      Description: Adds the deployment configuration to the desktop capture app source zips.
       TracingConfig:
         Mode: Active
-      Code:
-        ZipFile: |
-          import boto3
-          import time
-          import json
-          import cfnresponse
-
-          def handler(event, context):
-              print("Event", json.dumps(event))
-              if event['RequestType'] == 'Delete':
-                  cfnresponse.send(event, context, cfnresponse.SUCCESS, {})
-                  return
-              client = boto3.client('codebuild')
-              try:
-                  project_name = event['ResourceProperties']['BuildProjectName']
-                  response = client.start_build(projectName=project_name)
-                  buildId = response['build']['id']
-                  while True:
-                      build_response = client.batch_get_builds(ids=[buildId])
-                      build_status = build_response['builds'][0]['buildStatus']
-                      print(f'Build status: {build_status}')
-                      if build_status in ['SUCCEEDED', 'FAILED', 'FAULT', 'TIMED_OUT', 'STOPPED']:
-                          print(f'Build completed with status {build_status}.')
-                          break
-                      time.sleep(10)
-                  cfnresponse.send(event, context, cfnresponse.SUCCESS, {})
-              except Exception as e:
-                  print("Error", str(e))
-                  cfnresponse.send(event, context, cfnresponse.FAILED, {})
       LoggingConfig:
-        LogGroup:
-          Fn::Sub: /${AWS::StackName}/lambda/CodeBuildTriggerFunction
-    DependsOn:
-    - CodeBuildTriggerFunctionLogGroup
+        LogGroup: !Ref PackageStamperFunctionLogGroup
+      Code:
+        ZipFile: <PACKAGE_STAMPER_CODE_TOKEN>
 
-  CodeBuildTriggerFunctionLogGroup:
-    Type: AWS::Logs::LogGroup
+  DesktopAppPackages:
+    Type: Custom::LmaPackageStamp
     Properties:
-      LogGroupName:
-        Fn::Sub: /${AWS::StackName}/lambda/CodeBuildTriggerFunction
-      RetentionInDays:
-        Ref: CloudWatchLogsExpirationInDays
-      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+      ServiceToken: !GetAtt PackageStamperFunction.Arn
+      SourceBucket: !Ref ArtifactBucket
+      TargetBucket: !Ref WebAppBucket
+      DistributionId: !Ref WebAppCloudFrontDistribution
+      # The app reads lma-config.json from next to its executable (see
+      # Config.swift loadConfigFile()); stackName lets the apps of several LMA
+      # stacks coexist on one machine (bundle id, registry key, install path).
+      Packages:
+        - SourceKey: !Ref MacosPackageS3Key
+          TargetKey: lma-desktop-capture-app-macos-v<VERSION_TOKEN>.zip
+          ConfigName: lma-config.json
+        - !If
+          - HasWindowsPackage
+          - SourceKey: !Ref WindowsPackageS3Key
+            TargetKey: lma-desktop-capture-app-windows-v<VERSION_TOKEN>.zip
+            ConfigName: lma-config.json
+          - !Ref AWS::NoValue
+      Config:
+        wssEndpoint: !Ref WebSocketEndpoint
+        webEndpoint: !Ref CloudfrontEndpoint
+        graphqlEndpoint: !Ref AppSyncGraphQLUrl
+        userPoolId: !Ref CognitoUserPoolId
+        clientId: !Ref CognitoClientId
+        region: !Ref Region
+        recordingDisclaimer: !Ref RecordingDisclaimer
+        stackName: !Ref LMAStackName
+        appVersion: <VERSION_TOKEN>
 
-  CodeBuildRun:
-    Type: Custom::CodeBuildRun
-    Properties:
-      ServiceToken: !GetAtt CodeBuildTriggerFunction.Arn
-      BuildProjectName: !Ref DesktopCaptureAppCodeBuildProject
-      # Additional properties: changing any of these triggers a rebuild on update
-      WebSocketEndpoint: !Ref WebSocketEndpoint
-      CognitoUserPoolId: !Ref CognitoUserPoolId
-      CognitoClientId: !Ref CognitoClientId
-      Region: !Ref Region
-      CloudfrontEndpoint: !Ref CloudfrontEndpoint
-      AppSyncGraphQLUrl: !Ref AppSyncGraphQLUrl
-      SourceCodeLocation: !Ref SourceCodeLocation
 
 Outputs:
   DesktopCaptureAppDownloadLocation:
     Description: LMA Desktop Capture App (macOS) download location
     Value: !Sub '${CloudfrontEndpoint}lma-desktop-capture-app-macos-v<VERSION_TOKEN>.zip'
 
-  # Additive: the Windows source package the same CodeBuild job emits when a
-  # source/windows client is present. Harmless if that zip isn't produced.
+  # The Windows source package, written when the source tree has a Windows
+  # client (WindowsPackageS3Key is not empty).
   DesktopCaptureAppWindowsDownloadLocation:
     Description: LMA Desktop Capture App (Windows) download location
     Value: !Sub '${CloudfrontEndpoint}lma-desktop-capture-app-windows-v<VERSION_TOKEN>.zip'
