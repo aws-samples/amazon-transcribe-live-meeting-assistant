@@ -1,0 +1,1449 @@
+{
+  "_comment": "GENERATED FILE - do not edit. The roles (cognito) and IAM access (iam) of every root field, from the schema.graphql auth directives. A field not listed here is refused. Regenerate with python3 scripts/api/generate_api_specs.py.",
+  "generated_from": "lma-ai-stack/source/appsync/schema.graphql",
+  "roles": [
+    "Admin",
+    "Participant",
+    "User"
+  ],
+  "version": 1,
+  "fields": {
+    "acceptVocabularySuggestions": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "acknowledgeVPFailure": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "activateConfigurationProfile": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "addCallDetectedLanguage": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "addCallSummaryText": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "addChatAttachment": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "addChatToken": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "addMeetingConsentEvidence": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "addTranscriptSegment": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "addVideoKeyframe": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "applyMeetingPlaybook": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "askToBeAddedToMeeting": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "Participant",
+        "User"
+      ],
+      "iam": false
+    },
+    "attestMeetingConsent": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "createAssistantAttachmentUpload": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "createCall": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "createConfigurationProfile": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "createMeetingWhiteboard": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "createMicrovmVncToken": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "createParticipantAccounts": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "createSkill": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": true
+    },
+    "createUploadMeeting": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "createUser": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "createVirtualParticipant": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "createVncEdgeToken": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "deleteAdvanceConsentRecords": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "deleteCall": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "deleteConfigurationProfile": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "deleteMeetingWhiteboard": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "deleteMeetings": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "deleteMyChromeProfile": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "deleteMyZoomCredentials": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "deleteSkill": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": true
+    },
+    "deleteTranscriptSegment": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "deleteUser": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "deleteVirtualParticipants": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "deriveCallAgenda": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "diffConfigurationRevisions": {
+      "type": "Query",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "endVirtualParticipant": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "enrolMyVoice": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "Participant",
+        "User"
+      ],
+      "iam": false
+    },
+    "exportMCPServerLibrary": {
+      "type": "Query",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": true
+    },
+    "exportSkill": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "exportSkillLibrary": {
+      "type": "Query",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": true
+    },
+    "generateMCPApiKey": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "getAdvanceConsentInvitation": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "Participant",
+        "User"
+      ],
+      "iam": false
+    },
+    "getAsrConfig": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "getAssistantAttachment": {
+      "type": "Query",
+      "cognito": [],
+      "iam": true
+    },
+    "getCall": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "getCallCost": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "getCallCount": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "getCallPricing": {
+      "type": "Query",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "getChatAttachments": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "Participant",
+        "User"
+      ],
+      "iam": true
+    },
+    "getChatButtonConfig": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "getConfiguration": {
+      "type": "Query",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "getConfigurationRevision": {
+      "type": "Query",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "getLLMPromptTemplate": {
+      "type": "Query",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "getMCPServer": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "getMeetingArchive": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "getMeetingConsent": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "getMeetingConsentDefaults": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "getMeetingParticipantAccounts": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "getMeetingRecordingLinks": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "getMeetingWhiteboard": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "getMyChromeProfileStatus": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "getMyMeetingNotificationState": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "getMyNotificationPreferences": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "getMyZoomCredentialsStatus": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "getNovaSonicConfig": {
+      "type": "Query",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": true
+    },
+    "getParticipantMeeting": {
+      "type": "Query",
+      "cognito": [
+        "Participant"
+      ],
+      "iam": false
+    },
+    "getParticipantMeetingRecordings": {
+      "type": "Query",
+      "cognito": [
+        "Participant"
+      ],
+      "iam": false
+    },
+    "getParticipantMeetingTranscript": {
+      "type": "Query",
+      "cognito": [
+        "Participant"
+      ],
+      "iam": false
+    },
+    "getSkill": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "getTranscriptSegments": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "getTranscriptSegmentsWithSentiment": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "getTroubleshootingJob": {
+      "type": "Query",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "getVideoKeyframes": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "getVirtualParticipant": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "getVirtualParticipantVideoRecording": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "giveAdvanceConsent": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "Participant",
+        "User"
+      ],
+      "iam": false
+    },
+    "grantVoiceConsent": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "Participant",
+        "User"
+      ],
+      "iam": false
+    },
+    "handleOAuthCallback": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "importMCPServerLibrary": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": true
+    },
+    "importSkill": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": true
+    },
+    "importSkillLibrary": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": true
+    },
+    "initOAuthFlow": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "installMCPServer": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "joinAgainVirtualParticipant": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "labelConfigurationRevision": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "listAllAdvanceConsents": {
+      "type": "Query",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "listCallsDateRange": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "listConfigurationProfiles": {
+      "type": "Query",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "listConfigurationRevisions": {
+      "type": "Query",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "listInstalledMCPServers": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "listMCPApiKeys": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "listMeetingNotifications": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "listMeetingWhiteboardVersions": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "listMeetingWhiteboards": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "listMyAdvanceConsents": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "Participant",
+        "User"
+      ],
+      "iam": false
+    },
+    "listParticipantMeetings": {
+      "type": "Query",
+      "cognito": [
+        "Participant"
+      ],
+      "iam": false
+    },
+    "listSkills": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "listSummaryProfiles": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "listUsers": {
+      "type": "Query",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "listVirtualParticipants": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "listVocabularySuggestions": {
+      "type": "Query",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "meetingGuidanceStatus": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "meetingPlaybookOptions": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "onAddChatToken": {
+      "type": "Subscription",
+      "cognito": [
+        "Admin",
+        "Participant",
+        "User"
+      ],
+      "iam": false
+    },
+    "onAddParticipantTranscriptSegment": {
+      "type": "Subscription",
+      "cognito": [
+        "Participant"
+      ],
+      "iam": false
+    },
+    "onAddTranscriptSegment": {
+      "type": "Subscription",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "onAddVideoKeyframe": {
+      "type": "Subscription",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "onCreateCall": {
+      "type": "Subscription",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "onCreateVirtualParticipant": {
+      "type": "Subscription",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "onDeleteCall": {
+      "type": "Subscription",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "onMeetingNotification": {
+      "type": "Subscription",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "onMeetingWhiteboard": {
+      "type": "Subscription",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "onSendChatMessage": {
+      "type": "Subscription",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "onShareMeetings": {
+      "type": "Subscription",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "onUnshareCall": {
+      "type": "Subscription",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "onUpdateCall": {
+      "type": "Subscription",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "onUpdateMeetingConsent": {
+      "type": "Subscription",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "onUpdateVirtualParticipant": {
+      "type": "Subscription",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "onVNCPreviewToggle": {
+      "type": "Subscription",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "parseMeetingInvitation": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "prepareMeetingArchive": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "publishMeetingNotification": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "queryKnowledgeBase": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "recordMeetingConsentEvent": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "recordMeetingConsentNotice": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "regenerateCallSummary": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "rejectVocabularySuggestions": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "rejoinVirtualParticipant": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "reopenMeeting": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "requestMeetingDigest": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "requestWhiteboardUpdate": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "resolveSpeakerNames": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "restoreConfigurationRevision": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "revokeMCPApiKey": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "revokeVoiceConsent": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "Participant",
+        "User"
+      ],
+      "iam": false
+    },
+    "searchAccounts": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "sendChatMessage": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "Participant",
+        "User"
+      ],
+      "iam": false
+    },
+    "setMeetingConsentParticipants": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "setMyZoomCredentials": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "setUserAccountNames": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "setUserRole": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "shareCall": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "shareMeetings": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "shareTranscriptSegment": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "shareVirtualParticipant": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "startCallSession": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "startMeetingConsent": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "startTroubleshooting": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "startVirtualParticipant": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "toggleVNCPreview": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "uninstallMCPServer": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "unshareCall": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "unshareVirtualParticipant": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "updateAgent": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "updateAsrConfig": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "updateCallAgenda": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "updateCallAggregation": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "updateCallAudience": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "updateCallChecklist": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "updateCallChecklistItem": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "updateCallGuidance": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "updateCallLabels": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "updateCallMeetingContext": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "updateCallParticipants": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "updateCallPricing": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "updateCallStatus": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "updateCallSummaryProfile": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "updateCallSummaryText": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "updateCallWhiteboards": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "updateCaptureContext": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "updateChatButtonConfig": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "updateConfiguration": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "updateLLMPromptTemplate": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "updateMCPServer": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "updateMCPServerCredentials": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "updateMeetingWhiteboard": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "updateMyAccountNames": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "Participant",
+        "User"
+      ],
+      "iam": false
+    },
+    "updateMyMeetingNotificationState": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "updateMyNotificationPreferences": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": false
+    },
+    "updateNovaSonicConfig": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    },
+    "updateRecordingUrl": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "updateScheduledVirtualParticipant": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "updateSkill": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": true
+    },
+    "updateSpeakerIdentities": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "updateTranscriptionPause": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "updateVideoRecordingUrl": {
+      "type": "Mutation",
+      "cognito": [],
+      "iam": true
+    },
+    "updateVirtualParticipant": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "verifyMeetingConsentEvidence": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "User"
+      ],
+      "iam": true
+    },
+    "voiceEnrollmentTerms": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "Participant",
+        "User"
+      ],
+      "iam": false
+    },
+    "withdrawAdvanceConsent": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin",
+        "Participant",
+        "User"
+      ],
+      "iam": false
+    },
+    "withdrawAdvanceConsentAsAdmin": {
+      "type": "Mutation",
+      "cognito": [
+        "Admin"
+      ],
+      "iam": false
+    }
+  }
+}

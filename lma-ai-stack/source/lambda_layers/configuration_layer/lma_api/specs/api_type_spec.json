@@ -1,0 +1,2769 @@
+{
+  "_comment": "GENERATED FILE - do not edit. Every object and interface type with its fields and auth, and each root field's return type, from schema.graphql; used to project results onto the schema's fields. Regenerate with python3 scripts/api/generate_api_specs.py.",
+  "version": 1,
+  "scalars": {
+    "ID": "id",
+    "String": "string",
+    "Int": "int",
+    "Float": "float",
+    "Boolean": "boolean",
+    "AWSDate": "string",
+    "AWSTime": "string",
+    "AWSDateTime": "string",
+    "AWSTimestamp": "int",
+    "AWSEmail": "string",
+    "AWSJSON": "json",
+    "AWSURL": "string",
+    "AWSPhone": "string",
+    "AWSIPAddress": "string"
+  },
+  "enums": [
+    "CallStatus",
+    "Channel",
+    "MeetingArchiveContents",
+    "MeetingArchiveStatus",
+    "NotificationActionKind",
+    "NotificationSeverity",
+    "Sentiment"
+  ],
+  "roots": {
+    "acceptVocabularySuggestions": "VocabularySuggestionDecisions",
+    "acknowledgeVPFailure": "Boolean",
+    "activateConfigurationProfile": "ConfigurationProfileOutput",
+    "addCallDetectedLanguage": "Call",
+    "addCallSummaryText": "Call",
+    "addChatAttachment": "ChatAttachment",
+    "addChatToken": "ChatToken",
+    "addMeetingConsentEvidence": "MeetingConsentUpdate",
+    "addTranscriptSegment": "TranscriptSegment",
+    "addVideoKeyframe": "VideoKeyframe",
+    "applyMeetingPlaybook": "Call",
+    "askToBeAddedToMeeting": "AskToBeAddedToMeetingOutput",
+    "attestMeetingConsent": "MeetingConsentUpdate",
+    "createAssistantAttachmentUpload": "AssistantAttachmentUpload",
+    "createCall": "CreateCallOutput",
+    "createConfigurationProfile": "ConfigurationProfileOutput",
+    "createMeetingWhiteboard": "MeetingWhiteboard",
+    "createMicrovmVncToken": "MicrovmVncToken",
+    "createParticipantAccounts": "CreateParticipantAccountsOutput",
+    "createSkill": "SkillOutput",
+    "createUploadMeeting": "CreateUploadMeetingOutput",
+    "createUser": "User",
+    "createVirtualParticipant": "VirtualParticipant",
+    "createVncEdgeToken": "VncEdgeToken",
+    "deleteAdvanceConsentRecords": "DeleteAdvanceConsentRecordsOutput",
+    "deleteCall": "DeleteCallOutput",
+    "deleteConfigurationProfile": "ConfigurationProfileOutput",
+    "deleteMeetingWhiteboard": "MeetingWhiteboard",
+    "deleteMeetings": "DeleteMeetingsOutput",
+    "deleteMyChromeProfile": "Boolean",
+    "deleteMyZoomCredentials": "Boolean",
+    "deleteSkill": "SkillOutput",
+    "deleteTranscriptSegment": "DeleteTranscriptSegmentOutput",
+    "deleteUser": "DeleteUserOutput",
+    "deleteVirtualParticipants": "DeleteVirtualParticipantsOutput",
+    "deriveCallAgenda": "DeriveCallAgendaOutput",
+    "diffConfigurationRevisions": "ConfigurationRevisionDiff",
+    "endVirtualParticipant": "VirtualParticipant",
+    "enrolMyVoice": "VoiceEnrollmentResult",
+    "exportMCPServerLibrary": "AWSJSON",
+    "exportSkill": "AWSJSON",
+    "exportSkillLibrary": "AWSJSON",
+    "generateMCPApiKey": "GenerateMCPApiKeyOutput",
+    "getAdvanceConsentInvitation": "AdvanceConsentInvitation",
+    "getAsrConfig": "AsrConfig",
+    "getAssistantAttachment": "AssistantAttachment",
+    "getCall": "Call",
+    "getCallCost": "CallCost",
+    "getCallCount": "CallCount",
+    "getCallPricing": "CallPricing",
+    "getChatAttachments": "ChatAttachmentList",
+    "getChatButtonConfig": "ChatButtonConfig",
+    "getConfiguration": "ConfigurationDocument",
+    "getConfigurationRevision": "ConfigurationRevisionDetail",
+    "getLLMPromptTemplate": "LLMPromptTemplate",
+    "getMCPServer": "MCPServer",
+    "getMeetingArchive": "MeetingArchive",
+    "getMeetingConsent": "MeetingConsentState",
+    "getMeetingConsentDefaults": "MeetingConsentDefaults",
+    "getMeetingParticipantAccounts": "[MeetingParticipantAccount]",
+    "getMeetingRecordingLinks": "[MeetingRecordingLink]",
+    "getMeetingWhiteboard": "MeetingWhiteboard",
+    "getMyChromeProfileStatus": "ChromeProfileStatus",
+    "getMyMeetingNotificationState": "MeetingNotificationState",
+    "getMyNotificationPreferences": "NotificationPreferences",
+    "getMyZoomCredentialsStatus": "ZoomCredentialsStatus",
+    "getNovaSonicConfig": "NovaSonicConfig",
+    "getParticipantMeeting": "ParticipantMeeting",
+    "getParticipantMeetingRecordings": "[ParticipantMeetingRecording]",
+    "getParticipantMeetingTranscript": "ParticipantTranscriptPage",
+    "getSkill": "Skill",
+    "getTranscriptSegments": "TranscriptSegmentList",
+    "getTranscriptSegmentsWithSentiment": "TranscriptSegmentsWithSentimentList",
+    "getTroubleshootingJob": "TroubleshootingJob",
+    "getVideoKeyframes": "VideoKeyframeList",
+    "getVirtualParticipant": "VirtualParticipant",
+    "getVirtualParticipantVideoRecording": "Boolean",
+    "giveAdvanceConsent": "AdvanceConsent",
+    "grantVoiceConsent": "VoiceEnrollmentResult",
+    "handleOAuthCallback": "OAuthCallbackOutput",
+    "importMCPServerLibrary": "ImportMCPServerLibraryOutput",
+    "importSkill": "ImportSkillOutput",
+    "importSkillLibrary": "ImportSkillLibraryOutput",
+    "initOAuthFlow": "InitOAuthFlowOutput",
+    "installMCPServer": "InstallMCPServerOutput",
+    "joinAgainVirtualParticipant": "VirtualParticipant",
+    "labelConfigurationRevision": "LabelConfigurationRevisionOutput",
+    "listAllAdvanceConsents": "AdminAdvanceConsentPage",
+    "listCallsDateRange": "CallList",
+    "listConfigurationProfiles": "ConfigurationProfileList",
+    "listConfigurationRevisions": "ConfigurationRevisionList",
+    "listInstalledMCPServers": "[MCPServer]",
+    "listMCPApiKeys": "[MCPApiKey]",
+    "listMeetingNotifications": "MeetingNotificationPage",
+    "listMeetingWhiteboardVersions": "MeetingWhiteboardVersionPage",
+    "listMeetingWhiteboards": "MeetingWhiteboardList",
+    "listMyAdvanceConsents": "AdvanceConsentList",
+    "listParticipantMeetings": "ParticipantMeetingList",
+    "listSkills": "[Skill]",
+    "listSummaryProfiles": "[SummaryProfileOption]",
+    "listUsers": "UserList",
+    "listVirtualParticipants": "[VirtualParticipant]",
+    "listVocabularySuggestions": "VocabularySuggestionList",
+    "meetingGuidanceStatus": "MeetingGuidanceStatus",
+    "meetingPlaybookOptions": "AWSJSON",
+    "onAddChatToken": "ChatToken",
+    "onAddParticipantTranscriptSegment": "TranscriptSegment",
+    "onAddTranscriptSegment": "TranscriptSegment",
+    "onAddVideoKeyframe": "VideoKeyframe",
+    "onCreateCall": "CreateCallOutput",
+    "onCreateVirtualParticipant": "VirtualParticipant",
+    "onDeleteCall": "DeleteCallOutput",
+    "onMeetingNotification": "MeetingNotification",
+    "onMeetingWhiteboard": "MeetingWhiteboard",
+    "onSendChatMessage": "SendChatMessageOutput",
+    "onShareMeetings": "ShareMeetingsOutput",
+    "onUnshareCall": "UnshareCallOutput",
+    "onUpdateCall": "Call",
+    "onUpdateMeetingConsent": "MeetingConsentUpdate",
+    "onUpdateVirtualParticipant": "VirtualParticipant",
+    "onVNCPreviewToggle": "VNCPreviewControl",
+    "parseMeetingInvitation": "String",
+    "prepareMeetingArchive": "MeetingArchive",
+    "publishMeetingNotification": "MeetingNotification",
+    "queryKnowledgeBase": "String",
+    "recordMeetingConsentEvent": "MeetingConsentUpdate",
+    "recordMeetingConsentNotice": "MeetingConsentUpdate",
+    "regenerateCallSummary": "RegenerateCallSummaryOutput",
+    "rejectVocabularySuggestions": "VocabularySuggestionDecisions",
+    "rejoinVirtualParticipant": "VirtualParticipant",
+    "reopenMeeting": "ReopenMeetingOutput",
+    "requestMeetingDigest": "MeetingDigestResult",
+    "requestWhiteboardUpdate": "WhiteboardUpdateResult",
+    "resolveSpeakerNames": "ResolveSpeakerNamesOutput",
+    "restoreConfigurationRevision": "RestoreConfigurationRevisionOutput",
+    "revokeMCPApiKey": "Boolean",
+    "revokeVoiceConsent": "VoiceEnrollmentResult",
+    "searchAccounts": "[AccountMatch]",
+    "sendChatMessage": "SendChatMessageOutput",
+    "setMeetingConsentParticipants": "MeetingConsentUpdate",
+    "setMyZoomCredentials": "ZoomCredentialsStatus",
+    "setUserAccountNames": "User",
+    "setUserRole": "User",
+    "shareCall": "ShareCallOutput",
+    "shareMeetings": "ShareMeetingsOutput",
+    "shareTranscriptSegment": "ShareTranscriptSegmentOutput",
+    "shareVirtualParticipant": "ShareVirtualParticipantOutput",
+    "startCallSession": "Call",
+    "startMeetingConsent": "MeetingConsentUpdate",
+    "startTroubleshooting": "TroubleshootingJob",
+    "startVirtualParticipant": "VirtualParticipant",
+    "toggleVNCPreview": "VNCPreviewControl",
+    "uninstallMCPServer": "UninstallMCPServerOutput",
+    "unshareCall": "UnshareCallOutput",
+    "unshareVirtualParticipant": "UnshareVirtualParticipantOutput",
+    "updateAgent": "Call",
+    "updateAsrConfig": "UpdateAsrConfigOutput",
+    "updateCallAgenda": "Call",
+    "updateCallAggregation": "Call",
+    "updateCallAudience": "Call",
+    "updateCallChecklist": "Call",
+    "updateCallChecklistItem": "Call",
+    "updateCallGuidance": "Call",
+    "updateCallLabels": "Call",
+    "updateCallMeetingContext": "Call",
+    "updateCallParticipants": "Call",
+    "updateCallPricing": "UpdateCallPricingOutput",
+    "updateCallStatus": "Call",
+    "updateCallSummaryProfile": "Call",
+    "updateCallSummaryText": "Call",
+    "updateCallWhiteboards": "Call",
+    "updateCaptureContext": "Call",
+    "updateChatButtonConfig": "UpdateChatButtonConfigOutput",
+    "updateConfiguration": "UpdateConfigurationOutput",
+    "updateLLMPromptTemplate": "UpdateLLMPromptTemplateOutput",
+    "updateMCPServer": "UpdateMCPServerOutput",
+    "updateMCPServerCredentials": "UpdateMCPServerOutput",
+    "updateMeetingWhiteboard": "MeetingWhiteboard",
+    "updateMyAccountNames": "AccountNames",
+    "updateMyMeetingNotificationState": "MeetingNotificationState",
+    "updateMyNotificationPreferences": "NotificationPreferences",
+    "updateNovaSonicConfig": "UpdateNovaSonicConfigOutput",
+    "updateRecordingUrl": "Call",
+    "updateScheduledVirtualParticipant": "VirtualParticipant",
+    "updateSkill": "SkillOutput",
+    "updateSpeakerIdentities": "Call",
+    "updateTranscriptionPause": "Call",
+    "updateVideoRecordingUrl": "Call",
+    "updateVirtualParticipant": "VirtualParticipant",
+    "verifyMeetingConsentEvidence": "MeetingConsentUpdate",
+    "voiceEnrollmentTerms": "VoiceEnrollmentState",
+    "withdrawAdvanceConsent": "AdvanceConsent",
+    "withdrawAdvanceConsentAsAdmin": "AdminAdvanceConsent"
+  },
+  "types": {
+    "AccountMatch": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "name": "String",
+        "email": "String!",
+        "nameConfirmed": "Boolean"
+      }
+    },
+    "AccountNames": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "DisplayName": "String",
+        "ShortNames": "[String]",
+        "AccountName": "String",
+        "UnconfirmedNames": "[String]",
+        "PhoneNumbers": "[String]",
+        "UnconfirmedPhoneNumbers": "[String]",
+        "UpdatedAt": "AWSDateTime"
+      }
+    },
+    "ActionItem": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Text": "String!",
+        "Owner": "String",
+        "DueDate": "String",
+        "DueText": "String",
+        "StartTime": "Float",
+        "SegmentId": "String"
+      }
+    },
+    "AdminAdvanceConsent": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "ConsentId": "ID!",
+        "Scope": "String!",
+        "CallId": "String",
+        "VirtualParticipantId": "String",
+        "MeetingName": "String",
+        "Organizer": "String",
+        "LabelKey": "String",
+        "LabelValue": "String",
+        "GrantedAt": "AWSDateTime!",
+        "ValidUntil": "AWSDateTime!",
+        "WithdrawnAt": "AWSDateTime",
+        "WithdrawnReason": "String",
+        "WithdrawnNote": "String",
+        "WithdrawnBy": "String",
+        "NoticeText": "String!",
+        "NoticeHash": "String!",
+        "NoticeVersion": "String!",
+        "Source": "String!",
+        "Email": "String!",
+        "Status": "String!",
+        "DeviceDetailsKept": "Boolean",
+        "DisplayName": "String",
+        "Supersedes": "[String]",
+        "CountedIn": "[AdvanceConsentMeeting]"
+      }
+    },
+    "AdminAdvanceConsentPage": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Consents": "[AdminAdvanceConsent]",
+        "NextToken": "String"
+      }
+    },
+    "AdvanceConsent": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "ConsentId": "ID!",
+        "Scope": "String!",
+        "CallId": "String",
+        "VirtualParticipantId": "String",
+        "MeetingName": "String",
+        "Organizer": "String",
+        "LabelKey": "String",
+        "LabelValue": "String",
+        "GrantedAt": "AWSDateTime!",
+        "ValidUntil": "AWSDateTime!",
+        "WithdrawnAt": "AWSDateTime",
+        "WithdrawnReason": "String",
+        "WithdrawnNote": "String",
+        "NoticeText": "String!",
+        "NoticeHash": "String!",
+        "NoticeVersion": "String!",
+        "Source": "String!",
+        "Email": "String!",
+        "Status": "String!",
+        "DeviceDetailsKept": "Boolean"
+      }
+    },
+    "AdvanceConsentInvitation": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Listed": "Boolean!",
+        "Requested": "Boolean",
+        "Enabled": "Boolean!",
+        "Email": "String",
+        "ListedName": "String",
+        "CallId": "String",
+        "VirtualParticipantId": "String",
+        "MeetingName": "String",
+        "Organizer": "String",
+        "ScheduledFor": "AWSDateTime",
+        "Labels": "[CallLabel]",
+        "Scope": "String",
+        "ValidUntil": "AWSDateTime",
+        "LabelKey": "String",
+        "LabelValue": "String",
+        "NoticeText": "String",
+        "NoticeHash": "String",
+        "MaxDays": "Int",
+        "ActiveConsents": "[AdvanceConsent]"
+      }
+    },
+    "AdvanceConsentList": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Consents": "[AdvanceConsent]",
+        "Enabled": "Boolean",
+        "MaxDays": "Int",
+        "Email": "String",
+        "Names": "AccountNames"
+      }
+    },
+    "AdvanceConsentMeeting": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "CallId": "String!",
+        "At": "AWSDateTime"
+      }
+    },
+    "AskToBeAddedToMeetingOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Requested": "Boolean!",
+        "Listed": "Boolean!"
+      }
+    },
+    "AsrConfig": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "AsrConfigId": "ID!",
+        "streamingEngineMicrovm": "Boolean",
+        "virtualParticipantEngineMicrovm": "Boolean",
+        "diarizeVirtualParticipant": "Boolean",
+        "Version": "Int"
+      }
+    },
+    "AssistantAttachment": {
+      "kind": "object",
+      "auth": {
+        "cognito": false,
+        "iam": true
+      },
+      "fields": {
+        "AttachmentId": "ID!",
+        "CallId": "ID!",
+        "ConversationId": "ID!",
+        "ContentType": "String",
+        "Size": "Float",
+        "UploadedAt": "AWSDateTime",
+        "ExpiresAt": "AWSDateTime",
+        "DownloadUrl": "String"
+      }
+    },
+    "AssistantAttachmentUpload": {
+      "kind": "object",
+      "auth": {
+        "cognito": [
+          "Admin",
+          "User"
+        ],
+        "iam": false
+      },
+      "fields": {
+        "AttachmentId": "ID!",
+        "ConversationId": "ID!",
+        "UploadUrl": "String!",
+        "ContentType": "String!",
+        "Size": "Int!",
+        "ExpiresAt": "AWSDateTime"
+      }
+    },
+    "Call": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "PK": "ID!",
+        "SK": "ID!",
+        "CreatedAt": "AWSDateTime!",
+        "UpdatedAt": "AWSDateTime!",
+        "ExpiresAfter": "AWSTimestamp",
+        "CallId": "ID!",
+        "CustomerPhoneNumber": "String",
+        "Sentiment": "SentimentAggregation",
+        "SystemPhoneNumber": "String",
+        "Status": "CallStatus",
+        "FailureReason": "String",
+        "RecordingUrl": "String",
+        "VideoRecordingUrl": "String",
+        "RecordingUrls": "[String]",
+        "VideoRecordingUrls": "[String]",
+        "RecordingUrlSessions": "[Int]",
+        "VideoRecordingUrlSessions": "[Int]",
+        "TotalConversationDurationMillis": "Float",
+        "AgentId": "String",
+        "Metadatajson": "String",
+        "CallSummaryText": "String",
+        "CallSummaryState": "String",
+        "SpeakerIdentities": "String",
+        "Agenda": "String",
+        "AgendaSource": "String",
+        "AgendaUpdatedBy": "String",
+        "AgendaUpdatedAt": "AWSDateTime",
+        "Labels": "[CallLabel]",
+        "Audience": "String",
+        "MeetingMetadataUpdatedAt": "AWSDateTime",
+        "MeetingContext": "String",
+        "MeetingContextUpdatedBy": "String",
+        "MeetingContextUpdatedAt": "AWSDateTime",
+        "Checklist": "[ChecklistItem]",
+        "ChecklistUpdatedAt": "AWSDateTime",
+        "SummaryProfile": "String",
+        "ActionItems": "[ActionItem]",
+        "GuidanceEnabled": "Boolean",
+        "WhiteboardsEnabled": "Boolean",
+        "Playbook": "CallPlaybook",
+        "PlaybookUpdatedAt": "AWSDateTime",
+        "MeetingPlatform": "String",
+        "Participants": "[MeetingParticipant]",
+        "ParticipantsUpdatedBy": "String",
+        "ParticipantsUpdatedAt": "AWSDateTime",
+        "Consent": "MeetingConsent",
+        "TranscriptDeletionScheduledFor": "AWSDateTime",
+        "TranscriptDeletedAt": "AWSDateTime",
+        "TranscriptDeletionScope": "String",
+        "TranscriptSegmentsDeleted": "Int",
+        "TranscriptFilesDeleted": "Int",
+        "RecordingDeletionScheduledFor": "AWSDateTime",
+        "RecordingsDeletedAt": "AWSDateTime",
+        "RecordingFilesDeleted": "Int",
+        "RecordingDeletionTrigger": "String",
+        "CaptureSource": "String",
+        "TranscriptionEngine": "String",
+        "TranscriptionLanguage": "String",
+        "SpeakerSeparation": "String",
+        "DetectedLanguages": "[String]",
+        "TranscriptionPause": "String",
+        "SessionNumber": "Int",
+        "SessionOffsetSeconds": "Float",
+        "ReopenedAt": "AWSDateTime",
+        "ReopenedBy": "String",
+        "SessionStartedNumber": "Int",
+        "SessionStartedAt": "AWSDateTime",
+        "Sessions": "[CallSession]",
+        "Owner": "String",
+        "SharedWith": "String"
+      }
+    },
+    "CallCost": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "CallId": "ID!",
+        "Currency": "String",
+        "TotalCost": "Float",
+        "ContextTotals": "[CallCostContextTotal]",
+        "RequesterTotals": "[CallCostRequesterTotal]",
+        "Items": "[CallCostLineItem]",
+        "UnpricedCount": "Int",
+        "CustomPriceCount": "Int",
+        "PriceProfile": "String",
+        "RecordCount": "Int",
+        "PricesAsOf": "String",
+        "PriceSource": "String",
+        "Region": "String",
+        "BaseRegion": "String",
+        "RegionsWithoutListedPrices": "[String]",
+        "NotIncluded": "[String]",
+        "ComputedAt": "AWSDateTime"
+      }
+    },
+    "CallCostContextTotal": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Context": "String",
+        "Cost": "Float"
+      }
+    },
+    "CallCostLineItem": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Context": "String",
+        "Service": "String",
+        "Region": "String",
+        "Unit": "String",
+        "Quantity": "Float",
+        "UnitPrice": "Float",
+        "Cost": "Float",
+        "Chargeable": "Boolean",
+        "Priced": "Boolean",
+        "Note": "String",
+        "Details": "String",
+        "PriceOrigin": "String",
+        "PriceSource": "String",
+        "PriceSourceUrl": "String",
+        "ShippedUnitPrice": "Float"
+      }
+    },
+    "CallCostRequesterTotal": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Requester": "String",
+        "Cost": "Float",
+        "RecordCount": "Int"
+      }
+    },
+    "CallCount": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "count": "Int",
+        "truncated": "Boolean"
+      }
+    },
+    "CallLabel": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Key": "String!",
+        "Value": "String!"
+      }
+    },
+    "CallList": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Calls": "[Call]",
+        "nextToken": "String"
+      }
+    },
+    "CallPlaybook": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "SkillId": "String",
+        "Name": "String",
+        "DisplayName": "String",
+        "Requested": "String",
+        "AppliedAt": "AWSDateTime",
+        "AppliedBy": "String",
+        "Origin": "String",
+        "Guidance": "CallPlaybookGuidance",
+        "QuickActions": "[CallPlaybookQuickAction]",
+        "Whiteboards": "[CallPlaybookWhiteboard]",
+        "Notes": "[String]",
+        "Shortfalls": "[String]",
+        "Previous": "CallPlaybookSwitches"
+      }
+    },
+    "CallPlaybookGuidance": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Checks": "[String]",
+        "Assertiveness": "String",
+        "MaxItemsPer10Min": "Int"
+      }
+    },
+    "CallPlaybookQuickAction": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Label": "String",
+        "Prompt": "String"
+      }
+    },
+    "CallPlaybookSwitches": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "GuidanceEnabled": "Boolean",
+        "WhiteboardsEnabled": "Boolean"
+      }
+    },
+    "CallPlaybookWhiteboard": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "WhiteboardId": "String",
+        "Title": "String",
+        "Template": "String",
+        "Reused": "Boolean"
+      }
+    },
+    "CallPricing": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Pricing": "String"
+      }
+    },
+    "CallSession": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "SessionNumber": "Int!",
+        "OffsetSeconds": "Float",
+        "StartedAt": "AWSDateTime"
+      }
+    },
+    "ChatAttachment": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "PK": "ID!",
+        "SK": "ID!",
+        "CreatedAt": "AWSDateTime!",
+        "UpdatedAt": "AWSDateTime",
+        "ExpiresAfter": "AWSTimestamp",
+        "CallId": "ID!",
+        "AttachmentId": "ID!",
+        "SegmentId": "ID!",
+        "Timestamp": "Float!",
+        "Kind": "String!",
+        "FileName": "String!",
+        "Platform": "String",
+        "Status": "String!",
+        "NotStoredReason": "String",
+        "ContentType": "String",
+        "Size": "Float",
+        "S3Key": "String",
+        "Summarize": "Boolean",
+        "Title": "String",
+        "Summary": "String",
+        "SummaryState": "String",
+        "Owner": "String",
+        "SharedWith": "String",
+        "DownloadUrl": "String",
+        "PreviewUrl": "String"
+      }
+    },
+    "ChatAttachmentList": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "ChatAttachments": "[ChatAttachment]",
+        "nextToken": "String"
+      }
+    },
+    "ChatButtonConfig": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "ChatButtonConfigId": "ID!"
+      }
+    },
+    "ChatToken": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "CallId": "ID!",
+        "MessageId": "ID!",
+        "Token": "String!",
+        "IsComplete": "Boolean!",
+        "Sequence": "Int!",
+        "Timestamp": "AWSDateTime!",
+        "ThinkingStep": "ThinkingStepData",
+        "Requester": "String"
+      }
+    },
+    "ChecklistEvidence": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "SegmentId": "String",
+        "StartTime": "Float",
+        "Quote": "String"
+      }
+    },
+    "ChecklistItem": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "ItemId": "String!",
+        "Text": "String!",
+        "Kind": "String!",
+        "Priority": "String",
+        "Source": "String",
+        "Status": "String!",
+        "StatusSource": "String",
+        "Evidence": "[ChecklistEvidence]",
+        "Note": "String",
+        "UpdatedBy": "String",
+        "UpdatedAt": "AWSDateTime"
+      }
+    },
+    "ChecklistItemDefinition": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "ItemId": "String!",
+        "Text": "String!",
+        "Kind": "String!",
+        "Priority": "String",
+        "Source": "String"
+      }
+    },
+    "ChromeProfileStatus": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "present": "Boolean!",
+        "sizeBytes": "Float",
+        "lastModified": "AWSDateTime"
+      }
+    },
+    "ConfigurationDocument": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Profile": "String!",
+        "Exists": "Boolean",
+        "Version": "Int",
+        "UpdatedBy": "String",
+        "UpdatedAt": "String",
+        "PublishedRevision": "Int",
+        "Managed": "Boolean",
+        "Description": "String",
+        "Active": "Boolean",
+        "FullCopy": "Boolean",
+        "Sections": "String",
+        "Default": "String",
+        "Custom": "String",
+        "Presets": "String"
+      }
+    },
+    "ConfigurationProfileEvent": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Action": "String!",
+        "Profile": "String!",
+        "By": "String",
+        "At": "String",
+        "Previous": "String"
+      }
+    },
+    "ConfigurationProfileList": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Profiles": "[ConfigurationProfileSummary]",
+        "Events": "[ConfigurationProfileEvent]"
+      }
+    },
+    "ConfigurationProfileOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Success": "Boolean!",
+        "Profile": "String",
+        "Version": "Int",
+        "Revision": "Int"
+      }
+    },
+    "ConfigurationProfileSummary": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Name": "String!",
+        "Managed": "Boolean",
+        "Active": "Boolean",
+        "Description": "String",
+        "Version": "Int",
+        "UpdatedAt": "String",
+        "UpdatedBy": "String",
+        "Origin": "String",
+        "PublishedRevision": "Int",
+        "FullCopy": "Boolean",
+        "ActivatedBy": "String",
+        "ActivatedAt": "String"
+      }
+    },
+    "ConfigurationRevision": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Revision": "Int!",
+        "CreatedAt": "String",
+        "CreatedBy": "String",
+        "Sections": "[String]",
+        "Comment": "String",
+        "Source": "String",
+        "RestoredFrom": "Int",
+        "Label": "String",
+        "Version": "Int",
+        "SizeBytes": "Int",
+        "Published": "Boolean"
+      }
+    },
+    "ConfigurationRevisionDetail": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Profile": "String!",
+        "Revision": "Int!",
+        "CreatedAt": "String",
+        "CreatedBy": "String",
+        "Sections": "[String]",
+        "Comment": "String",
+        "Source": "String",
+        "RestoredFrom": "Int",
+        "Label": "String",
+        "Version": "Int",
+        "SizeBytes": "Int",
+        "Published": "Boolean",
+        "Body": "String"
+      }
+    },
+    "ConfigurationRevisionDiff": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Profile": "String!",
+        "FromRevision": "Int!",
+        "ToRevision": "Int!",
+        "Changes": "String"
+      }
+    },
+    "ConfigurationRevisionList": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Profile": "String!",
+        "Version": "Int",
+        "LatestRevision": "Int",
+        "PublishedRevision": "Int",
+        "Revisions": "[ConfigurationRevision]"
+      }
+    },
+    "CreateCallOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": false,
+        "iam": true
+      },
+      "fields": {
+        "CallId": "ID!",
+        "Owner": "String",
+        "SharedWith": "String"
+      }
+    },
+    "CreateParticipantAccountsOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "results": "[ParticipantAccountResult]",
+        "created": "Int",
+        "remainingToday": "Int"
+      }
+    },
+    "CreateUploadMeetingOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "callId": "String!",
+        "uploadUrl": "String!",
+        "uploadBucket": "String!",
+        "uploadKey": "String!",
+        "contentType": "String!",
+        "expiresInSeconds": "Int!",
+        "transcriptionLanguage": "String"
+      }
+    },
+    "DeleteAdvanceConsentRecordsOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Deleted": "Int!",
+        "Withdrawn": "Int!",
+        "ConsentIds": "[String]",
+        "AuditId": "String!",
+        "MoreRemain": "Boolean",
+        "NamesAndRequestsIncomplete": "Boolean"
+      }
+    },
+    "DeleteCallOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": false,
+        "iam": true
+      },
+      "fields": {
+        "CallId": "ID!",
+        "Owner": "String",
+        "SharedWith": "String"
+      }
+    },
+    "DeleteMeetingsOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Result": "String"
+      }
+    },
+    "DeleteTranscriptSegmentOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": false,
+        "iam": true
+      },
+      "fields": {
+        "CallId": "ID"
+      }
+    },
+    "DeleteUserOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "username": "String!",
+        "success": "Boolean!",
+        "consentRecordsDeleted": "Int"
+      }
+    },
+    "DeleteVirtualParticipantsOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Result": "String"
+      }
+    },
+    "DeriveCallAgendaOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Success": "Boolean",
+        "Message": "String",
+        "Derived": "Boolean"
+      }
+    },
+    "DynamoDbBase": {
+      "kind": "interface",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "PK": "ID!",
+        "SK": "ID!",
+        "CreatedAt": "AWSDateTime!",
+        "UpdatedAt": "AWSDateTime",
+        "ExpiresAfter": "AWSTimestamp"
+      }
+    },
+    "GenerateMCPApiKeyOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "keyValue": "String!",
+        "keyPrefix": "String!",
+        "createdAt": "String!",
+        "scope": "String"
+      }
+    },
+    "ImportMCPServerLibraryOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Success": "Boolean!",
+        "Message": "String",
+        "Servers": "[ImportMCPServerLibraryServer]"
+      }
+    },
+    "ImportMCPServerLibraryServer": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Name": "String!",
+        "ServerId": "String",
+        "Action": "String!",
+        "CredentialsRequired": "Boolean",
+        "Message": "String"
+      }
+    },
+    "ImportSkillLibraryOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Success": "Boolean!",
+        "Message": "String",
+        "Skills": "[ImportSkillLibrarySkill]"
+      }
+    },
+    "ImportSkillLibrarySkill": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Name": "String!",
+        "SkillId": "ID",
+        "Action": "String!",
+        "Message": "String"
+      }
+    },
+    "ImportSkillOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Success": "Boolean!",
+        "Message": "String",
+        "SkillId": "ID",
+        "Name": "String",
+        "Action": "String",
+        "Skipped": "[SkippedSkillFile]",
+        "Notes": "[String]"
+      }
+    },
+    "InitOAuthFlowOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "authorizationUrl": "String",
+        "state": "String",
+        "success": "Boolean",
+        "error": "String"
+      }
+    },
+    "InstallMCPServerOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "ServerId": "ID!",
+        "Success": "Boolean!",
+        "Message": "String",
+        "BuildId": "String"
+      }
+    },
+    "LLMPromptTemplate": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "LLMPromptTemplateId": "ID!"
+      }
+    },
+    "LabelConfigurationRevisionOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Success": "Boolean!",
+        "Profile": "String",
+        "Revision": "Int"
+      }
+    },
+    "MCPApiKey": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "keyPrefix": "String!",
+        "createdAt": "String!",
+        "enabled": "Boolean!",
+        "scope": "String",
+        "lastUsedAt": "AWSDateTime"
+      }
+    },
+    "MCPServer": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "ServerId": "ID!",
+        "AccountId": "String!",
+        "Name": "String!",
+        "NpmPackage": "String!",
+        "PackageType": "String",
+        "Version": "String",
+        "Transport": "[String]",
+        "RequiresAuth": "Boolean",
+        "HasAuthConfig": "Boolean",
+        "Status": "String",
+        "InstalledAt": "AWSDateTime",
+        "UpdatedAt": "AWSDateTime",
+        "BuildId": "String",
+        "ErrorMessage": "String",
+        "ServerUrl": "String",
+        "Description": "String",
+        "CredentialsRequired": "Boolean",
+        "RequiredAuthType": "String",
+        "ImportedAuthSettings": "AWSJSON"
+      }
+    },
+    "MeetingArchive": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "CallId": "ID!",
+        "ArchiveId": "ID!",
+        "Contents": "MeetingArchiveContents",
+        "Status": "MeetingArchiveStatus",
+        "FileName": "String",
+        "Size": "Float",
+        "DownloadUrl": "String",
+        "Message": "String",
+        "CreatedAt": "AWSDateTime",
+        "UpdatedAt": "AWSDateTime"
+      }
+    },
+    "MeetingConsent": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Mode": "String",
+        "Rule": "String",
+        "Status": "String",
+        "CaptureAllowed": "Boolean",
+        "NoticeText": "String",
+        "NoticePostedAt": "AWSDateTime",
+        "Notices": "[MeetingConsentNotice]",
+        "Participants": "[String]",
+        "ParticipantsSeen": "[String]",
+        "Events": "[MeetingConsentEvent]",
+        "Attestation": "MeetingConsentAttestation",
+        "Evidence": "[MeetingConsentEvidence]",
+        "StatusHistory": "[MeetingConsentStatusChange]",
+        "StartedAt": "AWSDateTime",
+        "StartedBy": "String",
+        "UpdatedAt": "AWSDateTime",
+        "Version": "Int"
+      }
+    },
+    "MeetingConsentAttestation": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "AttestedBy": "String",
+        "Method": "String",
+        "Statement": "String",
+        "AttestedAt": "AWSDateTime",
+        "RecordedBy": "String"
+      }
+    },
+    "MeetingConsentChatMessage": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Sender": "String",
+        "Text": "String",
+        "MessageId": "String",
+        "PlatformTime": "String",
+        "ReceivedAt": "AWSDateTime",
+        "SnippetSource": "String",
+        "SnippetSha256": "String",
+        "SnippetLength": "Int",
+        "Snippet": "String"
+      }
+    },
+    "MeetingConsentDefaults": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Mode": "String",
+        "Rule": "String",
+        "AllowPerMeetingOverride": "Boolean",
+        "RetentionText": "String"
+      }
+    },
+    "MeetingConsentEvent": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "EventId": "ID",
+        "ParticipantName": "String",
+        "Decision": "String",
+        "Source": "String",
+        "Text": "String",
+        "OccurredAt": "AWSDateTime",
+        "RecordedAt": "AWSDateTime",
+        "RecordedBy": "String",
+        "SpeakerLink": "MeetingConsentSpeakerLink",
+        "Signals": "[String]",
+        "ListeningSpeakerDiffered": "Boolean",
+        "PreMeeting": "MeetingConsentPreMeeting"
+      }
+    },
+    "MeetingConsentEvidence": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "EvidenceId": "ID",
+        "Kind": "String",
+        "S3Key": "String",
+        "CapturedAt": "AWSDateTime",
+        "AddedAt": "AWSDateTime",
+        "Note": "String",
+        "EventId": "ID",
+        "SignedUrl": "String",
+        "Verification": "MeetingConsentVerification",
+        "ImageDeletedAt": "AWSDateTime",
+        "ChatMessage": "MeetingConsentChatMessage"
+      }
+    },
+    "MeetingConsentNotice": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Channel": "String",
+        "Text": "String",
+        "PostedAt": "AWSDateTime",
+        "PostedBy": "String"
+      }
+    },
+    "MeetingConsentPreMeeting": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "ConsentId": "String",
+        "Scope": "String",
+        "GrantedAt": "AWSDateTime",
+        "ValidUntil": "AWSDateTime",
+        "NoticeHash": "String",
+        "NoticeVersion": "String",
+        "MatchBasis": "String",
+        "MatchedNameSource": "String",
+        "MatchedPhoneNumber": "String",
+        "ListedName": "String",
+        "Withdrawn": "Boolean"
+      }
+    },
+    "MeetingConsentSettings": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Mode": "String",
+        "Rule": "String",
+        "NotifyNoticeText": "String",
+        "OptInNoticeText": "String",
+        "VideoNoticeText": "String",
+        "ConsentPhrases": "[String]",
+        "ObjectionPhrases": "[String]",
+        "AllowPerMeetingOverride": "Boolean",
+        "KeepEvidenceScreenshots": "Boolean",
+        "VerifierModelId": "String",
+        "RetentionText": "String"
+      }
+    },
+    "MeetingConsentSpeakerLink": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Basis": "String",
+        "SegmentId": "String",
+        "Channel": "String",
+        "Speaker": "String",
+        "LinkedAt": "AWSDateTime",
+        "LinkedBy": "String"
+      }
+    },
+    "MeetingConsentState": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "CallId": "ID!",
+        "Consent": "MeetingConsent",
+        "CaptureAllowed": "Boolean!",
+        "Settings": "MeetingConsentSettings"
+      }
+    },
+    "MeetingConsentStatusChange": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Status": "String",
+        "CaptureAllowed": "Boolean",
+        "At": "AWSDateTime",
+        "Reason": "String"
+      }
+    },
+    "MeetingConsentUpdate": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "CallId": "ID!",
+        "Consent": "MeetingConsent",
+        "Owner": "String",
+        "SharedWith": "String"
+      }
+    },
+    "MeetingConsentVerification": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Verdict": "String",
+        "Explanation": "String",
+        "LatestReplyApplied": "Boolean",
+        "MissingParticipants": "[String]",
+        "ConsentedOutsideChat": "[String]",
+        "Readable": "Boolean",
+        "NoticeVisible": "Boolean",
+        "NoticeMatches": "Boolean",
+        "Replies": "[MeetingConsentVerifiedReply]",
+        "AnyObjection": "Boolean",
+        "Details": "MeetingConsentVerificationDetails",
+        "Confidence": "Float",
+        "Summary": "String",
+        "ModelId": "String",
+        "VerifiedAt": "AWSDateTime",
+        "VerifiedBy": "String",
+        "InputTokens": "Int",
+        "OutputTokens": "Int"
+      }
+    },
+    "MeetingConsentVerificationDetails": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "ModelId": "String",
+        "Confidence": "Float",
+        "Summary": "String",
+        "InputTokens": "Int",
+        "OutputTokens": "Int"
+      }
+    },
+    "MeetingConsentVerifiedReply": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Name": "String",
+        "Text": "String",
+        "Decision": "String"
+      }
+    },
+    "MeetingDigestResult": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Success": "Boolean!",
+        "Message": "String",
+        "Text": "String",
+        "NotificationId": "String"
+      }
+    },
+    "MeetingGuidanceStatus": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "CallId": "ID!",
+        "Available": "Boolean!",
+        "Enabled": "Boolean!",
+        "ChecksFrom": "String!",
+        "Checks": "[String!]!",
+        "LastRunAt": "AWSDateTime",
+        "RunCount": "Int!",
+        "MinNewSegments": "Int!",
+        "IntervalSeconds": "Int!"
+      }
+    },
+    "MeetingNotification": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "CallId": "ID!",
+        "NotificationId": "ID!",
+        "Category": "String!",
+        "Type": "String!",
+        "Severity": "NotificationSeverity!",
+        "Title": "String",
+        "Body": "String",
+        "Refs": "[String]",
+        "DedupKey": "String",
+        "Actions": "[NotificationAction]",
+        "Source": "String!",
+        "CreatedBy": "String",
+        "CreatedAt": "AWSDateTime!",
+        "UpdatedAt": "AWSDateTime!",
+        "Revision": "Int!",
+        "ExpiresAt": "AWSDateTime",
+        "Created": "Boolean",
+        "Owner": "String",
+        "SharedWith": "String"
+      }
+    },
+    "MeetingNotificationPage": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Items": "[MeetingNotification]",
+        "NextToken": "String"
+      }
+    },
+    "MeetingNotificationState": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "CallId": "ID!",
+        "Dismissed": "[ID]",
+        "MutedCategories": "[String]"
+      }
+    },
+    "MeetingParticipant": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "name": "String",
+        "email": "String!"
+      }
+    },
+    "MeetingParticipantAccount": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "name": "String",
+        "email": "String!",
+        "account": "String!"
+      }
+    },
+    "MeetingRecordingLink": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Kind": "String!",
+        "SessionNumber": "Int",
+        "RecordingUrl": "String!",
+        "Url": "String!",
+        "ExpiresInSeconds": "Int"
+      }
+    },
+    "MeetingWhiteboard": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "CallId": "ID!",
+        "WhiteboardId": "ID!",
+        "Title": "String!",
+        "Template": "String",
+        "Instructions": "String",
+        "AssistantUpdates": "Boolean",
+        "Panels": "[WhiteboardPanel]",
+        "Version": "Int!",
+        "CreatedBy": "String",
+        "CreatedAt": "AWSDateTime",
+        "UpdatedBy": "String",
+        "UpdatedAt": "AWSDateTime",
+        "Source": "String",
+        "ChangedPanels": "[ID]",
+        "Deleted": "Boolean",
+        "Owner": "String",
+        "SharedWith": "String"
+      }
+    },
+    "MeetingWhiteboardList": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "CallId": "ID!",
+        "Items": "[MeetingWhiteboard]",
+        "WhiteboardsEnabled": "Boolean",
+        "AssistantAvailable": "Boolean",
+        "MaxWhiteboards": "Int",
+        "Writable": "Boolean"
+      }
+    },
+    "MeetingWhiteboardVersionPage": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Items": "[MeetingWhiteboard]",
+        "NextToken": "String"
+      }
+    },
+    "MicrovmVncToken": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "authToken": "String!",
+        "expiresAt": "AWSDateTime!"
+      }
+    },
+    "NotificationAction": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Label": "String!",
+        "Kind": "NotificationActionKind!",
+        "Payload": "String!"
+      }
+    },
+    "NotificationPreferences": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "MutedCategories": "[String]"
+      }
+    },
+    "NovaSonicConfig": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "NovaSonicConfigId": "ID!"
+      }
+    },
+    "OAuthCallbackOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "success": "Boolean!",
+        "serverId": "String",
+        "error": "String"
+      }
+    },
+    "OverallSentiment": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "REMOTE": "Float",
+        "LOCAL": "Float",
+        "AGENT": "Float",
+        "CALLER": "Float"
+      }
+    },
+    "ParticipantAccountResult": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "email": "String!",
+        "outcome": "String!",
+        "message": "String"
+      }
+    },
+    "ParticipantConsentReply": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "ParticipantName": "String",
+        "Decision": "String",
+        "Source": "String",
+        "OccurredAt": "AWSDateTime"
+      }
+    },
+    "ParticipantListRequest": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "name": "String",
+        "email": "String!",
+        "requestedAt": "AWSDateTime"
+      }
+    },
+    "ParticipantMeeting": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "CallId": "ID!",
+        "CreatedAt": "AWSDateTime",
+        "UpdatedAt": "AWSDateTime",
+        "Status": "CallStatus",
+        "TotalConversationDurationMillis": "Float",
+        "Owner": "String",
+        "MeetingPlatform": "String",
+        "Agenda": "String",
+        "CallSummaryText": "String",
+        "SummaryStatus": "String",
+        "ActionItems": "[ActionItem]",
+        "SpeakerIdentities": "String",
+        "OtherParticipantsName": "String",
+        "ParticipantNames": "[String]",
+        "Consent": "ParticipantMeetingConsent",
+        "HasAudioRecording": "Boolean",
+        "HasVideoRecording": "Boolean",
+        "Sessions": "[CallSession]",
+        "TranscriptDeletedAt": "AWSDateTime",
+        "TranscriptDeletionScope": "String",
+        "RecordingsDeletedAt": "AWSDateTime"
+      }
+    },
+    "ParticipantMeetingConsent": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Mode": "String",
+        "Rule": "String",
+        "Status": "String",
+        "CaptureAllowed": "Boolean",
+        "NoticeText": "String",
+        "NoticePostedAt": "AWSDateTime",
+        "UpdatedAt": "AWSDateTime",
+        "Replies": "[ParticipantConsentReply]"
+      }
+    },
+    "ParticipantMeetingList": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Meetings": "[ParticipantMeeting]",
+        "nextToken": "String"
+      }
+    },
+    "ParticipantMeetingRecording": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Kind": "String!",
+        "SessionNumber": "Int",
+        "Url": "String!",
+        "ExpiresInSeconds": "Int"
+      }
+    },
+    "ParticipantTranscriptPage": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Segments": "[ParticipantTranscriptSegment]",
+        "nextToken": "String"
+      }
+    },
+    "ParticipantTranscriptSegment": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "CallId": "ID!",
+        "SegmentId": "ID!",
+        "StartTime": "Float",
+        "EndTime": "Float",
+        "Transcript": "String",
+        "IsPartial": "Boolean",
+        "Channel": "Channel",
+        "Speaker": "String",
+        "LanguageCode": "String",
+        "CreatedAt": "AWSDateTime"
+      }
+    },
+    "RegenerateCallSummaryOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Success": "Boolean",
+        "Message": "String"
+      }
+    },
+    "ReopenMeetingOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "CallId": "ID!",
+        "SessionNumber": "Int!",
+        "SessionOffsetSeconds": "Float!",
+        "ReopenedAt": "AWSDateTime"
+      }
+    },
+    "ResolveSpeakerNamesOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Success": "Boolean",
+        "Message": "String",
+        "NamesApplied": "Int",
+        "Reason": "String"
+      }
+    },
+    "RestoreConfigurationRevisionOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Success": "Boolean!",
+        "Profile": "String",
+        "Version": "Int",
+        "Revision": "Int",
+        "Unchanged": "Boolean"
+      }
+    },
+    "SendChatMessageOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "MessageId": "ID!",
+        "Status": "String!",
+        "CallId": "ID!",
+        "Response": "String",
+        "Requester": "String"
+      }
+    },
+    "SentimentAggregation": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "OverallSentiment": "OverallSentiment",
+        "SentimentByPeriod": "SentimentByPeriod"
+      }
+    },
+    "SentimentByChannel": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "REMOTE": "[SentimentByChannelEntry]",
+        "LOCAL": "[SentimentByChannelEntry]",
+        "AGENT": "[SentimentByChannelEntry]",
+        "CALLER": "[SentimentByChannelEntry]"
+      }
+    },
+    "SentimentByChannelEntry": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "BeginOffsetMillis": "Float",
+        "EndOffsetMillis": "Float",
+        "Score": "Float"
+      }
+    },
+    "SentimentByPeriod": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "QUARTER": "SentimentByChannel"
+      }
+    },
+    "SentimentScore": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Positive": "Float!",
+        "Negative": "Float!",
+        "Neutral": "Float!",
+        "Mixed": "Float!"
+      }
+    },
+    "ShareCallOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": false,
+        "iam": true
+      },
+      "fields": {
+        "CallId": "ID!",
+        "Owner": "String",
+        "SharedWith": "String"
+      }
+    },
+    "ShareMeetingsOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Calls": "[ID!]",
+        "Result": "String",
+        "Owner": "String",
+        "SharedWith": "String"
+      }
+    },
+    "ShareTranscriptSegmentOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": false,
+        "iam": true
+      },
+      "fields": {
+        "PK": "ID"
+      }
+    },
+    "ShareVirtualParticipantOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "id": "ID!",
+        "Owner": "String",
+        "SharedWith": "String"
+      }
+    },
+    "Skill": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "SkillId": "ID!",
+        "Name": "String!",
+        "DisplayName": "String",
+        "Description": "String!",
+        "Instructions": "String",
+        "Files": "[SkillFile]",
+        "Metadata": "AWSJSON",
+        "SourceFormat": "String",
+        "CreatedAt": "AWSDateTime",
+        "CreatedBy": "String",
+        "UpdatedAt": "AWSDateTime",
+        "UpdatedBy": "String"
+      }
+    },
+    "SkillFile": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Path": "String!",
+        "Content": "String",
+        "Size": "Int"
+      }
+    },
+    "SkillOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "SkillId": "ID",
+        "Success": "Boolean!",
+        "Message": "String",
+        "Skill": "Skill"
+      }
+    },
+    "SkippedSkillFile": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Path": "String!",
+        "Reason": "String!"
+      }
+    },
+    "SummaryProfileOption": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Name": "String!",
+        "Label": "String!",
+        "Description": "String",
+        "StructuredActionItems": "Boolean"
+      }
+    },
+    "ThinkingStepData": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Type": "String!",
+        "Content": "String",
+        "ToolName": "String",
+        "ToolInput": "AWSJSON",
+        "ToolResult": "String",
+        "Success": "Boolean"
+      }
+    },
+    "TranscribeVocabularySummary": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Name": "String",
+        "LanguageCode": "String",
+        "State": "String",
+        "FailureReason": "String",
+        "LastModifiedTime": "AWSDateTime"
+      }
+    },
+    "TranscriptSegment": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "PK": "ID!",
+        "SK": "ID!",
+        "CreatedAt": "AWSDateTime!",
+        "UpdatedAt": "AWSDateTime",
+        "ExpiresAfter": "AWSTimestamp",
+        "CallId": "ID!",
+        "SegmentId": "ID!",
+        "StartTime": "Float!",
+        "EndTime": "Float!",
+        "Transcript": "String!",
+        "IsPartial": "Boolean!",
+        "Channel": "Channel!",
+        "Speaker": "String!",
+        "Sentiment": "Sentiment",
+        "SentimentScore": "SentimentScore",
+        "SentimentWeighted": "Float",
+        "LanguageCode": "String",
+        "Owner": "String",
+        "SharedWith": "String"
+      }
+    },
+    "TranscriptSegmentList": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "TranscriptSegments": "[TranscriptSegment]",
+        "nextToken": "String"
+      }
+    },
+    "TranscriptSegmentWithSentiment": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "PK": "ID!",
+        "SK": "ID!",
+        "CreatedAt": "AWSDateTime!",
+        "UpdatedAt": "AWSDateTime",
+        "ExpiresAfter": "AWSTimestamp",
+        "CallId": "ID!",
+        "SegmentId": "ID!",
+        "StartTime": "Float!",
+        "EndTime": "Float!",
+        "Channel": "Channel!",
+        "Speaker": "String!",
+        "Sentiment": "Sentiment",
+        "SentimentWeighted": "Float",
+        "Owner": "String",
+        "SharedWith": "String"
+      }
+    },
+    "TranscriptSegmentsWithSentimentList": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "TranscriptSegmentsWithSentiment": "[TranscriptSegmentWithSentiment]",
+        "nextToken": "String"
+      }
+    },
+    "TroubleshootingJob": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "JobId": "ID!",
+        "Status": "String!",
+        "Question": "String",
+        "CallId": "ID",
+        "VirtualParticipantId": "ID",
+        "Answer": "String",
+        "Error": "String",
+        "Truncated": "Boolean",
+        "CreatedAt": "AWSDateTime",
+        "UpdatedAt": "AWSDateTime"
+      }
+    },
+    "UninstallMCPServerOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "ServerId": "ID!",
+        "Success": "Boolean!",
+        "Message": "String"
+      }
+    },
+    "UnshareCallOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": false,
+        "iam": true
+      },
+      "fields": {
+        "CallId": "ID!",
+        "SharedWith": "[String!]"
+      }
+    },
+    "UnshareVirtualParticipantOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "id": "ID!",
+        "SharedWith": "[String!]"
+      }
+    },
+    "UpdateAsrConfigOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "AsrConfigId": "ID!",
+        "Success": "Boolean!",
+        "Version": "Int"
+      }
+    },
+    "UpdateCallPricingOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Success": "Boolean!",
+        "Version": "Int"
+      }
+    },
+    "UpdateChatButtonConfigOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "ChatButtonConfigId": "ID!",
+        "Success": "Boolean!",
+        "Version": "Int"
+      }
+    },
+    "UpdateConfigurationOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Success": "Boolean!",
+        "Profile": "String",
+        "Version": "Int",
+        "Revision": "Int",
+        "Unchanged": "Boolean"
+      }
+    },
+    "UpdateLLMPromptTemplateOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "LLMPromptTemplateId": "ID!",
+        "Success": "Boolean!",
+        "Version": "Int"
+      }
+    },
+    "UpdateMCPServerOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "ServerId": "ID!",
+        "Success": "Boolean!",
+        "Message": "String",
+        "BuildId": "String"
+      }
+    },
+    "UpdateNovaSonicConfigOutput": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "NovaSonicConfigId": "ID!",
+        "Success": "Boolean!",
+        "Version": "Int"
+      }
+    },
+    "User": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "username": "String!",
+        "email": "String",
+        "role": "String!",
+        "status": "String",
+        "enabled": "Boolean",
+        "createdAt": "AWSDateTime",
+        "lastSignInAt": "AWSDateTime",
+        "lastActiveAt": "AWSDateTime",
+        "accountName": "String",
+        "displayName": "String",
+        "shortNames": "[String]",
+        "unconfirmedNames": "[String]",
+        "phoneNumbers": "[String]",
+        "unconfirmedPhoneNumbers": "[String]"
+      }
+    },
+    "UserList": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "users": "[User]",
+        "lastSignInAvailable": "Boolean"
+      }
+    },
+    "VNCPreviewControl": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "CallId": "ID!",
+        "Action": "String!",
+        "Timestamp": "AWSDateTime!",
+        "Success": "Boolean!",
+        "RequestedBy": "String"
+      }
+    },
+    "VideoKeyframe": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "PK": "ID!",
+        "SK": "ID!",
+        "CreatedAt": "AWSDateTime!",
+        "UpdatedAt": "AWSDateTime",
+        "ExpiresAfter": "AWSTimestamp",
+        "CallId": "ID!",
+        "FrameId": "ID!",
+        "Timestamp": "Float!",
+        "VideoOffset": "Float",
+        "ImageUrl": "String!",
+        "ThumbnailUrl": "String!",
+        "Width": "Int",
+        "Height": "Int",
+        "Source": "String",
+        "ShareDetected": "Boolean",
+        "ChangeScore": "Float",
+        "SlideText": "String",
+        "ContentKind": "String",
+        "Title": "String",
+        "DuplicateOf": "ID",
+        "Owner": "String",
+        "SharedWith": "String",
+        "ImageSignedUrl": "String",
+        "ThumbnailSignedUrl": "String"
+      }
+    },
+    "VideoKeyframeList": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "VideoKeyframes": "[VideoKeyframe]",
+        "nextToken": "String"
+      }
+    },
+    "VirtualParticipant": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "id": "ID!",
+        "meetingName": "String",
+        "meetingPlatform": "String",
+        "meetingId": "String",
+        "meetingPassword": "String",
+        "meetingTime": "AWSTimestamp",
+        "scheduledFor": "AWSDateTime",
+        "isScheduled": "Boolean",
+        "scheduleId": "String",
+        "status": "String",
+        "owner": "String",
+        "Owner": "String",
+        "SharedWith": "String",
+        "userSub": "String",
+        "userZoomSub": "String",
+        "enableVideoRecording": "Boolean",
+        "videoRecordingOffReason": "String",
+        "agenda": "String",
+        "agendaSource": "String",
+        "labels": "[CallLabel]",
+        "audience": "String",
+        "meetingContext": "String",
+        "checklist": "[ChecklistItemDefinition]",
+        "summaryProfile": "String",
+        "guidanceEnabled": "Boolean",
+        "playbook": "String",
+        "meetingSharedWith": "String",
+        "participants": "[MeetingParticipant]",
+        "participantListRequests": "[ParticipantListRequest]",
+        "consentMode": "String",
+        "consentRule": "String",
+        "scheduledTimeZone": "String",
+        "useStoredZoomAccount": "Boolean",
+        "hasMeetingPassword": "Boolean",
+        "createdAt": "AWSDateTime",
+        "updatedAt": "AWSDateTime",
+        "CallId": "ID",
+        "vncEndpoint": "String",
+        "vncPort": "Int",
+        "vncReady": "Boolean",
+        "taskPrivateIp": "String",
+        "vncPassword": "String",
+        "manualActionType": "String",
+        "manualActionMessage": "String",
+        "manualActionTimeoutSeconds": "Int",
+        "manualActionStartTime": "AWSDateTime",
+        "statusBeforeManualAction": "String",
+        "errorMessage": "String",
+        "endTrigger": "String",
+        "joinMethod": "String",
+        "endReason": "String",
+        "userAcknowledgedFailure": "Boolean",
+        "sessionNumber": "Int",
+        "sessionTimeOffset": "Float",
+        "rejoinedAt": "AWSDateTime",
+        "rejoinedBy": "String"
+      }
+    },
+    "VncEdgeToken": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "token": "String!",
+        "expiresAt": "AWSDateTime!",
+        "vncPassword": "String"
+      }
+    },
+    "VocabularySuggestion": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "SuggestionId": "ID!",
+        "LanguageCode": "String!",
+        "Term": "String!",
+        "Phrase": "String!",
+        "DisplayAs": "String",
+        "HeardAs": "[String]",
+        "Reason": "String",
+        "SuggestedCount": "Int",
+        "Meetings": "[String]",
+        "FirstSuggestedAt": "AWSDateTime",
+        "LastSuggestedAt": "AWSDateTime"
+      }
+    },
+    "VocabularySuggestionDecisions": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Success": "Boolean!",
+        "Message": "String",
+        "VocabularyName": "String",
+        "VocabularyState": "String",
+        "Outcomes": "[VocabularySuggestionOutcome]"
+      }
+    },
+    "VocabularySuggestionList": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Enabled": "Boolean",
+        "LanguageCode": "String",
+        "ConfiguredVocabulary": "String",
+        "Vocabulary": "TranscribeVocabularySummary",
+        "Problem": "String",
+        "Suggestions": "[VocabularySuggestion]"
+      }
+    },
+    "VocabularySuggestionOutcome": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "SuggestionId": "ID!",
+        "Applied": "Boolean",
+        "Message": "String"
+      }
+    },
+    "VoiceEnrollmentResult": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Success": "Boolean",
+        "Message": "String",
+        "Status": "String"
+      }
+    },
+    "VoiceEnrollmentState": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "Success": "Boolean",
+        "Message": "String",
+        "Status": "String",
+        "DisplayName": "String",
+        "ConsentExpiresAt": "String",
+        "NeedsReconsent": "Boolean",
+        "TermsVersion": "String",
+        "Terms": "String",
+        "EnrollmentAvailable": "Boolean",
+        "EnrollmentUnavailableReason": "String"
+      }
+    },
+    "WhiteboardPanel": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "PanelId": "ID!",
+        "Title": "String!",
+        "Kind": "String!",
+        "Content": "String",
+        "Source": "String!",
+        "UpdatedBy": "String",
+        "UpdatedAt": "AWSDateTime"
+      }
+    },
+    "WhiteboardUpdateResult": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": true
+      },
+      "fields": {
+        "Success": "Boolean!",
+        "Message": "String",
+        "Updated": "Int"
+      }
+    },
+    "ZoomCredentialsStatus": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "present": "Boolean!",
+        "username": "String",
+        "lastUpdatedAt": "AWSDateTime"
+      }
+    }
+  }
+}

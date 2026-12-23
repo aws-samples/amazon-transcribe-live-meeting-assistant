@@ -1,0 +1,1869 @@
+{
+  "_comment": "GENERATED FILE - do not edit. How the REST dispatcher serves each Query and Mutation field: invoke a resolver Lambda with a payload profile (lambda), run a Python port of its AppSync templates (ops) or publish without a write (publish). From scripts/api/appsync_inventory.json. Regenerate with python3 scripts/api/generate_api_specs.py.",
+  "version": 1,
+  "functions": {
+    "AdvanceConsentResolverFunction": {
+      "data_sources": [
+        "AdvanceConsentLambdaDataSource"
+      ],
+      "fields": [
+        "askToBeAddedToMeeting",
+        "deleteAdvanceConsentRecords",
+        "getAdvanceConsentInvitation",
+        "giveAdvanceConsent",
+        "listAllAdvanceConsents",
+        "listMyAdvanceConsents",
+        "updateMyAccountNames",
+        "withdrawAdvanceConsent",
+        "withdrawAdvanceConsentAsAdmin"
+      ]
+    },
+    "AgendaDeriverFunction": {
+      "data_sources": [
+        "AgendaDeriverLambdaDataSource"
+      ],
+      "fields": [
+        "deriveCallAgenda"
+      ]
+    },
+    "CallCostResolverFunction": {
+      "data_sources": [
+        "CallCostLambdaDataSource"
+      ],
+      "fields": [
+        "getCallCost",
+        "getCallPricing",
+        "updateCallPricing"
+      ]
+    },
+    "ChatAttachmentsResolverFunction": {
+      "data_sources": [
+        "ChatAttachmentsLambdaDataSource"
+      ],
+      "fields": [
+        "createAssistantAttachmentUpload",
+        "getAssistantAttachment",
+        "getChatAttachments"
+      ]
+    },
+    "ConfigurationRevisionsResolverFunction": {
+      "data_sources": [
+        "ConfigurationRevisionsLambdaDataSource"
+      ],
+      "fields": [
+        "activateConfigurationProfile",
+        "createConfigurationProfile",
+        "deleteConfigurationProfile",
+        "diffConfigurationRevisions",
+        "getConfiguration",
+        "getConfigurationRevision",
+        "labelConfigurationRevision",
+        "listConfigurationProfiles",
+        "listConfigurationRevisions",
+        "restoreConfigurationRevision",
+        "updateConfiguration"
+      ]
+    },
+    "ListCallsGsiResolverFunction": {
+      "data_sources": [
+        "ListCallsGsiDataSource"
+      ],
+      "fields": [
+        "getCallCount",
+        "listCallsDateRange"
+      ]
+    },
+    "LiveGuidanceAnalyzerFunction": {
+      "data_sources": [
+        "LiveGuidanceAnalyzerLambdaDataSource"
+      ],
+      "fields": [
+        "meetingGuidanceStatus",
+        "requestMeetingDigest"
+      ]
+    },
+    "MCPApiKeyManagerFunction": {
+      "data_sources": [
+        "MCPApiKeyManagerDataSource"
+      ],
+      "fields": [
+        "generateMCPApiKey",
+        "listMCPApiKeys",
+        "revokeMCPApiKey"
+      ]
+    },
+    "MCPServerManagerFunction": {
+      "data_sources": [
+        "MCPServerManagerDataSource"
+      ],
+      "fields": [
+        "exportMCPServerLibrary",
+        "getMCPServer",
+        "importMCPServerLibrary",
+        "installMCPServer",
+        "listInstalledMCPServers",
+        "uninstallMCPServer",
+        "updateMCPServer",
+        "updateMCPServerCredentials"
+      ]
+    },
+    "MeetingArchiveFunction": {
+      "data_sources": [
+        "MeetingArchiveLambdaDataSource"
+      ],
+      "fields": [
+        "getMeetingArchive",
+        "prepareMeetingArchive"
+      ]
+    },
+    "MeetingConsentResolverFunction": {
+      "data_sources": [
+        "MeetingConsentLambdaDataSource"
+      ],
+      "fields": [
+        "addMeetingConsentEvidence",
+        "attestMeetingConsent",
+        "getMeetingConsent",
+        "getMeetingConsentDefaults",
+        "recordMeetingConsentEvent",
+        "recordMeetingConsentNotice",
+        "setMeetingConsentParticipants",
+        "startMeetingConsent",
+        "verifyMeetingConsentEvidence"
+      ]
+    },
+    "MeetingControlsResolverFunction": {
+      "data_sources": [
+        "MeetingsDataSource"
+      ],
+      "fields": [
+        "deleteMeetings",
+        "shareMeetings"
+      ]
+    },
+    "MeetingInvitationParserFunction": {
+      "data_sources": [
+        "MeetingInvitationParserDataSource"
+      ],
+      "fields": [
+        "parseMeetingInvitation"
+      ]
+    },
+    "MeetingPreparationResolverFunction": {
+      "data_sources": [
+        "MeetingPreparationLambdaDataSource"
+      ],
+      "fields": [
+        "createVirtualParticipant",
+        "getVirtualParticipantVideoRecording",
+        "listSummaryProfiles",
+        "updateCallAudience",
+        "updateCallChecklist",
+        "updateCallChecklistItem",
+        "updateCallGuidance",
+        "updateCallLabels",
+        "updateCallMeetingContext",
+        "updateCallParticipants",
+        "updateCallSummaryProfile",
+        "updateScheduledVirtualParticipant"
+      ]
+    },
+    "MeetingReopenResolverFunction": {
+      "data_sources": [
+        "MeetingReopenLambdaDataSource"
+      ],
+      "fields": [
+        "reopenMeeting"
+      ]
+    },
+    "MeetingWhiteboardsFunction": {
+      "data_sources": [
+        "MeetingWhiteboardsLambdaDataSource"
+      ],
+      "fields": [
+        "applyMeetingPlaybook",
+        "createMeetingWhiteboard",
+        "deleteMeetingWhiteboard",
+        "getMeetingWhiteboard",
+        "listMeetingWhiteboardVersions",
+        "listMeetingWhiteboards",
+        "meetingPlaybookOptions",
+        "requestWhiteboardUpdate",
+        "updateCallWhiteboards",
+        "updateMeetingWhiteboard"
+      ]
+    },
+    "MicrovmVncTokenFunction": {
+      "data_sources": [
+        "MicrovmVncTokenDataSource"
+      ],
+      "fields": [
+        "createMicrovmVncToken"
+      ]
+    },
+    "OAuthManagerFunction": {
+      "data_sources": [
+        "OAuthManagerDataSource"
+      ],
+      "fields": [
+        "handleOAuthCallback",
+        "initOAuthFlow"
+      ]
+    },
+    "ParticipantMeetingResolverFunction": {
+      "data_sources": [
+        "ParticipantMeetingLambdaDataSource"
+      ],
+      "fields": [
+        "getMeetingRecordingLinks",
+        "getParticipantMeeting",
+        "getParticipantMeetingRecordings",
+        "getParticipantMeetingTranscript",
+        "listParticipantMeetings"
+      ]
+    },
+    "QueryKnowledgeBaseResolverFunction": {
+      "data_sources": [
+        "KnowledgeBaseDataSource"
+      ],
+      "fields": [
+        "queryKnowledgeBase"
+      ]
+    },
+    "SkillsManagerFunction": {
+      "data_sources": [
+        "SkillsManagerDataSource"
+      ],
+      "fields": [
+        "createSkill",
+        "deleteSkill",
+        "exportSkill",
+        "exportSkillLibrary",
+        "getSkill",
+        "importSkill",
+        "importSkillLibrary",
+        "listSkills",
+        "updateSkill"
+      ]
+    },
+    "SpeakerNameResolverFunction": {
+      "data_sources": [
+        "SpeakerNameResolverLambdaDataSource"
+      ],
+      "fields": [
+        "resolveSpeakerNames"
+      ]
+    },
+    "StrandsChatInterfaceFunction": {
+      "data_sources": [
+        "StrandsChatDataSource"
+      ],
+      "fields": [
+        "sendChatMessage"
+      ]
+    },
+    "SummaryRegeneratorFunction": {
+      "data_sources": [
+        "SummaryRegeneratorLambdaDataSource"
+      ],
+      "fields": [
+        "regenerateCallSummary"
+      ]
+    },
+    "TroubleshootingResolverFunction": {
+      "data_sources": [
+        "TroubleshootingLambdaDataSource"
+      ],
+      "fields": [
+        "getTroubleshootingJob",
+        "startTroubleshooting"
+      ]
+    },
+    "UpdateAsrConfigResolverFunction": {
+      "data_sources": [
+        "UpdateAsrConfigLambdaDataSource"
+      ],
+      "fields": [
+        "getAsrConfig",
+        "updateAsrConfig"
+      ]
+    },
+    "UpdateChatButtonConfigResolverFunction": {
+      "data_sources": [
+        "UpdateChatButtonConfigLambdaDataSource"
+      ],
+      "fields": [
+        "getChatButtonConfig",
+        "updateChatButtonConfig"
+      ]
+    },
+    "UpdateLLMPromptTemplateResolverFunction": {
+      "data_sources": [
+        "UpdateLLMPromptTemplateLambdaDataSource"
+      ],
+      "fields": [
+        "getLLMPromptTemplate",
+        "updateLLMPromptTemplate"
+      ]
+    },
+    "UpdateNovaSonicConfigResolverFunction": {
+      "data_sources": [
+        "UpdateNovaSonicConfigLambdaDataSource"
+      ],
+      "fields": [
+        "getNovaSonicConfig",
+        "updateNovaSonicConfig"
+      ]
+    },
+    "UploadMeetingInitiatorFunction": {
+      "data_sources": [
+        "UploadMeetingInitiatorDataSource"
+      ],
+      "fields": [
+        "createUploadMeeting"
+      ]
+    },
+    "UserManagementFunction": {
+      "data_sources": [
+        "UserManagementDataSource"
+      ],
+      "fields": [
+        "createParticipantAccounts",
+        "createUser",
+        "deleteUser",
+        "getMeetingParticipantAccounts",
+        "listUsers",
+        "searchAccounts",
+        "setUserAccountNames",
+        "setUserRole"
+      ]
+    },
+    "VideoKeyframesResolverFunction": {
+      "data_sources": [
+        "VideoKeyframesLambdaDataSource"
+      ],
+      "fields": [
+        "getVideoKeyframes"
+      ]
+    },
+    "VirtualParticipantManagerFunction": {
+      "data_sources": [
+        "VirtualParticipantLambdaDataSource"
+      ],
+      "fields": [
+        "deleteVirtualParticipants",
+        "endVirtualParticipant",
+        "joinAgainVirtualParticipant",
+        "rejoinVirtualParticipant",
+        "startVirtualParticipant"
+      ]
+    },
+    "VncEdgeTokenFunction": {
+      "data_sources": [
+        "VncEdgeTokenDataSource"
+      ],
+      "fields": [
+        "createVncEdgeToken"
+      ]
+    },
+    "VocabularySuggestionsFunction": {
+      "data_sources": [
+        "VocabularySuggestionsLambdaDataSource"
+      ],
+      "fields": [
+        "acceptVocabularySuggestions",
+        "listVocabularySuggestions",
+        "rejectVocabularySuggestions"
+      ]
+    },
+    "VoiceEnrollmentManagerFunction": {
+      "data_sources": [
+        "VoiceEnrollmentLambdaDataSource"
+      ],
+      "fields": [
+        "enrolMyVoice",
+        "grantVoiceConsent",
+        "revokeVoiceConsent",
+        "voiceEnrollmentTerms"
+      ]
+    },
+    "ZoomCredentialsManagerFunction": {
+      "data_sources": [
+        "ZoomCredentialsManagerDataSource"
+      ],
+      "fields": [
+        "deleteMyChromeProfile",
+        "deleteMyZoomCredentials",
+        "getMyChromeProfileStatus",
+        "getMyZoomCredentialsStatus",
+        "setMyZoomCredentials"
+      ]
+    }
+  },
+  "fields": {
+    "acceptVocabularySuggestions": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "AcceptVocabularySuggestionsAppSyncResolver",
+      "function": "VocabularySuggestionsFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "acknowledgeVPFailure": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "AcknowledgeVPFailureResolver",
+      "op": "acknowledgeVPFailure",
+      "tables": [
+        "VirtualParticipantTable"
+      ]
+    },
+    "activateConfigurationProfile": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "ActivateConfigurationProfileResolver",
+      "function": "ConfigurationRevisionsResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "addCallDetectedLanguage": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "AddCallDetectedLanguageAppSyncResolver",
+      "op": "addCallDetectedLanguage",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "addCallSummaryText": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "AddCallSummaryTextAppSyncResolver",
+      "op": "addCallSummaryText",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "addChatAttachment": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "AddChatAttachmentAppSyncResolver",
+      "op": "addChatAttachment",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "addChatToken": {
+      "type": "Mutation",
+      "route": "publish",
+      "resolver": "AddChatTokenResolver",
+      "op": "addChatToken"
+    },
+    "addMeetingConsentEvidence": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "AddMeetingConsentEvidenceAppSyncResolver",
+      "function": "MeetingConsentResolverFunction",
+      "payload": "std",
+      "response": "shared_with_published"
+    },
+    "addTranscriptSegment": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "AddTranscriptSegmentAppSyncResolver",
+      "op": "addTranscriptSegment",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "addVideoKeyframe": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "AddVideoKeyframeAppSyncResolver",
+      "op": "addVideoKeyframe",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "applyMeetingPlaybook": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "ApplyMeetingPlaybookAppSyncResolver",
+      "function": "MeetingWhiteboardsFunction",
+      "payload": "std",
+      "response": "shared_with_published"
+    },
+    "askToBeAddedToMeeting": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "AskToBeAddedToMeetingAppSyncResolver",
+      "function": "AdvanceConsentResolverFunction",
+      "payload": "std_user_agent",
+      "response": "error_passthrough"
+    },
+    "attestMeetingConsent": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "AttestMeetingConsentAppSyncResolver",
+      "function": "MeetingConsentResolverFunction",
+      "payload": "std",
+      "response": "shared_with_published"
+    },
+    "createAssistantAttachmentUpload": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "CreateAssistantAttachmentUploadAppSyncResolver",
+      "function": "ChatAttachmentsResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "createCall": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "CreateCallAppSyncResolver",
+      "op": "createCall",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "createConfigurationProfile": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "CreateConfigurationProfileResolver",
+      "function": "ConfigurationRevisionsResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "createMeetingWhiteboard": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "CreateMeetingWhiteboardAppSyncResolver",
+      "function": "MeetingWhiteboardsFunction",
+      "payload": "std",
+      "response": "shared_with_published"
+    },
+    "createMicrovmVncToken": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "CreateMicrovmVncTokenResolver",
+      "function": "MicrovmVncTokenFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "createParticipantAccounts": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "CreateParticipantAccountsResolver",
+      "function": "UserManagementFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "createSkill": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "CreateSkillResolver",
+      "function": "SkillsManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "createUploadMeeting": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "CreateUploadMeetingAppSyncResolver",
+      "function": "UploadMeetingInitiatorFunction",
+      "payload": "context",
+      "response": "error_passthrough"
+    },
+    "createUser": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "CreateUserResolver",
+      "function": "UserManagementFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "createVirtualParticipant": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "CreateVirtualParticipantResolver",
+      "op": "createVirtualParticipant",
+      "invokes": [
+        "MeetingPreparationResolverFunction"
+      ],
+      "tables": [
+        "VirtualParticipantTable"
+      ]
+    },
+    "createVncEdgeToken": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "CreateVncEdgeTokenResolver",
+      "function": "VncEdgeTokenFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "deleteAdvanceConsentRecords": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "DeleteAdvanceConsentRecordsAppSyncResolver",
+      "function": "AdvanceConsentResolverFunction",
+      "payload": "std_user_agent",
+      "response": "error_passthrough"
+    },
+    "deleteCall": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "DeleteCallAppSyncResolver",
+      "op": "deleteCall",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "deleteConfigurationProfile": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "DeleteConfigurationProfileResolver",
+      "function": "ConfigurationRevisionsResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "deleteMeetingWhiteboard": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "DeleteMeetingWhiteboardAppSyncResolver",
+      "function": "MeetingWhiteboardsFunction",
+      "payload": "std",
+      "response": "shared_with_published"
+    },
+    "deleteMeetings": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "DeleteMeetingsAppSyncResolver",
+      "function": "MeetingControlsResolverFunction",
+      "payload": "context",
+      "response": "error_passthrough"
+    },
+    "deleteMyChromeProfile": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "DeleteMyChromeProfileResolver",
+      "function": "ZoomCredentialsManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "deleteMyZoomCredentials": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "DeleteMyZoomCredentialsResolver",
+      "function": "ZoomCredentialsManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "deleteSkill": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "DeleteSkillResolver",
+      "function": "SkillsManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "deleteTranscriptSegment": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "DeleteTranscriptSegmentAppSyncResolver",
+      "op": "deleteTranscriptSegment",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "deleteUser": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "DeleteUserResolver",
+      "function": "UserManagementFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "deleteVirtualParticipants": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "DeleteVirtualParticipantsResolver",
+      "function": "VirtualParticipantManagerFunction",
+      "payload": "vp_operation",
+      "response": "vp_status_body_plain"
+    },
+    "deriveCallAgenda": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "DeriveCallAgendaResolver",
+      "function": "AgendaDeriverFunction",
+      "payload": "args_identity",
+      "response": "error_passthrough"
+    },
+    "diffConfigurationRevisions": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "DiffConfigurationRevisionsResolver",
+      "function": "ConfigurationRevisionsResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "endVirtualParticipant": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "EndVirtualParticipantResolver",
+      "function": "VirtualParticipantManagerFunction",
+      "payload": "vp_operation",
+      "response": "vp_status_body"
+    },
+    "enrolMyVoice": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "EnrolMyVoiceResolver",
+      "condition": "ShouldEnableVoiceEnrollment",
+      "function": "VoiceEnrollmentManagerFunction",
+      "payload": "context",
+      "response": "error_passthrough"
+    },
+    "exportMCPServerLibrary": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "ExportMCPServerLibraryResolver",
+      "function": "MCPServerManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "exportSkill": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "ExportSkillResolver",
+      "function": "SkillsManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "exportSkillLibrary": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "ExportSkillLibraryResolver",
+      "function": "SkillsManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "generateMCPApiKey": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "GenerateMCPApiKeyResolver",
+      "condition": "ShouldEnableMCPServer",
+      "function": "MCPApiKeyManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getAdvanceConsentInvitation": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetAdvanceConsentInvitationAppSyncResolver",
+      "function": "AdvanceConsentResolverFunction",
+      "payload": "std_user_agent",
+      "response": "error_passthrough"
+    },
+    "getAsrConfig": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetAsrConfigResolver",
+      "function": "UpdateAsrConfigResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getAssistantAttachment": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetAssistantAttachmentAppSyncResolver",
+      "function": "ChatAttachmentsResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getCall": {
+      "type": "Query",
+      "route": "ops",
+      "resolver": "GetCallAppSyncResolver",
+      "op": "getCall",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "getCallCost": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetCallCostResolver",
+      "function": "CallCostResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getCallCount": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetCallCountAppSyncResolver",
+      "function": "ListCallsGsiResolverFunction",
+      "payload": "direct",
+      "response": "error_passthrough"
+    },
+    "getCallPricing": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetCallPricingResolver",
+      "function": "CallCostResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getChatAttachments": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetChatAttachmentsAppSyncResolver",
+      "function": "ChatAttachmentsResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getChatButtonConfig": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetChatButtonConfigResolver",
+      "function": "UpdateChatButtonConfigResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getConfiguration": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetConfigurationResolver",
+      "function": "ConfigurationRevisionsResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getConfigurationRevision": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetConfigurationRevisionResolver",
+      "function": "ConfigurationRevisionsResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getLLMPromptTemplate": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetLLMPromptTemplateResolver",
+      "function": "UpdateLLMPromptTemplateResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getMCPServer": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetMCPServerResolver",
+      "function": "MCPServerManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getMeetingArchive": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetMeetingArchiveAppSyncResolver",
+      "function": "MeetingArchiveFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getMeetingConsent": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetMeetingConsentAppSyncResolver",
+      "function": "MeetingConsentResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getMeetingConsentDefaults": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetMeetingConsentDefaultsAppSyncResolver",
+      "function": "MeetingConsentResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getMeetingParticipantAccounts": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetMeetingParticipantAccountsResolver",
+      "function": "UserManagementFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getMeetingRecordingLinks": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetMeetingRecordingLinksAppSyncResolver",
+      "function": "ParticipantMeetingResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getMeetingWhiteboard": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetMeetingWhiteboardAppSyncResolver",
+      "function": "MeetingWhiteboardsFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getMyChromeProfileStatus": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetMyChromeProfileStatusResolver",
+      "function": "ZoomCredentialsManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getMyMeetingNotificationState": {
+      "type": "Query",
+      "route": "ops",
+      "resolver": "GetMyMeetingNotificationStateAppSyncResolver",
+      "op": "getMyMeetingNotificationState",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "getMyNotificationPreferences": {
+      "type": "Query",
+      "route": "ops",
+      "resolver": "GetMyNotificationPreferencesAppSyncResolver",
+      "op": "getMyNotificationPreferences",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "getMyZoomCredentialsStatus": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetMyZoomCredentialsStatusResolver",
+      "function": "ZoomCredentialsManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getNovaSonicConfig": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetNovaSonicConfigResolver",
+      "function": "UpdateNovaSonicConfigResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getParticipantMeeting": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetParticipantMeetingAppSyncResolver",
+      "function": "ParticipantMeetingResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getParticipantMeetingRecordings": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetParticipantMeetingRecordingsAppSyncResolver",
+      "function": "ParticipantMeetingResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getParticipantMeetingTranscript": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetParticipantMeetingTranscriptAppSyncResolver",
+      "function": "ParticipantMeetingResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getSkill": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetSkillResolver",
+      "function": "SkillsManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getTranscriptSegments": {
+      "type": "Query",
+      "route": "ops",
+      "resolver": "GetTranscriptSegmentsAppSyncResolver",
+      "op": "getTranscriptSegments",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "getTranscriptSegmentsWithSentiment": {
+      "type": "Query",
+      "route": "ops",
+      "resolver": "GetTranscriptSegmentsWithSentimentAppSyncResolver",
+      "op": "getTranscriptSegmentsWithSentiment",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "getTroubleshootingJob": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetTroubleshootingJobResolver",
+      "function": "TroubleshootingResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getVideoKeyframes": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetVideoKeyframesAppSyncResolver",
+      "function": "VideoKeyframesResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "getVirtualParticipant": {
+      "type": "Query",
+      "route": "ops",
+      "resolver": "GetVirtualParticipantResolver",
+      "op": "getVirtualParticipant",
+      "tables": [
+        "VirtualParticipantTable"
+      ]
+    },
+    "getVirtualParticipantVideoRecording": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "GetVirtualParticipantVideoRecordingAppSyncResolver",
+      "function": "MeetingPreparationResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "giveAdvanceConsent": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "GiveAdvanceConsentAppSyncResolver",
+      "function": "AdvanceConsentResolverFunction",
+      "payload": "std_user_agent",
+      "response": "error_passthrough"
+    },
+    "grantVoiceConsent": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "GrantVoiceConsentResolver",
+      "condition": "ShouldEnableVoiceEnrollment",
+      "function": "VoiceEnrollmentManagerFunction",
+      "payload": "context",
+      "response": "error_passthrough"
+    },
+    "handleOAuthCallback": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "HandleOAuthCallbackResolver",
+      "function": "OAuthManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "importMCPServerLibrary": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "ImportMCPServerLibraryResolver",
+      "function": "MCPServerManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "importSkill": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "ImportSkillResolver",
+      "function": "SkillsManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "importSkillLibrary": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "ImportSkillLibraryResolver",
+      "function": "SkillsManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "initOAuthFlow": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "InitOAuthFlowResolver",
+      "function": "OAuthManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "installMCPServer": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "InstallMCPServerResolver",
+      "function": "MCPServerManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "joinAgainVirtualParticipant": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "JoinAgainVirtualParticipantResolver",
+      "function": "VirtualParticipantManagerFunction",
+      "payload": "vp_operation",
+      "response": "vp_status_body"
+    },
+    "labelConfigurationRevision": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "LabelConfigurationRevisionResolver",
+      "function": "ConfigurationRevisionsResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "listAllAdvanceConsents": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "ListAllAdvanceConsentsAppSyncResolver",
+      "function": "AdvanceConsentResolverFunction",
+      "payload": "std_user_agent",
+      "response": "error_passthrough"
+    },
+    "listCallsDateRange": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "ListCallsDateRangeAppSyncResolver",
+      "function": "ListCallsGsiResolverFunction",
+      "payload": "direct",
+      "response": "error_passthrough"
+    },
+    "listConfigurationProfiles": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "ListConfigurationProfilesResolver",
+      "function": "ConfigurationRevisionsResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "listConfigurationRevisions": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "ListConfigurationRevisionsResolver",
+      "function": "ConfigurationRevisionsResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "listInstalledMCPServers": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "ListInstalledMCPServersResolver",
+      "function": "MCPServerManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "listMCPApiKeys": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "ListMCPApiKeysResolver",
+      "condition": "ShouldEnableMCPServer",
+      "function": "MCPApiKeyManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "listMeetingNotifications": {
+      "type": "Query",
+      "route": "ops",
+      "resolver": "ListMeetingNotificationsAppSyncResolver",
+      "op": "listMeetingNotifications",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "listMeetingWhiteboardVersions": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "ListMeetingWhiteboardVersionsAppSyncResolver",
+      "function": "MeetingWhiteboardsFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "listMeetingWhiteboards": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "ListMeetingWhiteboardsAppSyncResolver",
+      "function": "MeetingWhiteboardsFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "listMyAdvanceConsents": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "ListMyAdvanceConsentsAppSyncResolver",
+      "function": "AdvanceConsentResolverFunction",
+      "payload": "std_user_agent",
+      "response": "error_passthrough"
+    },
+    "listParticipantMeetings": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "ListParticipantMeetingsAppSyncResolver",
+      "function": "ParticipantMeetingResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "listSkills": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "ListSkillsResolver",
+      "function": "SkillsManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "listSummaryProfiles": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "ListSummaryProfilesAppSyncResolver",
+      "function": "MeetingPreparationResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "listUsers": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "ListUsersResolver",
+      "function": "UserManagementFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "listVirtualParticipants": {
+      "type": "Query",
+      "route": "ops",
+      "resolver": "ListVirtualParticipantsResolver",
+      "op": "listVirtualParticipants",
+      "tables": [
+        "VirtualParticipantTable"
+      ]
+    },
+    "listVocabularySuggestions": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "ListVocabularySuggestionsAppSyncResolver",
+      "function": "VocabularySuggestionsFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "meetingGuidanceStatus": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "MeetingGuidanceStatusAppSyncResolver",
+      "function": "LiveGuidanceAnalyzerFunction",
+      "payload": "field_args_identity",
+      "response": "error_passthrough"
+    },
+    "meetingPlaybookOptions": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "MeetingPlaybookOptionsAppSyncResolver",
+      "function": "MeetingWhiteboardsFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "parseMeetingInvitation": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "ParseMeetingInvitationResolver",
+      "function": "MeetingInvitationParserFunction",
+      "payload": "args_identity",
+      "response": "error_passthrough"
+    },
+    "prepareMeetingArchive": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "PrepareMeetingArchiveAppSyncResolver",
+      "function": "MeetingArchiveFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "publishMeetingNotification": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "PublishMeetingNotificationAppSyncResolver",
+      "op": "publishMeetingNotification",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "queryKnowledgeBase": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "QueryKnowledgeBaseResolver",
+      "function": "QueryKnowledgeBaseResolverFunction",
+      "payload": "context",
+      "response": "error_passthrough"
+    },
+    "recordMeetingConsentEvent": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "RecordMeetingConsentEventAppSyncResolver",
+      "function": "MeetingConsentResolverFunction",
+      "payload": "std",
+      "response": "shared_with_published"
+    },
+    "recordMeetingConsentNotice": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "RecordMeetingConsentNoticeAppSyncResolver",
+      "function": "MeetingConsentResolverFunction",
+      "payload": "std",
+      "response": "shared_with_published"
+    },
+    "regenerateCallSummary": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "RegenerateCallSummaryResolver",
+      "function": "SummaryRegeneratorFunction",
+      "payload": "args_identity",
+      "response": "error_passthrough"
+    },
+    "rejectVocabularySuggestions": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "RejectVocabularySuggestionsAppSyncResolver",
+      "function": "VocabularySuggestionsFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "rejoinVirtualParticipant": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "RejoinVirtualParticipantResolver",
+      "function": "VirtualParticipantManagerFunction",
+      "payload": "vp_operation",
+      "response": "vp_status_body"
+    },
+    "reopenMeeting": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "ReopenMeetingAppSyncResolver",
+      "function": "MeetingReopenResolverFunction",
+      "payload": "std",
+      "response": "result_error_type"
+    },
+    "requestMeetingDigest": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "RequestMeetingDigestAppSyncResolver",
+      "function": "LiveGuidanceAnalyzerFunction",
+      "payload": "args_identity",
+      "response": "error_passthrough"
+    },
+    "requestWhiteboardUpdate": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "RequestWhiteboardUpdateAppSyncResolver",
+      "function": "MeetingWhiteboardsFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "resolveSpeakerNames": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "ResolveSpeakerNamesResolver",
+      "function": "SpeakerNameResolverFunction",
+      "payload": "args_identity",
+      "response": "error_passthrough"
+    },
+    "restoreConfigurationRevision": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "RestoreConfigurationRevisionResolver",
+      "function": "ConfigurationRevisionsResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "revokeMCPApiKey": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "RevokeMCPApiKeyResolver",
+      "condition": "ShouldEnableMCPServer",
+      "function": "MCPApiKeyManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "revokeVoiceConsent": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "RevokeVoiceConsentResolver",
+      "condition": "ShouldEnableVoiceEnrollment",
+      "function": "VoiceEnrollmentManagerFunction",
+      "payload": "context",
+      "response": "error_passthrough"
+    },
+    "searchAccounts": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "SearchAccountsResolver",
+      "function": "UserManagementFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "sendChatMessage": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "SendChatMessageResolver",
+      "function": "StrandsChatInterfaceFunction",
+      "payload": "args_identity",
+      "response": "error_passthrough"
+    },
+    "setMeetingConsentParticipants": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "SetMeetingConsentParticipantsAppSyncResolver",
+      "function": "MeetingConsentResolverFunction",
+      "payload": "std",
+      "response": "shared_with_published"
+    },
+    "setMyZoomCredentials": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "SetMyZoomCredentialsResolver",
+      "function": "ZoomCredentialsManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "setUserAccountNames": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "SetUserAccountNamesResolver",
+      "function": "UserManagementFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "setUserRole": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "SetUserRoleResolver",
+      "function": "UserManagementFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "shareCall": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "ShareCallAppSyncResolver",
+      "op": "shareCall",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "shareMeetings": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "ShareMeetingsAppSyncResolver",
+      "function": "MeetingControlsResolverFunction",
+      "payload": "context",
+      "response": "share_meetings"
+    },
+    "shareTranscriptSegment": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "ShareTranscriptSegmentAppSyncResolver",
+      "op": "shareTranscriptSegment",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "shareVirtualParticipant": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "ShareVirtualParticipantResolver",
+      "op": "shareVirtualParticipant",
+      "tables": [
+        "VirtualParticipantTable"
+      ]
+    },
+    "startCallSession": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "StartCallSessionAppSyncResolver",
+      "op": "startCallSession",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "startMeetingConsent": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "StartMeetingConsentAppSyncResolver",
+      "function": "MeetingConsentResolverFunction",
+      "payload": "std",
+      "response": "shared_with_published"
+    },
+    "startTroubleshooting": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "StartTroubleshootingResolver",
+      "function": "TroubleshootingResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "startVirtualParticipant": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "StartVirtualParticipantResolver",
+      "function": "VirtualParticipantManagerFunction",
+      "payload": "vp_operation",
+      "response": "vp_status_body"
+    },
+    "toggleVNCPreview": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "ToggleVNCPreviewResolver",
+      "op": "toggleVNCPreview",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "uninstallMCPServer": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "UninstallMCPServerResolver",
+      "function": "MCPServerManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "unshareCall": {
+      "type": "Mutation",
+      "route": "publish",
+      "resolver": "UnshareCallAppSyncResolver",
+      "op": "unshareCall"
+    },
+    "unshareVirtualParticipant": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "UnshareVirtualParticipantResolver",
+      "op": "unshareVirtualParticipant",
+      "tables": [
+        "VirtualParticipantTable"
+      ]
+    },
+    "updateAgent": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "UpdateAgentAppSyncResolver",
+      "op": "updateAgent",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "updateAsrConfig": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "UpdateAsrConfigResolver",
+      "function": "UpdateAsrConfigResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "updateCallAgenda": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "UpdateCallAgendaAppSyncResolver",
+      "op": "updateCallAgenda",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "updateCallAggregation": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "UpdateCallAggregationAppSyncResolver",
+      "op": "updateCallAggregation",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "updateCallAudience": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "UpdateCallAudienceAppSyncResolver",
+      "function": "MeetingPreparationResolverFunction",
+      "payload": "std",
+      "response": "shared_with_published"
+    },
+    "updateCallChecklist": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "UpdateCallChecklistAppSyncResolver",
+      "function": "MeetingPreparationResolverFunction",
+      "payload": "std",
+      "response": "shared_with_published"
+    },
+    "updateCallChecklistItem": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "UpdateCallChecklistItemAppSyncResolver",
+      "function": "MeetingPreparationResolverFunction",
+      "payload": "std",
+      "response": "shared_with_published"
+    },
+    "updateCallGuidance": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "UpdateCallGuidanceAppSyncResolver",
+      "function": "MeetingPreparationResolverFunction",
+      "payload": "std",
+      "response": "shared_with_published"
+    },
+    "updateCallLabels": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "UpdateCallLabelsAppSyncResolver",
+      "function": "MeetingPreparationResolverFunction",
+      "payload": "std",
+      "response": "shared_with_published"
+    },
+    "updateCallMeetingContext": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "UpdateCallMeetingContextAppSyncResolver",
+      "function": "MeetingPreparationResolverFunction",
+      "payload": "std",
+      "response": "shared_with_published"
+    },
+    "updateCallParticipants": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "UpdateCallParticipantsAppSyncResolver",
+      "function": "MeetingPreparationResolverFunction",
+      "payload": "std",
+      "response": "shared_with_published"
+    },
+    "updateCallPricing": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "UpdateCallPricingResolver",
+      "function": "CallCostResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "updateCallStatus": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "UpdateCallStatusAppSyncResolver",
+      "op": "updateCallStatus",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "updateCallSummaryProfile": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "UpdateCallSummaryProfileAppSyncResolver",
+      "function": "MeetingPreparationResolverFunction",
+      "payload": "std",
+      "response": "shared_with_published"
+    },
+    "updateCallSummaryText": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "UpdateCallSummaryTextAppSyncResolver",
+      "op": "updateCallSummaryText",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "updateCallWhiteboards": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "UpdateCallWhiteboardsAppSyncResolver",
+      "function": "MeetingWhiteboardsFunction",
+      "payload": "std",
+      "response": "shared_with_published"
+    },
+    "updateCaptureContext": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "UpdateCaptureContextAppSyncResolver",
+      "op": "updateCaptureContext",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "updateChatButtonConfig": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "UpdateChatButtonConfigResolver",
+      "function": "UpdateChatButtonConfigResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "updateConfiguration": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "UpdateConfigurationResolver",
+      "function": "ConfigurationRevisionsResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "updateLLMPromptTemplate": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "UpdateLLMPromptTemplateResolver",
+      "function": "UpdateLLMPromptTemplateResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "updateMCPServer": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "UpdateMCPServerResolver",
+      "function": "MCPServerManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "updateMCPServerCredentials": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "UpdateMCPServerCredentialsResolver",
+      "function": "MCPServerManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "updateMeetingWhiteboard": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "UpdateMeetingWhiteboardAppSyncResolver",
+      "function": "MeetingWhiteboardsFunction",
+      "payload": "std",
+      "response": "shared_with_published"
+    },
+    "updateMyAccountNames": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "UpdateMyAccountNamesAppSyncResolver",
+      "function": "AdvanceConsentResolverFunction",
+      "payload": "std_user_agent",
+      "response": "error_passthrough"
+    },
+    "updateMyMeetingNotificationState": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "UpdateMyMeetingNotificationStateAppSyncResolver",
+      "op": "updateMyMeetingNotificationState",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "updateMyNotificationPreferences": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "UpdateMyNotificationPreferencesAppSyncResolver",
+      "op": "updateMyNotificationPreferences",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "updateNovaSonicConfig": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "UpdateNovaSonicConfigResolver",
+      "function": "UpdateNovaSonicConfigResolverFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "updateRecordingUrl": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "UpdateRecordingUrlAppSyncResolver",
+      "op": "updateRecordingUrl",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "updateScheduledVirtualParticipant": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "UpdateScheduledVirtualParticipantResolver",
+      "op": "updateScheduledVirtualParticipant",
+      "invokes": [
+        "MeetingPreparationResolverFunction"
+      ],
+      "tables": [
+        "VirtualParticipantTable"
+      ]
+    },
+    "updateSkill": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "UpdateSkillResolver",
+      "function": "SkillsManagerFunction",
+      "payload": "std",
+      "response": "error_passthrough"
+    },
+    "updateSpeakerIdentities": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "UpdateSpeakerIdentitiesAppSyncResolver",
+      "op": "updateSpeakerIdentities",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "updateTranscriptionPause": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "UpdateTranscriptionPauseAppSyncResolver",
+      "op": "updateTranscriptionPause",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "updateVideoRecordingUrl": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "UpdateVideoRecordingUrlAppSyncResolver",
+      "op": "updateVideoRecordingUrl",
+      "tables": [
+        "EventSourcingTable"
+      ]
+    },
+    "updateVirtualParticipant": {
+      "type": "Mutation",
+      "route": "ops",
+      "resolver": "UpdateVirtualParticipantResolver",
+      "op": "updateVirtualParticipant",
+      "tables": [
+        "VirtualParticipantTable"
+      ]
+    },
+    "verifyMeetingConsentEvidence": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "VerifyMeetingConsentEvidenceAppSyncResolver",
+      "function": "MeetingConsentResolverFunction",
+      "payload": "std",
+      "response": "shared_with_published"
+    },
+    "voiceEnrollmentTerms": {
+      "type": "Query",
+      "route": "lambda",
+      "resolver": "VoiceEnrollmentTermsResolver",
+      "condition": "ShouldEnableVoiceEnrollment",
+      "function": "VoiceEnrollmentManagerFunction",
+      "payload": "context",
+      "response": "error_passthrough"
+    },
+    "withdrawAdvanceConsent": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "WithdrawAdvanceConsentAppSyncResolver",
+      "function": "AdvanceConsentResolverFunction",
+      "payload": "std_user_agent",
+      "response": "error_passthrough"
+    },
+    "withdrawAdvanceConsentAsAdmin": {
+      "type": "Mutation",
+      "route": "lambda",
+      "resolver": "WithdrawAdvanceConsentAsAdminAppSyncResolver",
+      "function": "AdvanceConsentResolverFunction",
+      "payload": "std_user_agent",
+      "response": "error_passthrough"
+    }
+  }
+}
