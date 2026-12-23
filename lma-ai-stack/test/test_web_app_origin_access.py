@@ -6,14 +6,11 @@
 The distribution's S3 origin uses origin access control: the main stack creates
 the `AWS::CloudFront::OriginAccessControl` (the AI stack's template is at its
 resource budget) and passes its id to the AI stack, whose bucket policy allows
-the CloudFront service principal for distributions in the account.
+the CloudFront service principal on behalf of the stack's own distribution.
 
-The bucket policy also keeps the grant to the origin access identity for one
-release, and the distribution depends on the bucket policy, so that on a stack
-update the policy allows origin access control before the distribution starts
-signing requests with it, and allows the identity until the distribution has
-stopped using it. CloudFormation offers no other ordering guarantee here, because
-the two resources do not reference each other.
+Naming the distribution's ARN in the policy makes the policy depend on the
+distribution, so the distribution must not depend on the policy. No origin
+access identity is created or granted any more.
 
 Run via `make test-ai-stack` or pytest directly.
 """
@@ -26,6 +23,10 @@ import pytest
 from ai_stack_templates import flattened, load
 
 MAIN_TEMPLATE = Path(__file__).resolve().parents[2] / "lma-main.yaml"
+TRANSCRIBER_TEMPLATE = (
+    Path(__file__).resolve().parents[2]
+    / "lma-websocket-transcriber-stack/deployment/lma-websocket-transcriber.yaml"
+)
 S3_ORIGIN_ID = "webapp-s3-bucket"
 
 
@@ -79,7 +80,7 @@ def test_every_s3_origin_uses_origin_access_control(resources: dict) -> None:
         assert origin["S3OriginConfig"] == {"OriginAccessIdentity": ""}
 
 
-def test_bucket_policy_allows_cloudfront_service_principal_for_account_distributions(
+def test_bucket_policy_allows_cloudfront_service_principal_for_this_distribution(
     statements: dict[str, dict],
 ) -> None:
     statement = statements["AllowCloudFrontOriginAccessControl"]
@@ -93,24 +94,32 @@ def test_bucket_policy_allows_cloudfront_service_principal_for_account_distribut
     assert statement["Condition"] == {
         "ArnLike": {
             "aws:SourceArn": {
-                "Fn::Sub": "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*"
+                "Fn::Sub": "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}"
+                ":distribution/${WebAppCloudFrontDistribution}"
             }
         }
     }
 
 
-def test_bucket_policy_keeps_the_origin_access_identity_grant(
+def test_no_origin_access_identity_is_created_or_granted(
     resources: dict, statements: dict[str, dict]
 ) -> None:
-    statement = statements["AllowCloudFrontOriginAccessIdentity"]
-    assert statement["Effect"] == "Allow"
-    assert statement["Principal"] == {
-        "CanonicalUser": {"Fn::GetAtt": "CloudFrontOriginAccessIdentity.S3CanonicalUserId"}
-    }
-    assert statement["Action"] == "s3:GetObject"
-    assert resources["CloudFrontOriginAccessIdentity"]["Type"] == (
-        "AWS::CloudFront::CloudFrontOriginAccessIdentity"
-    )
+    assert "AllowCloudFrontOriginAccessIdentity" not in statements
+    assert "CanonicalUser" not in str(statements)
+    assert not [
+        name
+        for name, r in resources.items()
+        if r["Type"] == "AWS::CloudFront::CloudFrontOriginAccessIdentity"
+    ]
+
+
+def test_transcriber_stack_creates_no_origin_access_identity() -> None:
+    template = load(TRANSCRIBER_TEMPLATE)["Resources"]
+    assert not [
+        name
+        for name, r in template.items()
+        if r["Type"] == "AWS::CloudFront::CloudFrontOriginAccessIdentity"
+    ]
 
 
 def test_bucket_policy_still_requires_secure_transport(statements: dict[str, dict]) -> None:
@@ -118,14 +127,11 @@ def test_bucket_policy_still_requires_secure_transport(statements: dict[str, dic
     assert [s["Condition"] for s in denies] == [{"Bool": {"aws:SecureTransport": False}}]
 
 
-def test_distribution_is_updated_after_the_bucket_policy(resources: dict) -> None:
-    assert "WebAppBucketPolicy" in _depends_on(resources["WebAppCloudFrontDistribution"])
-
-
-def test_bucket_policy_does_not_reference_the_distribution(resources: dict) -> None:
-    """A reference would make the policy depend on the distribution, which with the
-    DependsOn above is a circular dependency CloudFormation refuses."""
-    assert "WebAppCloudFrontDistribution" not in str(resources["WebAppBucketPolicy"])
+def test_distribution_does_not_depend_on_the_bucket_policy(resources: dict) -> None:
+    """The policy references the distribution, so a DependsOn the other way is a
+    circular dependency CloudFormation refuses."""
+    assert "WebAppBucketPolicy" not in _depends_on(resources["WebAppCloudFrontDistribution"])
+    assert "WebAppBucketPolicy" not in str(resources["WebAppCloudFrontDistribution"])
 
 
 def test_missing_keys_are_answered_with_the_app_for_403_and_404(resources: dict) -> None:

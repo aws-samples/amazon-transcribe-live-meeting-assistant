@@ -14259,12 +14259,7 @@ Resources:
           # service principal, on behalf of a distribution in this account.
           # s3:ListBucket lets S3 answer 404 rather than 403 for a key that
           # does not exist; the distribution's CustomErrorResponses map both
-          # to /index.html.
-          #
-          # The condition names the account's distributions rather than this
-          # stack's one because naming the distribution's ARN here would make
-          # this policy depend on the distribution, and the distribution must
-          # be updated after this policy (see its DependsOn), not before.
+          # to /index.html. The condition names this stack's distribution.
           - Sid: AllowCloudFrontOriginAccessControl
             Effect: Allow
             Principal:
@@ -14278,18 +14273,7 @@ Resources:
             Condition:
               ArnLike:
                 "aws:SourceArn": !Sub
-                  "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*"
-          # The origin access identity the distribution used before origin
-          # access control. Kept for one release, so that the distribution can
-          # read the bucket throughout the update that moves it to origin
-          # access control; removed, with CloudFrontOriginAccessIdentity, in a
-          # later release.
-          - Sid: AllowCloudFrontOriginAccessIdentity
-            Effect: Allow
-            Principal:
-              CanonicalUser: !GetAtt CloudFrontOriginAccessIdentity.S3CanonicalUserId
-            Action: s3:GetObject
-            Resource: !Sub "${WebAppBucket.Arn}/*"
+                  "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${WebAppCloudFrontDistribution}"
           - Effect: "Deny"
             Action:
               - "s3:*"
@@ -14432,21 +14416,8 @@ Resources:
             # CloudFront then sends its own "Server: CloudFront".
             - Header: Server
 
-  # Not referenced by the distribution, which uses origin access control. Kept,
-  # with its grant in WebAppBucketPolicy, so that a stack updated from a release
-  # whose distribution used it can read the bucket until the update completes;
-  # removed in a later release.
-  CloudFrontOriginAccessIdentity:
-    Type: AWS::CloudFront::CloudFrontOriginAccessIdentity
-    Properties:
-      CloudFrontOriginAccessIdentityConfig:
-        Comment: !Sub "CloudFront OAI for ${WebAppBucket}"
-
   WebAppCloudFrontDistribution:
     Type: AWS::CloudFront::Distribution
-    # The bucket policy must allow origin access control before the
-    # distribution signs requests with it, on a stack update as on a create.
-    DependsOn: WebAppBucketPolicy
     # checkov:skip=CKV_AWS_86: "CloudFront access logging configured via Logging property"
     # checkov:skip=CKV_AWS_174: "TLS v1.2 enforced via ViewerCertificate configuration"
     # checkov:skip=CKV_AWS_68: "WAF protection is optional for this distribution based on customer requirements"

@@ -1875,12 +1875,6 @@ Resources:
         ExcludeCharacters: "\"@/\\;.:+' %"
         ExcludePunctuation: true
 
-  CloudFrontOriginAccessIdentity:
-    Type: AWS::CloudFront::CloudFrontOriginAccessIdentity
-    Properties:
-      CloudFrontOriginAccessIdentityConfig:
-        Comment: !Sub "CloudFront OAI"
-
   CloudFrontOriginRequestPolicy:
     Type: AWS::CloudFront::OriginRequestPolicy
     Properties:
