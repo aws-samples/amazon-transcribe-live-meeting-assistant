@@ -14256,10 +14256,10 @@ Resources:
         Statement:
           # The distribution reads the bucket through origin access control
           # (WebAppOriginAccessControlId): CloudFront signs each request as its
-          # service principal, on behalf of a distribution in this account.
+          # service principal, on behalf of this stack's distribution.
           # s3:ListBucket lets S3 answer 404 rather than 403 for a key that
           # does not exist; the distribution's CustomErrorResponses map both
-          # to /index.html. The condition names this stack's distribution.
+          # to /index.html.
           - Sid: AllowCloudFrontOriginAccessControl
             Effect: Allow
             Principal:

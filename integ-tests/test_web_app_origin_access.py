@@ -87,9 +87,20 @@ def test_s3_origins_use_origin_access_control_only(web_app) -> None:
 
 def test_bucket_policy_allows_only_this_distribution(web_app) -> None:
     allows = [s for s in web_app["statements"] if s["Effect"] == "Allow"]
-    assert [s["Principal"] for s in allows] == [{"Service": "cloudfront.amazonaws.com"}], allows
+    assert len(allows) == 1, allows
+    principal = allows[0]["Principal"]
+    # The suffix is the partition's (AWS::URLSuffix in the template).
+    assert list(principal) == ["Service"] and principal["Service"].startswith("cloudfront."), (
+        principal
+    )
     condition = allows[0]["Condition"]
-    source = condition.get("ArnLike", condition.get("StringEquals", {}))["aws:SourceArn"]
+    operators = [
+        op
+        for op in ("ArnLike", "ArnEquals", "StringEquals")
+        if "aws:SourceArn" in condition.get(op, {})
+    ]
+    assert operators, f"no aws:SourceArn condition: {condition}"
+    source = condition[operators[0]]["aws:SourceArn"]
     # Compared without the partition, which the policy names and the ARN built here assumes.
     assert source.split(":", 2)[2] == web_app["distribution_arn"].split(":", 2)[2], source
     assert "CanonicalUser" not in json.dumps(web_app["statements"])
