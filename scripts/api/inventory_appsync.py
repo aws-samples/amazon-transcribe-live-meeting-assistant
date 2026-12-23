@@ -432,7 +432,7 @@ def inventory() -> list[dict]:
 
 
 def summary(rows: list[dict]) -> dict:
-    """Counts by the categories of the migration design's resolver table."""
+    """Counts by kind, data source and runtime, by port and by template."""
 
     def category(row: dict) -> str:
         if row["type"] == "Subscription":

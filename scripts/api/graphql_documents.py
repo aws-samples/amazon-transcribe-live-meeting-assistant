@@ -4,11 +4,12 @@
 # See the LICENSE file in the project root for full license information.
 """Find every GraphQL operation document embedded in the repository's source.
 
-The REST dispatcher serves one root field per request (``POST /op/<field>``),
-so the clients that keep their ``graphql(query, variables)`` call shape -- the
-web UI's rest client and the backends' API clients -- read the root field and
-its arguments from the document and refuse a document that selects more than
-one root field, aliases it or spreads a fragment at the root.
+The REST dispatcher (``lma_api.dispatcher``) serves one root field per request
+(``POST /op/<field>``). The clients that are to keep their ``graphql(query,
+variables)`` call shape when they move to it -- the web UI and the backends,
+which still call AppSync -- will read the root field and its arguments from the
+document, and will refuse a document that selects more than one root field,
+aliases it or spreads a fragment at the root.
 ``lma-ai-stack/test/test_graphql_documents.py`` uses this module to hold every
 document in the repository to that.
 

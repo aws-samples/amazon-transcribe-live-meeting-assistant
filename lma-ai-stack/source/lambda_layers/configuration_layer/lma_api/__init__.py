@@ -27,4 +27,10 @@ AppSync resolver for it does:
 
 Nothing in this package needs a GraphQL library: the schema is read at build
 time by ``scripts/api/generate_api_specs.py`` into the JSON files in ``specs/``.
+
+Status: no function imports this package yet, and no stack deploys the REST
+API, its authorizer or the WebSocket API it is written for; AppSync still
+serves every field. Those, and the in-process transport for the hot-path
+publishers, are added in later changes, which is why this package is held to
+AppSync's recorded behaviour field by field before anything switches to it.
 """

@@ -448,7 +448,8 @@ def build_routes(schema, rows: list[dict]) -> dict:
             "GENERATED FILE - do not edit. How the REST dispatcher serves each Query "
             "and Mutation field: invoke a resolver Lambda with a payload profile "
             "(lambda), run a Python port of its AppSync templates (ops) or publish "
-            "without a write (publish). From scripts/api/appsync_inventory.json. "
+            "without a write (publish). From the resolver inventory "
+            "(scripts/api/inventory_appsync.py). "
             "Regenerate with python3 scripts/api/generate_api_specs.py."
         ),
         "version": SPEC_VERSION,

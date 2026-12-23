@@ -16,4 +16,8 @@ instead of holding a WebSocket, asks for what it missed with ``changesSince``.
 the table layout (``RealtimeTable``: connections, subscriptions, journal,
 revocations, Virtual Participant commands) and ``sender`` how a message
 reaches a connection (API Gateway's management API, or a local socket).
+
+Status: no function imports this package yet. The WebSocket API, its
+handler, ``RealtimeTable`` and the ``changesSince`` query are added in later
+changes; until then AppSync delivers every subscription.
 """

@@ -3,9 +3,10 @@
 # See the LICENSE file in the project root for full license information.
 """Every GraphQL document the repository sends selects one root field.
 
-The REST API serves one root field per request (``POST /op/<field>``). The
-clients that keep their ``graphql(query, variables)`` call shape read the root
-field and its arguments from the document, so a document must hold one
+The REST dispatcher (``lma_api.dispatcher``) serves one root field per request
+(``POST /op/<field>``). The clients, which still call AppSync, are to keep
+their ``graphql(query, variables)`` call shape when they move to it and read
+the root field and its arguments from the document, so a document must hold one
 operation selecting one root field, without an alias, a directive or a
 fragment at the root. ``scripts/api/graphql_documents.py`` finds every document
 in the tracked Python, JavaScript, TypeScript, Swift and C# sources (unit test
