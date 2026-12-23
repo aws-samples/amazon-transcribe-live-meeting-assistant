@@ -31,6 +31,10 @@ const log = createLogger('teams-sdk');
 /** How often the active speaker is read from the ACS page (acs-active-speaker.ts). */
 const SPEAKER_POLL_MS = 500;
 
+/** The failure for an ACS connection string the identity client cannot read. Names no part of it. */
+export const INVALID_CONNECTION_STRING_MESSAGE =
+    'ACS_CONNECTION_STRING is not a valid Azure Communication Services connection string (it needs endpoint= and accesskey=)';
+
 export function endpointFromConnectionString(connectionString: string): string {
     const match = /endpoint=([^;]+)/i.exec(connectionString);
     if (!match) throw new Error('ACS_CONNECTION_STRING is missing an endpoint= segment');
@@ -324,7 +328,14 @@ export default class TeamsSdk {
         if (meetingLink) log.info(`[teams-sdk] joining via meeting link ${meetingLink.split('?')[0]}`);
 
         await substep('Authorizing with Azure Communication Services…');
-        const identityClient = new CommunicationIdentityClient(connectionString);
+        // The client's own error for a string it cannot read repeats the
+        // string, so it is replaced with a fixed message.
+        let identityClient: CommunicationIdentityClient;
+        try {
+            identityClient = new CommunicationIdentityClient(connectionString);
+        } catch {
+            throw new Error(INVALID_CONNECTION_STRING_MESSAGE);
+        }
         // Scope the token to this meeting instead of the 24h default (ACS allows
         // 60..1440 minutes), and delete the identity on exit so tokens can't
         // outlive the meeting and identities don't accumulate on the resource.
