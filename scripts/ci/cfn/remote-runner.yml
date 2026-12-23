@@ -227,12 +227,12 @@ Resources:
   # caller's credentials (lma deploy passes no CloudFormation service role), so
   # this role needs the control-plane actions of every service an LMA template
   # creates resources in, plus IAM role management and iam:PassRole for the roles
-  # those templates create. That is close to administrator in this account: a
-  # principal that can create a role and pass it to Lambda can grant itself any
-  # permission. The deny statements below keep it away from IAM users, access
-  # keys, account and organization settings, and this runner's own stack and
-  # roles; they are guard rails against mistakes, not a security boundary. Use it
-  # only in a development account. docs/remote-runner.md says the same.
+  # those templates create. That is equivalent to administrator access, so the
+  # stack is for development accounts only, and StartBuild on the deploy project
+  # is for principals that already hold administrator access there. The deny
+  # statements below keep routine mistakes away from IAM users, access keys,
+  # account and organization settings, and this runner's own stack and roles.
+  # docs/remote-runner.md says the same.
   DeployPolicy:
     Type: AWS::IAM::ManagedPolicy
     Metadata:

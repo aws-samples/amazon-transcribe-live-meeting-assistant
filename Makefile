@@ -577,7 +577,7 @@ solution-profile-build: ## Build the solution-profile release tarball, .sha256 a
 # The CI step selection (scripts/ci/changed_areas.py): which steps of the "Lint and
 # unit tests" job a pull request's changed files need, plus the check that every
 # gated step in code-checks.yml and .gitlab-ci.yml names a real selection key.
-test-ci-tooling: ## Unit tests for the CI step selection (scripts/ci; no AWS)
+test-ci-tooling: ## Unit tests for the CI step selection and the remote runner (scripts/ci; no AWS)
 	@echo "Running CI step-selection tests..."
 	$(PYTHON) -m pytest scripts/ci -q
 	@echo -e "$(GREEN)✅ CI step-selection tests passed!$(NC)"

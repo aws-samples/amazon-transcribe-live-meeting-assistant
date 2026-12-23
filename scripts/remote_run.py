@@ -81,6 +81,10 @@ DEFAULT_STACK = "lma-remote-runner"
 DEFAULT_PROFILE = "default"
 DEFAULT_UPSTREAM_REF = "github/develop"
 DEFAULT_TIMEOUT_MINUTES = 120
+#: The deploy project's own timeout; a --remote-wait deploy runs through the stack.
+DEFAULT_DEPLOY_TIMEOUT_MINUTES = 180
+#: Queueing allowed by the projects (QueuedTimeoutInMinutes) plus the log tail.
+DEADLINE_MARGIN_MINUTES = 30 + 15
 #: The client's own limit on waiting for a stack after a deploy build ends.
 DEFAULT_STACK_WAIT_MINUTES = 120
 #: The largest tarball a run uploads. A tree past this almost always holds a build
@@ -121,6 +125,9 @@ NO_VERDICT_EXIT = {"TIMED_OUT": EXIT_TIMEOUT, "STOPPED": EXIT_INTERRUPTED}
 
 #: The artifact name the build's results are uploaded under.
 ARTIFACT_NAME = "results"
+
+#: How long a build must sit in QUEUED before the client says it is queued.
+QUEUE_REPORT_SECONDS = 30.0
 
 TERMINAL_STATUSES = {"SUCCEEDED", "FAILED", "FAULT", "TIMED_OUT", "STOPPED"}
 
@@ -453,10 +460,20 @@ def stream_logs(
     stream: str | None = None
     quiet_reads_after_end = 0
     reported_queue = False
+    queued_since: float | None = None
     build: dict[str, Any] = {}
     while True:
         build = clients.codebuild.batch_get_builds(ids=[build_id])["builds"][0]
-        if build.get("currentPhase") == "QUEUED" and not reported_queue:
+        # Every build passes through QUEUED for a second or so; only a build that
+        # stays there is waiting behind the concurrency limit.
+        if build.get("currentPhase") == "QUEUED":
+            queued_since = clock() if queued_since is None else queued_since
+        if (
+            queued_since is not None
+            and not reported_queue
+            and build.get("currentPhase") == "QUEUED"
+            and clock() - queued_since >= QUEUE_REPORT_SECONDS
+        ):
             reported_queue = True
             out(
                 "remote-runner: the build is queued behind the project's concurrent-build "
@@ -627,7 +644,7 @@ def run(
     err(f"remote-runner: build {build_id}")
     started = clock()
     # The build's own timeout ends it; this margin covers queueing and the log tail.
-    deadline = started + timeout_minutes * 60 + 15 * 60
+    deadline = started + (timeout_minutes + DEADLINE_MARGIN_MINUTES) * 60
     dest = repo / RESULTS_DIR / run_id
     try:
         build = stream_logs(clients, config, build_id, deadline, out, sleep=sleep, clock=clock)
@@ -985,7 +1002,7 @@ def main(argv: list[str] | None = None) -> int:
         help="return once CloudFormation has accepted the operation",
     )
     deploy.add_argument("--stack-wait-minutes", type=int, default=DEFAULT_STACK_WAIT_MINUTES)
-    _common_run_options(deploy, DEFAULT_TIMEOUT_MINUTES)
+    _common_run_options(deploy, DEFAULT_DEPLOY_TIMEOUT_MINUTES)
     deploy.set_defaults(func=_deploy)
 
     package = sub.add_parser("package", help="write the tarball a run would upload, and stop")

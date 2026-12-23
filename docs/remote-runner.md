@@ -181,11 +181,10 @@ Both projects run `scripts/ci/remote_runner_build.sh` as root in
    in a separate virtual environment, then `make setup-python setup-cli-dev`, the
    same two targets both CIs run.
 5. **The command.** In gate mode every `AWS_*` and `CODEBUILD_*` variable is
-   removed from its environment, so it sees no credentials and no Region. This is
-   a property of the environment, not a boundary: the command runs as root in a
-   privileged container and could still reach the CodeBuild credentials endpoint,
-   which for the gate project serves a role that can only write logs, read
-   uploaded sources and write run results. In deploy mode the role's credentials
+   removed from its environment, so it sees no credentials and no Region, as in
+   GitHub CI. That is how the environment is set up, not an isolation control; what
+   the gate project is allowed to do is set by its role, which can only write logs,
+   read uploaded sources and write run results. In deploy mode the role's credentials
    are kept, `AWS_REGION` and `AWS_DEFAULT_REGION` are set to the Region the client
    asked for, and `AWS_PROFILE` is removed.
 6. **Results** copied to the artifact directory, which CodeBuild uploads to
@@ -217,7 +216,7 @@ if your shell has them for another account. Every name it creates starts with
 | Resource | Name | Notes |
 |---|---|---|
 | CodeBuild project | `lma-remote-runner-gate` | Privileged Linux container, default compute `BUILD_GENERAL1_LARGE`, 120-minute timeout, 20 concurrent builds, no webhook, no build badge |
-| CodeBuild project | `lma-remote-runner-deploy` | The same, default compute `BUILD_GENERAL1_XLARGE`, 180-minute timeout |
+| CodeBuild project | `lma-remote-runner-deploy` | The same, default compute `BUILD_GENERAL1_XLARGE`, 180-minute timeout (the client's default for deploy runs) |
 | Service role | `lma-remote-runner-gate-<region>` | Trusted only by CodeBuild for the gate project in this account. Writes its log group, reads `sources/*`, writes `runs/*`, reads the bucket's ACL and location. Nothing else |
 | Service role | `lma-remote-runner-deploy-<region>` | Trusted only by CodeBuild for the deploy project. The same, plus the deploy policy described below |
 | Managed policies | `lma-remote-runner-base-<region>`, `lma-remote-runner-deploy-<region>` | |
@@ -249,21 +248,23 @@ It also holds IAM role, policy, instance profile and OIDC provider management an
 `iam:PassRole` on every role, because the LMA templates create the roles their
 Lambda functions, ECS tasks and other services assume.
 
-Treat that role as administrator of the account. A principal that can create a
-role and pass it to a Lambda function can give that function, and so itself, any
-permission. Two deny statements are guard rails against mistakes rather than a
-security boundary: the role cannot touch IAM users, groups, access keys, login
-profiles, MFA devices, SAML providers, server certificates, account settings or
-AWS Organizations, and it cannot change or delete the `lma-remote-runner` stack,
-its CodeBuild projects, its roles and policies, or the staging bucket's policy,
-public access block, encryption or lifecycle.
+That breadth is equivalent to administrator access to the account, and the stack
+is designed for development accounts only. Two deny statements keep routine
+mistakes away from things a deploy never needs: IAM users, groups, access keys,
+login profiles, MFA devices, SAML providers, server certificates, account settings
+and AWS Organizations, and the `lma-remote-runner` stack itself, its CodeBuild
+projects, its roles and policies, and the staging bucket's policy, public access
+block, encryption and lifecycle. They are guard rails, not a reduction of the
+role's breadth.
 
-Anyone who can call `codebuild:StartBuild` on `lma-remote-runner-deploy` can run
-any command as that role, because the build runs the build script the client
-uploads. Deploy the stack only in a development account whose users are trusted
-with administrator access already, and do not grant `StartBuild` on the deploy
-project to anyone who should not have it. The `PermissionsBoundaryArn` parameter
-caps both roles where the account has a boundary policy.
+Operating requirements:
+
+- Deploy the stack only in a development account.
+- Grant `codebuild:StartBuild` on `lma-remote-runner-deploy` only to principals
+  that already hold administrator access in that account. A build runs the build
+  script its client uploads, so starting a build is using the role.
+- Set `PermissionsBoundaryArn` where the account uses a boundary policy; it is
+  applied to both roles.
 
 ## Measurements
 

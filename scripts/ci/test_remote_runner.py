@@ -685,10 +685,28 @@ def test_a_queued_build_is_reported_once(repo: Path) -> None:
         return response
 
     clients.codebuild.batch_get_builds = with_phase
+    ticks = iter(range(0, 10**6, 60))
 
-    _, out, _ = _run(repo, clients)
+    _, out, _ = _run(repo, clients, clock=lambda: float(next(ticks)))
 
     assert sum("queued" in line for line in out) == 1
+
+
+def test_the_moment_every_build_spends_queued_is_not_reported(repo: Path) -> None:
+    clients = _clients({"exit_code": b"0"}, ["IN_PROGRESS", "SUCCEEDED"])
+    original = clients.codebuild.batch_get_builds
+    phases = iter(["QUEUED", "BUILD"])
+
+    def with_phase(ids: list[str]) -> dict[str, Any]:
+        response = original(ids=ids)
+        response["builds"][0]["currentPhase"] = next(phases, "COMPLETED")
+        return response
+
+    clients.codebuild.batch_get_builds = with_phase
+
+    _, out, _ = _run(repo, clients, clock=lambda: 0.0)
+
+    assert not any("queued" in line for line in out)
 
 
 # ------------------------------------------------------------- deploy mode
