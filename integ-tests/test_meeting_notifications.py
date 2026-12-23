@@ -134,7 +134,8 @@ def _delivered(live: dict, call_id: str) -> dict:
     if first:
         # The second publish arrived, so the subscriptions and their filter
         # work; the first was not delivered. Recorded, not failed.
-        warnings.warn(f"the first publish reached no {first['missed']} subscription; the second did: {first}")
+        missed = ", ".join(first["missed"])
+        warnings.warn(f"the first publish did not reach the {missed} subscription; the second did: {first}", stacklevel=1)
     return delivered
 
 

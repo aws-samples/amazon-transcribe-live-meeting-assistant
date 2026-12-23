@@ -28,7 +28,8 @@ Live delivery is checked as the web UI receives it: once the meeting is shared,
 the test user subscribes over the AppSync real-time endpoint with the UI's own
 subscription document (lma-ai-stack/source/ui/src/graphql/queries/
 onMeetingNotification.js), once for the meeting and once for every meeting, and
-a publish reaches both. A second synthetic meeting, owned by the test user and
+a publish reaches both (the probe publishes once more when a subscription misses
+the first, and keeps that miss under ``first_attempt``). A second synthetic meeting, owned by the test user and
 with no notifications, is used the same way, and first, where Playwright and
 its Chromium are installed, in the web UI: with the meeting list open a publish
 raises the top navigation's count, and with the meeting's page then opened by a
@@ -280,7 +281,10 @@ class Probe:
         self.observed["read_guidance_only"] = [item["Category"] for item in self.read("guidance") or []]
 
     def live(self, title: str) -> dict:
-        """Subscribe as the test user, as the web UI does, publish once, and return what arrived."""
+        """Subscribe as the test user, as the web UI does, publish, and return what arrived.
+
+        A subscription that misses the publish gets one more; see live_delivery.
+        """
         return live_delivery(
             self.d,
             self.id_token,
@@ -444,13 +448,26 @@ async def _live(url: str, host: str, token: str, call_id: str, publish) -> dict:
         # that does not match (it does not); the first miss is kept for the test.
         missed = sorted(name for name in subscriptions if not has_published(name))
         if missed:
-            seen["first_attempt"] = {"published_id": seen["published_id"], "missed": missed}
+            first_id = seen["published_id"]
+            seen["first_attempt"] = {"published_id": first_id, "missed": missed}
             await publish_and_wait()
+            # A first message that arrives during the second wait was late, not lost.
+            seen["first_attempt"]["arrived_late"] = sorted(
+                name
+                for name in missed
+                if any(item.get("NotificationId") == first_id for item in seen["received"][name])
+            )
     return seen
 
 
 def live_delivery(deployment: Deployment, id_token: str, call_id: str, publish) -> dict:
-    """What the UI's two subscriptions received for one publish, or why it was not checked."""
+    """What the UI's two subscriptions received, or why it was not checked.
+
+    The probe publishes, and publishes once more if a subscription misses it;
+    ``published_id`` is then the second publish's, and the first miss is kept
+    under ``first_attempt`` with the subscriptions it reached after the second
+    wait (``arrived_late``).
+    """
     try:
         import websockets  # noqa: F401  # pylint: disable=import-outside-toplevel,unused-import
     except ImportError:

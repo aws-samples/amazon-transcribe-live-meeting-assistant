@@ -23,8 +23,10 @@ import pytest
 class _FakeSocket:
     """Acks both subscriptions, then delivers each publish to the subscriptions `deliver` names for it."""
 
-    def __init__(self, deliver: list[set[str]]):
+    def __init__(self, deliver: list[set[str]], late: dict[int, set[str]] | None = None):
         self.deliver = deliver
+        # Publish number -> subscriptions that receive the previous publish just after it.
+        self.late = late or {}
         self.queue: deque = deque()
         self.publishes = 0
 
@@ -50,9 +52,11 @@ class _FakeSocket:
     def publish(self) -> dict:
         notification_id = f"n-{self.publishes}"
         names = self.deliver[self.publishes] if self.publishes < len(self.deliver) else set()
+        late = {name: f"n-{self.publishes - 1}" for name in self.late.get(self.publishes, set())}
         self.publishes += 1
-        for name in sorted(names):
-            item = {"NotificationId": notification_id, "CallId": "c-1"}
+        deliveries = sorted(late.items()) + [(name, notification_id) for name in sorted(names)]
+        for name, delivered_id in deliveries:
+            item = {"NotificationId": delivered_id, "CallId": "c-1"}
             self.queue.append({"type": "data", "id": name, "payload": {"data": {"onMeetingNotification": item}}})
         return {"NotificationId": notification_id}
 
@@ -61,8 +65,8 @@ class _FakeSocket:
 def run(monkeypatch):
     monkeypatch.setattr(probe, "LIVE_WAIT_SECONDS", 0.3)
 
-    def _run(deliver: list[set[str]]) -> tuple[dict, _FakeSocket]:
-        socket = _FakeSocket(deliver)
+    def _run(deliver: list[set[str]], late: dict[int, set[str]] | None = None) -> tuple[dict, _FakeSocket]:
+        socket = _FakeSocket(deliver, late)
         monkeypatch.setitem(sys.modules, "websockets", types.SimpleNamespace(connect=lambda *_a, **_k: socket))
         seen = asyncio.run(probe._live("wss://example.invalid", "example.invalid", "token", "c-1", socket.publish))
         return seen, socket
@@ -81,14 +85,21 @@ def test_a_publish_a_subscription_misses_is_repeated_once_and_the_miss_kept(run)
     seen, socket = run([{"every"}, {"meeting", "every"}])
     assert socket.publishes == 2
     assert seen["published_id"] == "n-1"
-    assert seen["first_attempt"] == {"published_id": "n-0", "missed": ["meeting"]}
+    assert seen["first_attempt"] == {"published_id": "n-0", "missed": ["meeting"], "arrived_late": []}
     assert [item["NotificationId"] for item in seen["received"]["meeting"]] == ["n-1"]
+
+
+def test_a_first_publish_that_arrives_during_the_second_wait_is_recorded_as_late(run) -> None:
+    seen, socket = run([{"every"}, {"meeting", "every"}], late={1: {"meeting"}})
+    assert socket.publishes == 2
+    assert seen["first_attempt"] == {"published_id": "n-0", "missed": ["meeting"], "arrived_late": ["meeting"]}
+    assert [item["NotificationId"] for item in seen["received"]["meeting"]] == ["n-0", "n-1"]
 
 
 def test_a_second_miss_is_not_repeated_again(run) -> None:
     seen, socket = run([set(), set()])
     assert socket.publishes == 2
-    assert seen["first_attempt"] == {"published_id": "n-0", "missed": ["every", "meeting"]}
+    assert seen["first_attempt"] == {"published_id": "n-0", "missed": ["every", "meeting"], "arrived_late": []}
     assert seen["received"] == {"meeting": [], "every": []}
 
 
