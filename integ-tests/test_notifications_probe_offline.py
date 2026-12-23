@@ -1,0 +1,107 @@
+# Copyright (c) 2025 Amazon.com
+# This file is licensed under the MIT-0 License.
+# See the LICENSE file in the project root for full license information.
+"""The live-delivery probe of test_meeting_notifications.py, without a stack.
+
+Drives meeting_notifications_probe._live with a fake real-time socket, to pin
+down when it publishes a second time and what it records about the first.
+Run by `make test-integ-plumbing`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+import types
+from collections import deque
+
+import meeting_notifications_probe as probe
+import pytest
+
+
+class _FakeSocket:
+    """Acks both subscriptions, then delivers each publish to the subscriptions `deliver` names for it."""
+
+    def __init__(self, deliver: list[set[str]]):
+        self.deliver = deliver
+        self.queue: deque = deque()
+        self.publishes = 0
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        return False
+
+    async def send(self, raw: str) -> None:
+        message = json.loads(raw)
+        if message["type"] == "connection_init":
+            self.queue.append({"type": "connection_ack"})
+        elif message["type"] == "start":
+            self.queue.append({"type": "start_ack", "id": message["id"]})
+
+    async def recv(self) -> str:
+        if not self.queue:
+            await asyncio.sleep(0.01)
+            raise TimeoutError
+        return json.dumps(self.queue.popleft())
+
+    def publish(self) -> dict:
+        notification_id = f"n-{self.publishes}"
+        names = self.deliver[self.publishes] if self.publishes < len(self.deliver) else set()
+        self.publishes += 1
+        for name in sorted(names):
+            item = {"NotificationId": notification_id, "CallId": "c-1"}
+            self.queue.append({"type": "data", "id": name, "payload": {"data": {"onMeetingNotification": item}}})
+        return {"NotificationId": notification_id}
+
+
+@pytest.fixture
+def run(monkeypatch):
+    monkeypatch.setattr(probe, "LIVE_WAIT_SECONDS", 0.3)
+
+    def _run(deliver: list[set[str]]) -> tuple[dict, _FakeSocket]:
+        socket = _FakeSocket(deliver)
+        monkeypatch.setitem(sys.modules, "websockets", types.SimpleNamespace(connect=lambda *_a, **_k: socket))
+        seen = asyncio.run(probe._live("wss://example.invalid", "example.invalid", "token", "c-1", socket.publish))
+        return seen, socket
+
+    return _run
+
+
+def test_a_publish_both_subscriptions_receive_is_not_repeated(run) -> None:
+    seen, socket = run([{"meeting", "every"}])
+    assert socket.publishes == 1
+    assert seen["published_id"] == "n-0"
+    assert "first_attempt" not in seen
+
+
+def test_a_publish_a_subscription_misses_is_repeated_once_and_the_miss_kept(run) -> None:
+    seen, socket = run([{"every"}, {"meeting", "every"}])
+    assert socket.publishes == 2
+    assert seen["published_id"] == "n-1"
+    assert seen["first_attempt"] == {"published_id": "n-0", "missed": ["meeting"]}
+    assert [item["NotificationId"] for item in seen["received"]["meeting"]] == ["n-1"]
+
+
+def test_a_second_miss_is_not_repeated_again(run) -> None:
+    seen, socket = run([set(), set()])
+    assert socket.publishes == 2
+    assert seen["first_attempt"] == {"published_id": "n-0", "missed": ["every", "meeting"]}
+    assert seen["received"] == {"meeting": [], "every": []}
+
+
+def test_nothing_is_published_without_both_acks(run, monkeypatch) -> None:
+    async def no_start_ack(self, raw: str) -> None:
+        if json.loads(raw)["type"] == "connection_init":
+            self.queue.append({"type": "connection_ack"})
+
+    monkeypatch.setattr(_FakeSocket, "send", no_start_ack)
+    sockets: list[_FakeSocket] = []
+    original = _FakeSocket.publish
+    monkeypatch.setattr(_FakeSocket, "publish", lambda self: sockets.append(self) or original(self))
+    # The wait for the acks gives up by raising, which live_delivery reports as an error.
+    with pytest.raises(TimeoutError):
+        run([{"meeting", "every"}])
+    assert sockets == []

@@ -417,23 +417,35 @@ async def _live(url: str, host: str, token: str, call_id: str, publish) -> dict:
                 seen["acks"][message["id"]] = message["type"] if message["type"] == "start_ack" else message
         if sorted(seen["acks"]) != sorted(subscriptions) or any(a != "start_ack" for a in seen["acks"].values()):
             return seen
-        published = await asyncio.get_running_loop().run_in_executor(None, publish)
-        seen["published_id"] = published.get("NotificationId")
-        deadline = time.monotonic() + LIVE_WAIT_SECONDS
         def has_published(name: str) -> bool:
             return any(item.get("NotificationId") == seen["published_id"] for item in seen["received"][name])
 
-        # Until each has the publish itself: an Admin's every-meeting subscription
-        # also receives other meetings' notifications.
-        while time.monotonic() < deadline and not all(has_published(name) for name in subscriptions):
-            try:
-                message = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
-            except asyncio.TimeoutError:
-                continue
-            if message.get("type") == "data" and message.get("id") in subscriptions:
-                seen["received"][message["id"]].append(message["payload"]["data"]["onMeetingNotification"])
-            elif message.get("type") == "error":
-                seen.setdefault("errors", []).append(message)
+        async def publish_and_wait() -> None:
+            published = await asyncio.get_running_loop().run_in_executor(None, publish)
+            seen["published_id"] = published.get("NotificationId")
+            deadline = time.monotonic() + LIVE_WAIT_SECONDS
+            # Until each has the publish itself: an Admin's every-meeting
+            # subscription also receives other meetings' notifications.
+            while time.monotonic() < deadline and not all(has_published(name) for name in subscriptions):
+                try:
+                    message = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
+                except asyncio.TimeoutError:
+                    continue
+                if message.get("type") == "data" and message.get("id") in subscriptions:
+                    seen["received"][message["id"]].append(message["payload"]["data"]["onMeetingNotification"])
+                elif message.get("type") == "error":
+                    seen.setdefault("errors", []).append(message)
+
+        await publish_and_wait()
+        # One publish was measured not reaching a subscription on a nightly run
+        # (2026-12-21) while the rest of the scenario passed, and AppSync's
+        # error-level log recorded nothing. Publishing once more on the same
+        # subscriptions tells a lost message (the second arrives) from a filter
+        # that does not match (it does not); the first miss is kept for the test.
+        missed = sorted(name for name in subscriptions if not has_published(name))
+        if missed:
+            seen["first_attempt"] = {"published_id": seen["published_id"], "missed": missed}
+            await publish_and_wait()
     return seen
 
 

@@ -536,7 +536,7 @@ test-ai-stack: ## Static AppSync contract + AI stack template tests (no AWS)
 # tested anything — credential resolution and the --no-skips hook.
 test-integ-plumbing: ## Unit tests for the scheduled integ-test machinery and the security test tooling (no AWS)
 	@echo "Running integration-test plumbing unit tests..."
-	$(PYTHON) -m pytest integ-tests/test_ci_plumbing.py integ-tests/test_security_helpers.py integ-tests/test_config_readers.py -q
+	$(PYTHON) -m pytest integ-tests/test_ci_plumbing.py integ-tests/test_security_helpers.py integ-tests/test_config_readers.py integ-tests/test_notifications_probe_offline.py -q
 	$(PYTHON) -m pytest scripts/security/tests -q
 	@echo -e "$(GREEN)✅ Integration-test plumbing tests passed!$(NC)"
 
