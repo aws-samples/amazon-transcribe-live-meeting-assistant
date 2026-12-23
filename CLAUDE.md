@@ -164,6 +164,7 @@ Full documentation lives in `./docs/` with the master entry point at `docs/INDEX
 
 - `main` branch: releases
 - `develop` branch: active development (default PR target)
+- `staging` branch: integration branch for large platform changes; they are integration- and upgrade-tested there before a staging → develop pull request
 - Feature branches: `feature/` prefix
 - Release branches: `release/` prefix
 

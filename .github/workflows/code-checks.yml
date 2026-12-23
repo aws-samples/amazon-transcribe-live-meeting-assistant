@@ -52,10 +52,12 @@ on:
     branches:
       - develop
       - main
+      - staging
   push:
     branches:
       - develop
       - main
+      - staging
   # Lets a run be started by hand from the Actions tab — useful for pull
   # requests that were opened before this workflow existed, since adding a
   # workflow does not emit a `pull_request` event for them.
