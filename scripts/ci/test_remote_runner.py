@@ -1,4 +1,4 @@
-# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# Copyright (c) 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: MIT-0
 
 """Tests for the LMA remote runner (``scripts/remote_run.py`` and its template).
@@ -973,3 +973,32 @@ def test_the_template_names_no_account() -> None:
     import re
 
     assert not re.search(r"\b\d{12}\b", TEMPLATE.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("status", ["CREATE_IN_PROGRESS", "UPDATE_ROLLBACK_IN_PROGRESS"])
+def test_a_deploy_to_a_busy_stack_is_refused(status: str) -> None:
+    with pytest.raises(remote_run.RemoteRunError, match=status):
+        remote_run.refuse_a_busy_stack(FakeCloudFormation([status], []), "LMA-Dev")
+
+
+@pytest.mark.parametrize("status", [None, "UPDATE_COMPLETE", "ROLLBACK_COMPLETE"])
+def test_a_deploy_to_an_idle_or_new_stack_goes_ahead(status: str | None) -> None:
+    remote_run.refuse_a_busy_stack(FakeCloudFormation([status], []), "LMA-Dev")
+
+
+def test_the_busy_check_runs_before_anything_is_uploaded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps(CONFIG.__dict__))
+    clients = _clients({"exit_code": b"0"}, ["SUCCEEDED"])
+    clients.cloudformation = FakeCloudFormation(["UPDATE_IN_PROGRESS"], [])
+    monkeypatch.setattr(remote_run, "_clients", lambda _config, _region=None: clients)
+
+    code = remote_run.main(
+        ["--config", str(config_path), "deploy", "--stack-name", "LMA-Dev", "--repo", str(tmp_path)]
+    )
+
+    assert code == remote_run.EXIT_CONFIG
+    assert clients.s3.put == {}
+    assert clients.codebuild.started == {}

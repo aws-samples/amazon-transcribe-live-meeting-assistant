@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# Copyright (c) 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: MIT-0
 
 """Run CPU-heavy LMA work on CodeBuild in a development account instead of on this host.
@@ -704,6 +704,21 @@ def failed_events(cfn: Any, stack_name: str, limit: int = 10) -> list[str]:
     return list(reversed(lines))
 
 
+def refuse_a_busy_stack(cfn: Any, stack_name: str) -> None:
+    """Refuse a deploy to a stack that already has an operation in progress.
+
+    ``lma deploy`` without ``--wait`` answers such a stack with a hint and exit 0,
+    and the stack wait would then report the other operation's outcome as this
+    deploy's, so the client stops before building anything.
+    """
+    stack = _stack(cfn, stack_name)
+    if stack is not None and stack["StackStatus"].endswith("_IN_PROGRESS"):
+        raise RemoteRunError(
+            f"{stack_name} is {stack['StackStatus']}; wait for that operation to end, "
+            "then deploy again"
+        )
+
+
 def wait_for_stack(
     cfn: Any,
     stack_name: str,
@@ -890,6 +905,9 @@ def _deploy(args: argparse.Namespace) -> int:
             rest,
         )
     clients = _clients(config, region)
+    if not custom:
+        check_account(clients.sts, config.account)
+        refuse_a_busy_stack(clients.cloudformation, args.stack_name)
     code = run(
         clients,
         config,

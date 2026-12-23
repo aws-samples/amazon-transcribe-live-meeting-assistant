@@ -125,13 +125,14 @@ dependency-specific gaps.
 `make lint-python` runs `ruff --fix` and `ruff format` in place. Check
 `git status` afterwards so unrelated reformatting does not ride along in a PR.
 
-**On a shared host, run heavy work on the remote runner.** Full suites, `make
+**On a shared host, run heavy work on the remote runner.** Where the
+`lma-remote-runner` stack is deployed (`docs/remote-runner.md`), full suites, `make
 docker-build-check*`, SAM builds and `lma deploy --from-code` deploys go to
-CodeBuild in the development account instead of this host: `make remote
+CodeBuild in that account instead of this host: `make remote
 TARGET="<make targets>"` runs them with no AWS credentials, as CI does, and `make
 remote-deploy STACK=<name> PREFIX=<prefix> [ADMIN_EMAIL=<email>]` builds and starts
 the deploy remotely, then waits for CloudFormation from here. Setup, exit codes and
-cost are in `docs/remote-runner.md`. The rules above still decide what to run at
+cost are in that page. The rules above still decide what to run at
 all; the runner only changes where it runs.
 
 ## Architecture

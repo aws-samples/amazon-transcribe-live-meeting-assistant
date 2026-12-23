@@ -1,4 +1,4 @@
-# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# Copyright (c) 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: MIT-0
 
 # The LMA remote runner: two CodeBuild projects in a development account that run
@@ -433,6 +433,7 @@ Resources:
       QueuedTimeoutInMinutes: 30
       ConcurrentBuildLimit: !Ref ConcurrentBuildLimit
       BadgeEnabled: false
+      EncryptionKey: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:alias/aws/s3"
       Environment:
         Type: LINUX_CONTAINER
         ComputeType: !Ref GateComputeType
@@ -495,6 +496,7 @@ Resources:
       QueuedTimeoutInMinutes: 30
       ConcurrentBuildLimit: !Ref ConcurrentBuildLimit
       BadgeEnabled: false
+      EncryptionKey: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:alias/aws/s3"
       Environment:
         Type: LINUX_CONTAINER
         ComputeType: !Ref DeployComputeType

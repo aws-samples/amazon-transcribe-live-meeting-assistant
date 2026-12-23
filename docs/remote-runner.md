@@ -110,11 +110,12 @@ on the command" and exits with one of these instead:
 |---|---|
 | 2 | A failure before anything was uploaded: no configuration file, credentials for another account, an upstream ref this checkout does not have, a tree that packs past 1 GiB, nothing to run, or a malformed option |
 | 123 | The client itself failed: an AWS call failed after botocore's standard retries, or an unexpected error, whose traceback it prints. A build already started is stopped |
-| 124 | The build timed out (CodeBuild's timeout, or the client's own deadline 15 minutes later, when it stops the build), or, in deploy mode, the stack was still in progress after `--stack-wait-minutes` (120 by default; the stack operation continues) |
+| 124 | The build timed out (CodeBuild's timeout, or the client's own deadline 45 minutes after it, which allows 30 minutes of queueing and 15 for the log tail, when it stops the build), or, in deploy mode, the stack was still in progress after `--stack-wait-minutes` (120 by default; the stack operation continues) |
 | 125 | The build ended without running the command to completion: the environment could not be built (`failed_in` and the log name the phase), the build failed some other way, or it never left the queue |
 | 130 | The build was stopped, or you interrupted the client, which stops it. Interrupting the stack wait does not stop the stack operation |
 
-A deploy that waits from here exits 0 when the stack ends in `CREATE_COMPLETE` or
+A deploy to a stack that already has an operation in progress is refused before
+anything is built (exit 2). A deploy that waits from here exits 0 when the stack ends in `CREATE_COMPLETE` or
 `UPDATE_COMPLETE` (including a deploy that found nothing to change), and 1 when it
 ends in any other state, after printing the stack's most recent failed events. A
 command that itself exits with one of the numbers above is still reported as that
@@ -289,6 +290,20 @@ React UI, 3411 tests, all passed.
 | Build time, billed | 3 min 59 s, billed as 4 min: $0.08 |
 | Wall-clock at the client, upload and log tail included | 4 min 23 s |
 | CPU time the client used on this host | 6 s |
+
+### Gate mode: both container images
+
+`make remote TARGET="docker-build-check-all"`: the WebSocket transcriber image and
+the Virtual Participant image, built by the gate project's own Docker daemon as the
+in-stack CodeBuild projects build them. Both built.
+
+| | Value |
+|---|---|
+| Compute type | `BUILD_GENERAL1_LARGE` |
+| Setup (toolchain 9 s, checkout 6 s, Node.js 2 s, Python environment 61 s) | 78 s |
+| The command | 497 s |
+| Build time, billed | 9 min 52 s, billed as 10 min: $0.20 |
+| Wall-clock at the client | 10 min 13 s |
 
 ### Deploy mode: a new stack from `develop`
 
