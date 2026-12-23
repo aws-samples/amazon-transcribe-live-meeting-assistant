@@ -33,6 +33,7 @@ import {
   shouldClearStatusDetail,
   statusToResume,
 } from './status-manager.js';
+import { REDACTED, clearSecretValuesForTest, registerSecretValue } from './logger.js';
 
 const VP_ID = 'vp-status-test';
 
@@ -238,6 +239,26 @@ test('a failure writes its message and does not clear it', async () => {
   assert.equal(input.status, VP_STATUS.FAILED);
   assert.equal(input.errorMessage, 'Wrong meeting password');
   assert.equal(input.clearErrorMessage, undefined);
+});
+
+test('a stored detail line has registered credentials replaced, as the log does', async () => {
+  const secret = 'endpoint=https://example.communication.azure.com/;accesskey=c2VjcmV0LWZvci10ZXN0cw==';
+  registerSecretValue(secret);
+  try {
+    const failed = harness();
+    await failed.manager.setFailed(`Meeting join failed: Invalid connection string ${secret}`);
+    assert.equal(onlyMutationInput(failed.sent).errorMessage, `Meeting join failed: Invalid connection string ${REDACTED}`);
+
+    const substep = harness();
+    await substep.manager.setJoiningSubstep(`Retrying with ${secret}`);
+    assert.equal(onlyMutationInput(substep.sent).errorMessage, `Retrying with ${REDACTED}`);
+
+    const detail = harness();
+    await detail.manager.setStatusDetail(`Waiting (${secret})`);
+    assert.equal(onlyMutationInput(detail.sent).errorMessage, `Waiting (${REDACTED})`);
+  } finally {
+    clearSecretValuesForTest();
+  }
 });
 
 // ---------------------------------------------------------------------------

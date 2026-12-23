@@ -1,6 +1,8 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { endpointFromConnectionString, resolveTeamsLocator } from './teams-sdk.js';
+import { readFileSync } from 'node:fs';
+import { CommunicationIdentityClient } from '@azure/communication-identity';
+import { INVALID_CONNECTION_STRING_MESSAGE, endpointFromConnectionString, resolveTeamsLocator } from './teams-sdk.js';
 import { resolveJoinMethod } from './details.js';
 
 test('endpointFromConnectionString extracts and trims the endpoint', () => {
@@ -80,4 +82,20 @@ test('resolveJoinMethod falls back to credential presence', () => {
     assert.equal(resolveJoinMethod(undefined, true), 'sdk');
     assert.equal(resolveJoinMethod(undefined, false), 'dom');
     assert.equal(resolveJoinMethod('nonsense', false), 'dom');
+});
+
+test('a connection string the ACS client cannot read fails with a fixed message that names none of it', () => {
+    // The client's own error repeats the string it was given, which is why
+    // teams-sdk.ts replaces it.
+    const unreadable = 'endpoint=https://r.communication.azure.com/;acesskey=c2VjcmV0';
+    assert.throws(
+        () => new CommunicationIdentityClient(unreadable),
+        (error: Error) => error.message.includes(unreadable),
+    );
+    assert.doesNotMatch(INVALID_CONNECTION_STRING_MESSAGE, /c2VjcmV0|communication\.azure\.com/);
+    const sdk = readFileSync(new URL('./teams-sdk.ts', import.meta.url).pathname.replace('/dist/', '/src/'), 'utf8');
+    assert.match(
+        sdk,
+        /identityClient = new CommunicationIdentityClient\(connectionString\);\s*\} catch \{\s*throw new Error\(INVALID_CONNECTION_STRING_MESSAGE\);/,
+    );
 });

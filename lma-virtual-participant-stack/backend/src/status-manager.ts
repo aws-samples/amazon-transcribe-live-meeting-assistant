@@ -25,7 +25,7 @@ import {
   type MeetingParticipant,
   type VpPreparation,
 } from './meeting-preparation.js';
-import { createLogger, registerSecretValue } from './logger.js';
+import { createLogger, redactText, registerSecretValue } from './logger.js';
 
 const log = createLogger('status-manager');
 
@@ -453,8 +453,10 @@ export class VirtualParticipantStatusManager {
       // a healthy state with nothing new to say clears it, which is what
       // keeps a message from an earlier attempt out of the UI for a VP that
       // went on to join successfully.
+      // Written with the log's redaction: a failure message can carry text
+      // from an error a library raised, and the row is shown in the UI.
       if (errorMessage) {
-        variables.input.errorMessage = errorMessage;
+        variables.input.errorMessage = redactText(errorMessage);
       } else if (shouldClearStatusDetail(status)) {
         variables.input.clearErrorMessage = true;
         log.info(`Clearing stale status detail on transition to ${status}`);
@@ -992,7 +994,7 @@ export class VirtualParticipantStatusManager {
       await this.signAndSendGraphQLRequest(mutation, {
         input: {
           id: this.participantId,
-          errorMessage: message,
+          errorMessage: redactText(message),
         },
       });
     } catch {
@@ -1016,7 +1018,7 @@ export class VirtualParticipantStatusManager {
         }
       `;
       const input: Record<string, unknown> = { id: this.participantId };
-      if (message) input.errorMessage = message;
+      if (message) input.errorMessage = redactText(message);
       else input.clearErrorMessage = true;
       await this.signAndSendGraphQLRequest(mutation, { input });
     } catch {
