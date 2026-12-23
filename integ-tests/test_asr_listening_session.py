@@ -242,7 +242,8 @@ def test_listening_then_transcription_on_one_microvm_finalise_every_utterance(
     finally:
         try:
             _launcher(lam, launcher, {"action": "release", "microvmId": lease["microvmId"]})
-        except AssertionError:
-            # A failed release must not hide the test's own failure.
+        except AssertionError as error:
+            # A failed release must not hide the test's own failure; it is still reported.
             if passed:
                 raise
+            print(f"also: the MicroVM {lease['microvmId']} could not be released: {error}")
