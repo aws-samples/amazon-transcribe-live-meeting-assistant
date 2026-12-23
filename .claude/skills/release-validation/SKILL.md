@@ -160,6 +160,13 @@ or **NOT RUN (not asked)**, never started.
    listing every stack, user, secret, artifact prefix and background process the run
    creates, as it creates them. Teardown works from that list.
 
+
+On a shared host, run the from-code deploys and the offline tier's heavy targets on
+the remote runner (`docs/remote-runner.md`): `make remote-deploy STACK=<stack>
+PREFIX=<prefix> [ADMIN_EMAIL=<email>] [REGION=<region>]` and `make remote
+TARGET="<targets>"`. Remote builds do not share a host, so the one-build-at-a-time
+rule below applies only to builds on this host.
+
 ## Build once, deploy three times
 
 Build the candidate once and deploy every stack from the same template, so the

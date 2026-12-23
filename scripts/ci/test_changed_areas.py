@@ -974,3 +974,23 @@ def test_the_synthetic_meeting_kit_runs_its_tests_and_the_python_lint(path: str)
     steps = ran([path])
     assert {"demo_recorder", "python_lint"} <= steps
     assert not steps & {"ui", "vp", "transcriber", "lambdas"}
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "scripts/remote_run.py",
+        "scripts/ci/remote_runner_build.sh",
+        "scripts/ci/test_remote_runner.py",
+        "scripts/ci/cfn/remote-runner.yml",
+    ],
+)
+def test_the_remote_runner_is_linted_and_does_not_run_everything(path: str) -> None:
+    selection = ca.select([path])
+    assert not selection.full, selection.reason
+    assert ca.primary_area(path) == ("remote_runner",)
+    assert {"python_lint", "cfn_lint"} <= ran([path])
+
+
+def test_the_remote_runner_template_runs_the_ai_stack_template_checks() -> None:
+    assert "ai_stack" in ran(["scripts/ci/cfn/remote-runner.yml"])
