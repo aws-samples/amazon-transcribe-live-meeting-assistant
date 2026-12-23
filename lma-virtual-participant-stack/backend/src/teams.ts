@@ -738,6 +738,9 @@ export default class Teams {
             if (verdict === 'chat-turned-off') void meetingConsent.noteChatTurnedOff();
             if (verdict === 'give-up') {
                 this.peopleGuard.disable();
+                // No count from the pane stands once it is not opened again,
+                // including one a screenshot's reading just recorded.
+                this.lastPeopleCount = null;
                 log.always(
                     '[teams-people] the chat compose box did not come back after the People pane was closed; ' +
                         'the People pane is not opened again in this meeting, so the participant list is not read and not shown in the consent evidence.',

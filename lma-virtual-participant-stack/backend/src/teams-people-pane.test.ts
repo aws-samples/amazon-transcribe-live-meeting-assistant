@@ -236,3 +236,8 @@ test('the VP reads the People pane, and takes its participant-list screenshot, f
     const shot = source.slice(source.indexOf('showParticipants: async'), source.indexOf('restore: async'));
     assert.match(shot, /this\.notePeopleSettled\(await readSettledPeopleTree\(\(\) => this\.readPeopleRows\(page\)\)\);\s*return true;/);
 });
+
+test('a People pane given up on leaves no count from it for the watchdog', () => {
+    const source = readFileSync(new URL('../src/teams.ts', import.meta.url), 'utf8');
+    assert.match(source, /if \(verdict === 'give-up'\) \{\s*this\.peopleGuard\.disable\(\);[\s\S]{0,200}this\.lastPeopleCount = null;/);
+});

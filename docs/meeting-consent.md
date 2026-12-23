@@ -1205,8 +1205,8 @@ an unidentified participant listed for good. There the VP reads the
 participant list from the People pane instead: it opens the pane from the
 toolbar, reads the *"In this meeting (N)"* section (N counts the VP) and the
 display name of each participant under it, leaving out the VP itself and any
-role badge such as *Organizer*, and closes the pane again, normally within
-about five seconds. The live participant list reaches the client only while
+role badge such as *Organizer*, and closes the pane again, normally 5 to 7
+seconds after opening it and at most about 15. The live participant list reaches the client only while
 the pane is open, so the list it shows on opening can be the one from when it
 was last open: the VP keeps the pane open for at least 4 seconds, reads the
 list every half second, and takes the reading (and a participant-list
