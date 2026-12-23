@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import click
@@ -333,6 +334,29 @@ def outputs_cmd(ctx, stack_name, region, as_json):
             print_warning("Stack has no outputs.")
 
 
+def _prepare_microvm_image_retry(client, stack_name: str, operation: str) -> None:
+    """Get a stack whose MicroVM image build did not stabilize ready to deploy again.
+
+    The image build can stop after its snapshot when the MicroVM restored from
+    it never starts; the same deployment usually passes when run again (see
+    docs/troubleshooting.md). A stack this deployment created is in
+    ROLLBACK_COMPLETE, which can only be deleted, so it is deleted and created
+    again; an update has rolled back and is run again as it is.
+    """
+    console.print()
+    console.print(
+        "[bold yellow]The deployment failed only because a MicroVM image build did "
+        "not stabilize. Running it again.[/bold yellow]"
+    )
+    if operation == "CREATE":
+        console.print(f"Deleting the rolled-back stack '{stack_name}' before creating it again...")
+        deleted = client.stack.delete(wait=True)
+        if not deleted.success:
+            print_error(f"Could not delete '{stack_name}': {deleted.message}")
+            sys.exit(1)
+    console.print()
+
+
 @click.command("deploy")
 @click.option("--stack-name", default=None, envvar="LMA_STACK_NAME", help="CloudFormation stack name.")
 @click.option("--region", default=None, envvar="AWS_DEFAULT_REGION", help="AWS region.")
@@ -426,6 +450,17 @@ def outputs_cmd(ctx, stack_name, region, as_json):
         "means the tests describe the code it was already running."
     ),
 )
+@click.option(
+    "--microvm-image-retries",
+    default=1,
+    type=click.IntRange(0, 3),
+    show_default=True,
+    help=(
+        "With --wait: how many times to run the deployment again when it fails "
+        "only because a MicroVM image build did not stabilize. A new stack is "
+        "deleted and created again; an update is run again after its rollback."
+    ),
+)
 @click.pass_context
 def deploy_cmd(
     ctx,
@@ -447,6 +482,7 @@ def deploy_cmd(
     allow_untracked,
     no_validate_template,
     fail_if_unchanged,
+    microvm_image_retries,
 ):
     """Deploy or update the LMA CloudFormation stack.
 
@@ -617,56 +653,74 @@ def deploy_cmd(
 
         # Deploy stack (without waiting — we'll monitor separately for event streaming)
         if wait:
-            # Deploy without internal wait, then use monitor for event streaming
-            with console.status("[bold green]Initiating deployment..."):
-                result = client.stack.deploy(
-                    template_url=template_url,
-                    template_file=template_path,
-                    parameters=params or None,
-                    wait=False,
-                    timeout_minutes=timeout,
-                    no_rollback=no_rollback,
-                    role_arn=role_arn,
-                )
-
-            # Check if deploy was a no-op
-            if result.success and not result.changed:
-                if fail_if_unchanged:
-                    print_error(
-                        "CloudFormation found no changes, so the stack still runs "
-                        "the code it had. Refusing to report a deployment that did "
-                        "not happen."
+            attempt = 0
+            while True:
+                # Failure events are read from this time on; a small margin
+                # covers a local clock slightly ahead of CloudFormation's.
+                attempt_started = datetime.now(timezone.utc) - timedelta(seconds=30)
+                # Deploy without internal wait, then use monitor for event streaming
+                with console.status("[bold green]Initiating deployment..."):
+                    result = client.stack.deploy(
+                        template_url=template_url,
+                        template_file=template_path,
+                        parameters=params or None,
+                        wait=False,
+                        timeout_minutes=timeout,
+                        no_rollback=no_rollback,
+                        role_arn=role_arn,
                     )
-                    sys.exit(1)
-                print_success(result.message)
-                return
 
-            # Determine the operation type
-            operation = result.operation or ("CREATE" if not stack_exists else "UPDATE")
-            console.print(
-                f"[bold green]✓ Stack {operation.lower()} initiated[/bold green]"
-            )
-            console.print()
-            console.print("[bold]Monitoring stack events...[/bold]")
-            console.print()
+                # Check if deploy was a no-op
+                if result.success and not result.changed:
+                    if fail_if_unchanged:
+                        print_error(
+                            "CloudFormation found no changes, so the stack still runs "
+                            "the code it had. Refusing to report a deployment that did "
+                            "not happen."
+                        )
+                        sys.exit(1)
+                    print_success(result.message)
+                    return
 
-            # Monitor with event streaming
-            def event_cb(event):
-                console.print(_format_event_line(event))
-
-            monitor_result = client.stack.monitor(
-                operation=operation,
-                event_callback=event_cb,
-                timeout_seconds=timeout * 60,
-            )
-
-            if monitor_result.success:
-                _display_deployment_success(
-                    resolved_stack_name,
-                    monitor_result,
-                    outputs=monitor_result.outputs,
+                # Determine the operation type
+                operation = result.operation or ("CREATE" if not stack_exists else "UPDATE")
+                console.print(
+                    f"[bold green]✓ Stack {operation.lower()} initiated[/bold green]"
                 )
-            else:
+                console.print()
+                console.print("[bold]Monitoring stack events...[/bold]")
+                console.print()
+
+                # Monitor with event streaming
+                def event_cb(event):
+                    console.print(_format_event_line(event))
+
+                monitor_result = client.stack.monitor(
+                    operation=operation,
+                    event_callback=event_cb,
+                    timeout_seconds=timeout * 60,
+                )
+
+                if monitor_result.success:
+                    _display_deployment_success(
+                        resolved_stack_name,
+                        monitor_result,
+                        outputs=monitor_result.outputs,
+                    )
+                    return
+
+                if (
+                    attempt < microvm_image_retries
+                    and not no_rollback
+                    and monitor_result.status in ("ROLLBACK_COMPLETE", "UPDATE_ROLLBACK_COMPLETE")
+                    and client.stack.microvm_image_build_failed(
+                        deploy_start_time=attempt_started
+                    )
+                ):
+                    attempt += 1
+                    _prepare_microvm_image_retry(client, resolved_stack_name, operation)
+                    continue
+
                 _display_deployment_failure(
                     resolved_stack_name,
                     monitor_result,
