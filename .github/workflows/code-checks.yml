@@ -7,9 +7,10 @@
 # pipeline gives: lint + unit tests + build checks that need neither AWS
 # credentials nor a Docker daemon.
 #
-# What is intentionally NOT here: the integration tests (integ-tests/) and
-# `make docker-build-check` need a live AWS account / Docker daemon and are run
-# locally — see docs/dependency-upgrade-validation-runbook.md. The security
+# What is intentionally NOT here: the integration tests (integ-tests/) need a
+# live AWS account and are run locally — see
+# docs/dependency-upgrade-validation-runbook.md. The publish-time image builds
+# do run here, in the images-smoke job at the end of this file. The security
 # review job and the nightly integration run stay GitLab-only: the latter needs
 # credentials for an account whose id cannot be committed to this public
 # repository (see docs/scheduled-integration-tests.md).
@@ -332,7 +333,7 @@ jobs:
   # the macOS build none); docs/desktop-capture-app.md#automated-builds says how
   # to point one at a stack.
   select:
-    name: Select the desktop app jobs
+    name: Select the desktop app and image build jobs
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:

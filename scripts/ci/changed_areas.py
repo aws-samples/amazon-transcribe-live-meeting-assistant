@@ -250,10 +250,12 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
     (".github/workflows/**", "workflow"),
     (".github/ISSUE_TEMPLATE/**", "docs"),
     (".gitlab-ci.yml", "workflow"),
-    # The remote runner is developer tooling that no CI job runs. Its tests sit in
-    # scripts/ci, so the always-run CI tooling step runs them; ruff and cfn-lint
-    # cover the client and the template. Listed before the rule below so that a
-    # change to it is not a change to the CI configuration.
+    # The remote runner. Its tests sit in scripts/ci, so the always-run CI tooling
+    # step runs them; ruff and cfn-lint cover the client and the template. The
+    # GitLab nightly's publish runs on its deploy project, so a change to the build
+    # script or the client is first exercised for real by the next nightly (an
+    # existing runner stack is never updated by a run). Listed before the rule
+    # below so that a change to it is not a change to the CI configuration.
     ("scripts/ci/remote_runner_build.sh", "remote_runner"),
     ("scripts/ci/test_remote_runner.py", "remote_runner"),
     ("scripts/ci/cfn/remote-runner.yml", "remote_runner"),

@@ -14,10 +14,11 @@ credentials are read. Every image is built with ``--no-cache`` unless
 ``--use-cache`` is given, because a smoke test that reuses a cached image has
 checked nothing.
 
-Run it as ``make images-smoke``. Docker with the buildx plugin must be running;
-on a host without one, ``make remote TARGET=images-smoke`` runs it on the remote
-runner's gate project (docs/remote-runner.md), which is what the GitLab
-``images_smoke`` job does.
+Run it as ``make images-smoke``. Docker with the buildx plugin must be running.
+The GitHub workflow's *Publish-time image builds* job runs it on pull requests
+that change an image's sources; on a host without Docker,
+``make remote TARGET=images-smoke`` runs it on the remote runner's gate project
+(docs/remote-runner.md).
 
 It builds every stack even after one fails, then exits 1 naming each failure, so
 one run reports every broken build.

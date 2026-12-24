@@ -713,8 +713,9 @@ docker-build-check-all: docker-build-check-transcriber docker-build-check-vp ## 
 # Every image `lma publish` builds (transcriber, Virtual Participant, the AI
 # stack's Lambda images and zips, the meeting assistant setup stack's zips and
 # layers), with the publish's own builders and --no-cache, uploading nothing.
-# Needs Docker with buildx and `make setup-python`; no AWS. The GitLab
-# images_smoke job runs it on the remote runner's gate project.
+# Needs Docker with buildx and `make setup-python setup-cli`; no AWS. The GitHub
+# workflow's images-smoke job runs it; on a host without Docker,
+# `make remote TARGET=images-smoke` runs it on the remote runner's gate project.
 images-smoke: ## Build every publish-time image locally, upload nothing (needs Docker; IMAGES_SMOKE_ARGS=...)
 	@$(DOCKER_BUILD_CHECK_PREFLIGHT)
 	$(PYTHON) scripts/ci/images_smoke.py $(IMAGES_SMOKE_ARGS)

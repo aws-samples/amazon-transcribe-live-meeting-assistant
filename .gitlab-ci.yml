@@ -712,7 +712,10 @@ nightly_publish:
     RUNNER_SCRIPT_TIMEOUT: 49m
     # The build's own limit, inside the script's: a build that overruns is
     # ended by CodeBuild and reported here as timed out.
-    LMA_NIGHTLY_PUBLISH_BUILD_MINUTES: "45"
+    # 40 leaves 9 minutes of the script for the rest: the client's setup (and,
+    # on the first night in an account, creating the runner stack, about 3
+    # minutes), the upload, CodeBuild's queue and the log tail.
+    LMA_NIGHTLY_PUBLISH_BUILD_MINUTES: "40"
 
   before_script:
     - apt-get update -y

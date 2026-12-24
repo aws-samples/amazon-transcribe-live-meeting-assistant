@@ -171,7 +171,7 @@ public repository, starts its own Docker daemon and runs `lma publish --force`
 with `LMA_IMAGE_BUILDER=local`, so every image is built there, on the build's
 service role's credentials. The job exits with the publish's exit status; when
 the job is stopped, including by its script timeout, the client stops the build.
-The build's own limit (`LMA_NIGHTLY_PUBLISH_BUILD_MINUTES`, 45) ends before the
+The build's own limit (`LMA_NIGHTLY_PUBLISH_BUILD_MINUTES`, 40) ends before the
 job's 49-minute script limit, so an overrun is reported as a timed-out build. The
 build reads the commit from GitHub, so the commit being tested must be there:
 `develop`, `staging` and every pull request branch are, while a commit that
