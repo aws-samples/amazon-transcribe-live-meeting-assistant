@@ -136,6 +136,23 @@ def _comparable(value):
     return value
 
 
+def _first_difference(left, right, path: str = "") -> str:
+    """Where two values first differ, and how (AppSync's first)."""
+    if isinstance(left, dict) and isinstance(right, dict):
+        for key in sorted(set(left) | set(right)):
+            if left.get(key, "<absent>") != right.get(key, "<absent>"):
+                return _first_difference(
+                    left.get(key, "<absent>"),
+                    right.get(key, "<absent>"),
+                    f"{path}.{key}",
+                )
+    if isinstance(left, list) and isinstance(right, list) and len(left) == len(right):
+        for index, (a, b) in enumerate(zip(left, right, strict=True)):
+            if a != b:
+                return _first_difference(a, b, f"{path}[{index}]")
+    return f"{path or '<root>'}: AppSync {left!r:.200}, REST {right!r:.200}"
+
+
 def _differences(
     appsync: api.Outcome, rest: api.Outcome, compare_values: bool
 ) -> list[str]:
@@ -154,7 +171,10 @@ def _differences(
         and not rest.error_type
         and _comparable(appsync.value) != _comparable(rest.value)
     ):
-        found.append(f"value: AppSync {appsync.value!r:.400}, REST {rest.value!r:.400}")
+        found.append(
+            "value: "
+            + _first_difference(_comparable(appsync.value), _comparable(rest.value))
+        )
     return found
 
 
@@ -457,6 +477,13 @@ def test_an_access_token_is_refused_by_the_rest_api(
 # ── argument formats ────────────────────────────────────────────────────────
 
 
+def _refused_as_invalid(appsync: api.Outcome, rest: api.Outcome) -> None:
+    """AppSync refuses an invalid variable before the resolver, with a message
+    and no errorType; the REST API with a 400 ValidationError."""
+    assert appsync.message and appsync.value is None, appsync.summary()
+    assert rest.status == 400 and rest.error_type == "ValidationError", rest.summary()
+
+
 def test_an_invalid_date_time_argument_is_refused_by_both(
     transports, schema, users
 ) -> None:
@@ -464,42 +491,45 @@ def test_an_invalid_date_time_argument_is_refused_by_both(
         "startDateTime": "yesterday",
         "endDateTime": "2000-01-01T00:00:00.000Z",
     }
-    appsync, rest = _both(
-        transports,
-        schema,
-        "Query.listCallsDateRange",
-        variables,
-        users["owner"].tokens["id"],
+    _refused_as_invalid(
+        *_both(
+            transports,
+            schema,
+            "Query.listCallsDateRange",
+            variables,
+            users["owner"].tokens["id"],
+        )
     )
-    assert appsync.error_type and rest.error_type, (appsync.summary(), rest.summary())
-    assert appsync.value is None and rest.value is None
 
 
 def test_an_awsjson_argument_that_is_not_json_is_refused_by_both(
     transports, schema, users
 ) -> None:
     variables = {"library": "{not json"}
-    appsync, rest = _both(
-        transports,
-        schema,
-        "Mutation.importSkillLibrary",
-        variables,
-        users["admin"].tokens["id"],
+    _refused_as_invalid(
+        *_both(
+            transports,
+            schema,
+            "Mutation.importSkillLibrary",
+            variables,
+            users["admin"].tokens["id"],
+        )
     )
-    assert appsync.error_type and rest.error_type, (appsync.summary(), rest.summary())
-    assert rest.status == 400, rest.summary()
 
 
 # ── the browser ─────────────────────────────────────────────────────────────
 
 
-def test_the_preflight_answers_the_web_uis_origin_only(deployment, transports) -> None:
+def test_the_preflight_names_the_web_uis_origin_only(deployment, transports) -> None:
     web = deployment.outputs["ApplicationCloudfrontEndpoint"].rstrip("/")
-    status, headers = transports.preflight("getCall", web)
-    assert status == 204 and headers.get("access-control-allow-origin") == web, headers
-    assert "authorization" in headers.get("access-control-allow-headers", "").lower()
-    status, headers = transports.preflight("getCall", "https://elsewhere.example")
-    assert status == 204 and "access-control-allow-origin" not in headers, headers
+    for origin in (web, "https://elsewhere.example"):
+        status, headers = transports.preflight("getCall", origin)
+        assert status == 204 and headers.get("access-control-allow-origin") == web, (
+            headers
+        )
+        assert (
+            "authorization" in headers.get("access-control-allow-headers", "").lower()
+        )
 
 
 def test_an_answer_carries_the_security_headers_and_no_wildcard_origin(

@@ -42,9 +42,10 @@ Parameters:
   AllowedOrigins:
     Type: String
     Description: >-
-      Comma-separated origins (https://host) a browser may call the API from:
-      the web UI's. Answered in Access-Control-Allow-Origin to those origins
-      only. The API takes a bearer token and no cookies.
+      The origin (https://host) a browser may call the API from: the web
+      UI's. The CORS preflight names it, and the dispatcher answers it in
+      Access-Control-Allow-Origin to that origin only. The API takes a bearer
+      token and no cookies.
   ApiAuthorizerFunctionArn:
     Type: String
     Description: The Lambda authorizer (lma-ai-realtime.yaml), shared with the WebSocket API.
@@ -695,8 +696,8 @@ Resources:
         IntegrationHttpMethod: POST
         Uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiDispatcherFunction.Arn}/invocations"
 
-  # The CORS preflight, answered by API Gateway (no Lambda, no data). The
-  # requesting origin is answered only when it is one of AllowedOrigins.
+  # The CORS preflight, answered by API Gateway (no Lambda, no data), naming
+  # the web UI's origin.
   OpOptionsMethod:
     Type: AWS::ApiGateway::Method
     # checkov:skip=CKV_AWS_59: "A CORS preflight is answered without authentication by definition; it is a MOCK integration that returns headers only."
@@ -716,16 +717,9 @@ Resources:
               method.response.header.Access-Control-Allow-Headers: "'Authorization,Content-Type'"
               method.response.header.Access-Control-Max-Age: "'600'"
               method.response.header.Vary: "'Origin'"
-            ResponseTemplates:
-              application/json: !Join
-                - ""
-                - - "#set($origin = $input.params().header.get('Origin'))\n"
-                  - "#if(\"$!origin\" == \"\")#set($origin = $input.params().header.get('origin'))#end\n"
-                  - "#if(\"$!origin\" != \"\" && \","
-                  - !Ref AllowedOrigins
-                  - ",\".contains(\",$origin,\"))\n"
-                  - "#set($context.responseOverride.header.Access-Control-Allow-Origin = $origin)\n"
-                  - "#end\n"
+              # The web UI's origin, whatever the request's: a browser on any
+              # other origin then fails the preflight.
+              method.response.header.Access-Control-Allow-Origin: !Join ["", ["'", !Ref AllowedOrigins, "'"]]
       MethodResponses:
         - StatusCode: "204"
           ResponseParameters:
@@ -733,7 +727,7 @@ Resources:
             method.response.header.Access-Control-Allow-Headers: true
             method.response.header.Access-Control-Max-Age: true
             method.response.header.Vary: true
-            method.response.header.Access-Control-Allow-Origin: false
+            method.response.header.Access-Control-Allow-Origin: true
 
   DispatcherPermission:
     Type: AWS::Lambda::Permission

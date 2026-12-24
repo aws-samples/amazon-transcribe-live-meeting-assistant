@@ -441,7 +441,11 @@ def test_a_lambda_field_receives_its_profiles_payload() -> None:
     assert seen["identity"]["username"] == OWNER and seen["identity"]["groups"] == ["Admin"]
 
 
-def test_a_lambda_error_is_answered_with_its_class_as_the_type() -> None:
+def test_a_lambda_error_is_answered_as_appsync_types_it_with_the_status_of_its_class() -> None:
+    """AppSync reports every error a resolver Lambda raises as Lambda:Unhandled
+    (measured by integ-tests/test_transport_parity.py); the class still decides
+    the HTTP status."""
+
     def handler(event, context):
         raise PermissionError("Only Admins may list users")
 
@@ -450,12 +454,30 @@ def test_a_lambda_error_is_answered_with_its_class_as_the_type() -> None:
         rest_event("listUsers", role="Admin")
     )
     assert answer["statusCode"] == 403
-    assert json.loads(answer["body"])["errors"][0]["errorType"] == "PermissionError"
+    error = json.loads(answer["body"])["errors"][0]
+    assert error == {"message": "Only Admins may list users", "errorType": "Lambda:Unhandled"}
 
 
-def test_a_field_whose_function_is_not_deployed_is_not_found() -> None:
+def test_a_field_whose_function_is_not_deployed_answers_null_as_appsync_does() -> None:
     answer = _dispatcher().handle(rest_event("listUsers", role="Admin"))
-    assert answer["statusCode"] == 404
+    assert answer["statusCode"] == 200
+    assert json.loads(answer["body"]) is None
+
+
+def test_a_templates_unauthorized_is_worded_for_the_field() -> None:
+    from lma_api.appsync import AppSyncError  # noqa: PLC0415
+
+    dispatcher = _dispatcher()
+
+    def refuse(*_args, **_kwargs):
+        raise AppSyncError("Unauthorized", "Unauthorized")
+
+    dispatcher._port = refuse
+    answer = dispatcher.handle(rest_event("getCall", role="User", arguments={"CallId": "c1"}))
+    assert answer["statusCode"] == 403
+    error = json.loads(answer["body"])["errors"][0]
+    assert error["errorType"] == "Unauthorized"
+    assert error["message"] == "Not Authorized to access getCall on type Query"
 
 
 def test_a_next_token_this_api_did_not_issue_is_refused(monkeypatch) -> None:
@@ -615,3 +637,62 @@ def test_the_allowed_origin_is_answered_when_configured(monkeypatch) -> None:
     assert (
         "Access-Control-Allow-Origin" not in response(200, {}, "https://other.example")["headers"]
     )
+
+
+# ── AWS scalar formats ──────────────────────────────────────────────────────
+
+ACCEPTED_FORMATS = {
+    "AWSDateTime": [
+        "2000-01-01T00:00:00.000Z",
+        "2026-12-24T03:41:49.066391+00:00",
+        "2026-12-24T03:41Z",
+    ],
+    "AWSDate": ["2000-01-01", "2000-01-01+05:30"],
+    "AWSTime": ["00:00:00.000Z", "12:30", "23:59:59.999999999-08:00"],
+    "AWSEmail": ["nobody@example.invalid"],
+    "AWSURL": ["https://example.invalid/", "mailto:nobody@example.invalid"],
+    "AWSPhone": ["+10000000000", "+1 (206) 555-0100", "555-0100"],
+    "AWSIPAddress": ["127.0.0.1", "10.0.0.0/16", "::1", "2001:db8::/32"],
+}
+REFUSED_FORMATS = {
+    "AWSDateTime": ["yesterday", "2000-01-01T00:00:00", "2000-13-01T00:00:00Z", "2000-01-01"],
+    "AWSDate": ["2000-02-30", "01/01/2000"],
+    "AWSTime": ["25:00", "noon"],
+    "AWSEmail": ["nobody", "a@b@c"],
+    "AWSURL": ["example.invalid", ""],
+    "AWSPhone": ["call me", ""],
+    "AWSIPAddress": ["300.1.1.1", "localhost"],
+}
+
+
+@pytest.mark.parametrize(
+    ("scalar", "value"), [(s, v) for s, values in ACCEPTED_FORMATS.items() for v in values]
+)
+def test_a_value_in_its_aws_scalar_format_is_accepted(scalar, value) -> None:
+    assert validation.FORMATS[scalar](value)
+
+
+@pytest.mark.parametrize(
+    ("scalar", "value"), [(s, v) for s, values in REFUSED_FORMATS.items() for v in values]
+)
+def test_a_value_not_in_its_aws_scalar_format_is_refused(scalar, value) -> None:
+    assert not validation.FORMATS[scalar](value)
+
+
+def test_an_argument_not_in_its_scalar_format_is_refused_before_the_resolver() -> None:
+    with pytest.raises(errors.ApiError) as refused:
+        validation.validate_arguments(
+            "listCallsDateRange",
+            {"startDateTime": "yesterday", "endDateTime": "2000-01-01T00:00:00Z"},
+        )
+    assert refused.value.status == 400 and refused.value.error_type == "ValidationError"
+    assert "startDateTime" in refused.value.message and "AWSDateTime" in refused.value.message
+
+
+def test_a_list_in_a_string_field_is_written_as_appsync_writes_it() -> None:
+    """Measured on a deployed stack: getCall's SharedWith (a String) of a stored
+    list reads "[a, b]" from AppSync."""
+    item = {"CallId": "c1", "SharedWith": ["a@example.com", "b@example.com"], "Status": "STARTED"}
+    value = projection.project_field({**item}, "getCall", auth_mode="iam").value
+    assert value["SharedWith"] == "[a@example.com, b@example.com]"
+    assert projection._text({"k": True, "n": [1, None]}) == "{k=true, n=[1, null]}"

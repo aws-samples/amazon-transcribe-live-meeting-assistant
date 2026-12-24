@@ -152,6 +152,9 @@ class Dispatcher:
             else:
                 value = self._port(route, field, arguments, request)
         except AppSyncError as error:
+            if error.error_type == "Unauthorized" and error.message == "Unauthorized":
+                # $util.unauthorized(): AppSync words it for the field.
+                raise errors.unauthorized(field, route["type"], "resolver") from None
             raise errors.ApiError(error.message, error.error_type, data=error.data) from None
         projected = projection.project_field(
             value, field, auth_mode=request.auth_mode, role=request.role
@@ -174,13 +177,27 @@ class Dispatcher:
             identity=request.identity,
             headers=request.headers,
         )
-        error = None
+        if not self.invoker.deployed(route["function"]):
+            # A field whose function this stack does not deploy has no resolver
+            # in AppSync either, which answers it with null.
+            return None
+        error, cause = None, None
         try:
             result = self.invoker.invoke(route["function"], payload)
         except LambdaError as raised:
-            result = raised.payload
-            error = {"type": raised.error_type, "message": raised.message}
-        return payloads.shape(route["response"], result, error)
+            # AppSync reports every error a resolver Lambda raises as
+            # Lambda:Unhandled (measured on every Lambda-backed field); the
+            # exception's own class still decides the HTTP status.
+            result, cause = raised.payload, raised.error_type
+            error = {"type": UNHANDLED, "message": raised.message}
+        try:
+            return payloads.shape(route["response"], result, error)
+        except AppSyncError as shaped:
+            if shaped.error_type == UNHANDLED and cause:
+                raise errors.ApiError(
+                    shaped.message, UNHANDLED, status=errors.status_for(cause), data=shaped.data
+                ) from None
+            raise
 
     def _port(self, route: dict, field: str, arguments: dict, request: Request) -> Any:
         resolver = ops.registry().get(field)
@@ -241,6 +258,9 @@ class Dispatcher:
 
 # ── invokers ────────────────────────────────────────────────────────────────
 
+#: The errorType AppSync gives every error a resolver Lambda raises.
+UNHANDLED = "Lambda:Unhandled"
+
 #: Invoke failures that never ran the resolver, worth one more attempt: the
 #: function was throttled, or could not be given a network interface. Any other
 #: failure (a Lambda service error included) may have run it, and a mutation run
@@ -288,6 +308,10 @@ class LambdaInvoker:
         value = boto3.client("ssm").get_parameter(Name=name)["Parameter"]["Value"]
         return json.loads(value)
 
+    def deployed(self, function: str) -> bool:
+        """Whether the stack deploys the function (an empty ARN: it does not)."""
+        return bool(self.functions.get(function))
+
     def invoke(self, function: str, payload: Any) -> Any:
         from botocore.exceptions import ClientError, ConnectTimeoutError, ReadTimeoutError  # noqa: PLC0415
 
@@ -328,6 +352,9 @@ class CallableInvoker:
 
     def __init__(self, functions: Mapping[str, Callable[[Any, Any], Any]]) -> None:
         self.functions = dict(functions)
+
+    def deployed(self, function: str) -> bool:
+        return function in self.functions
 
     def invoke(self, function: str, payload: Any) -> Any:
         handler = self.functions.get(function)

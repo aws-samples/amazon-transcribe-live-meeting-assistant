@@ -133,17 +133,14 @@ def test_the_rest_authorizer_reads_the_authorization_header_and_caches_briefly()
     assert not pattern.match("aaa.bbb") and not pattern.match("Basic dXNlcg==")
 
 
-def test_the_preflight_answers_only_an_allowed_origin() -> None:
+def test_the_preflight_names_only_the_web_uis_origin() -> None:
     integration = API["Resources"]["OpOptionsMethod"]["Properties"]["Integration"]
     [response] = integration["IntegrationResponses"]
-    assert "method.response.header.Access-Control-Allow-Origin" not in (
-        response.get("ResponseParameters") or {}
-    )
-    parts = response["ResponseTemplates"]["application/json"]["Fn::Join"][1]
-    assert {"Ref": "AllowedOrigins"} in parts
-    assert "responseOverride.header.Access-Control-Allow-Origin" in "".join(
-        p for p in parts if isinstance(p, str)
-    )
+    origin = response["ResponseParameters"]["method.response.header.Access-Control-Allow-Origin"]
+    assert origin == {"Fn::Join": ["", ["'", {"Ref": "AllowedOrigins"}, "'"]]}
+    assert "ResponseTemplates" not in response
+    passed = PARENT["Resources"]["ApiStack"]["Properties"]["Parameters"]["AllowedOrigins"]
+    assert passed["Fn::Sub"][0] == "https://${WebAppDomain}"
 
 
 def test_gateway_responses_carry_no_detail_beyond_the_error_type() -> None:
