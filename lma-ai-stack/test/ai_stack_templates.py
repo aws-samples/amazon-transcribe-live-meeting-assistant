@@ -182,7 +182,9 @@ def flattened() -> dict:
         # well would need the two combined, which nothing does yet.
         stack_condition = stack_resource.get("Condition")
         child = load(path)
-        if (child.get("Globals") or {}) != (parent.get("Globals") or {}):
+        # A plain CloudFormation child (no SAM transform, so no Globals either)
+        # has nothing the parent's Globals would apply to.
+        if "Transform" in child and (child.get("Globals") or {}) != (parent.get("Globals") or {}):
             raise ValueError(f"{path.name} declares different SAM Globals from the AI stack")
         passed = (stack_resource.get("Properties") or {}).get("Parameters") or {}
         values = {
@@ -222,3 +224,25 @@ def flattened() -> dict:
     flat["Outputs"] = _replace_outputs(parent.get("Outputs") or {}, outputs_by_stack)
     flat["Conditions"] = conditions
     return flat
+
+
+# How a function is packaged. `lma publish` builds every Python function of the AI
+# stack (lib/lma_sdk/lma_sdk/_core/lambda_build.py): a container image names its
+# source directory and the layer directories built into it in Metadata.LmaImage,
+# and a zip keeps its CodeUri and names the layers it bundles in Metadata.LmaZip.
+
+
+def function_source(resource: dict) -> str:
+    """The function's source directory as the template names it, image or zip."""
+    image = (resource.get("Metadata") or {}).get("LmaImage") or {}
+    if image.get("Source"):
+        return str(image["Source"])
+    return str((resource.get("Properties") or {}).get("CodeUri", ""))
+
+
+def function_layers(resource: dict) -> list:
+    """The layer directories (source/lambda_layers/<name>) built into the function."""
+    metadata = resource.get("Metadata") or {}
+    packaging = metadata.get("LmaImage") or metadata.get("LmaZip") or {}
+    return list(packaging.get("Layers") or [])
+

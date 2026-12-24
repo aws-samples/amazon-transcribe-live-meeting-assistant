@@ -28,7 +28,7 @@ BUCKET = f"{BUCKET_BASENAME}-{TARGET_REGION}"
 STACKS = [
     "lma-vpc-stack",  # aws cloudformation package
     "lma-meetingassist-setup-stack",  # the stack's own publish.sh
-    "lma-ai-stack",  # build-s3-dist.sh -> make release -> sam package
+    "lma-ai-stack",  # make ui-bundle, then sam package of the stamped templates
     "lma-llm-template-setup-stack",  # aws cloudformation package + source hash
 ]
 
@@ -42,8 +42,19 @@ def _project(tmp_path: Path) -> Path:
     (project / "lma-vpc-stack" / "template.yaml").write_text("Resources: {}\n")
     (project / "lma-meetingassist-setup-stack").mkdir()
     (project / "lma-meetingassist-setup-stack" / "publish.sh").write_text("#!/bin/sh\n")
-    (project / "lma-ai-stack" / "deployment").mkdir(parents=True)
-    (project / "lma-ai-stack" / "deployment" / "build-s3-dist.sh").write_text("#!/bin/sh\n")
+    ai = project / "lma-ai-stack" / "deployment"
+    ai.mkdir(parents=True)
+    # No functions, so nothing is built; the publish still stamps and packages them.
+    (ai / "lma-ai-stack.yaml").write_text(
+        "Parameters:\n"
+        "  BootstrapBucketBaseName:\n    Type: String\n    Default: x\n"
+        "  BootstrapS3Prefix:\n    Type: String\n    Default: x\n"
+        "  BootstrapVersion:\n    Type: String\n    Default: x\n"
+        "Resources:\n  Nested:\n    Type: AWS::CloudFormation::Stack\n"
+        "    Properties:\n      TemplateURL: ../deployment/lma-ai-lambda-images.yaml\n"
+    )
+    for name in ("lma-ai-lambda-images.yaml", "lma-ai-lambda-resolvers.yaml", "lma-ai-meeting-events.yaml"):
+        (ai / name).write_text("Resources: {}\n")
     llm = project / "lma-llm-template-setup-stack"
     (llm / "deployment").mkdir(parents=True)
     (llm / "source").mkdir()
@@ -96,19 +107,28 @@ def published(tmp_path, monkeypatch):
             Path(cmd[cmd.index("--output-template-file") + 1]).write_text(
                 (Path(cwd) / cmd[cmd.index("--template-file") + 1]).read_text()
             )
-        if cmd[0].endswith("build-s3-dist.sh"):
-            # build-s3-dist.sh <bucket basename> <s3 prefix> <version> <region>.
+        if cmd[:2] == ["sam", "package"]:
             # `sam package` writes each nested AWS::CloudFormation::Stack's
             # TemplateURL with the Region it resolves.
-            bucket = f"{cmd[1]}-{cmd[4]}"
+            bucket = cmd[cmd.index("--s3-bucket") + 1]
+            prefix = cmd[cmd.index("--s3-prefix") + 1]
             nested_template_urls.append(
-                f"https://s3.{_sam_region(env)}.amazonaws.com/{bucket}/{cmd[2]}/nested.yaml"
+                f"https://s3.{_sam_region(env)}.amazonaws.com/{bucket}/{prefix}/nested.yaml"
             )
+        if cmd[0] == "make" and "ui-bundle" in cmd:
+            bundle = Path(cwd) / "out" / "ui-0123456789abcdef.zip"
+            bundle.parent.mkdir(parents=True, exist_ok=True)
+            bundle.write_bytes(b"PK")
+            return subprocess.CompletedProcess(cmd, 0, stdout=f"UI_BUNDLE_FILE={bundle}\n", stderr="")
         return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
     with (
         patch("lma_sdk._core.publish.check_prerequisites", return_value=[]),
         patch("lma_sdk._core.publish.subprocess.run", side_effect=fake_run),
+        patch(
+            "lma_sdk._core.publish.image_bootstrap_inline.build_inline_code",
+            return_value="pass\n",
+        ),
     ):
         result = Publisher(client).publish(
             PublishConfig(
@@ -154,11 +174,17 @@ def test_every_client_is_created_in_the_target_region(published):
 
 def test_every_packaging_subprocess_runs_in_the_target_region(published):
     children = published["children"]
-    assert len(children) == len(STACKS)
+    # The AI stack runs two: make ui-bundle and sam package.
+    assert len(children) == len(STACKS) + 1
     for child in children:
         assert child["region"] == TARGET_REGION, child["cmd"]
-        if child["cmd"][:3] == ["aws", "cloudformation", "package"]:
+        if child["cmd"][:3] == ["aws", "cloudformation", "package"] or child["cmd"][:2] == [
+            "sam",
+            "package",
+        ]:
             assert child["cmd"][child["cmd"].index("--region") + 1] == TARGET_REGION
+        elif child["cmd"][0] == "make":
+            assert "ui-bundle" in child["cmd"]
         else:
             # The scripts take the Region as their last argument.
             assert child["cmd"][-1] == TARGET_REGION
@@ -198,31 +224,6 @@ def _commands(text: str, tool: str) -> list[str]:
     """Each ``<tool> ...`` command in a shell script or Makefile, continuation lines joined."""
     joined = re.sub(r"\\\n\s*", " ", text)
     return [line.strip() for line in joined.splitlines() if line.strip().startswith(tool)]
-
-
-@pytest.mark.parametrize(
-    "path, region_ref",
-    [
-        ("lma-ai-stack/Makefile", "$(AWS_REGION)"),
-    ],
-)
-def test_sam_package_and_s3_uploads_name_the_region(path, region_ref):
-    text = (REPO_ROOT / path).read_text()
-    sam_package = _commands(text, "sam package")
-    assert sam_package
-    for command in sam_package + _commands(text, "aws s3 cp"):
-        assert re.search(r"--region '?" + re.escape(region_ref), command), command
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        "lma-ai-stack/deployment/build-s3-dist.sh",
-    ],
-)
-def test_build_scripts_export_the_region_to_both_variables(path):
-    text = (REPO_ROOT / path).read_text()
-    assert 'export AWS_DEFAULT_REGION="$AWS_REGION"' in text
 
 
 @pytest.mark.parametrize(

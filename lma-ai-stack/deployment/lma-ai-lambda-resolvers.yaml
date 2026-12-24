@@ -58,9 +58,6 @@ Parameters:
     Type: Number
   ConfigurationBucket:
     Type: String
-  ConfigurationPythonLayer:
-    Type: String
-    Description: ARN of the AI stack's configuration layer version.
   ConfigurationRevisionWriteAccess:
     Type: String
     Description: ARN of the managed policy that lets a writer record configuration revisions.
@@ -74,6 +71,12 @@ Parameters:
     Type: String
   EventSourcingTableArn:
     Type: String
+  LambdaImageRepositoryUri:
+    Type: String
+    Description: >-
+      The AI stack's Lambda image repository, filled by its LambdaImagesStack
+      before this stack starts; every function here runs an image from it by
+      digest.
   LogLevel:
     Type: String
     Default: INFO
@@ -158,7 +161,6 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       Role: !GetAtt StrandsChatInterfaceFunctionExecutionRole.Arn
-      Runtime: python3.12
       # No SnapStart here: `ApplyOn: PublishedVersions` only takes effect for a
       # published version, and this function is reached through an unqualified
       # $LATEST ARN (the StrandsChatDataSource AppSync data source uses
@@ -173,19 +175,22 @@ Resources:
           EVENT_SOURCING_TABLE_NAME: !Ref EventSourcingTable
           # The Meeting Assistant section's daily request limits.
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
-      # lma_request_limits and lma_config. Pure Python, so it does not pin this
-      # function to an architecture.
-      Layers:
-        - !Ref ConfigurationPythonLayer
       Timeout: 30
       MemorySize: 128
-      Handler: lambda_function.lambda_handler
-      CodeUri: ../source/lambda_functions/strands_chat_interface
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:strands_chat_interface.x86_64>"
+      ImageConfig:
+        Command:
+          - lambda_function.lambda_handler
       Description: This AWS Lambda Function handles STRANDS chat interface messages.
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AIStackName}/resolvers/lambda/StrandsChatInterfaceFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/strands_chat_interface
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -272,10 +277,12 @@ Resources:
   QueryKnowledgeBaseResolverFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.handler
       Role: !GetAtt QueryKnowledgeBaseResolverFunctionExecutionRole.Arn
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/query_knowledgebase_resolver
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:query_knowledgebase_resolver.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: Lambda function to query the meeting transcript knowledge base
       MemorySize: 512
       Timeout: 60
@@ -286,12 +293,14 @@ Resources:
           KB_ACCOUNT_ID: !Ref AWS::AccountId
           KB_REGION: !Ref AWS::Region
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
-      Layers:
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AIStackName}/resolvers/lambda/QueryKnowledgeBaseResolverFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/query_knowledgebase_resolver
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -308,10 +317,12 @@ Resources:
   MeetingInvitationParserFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.handler
       Role: !GetAtt MeetingInvitationParserFunctionExecutionRole.Arn
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/meeting_invitation_parser
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:meeting_invitation_parser.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: Lambda function to parse meeting invitations using Bedrock AI
       MemorySize: 512
       Timeout: 60
@@ -319,12 +330,14 @@ Resources:
         Variables:
           BEDROCK_REGION_OVERRIDE: !Ref AWS::Region
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
-      Layers:
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AIStackName}/resolvers/lambda/MeetingInvitationParserFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/meeting_invitation_parser
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -485,17 +498,17 @@ Resources:
   UpdateChatButtonConfigResolverFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.lambda_handler
       Role: !GetAtt UpdateChatButtonConfigResolverFunctionExecutionRole.Arn
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/update_chat_button_config_resolver
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:update_chat_button_config_resolver.x86_64>"
+      ImageConfig:
+        Command:
+          - index.lambda_handler
       Description: >-
         Lambda resolver for the Meeting Assist chat buttons: reads a stored
         record and saves an edit against an allowed field list
       MemorySize: 256
       Timeout: 30
-      Layers:
-        - !Ref ConfigurationPythonLayer
       Environment:
         Variables:
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
@@ -506,6 +519,10 @@ Resources:
         LogGroup:
           Fn::Sub: /${AIStackName}/resolvers/lambda/UpdateChatButtonConfigResolverFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/update_chat_button_config_resolver
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -611,17 +628,17 @@ Resources:
   UpdateNovaSonicConfigResolverFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.lambda_handler
       Role: !GetAtt UpdateNovaSonicConfigResolverFunctionExecutionRole.Arn
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/update_nova_sonic_config_resolver
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:update_nova_sonic_config_resolver.x86_64>"
+      ImageConfig:
+        Command:
+          - index.lambda_handler
       Description: >-
         Lambda resolver for the Nova Sonic voice assistant settings: reads the
         stored record and saves an edit, with input validation
       MemorySize: 256
       Timeout: 30
-      Layers:
-        - !Ref ConfigurationPythonLayer
       Environment:
         Variables:
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
@@ -632,6 +649,10 @@ Resources:
         LogGroup:
           Fn::Sub: /${AIStackName}/resolvers/lambda/UpdateNovaSonicConfigResolverFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/update_nova_sonic_config_resolver
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -741,17 +762,17 @@ Resources:
   UpdateAsrConfigResolverFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.lambda_handler
       Role: !GetAtt UpdateAsrConfigResolverFunctionExecutionRole.Arn
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/update_asr_config_resolver
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:update_asr_config_resolver.x86_64>"
+      ImageConfig:
+        Command:
+          - index.lambda_handler
       Description: >-
         Lambda resolver for the ASR runtime switches: reads the effective
         switches and saves an edit, with input validation
       MemorySize: 256
       Timeout: 30
-      Layers:
-        - !Ref ConfigurationPythonLayer
       Environment:
         Variables:
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
@@ -762,6 +783,10 @@ Resources:
         LogGroup:
           Fn::Sub: /${AIStackName}/resolvers/lambda/UpdateAsrConfigResolverFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/update_asr_config_resolver
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -853,10 +878,12 @@ Resources:
   SpeakerNameResolverFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.handler
       Role: !GetAtt SpeakerNameResolverFunctionExecutionRole.Arn
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/speaker_name_resolver
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:speaker_name_resolver.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: Infers speaker names from the transcript and stores them on the meeting
       MemorySize: 512
       # A model call over a bounded number of turns, plus the paged transcript
@@ -873,14 +900,14 @@ Resources:
           # Token usage per naming pass, for the meeting cost estimate.
           METERING_TABLE_NAME: !Ref EventSourcingTable
           METERING_EXPIRATION_DAYS: !Ref MeetingRecordExpirationInDays
-      # Carries lma_metering and lma_config. Pure Python, so it does not pin this
-      # function to an architecture.
-      Layers:
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AIStackName}/resolvers/lambda/SpeakerNameResolverFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/speaker_name_resolver
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -1014,10 +1041,12 @@ Resources:
   AgendaDeriverFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.handler
       Role: !GetAtt AgendaDeriverFunctionExecutionRole.Arn
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/agenda_deriver
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:agenda_deriver.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: Derives a meeting's agenda from its transcript when one was stated
       MemorySize: 512
       # One model call over a bounded transcript, plus the paged transcript read.
@@ -1036,14 +1065,14 @@ Resources:
           # Token usage per pass, for the meeting cost estimate.
           METERING_TABLE_NAME: !Ref EventSourcingTable
           METERING_EXPIRATION_DAYS: !Ref MeetingRecordExpirationInDays
-      # Carries lma_metering and lma_config. Pure Python, so it does not pin this
-      # function to an architecture.
-      Layers:
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AIStackName}/resolvers/lambda/AgendaDeriverFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/agenda_deriver
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -1187,10 +1216,12 @@ Resources:
   LiveGuidanceAnalyzerFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.handler
       Role: !GetAtt LiveGuidanceAnalyzerFunctionExecutionRole.Arn
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/live_guidance_analyzer
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:live_guidance_analyzer.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: Offers live guidance on a meeting in progress from its checklist and transcript
       MemorySize: 512
       # One model call per run over a bounded transcript, plus the paged reads,
@@ -1217,8 +1248,6 @@ Resources:
           # length (60% and 90%), in the live passes' follow-up group.
           FOLLOW_UP_SCHEDULE_GROUP: !Ref LivePassFollowUpScheduleGroup
           FOLLOW_UP_SCHEDULER_ROLE_ARN: !GetAtt LivePassFollowUpSchedulerRole.Arn
-      Layers:
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AIStackName}/resolvers/lambda/LiveGuidanceAnalyzerFunction
@@ -1227,6 +1256,10 @@ Resources:
       EventInvokeConfig:
         MaximumRetryAttempts: 0
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/live_guidance_analyzer
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -1460,10 +1493,12 @@ Resources:
   MeetingWhiteboardsFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.handler
       Role: !GetAtt MeetingWhiteboardsFunctionExecutionRole.Arn
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/meeting_whiteboards
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:meeting_whiteboards.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: Stores a meeting's whiteboards and keeps them up to date from its transcript
       MemorySize: 512
       # One model call per run over a bounded transcript, plus the paged reads.
@@ -1490,8 +1525,6 @@ Resources:
           # when another run held the meeting, in the live passes' follow-up group.
           FOLLOW_UP_SCHEDULE_GROUP: !Ref LivePassFollowUpScheduleGroup
           FOLLOW_UP_SCHEDULER_ROLE_ARN: !GetAtt LivePassFollowUpSchedulerRole.Arn
-      Layers:
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AIStackName}/resolvers/lambda/MeetingWhiteboardsFunction
@@ -1500,6 +1533,10 @@ Resources:
       EventInvokeConfig:
         MaximumRetryAttempts: 0
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/meeting_whiteboards
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -1711,17 +1748,17 @@ Resources:
   UpdateLLMPromptTemplateResolverFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.lambda_handler
       Role: !GetAtt UpdateLLMPromptTemplateResolverFunctionExecutionRole.Arn
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/update_llm_prompt_template_resolver
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:update_llm_prompt_template_resolver.x86_64>"
+      ImageConfig:
+        Command:
+          - index.lambda_handler
       Description: >-
         Lambda resolver for the summary prompt templates: reads the stored
         record and saves an edit, with input validation
       MemorySize: 256
       Timeout: 30
-      Layers:
-        - !Ref ConfigurationPythonLayer
       Environment:
         Variables:
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
@@ -1732,6 +1769,10 @@ Resources:
         LogGroup:
           Fn::Sub: /${AIStackName}/resolvers/lambda/UpdateLLMPromptTemplateResolverFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/update_llm_prompt_template_resolver
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -1841,18 +1882,18 @@ Resources:
   CallCostResolverFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.handler
       Role: !GetAtt CallCostResolverFunctionExecutionRole.Arn
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/call_cost_resolver
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:call_cost_resolver.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: >-
         Lambda resolver for the per-meeting cost estimate and the price table it
         is computed with
       MemorySize: 256
       Timeout: 30
       Tracing: Active
-      Layers:
-        - !Ref ConfigurationPythonLayer
       Environment:
         Variables:
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
@@ -1865,6 +1906,10 @@ Resources:
         LogGroup:
           Fn::Sub: /${AIStackName}/resolvers/lambda/CallCostResolverFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/call_cost_resolver
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -1987,12 +2032,14 @@ Resources:
   MeetingPreparationResolverFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.handler
       Role: !GetAtt MeetingPreparationResolverFunctionExecutionRole.Arn
-      Runtime: python3.12
       Architectures:
         - arm64
-      CodeUri: ../source/lambda_functions/meeting_preparation_resolver
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:meeting_preparation_resolver.arm64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: >-
         Lambda resolver for a meeting's labels, audience, meeting context,
         checklist and summary profile
@@ -2009,14 +2056,14 @@ Resources:
           LOG_LEVEL: !Ref LogLevel
           # The summary profiles a meeting may name are read from it.
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
-      # Carries lma_meeting_preparation (the rules) and lma_summary_profiles.
-      # Pure Python, so it does not pin an architecture.
-      Layers:
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AIStackName}/resolvers/lambda/MeetingPreparationResolverFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/meeting_preparation_resolver
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -2147,12 +2194,14 @@ Resources:
   MeetingReopenResolverFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.handler
       Role: !GetAtt MeetingReopenResolverFunctionExecutionRole.Arn
-      Runtime: python3.12
       Architectures:
         - arm64
-      CodeUri: ../source/lambda_functions/meeting_reopen_resolver
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:meeting_reopen_resolver.arm64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: >-
         Lambda resolver for reopenMeeting: allows the next capture session on
         an existing meeting for its owner or an Admin
@@ -2165,13 +2214,14 @@ Resources:
         Variables:
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
           LOG_LEVEL: !Ref LogLevel
-      # Carries lma_sessions. Pure Python, so it does not pin an architecture.
-      Layers:
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AIStackName}/resolvers/lambda/MeetingReopenResolverFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/meeting_reopen_resolver
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -2295,10 +2345,12 @@ Resources:
   ConfigurationRevisionsResolverFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.handler
       Role: !GetAtt ConfigurationRevisionsResolverFunctionExecutionRole.Arn
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/configuration_revisions_resolver
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:configuration_revisions_resolver.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: >-
         Lambda resolver for the configuration editor and history: reads and
         saves configuration sections, and lists, reads, compares, restores and
@@ -2306,8 +2358,6 @@ Resources:
       MemorySize: 256
       Timeout: 30
       Tracing: Active
-      Layers:
-        - !Ref ConfigurationPythonLayer
       Environment:
         Variables:
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
@@ -2318,6 +2368,10 @@ Resources:
         LogGroup:
           Fn::Sub: /${AIStackName}/resolvers/lambda/ConfigurationRevisionsResolverFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/configuration_revisions_resolver
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -2577,6 +2631,8 @@ Resources:
     DependsOn:
       - MicrovmVncTokenFunctionLogGroup
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/microvm_vnc_token
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -2588,8 +2644,6 @@ Resources:
     # checkov:skip=CKV_AWS_117: "VPC access not required; AWS public APIs only"
     # checkov:skip=CKV_AWS_173: "Environment contains only table names"
     Properties:
-      Handler: index.lambda_handler
-      Runtime: python3.12
       Timeout: 15
       MemorySize: 256
       Role: !GetAtt MicrovmVncTokenFunctionRole.Arn
@@ -2598,7 +2652,11 @@ Resources:
           VP_TASK_REGISTRY_TABLE_NAME: !Ref VPTaskRegistry
           VP_TABLE_NAME: !Ref VirtualParticipantTable
           MEETINGS_TABLE_NAME: !Ref EventSourcingTable
-      CodeUri: ../source/lambda_functions/microvm_vnc_token
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:microvm_vnc_token.x86_64>"
+      ImageConfig:
+        Command:
+          - index.lambda_handler
       LoggingConfig:
         LogGroup: !Ref MicrovmVncTokenFunctionLogGroup
 
@@ -2718,6 +2776,8 @@ Resources:
     # function's first invocation could create it implicitly and collide.
     DependsOn: VncEdgeTokenFunctionLogGroup
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/vnc_edge_token
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -2729,8 +2789,6 @@ Resources:
     # checkov:skip=CKV_AWS_117: "VPC access not required; AWS public APIs only"
     # checkov:skip=CKV_AWS_173: "Environment contains only table names and a secret ARN"
     Properties:
-      Handler: index.lambda_handler
-      Runtime: python3.12
       Timeout: 15
       MemorySize: 256
       Role: !GetAtt VncEdgeTokenFunctionRole.Arn
@@ -2739,7 +2797,11 @@ Resources:
           VP_TABLE_NAME: !Ref VirtualParticipantTable
           SIGNING_SECRET_ARN: !Ref VncEdgeTokenSigningSecret
           MEETINGS_TABLE_NAME: !Ref EventSourcingTable
-      CodeUri: ../source/lambda_functions/vnc_edge_token
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:vnc_edge_token.x86_64>"
+      ImageConfig:
+        Command:
+          - index.lambda_handler
       LoggingConfig:
         LogGroup: !Ref VncEdgeTokenFunctionLogGroup
 
@@ -2788,12 +2850,14 @@ Resources:
   ParticipantMeetingResolverFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.handler
       Role: !GetAtt ParticipantMeetingResolverFunctionExecutionRole.Arn
-      Runtime: python3.12
       Architectures:
         - arm64
-      CodeUri: ../source/lambda_functions/participant_meeting_resolver
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:participant_meeting_resolver.arm64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: A Participant's read-only view of the meetings shared with them, and signed recording links for every role
       MemorySize: 256
       Timeout: 30
@@ -2805,13 +2869,15 @@ Resources:
           RECORDINGS_BUCKET_NAME: !Ref RecordingsBucketName
           AUDIO_RECORDINGS_PREFIX: lma-audio-recordings/
           VIDEO_RECORDINGS_PREFIX: lma-video-recordings/
-      Layers:
-        # lma_channels, lma_speakers and lma_media_types.
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AIStackName}/resolvers/lambda/ParticipantMeetingResolverFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/participant_meeting_resolver
+        Layers:
+          # lma_channels, lma_speakers and lma_media_types.
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -2926,12 +2992,14 @@ Resources:
   AdvanceConsentResolverFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.handler
       Role: !GetAtt AdvanceConsentResolverFunctionExecutionRole.Arn
-      Runtime: python3.12
       Architectures:
         - arm64
-      CodeUri: ../source/lambda_functions/advance_consent_resolver
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:advance_consent_resolver.arm64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: Consent given in advance, by each signed-in person for themselves
       MemorySize: 256
       Timeout: 30
@@ -2949,13 +3017,15 @@ Resources:
           TRANSCRIPTION_RECORD_EXPIRATION_IN_DAYS: !Ref TranscriptionExpirationInDays
           AUDIO_RECORDING_EXPIRATION_IN_DAYS: !Ref AudioRecordingExpirationInDays
           MEETING_CONSENT_FUNCTION: !Ref MeetingConsentResolverFunctionArn
-      Layers:
-        # lma_consent, lma_config and lma_notifications.
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AIStackName}/resolvers/lambda/AdvanceConsentResolverFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/advance_consent_resolver
+        Layers:
+          # lma_consent, lma_config and lma_notifications.
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -3107,10 +3177,12 @@ Resources:
   VocabularySuggestionsFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.handler
       Role: !GetAtt VocabularySuggestionsFunctionRole.Arn
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/vocabulary_suggestions
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:vocabulary_suggestions.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: Suggests custom vocabulary terms from finished meetings and applies an Admin's decisions
       MemorySize: 512
       # One model call over a bounded transcript, plus the paged transcript
@@ -3132,14 +3204,14 @@ Resources:
           METERING_TABLE_NAME: !Ref EventSourcingTable
           METERING_EXPIRATION_DAYS: !Ref MeetingRecordExpirationInDays
           MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
-      # Carries lma_config, lma_metering, lma_channels and lma_admin_audit. Pure
-      # Python, so it does not pin this function to an architecture.
-      Layers:
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AIStackName}/resolvers/lambda/VocabularySuggestionsFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/vocabulary_suggestions
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89

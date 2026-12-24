@@ -94,9 +94,10 @@ def test_the_ai_stack_has_a_nested_template() -> None:
 
 @pytest.mark.parametrize("stack", NESTED_IDS)
 def test_the_template_url_resolves_from_both_places_it_is_read(stack: str) -> None:
-    """`sam build` reads the AI stack from lma-ai-stack/out/ (the substituted copy
-    `make release` writes there), cfn-lint and these tests from deployment/. A
-    path through ../deployment/ is the same file from both."""
+    """cfn-lint and these tests read the AI stack from deployment/. `lma publish`
+    stamps a copy of each template into lma-ai-stack/out/ and points each
+    TemplateURL at the copy beside it (`./<template>`); a path through
+    ../deployment/ is the source file from both directories."""
     url = PARENT["Resources"][stack]["Properties"]["TemplateURL"]
     assert url.startswith("../deployment/"), url
     assert (DEPLOYMENT.parent / "out" / url).resolve() == (DEPLOYMENT / url).resolve()
@@ -258,5 +259,10 @@ def test_every_nested_template_is_linted_and_log_checked() -> None:
 
 @pytest.mark.parametrize("stack", NESTED_IDS)
 def test_the_sam_globals_match_the_ai_stacks(stack: str) -> None:
-    """A function moved here keeps the environment the AI stack's Globals gave it."""
-    assert _child(stack).get("Globals") == PARENT.get("Globals")
+    """A function moved here keeps the environment the AI stack's Globals gave it.
+    A plain CloudFormation template (no SAM transform) has no Globals to keep."""
+    child = _child(stack)
+    if "Transform" not in child:
+        assert "Globals" not in child
+        return
+    assert child.get("Globals") == PARENT.get("Globals")

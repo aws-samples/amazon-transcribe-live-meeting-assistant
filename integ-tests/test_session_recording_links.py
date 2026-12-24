@@ -77,7 +77,7 @@ def stack(stack_name, region):
 
 
 def _recordings_prefix(stack) -> str:
-    function = f"{stack.name}-MeetingControlsLambda"
+    function = f"{stack.name}-MeetingControlsLambda-img"
     env = stack.session.client("lambda").get_function_configuration(FunctionName=function)[
         "Environment"
     ]["Variables"]

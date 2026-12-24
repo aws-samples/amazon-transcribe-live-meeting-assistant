@@ -99,12 +99,17 @@ class FakeDynamo:
 
 
 class FakeLambda:
-    def __init__(self, answers=None):
+    def __init__(self, answers=None, missing=()):
         self.invocations: List[Dict[str, Any]] = []
         self.answers = answers or {}
+        self.missing = set(missing)
 
     def invoke(self, **kwargs):
         event = json.loads(kwargs["Payload"])
+        if kwargs["FunctionName"] in self.missing:
+            raise ClientError(
+                {"Error": {"Code": "ResourceNotFoundException", "Message": "not found"}}, "Invoke"
+            )
         self.invocations.append({"FunctionName": kwargs["FunctionName"], "event": event})
         call_id = event["arguments"]["input"]["Calls"][0]["CallId"]
         answer = self.answers.get(call_id, {"Result": meeting_ops.DELETED})
@@ -122,10 +127,15 @@ class FakeCognito:
 
 
 class FakeCfn:
+    def __init__(self):
+        self.ids = {"AISTACK": "test-lma-stack-AISTACK-nested",
+                    "EventSourcingTable": "test-lma-stack-EventSourcingTable",
+                    "MeetingControlsResolverFunction": "test-lma-stack-MeetingControlsLambda-img"}
+
     def describe_stack_resource(self, StackName, LogicalResourceId):
-        ids = {"AISTACK": "test-lma-stack-AISTACK-nested",
-               "EventSourcingTable": "test-lma-stack-EventSourcingTable"}
-        return {"StackResourceDetail": {"PhysicalResourceId": ids[LogicalResourceId]}}
+        if LogicalResourceId not in self.ids:
+            raise ClientError({"Error": {"Code": "AccessDenied", "Message": "no"}}, "DescribeStackResource")
+        return {"StackResourceDetail": {"PhysicalResourceId": self.ids[LogicalResourceId]}}
 
 
 @pytest.fixture
@@ -200,6 +210,25 @@ def test_the_whole_index_is_read(client, aws):
     assert aws.dynamodb.queries[0]["TableName"] == "test-lma-stack-EventSourcingTable"
 
 
+def test_the_meeting_controls_function_is_found_by_its_logical_id(client, aws):
+    aws.cloudformation.ids["MeetingControlsResolverFunction"] = "test-lma-stack-MeetingControlsLambda"
+    result = client.meetings.delete_by_labels({"engagement": "acme"}, as_user="alice", confirm=True)
+    assert result.deleted == ["acme-1"]
+    (invocation,) = aws.lambda_.invocations
+    assert invocation["FunctionName"] == "test-lma-stack-MeetingControlsLambda"
+
+
+def test_without_the_lookup_the_zip_release_name_is_tried_after_the_image_one(client, aws):
+    """When the function cannot be looked up, a stack of a release before the
+    functions were container images is still reached under its earlier name."""
+    del aws.cloudformation.ids["MeetingControlsResolverFunction"]
+    aws.lambda_.missing.add("test-lma-stack-MeetingControlsLambda-img")
+    result = client.meetings.delete_by_labels({"engagement": "acme"}, as_user="alice", confirm=True)
+    assert result.deleted == ["acme-1"] and result.failed == []
+    (invocation,) = aws.lambda_.invocations
+    assert invocation["FunctionName"] == "test-lma-stack-MeetingControlsLambda"
+
+
 # ── the dry run ────────────────────────────────────────────────────────────
 
 
@@ -221,7 +250,7 @@ def test_each_meeting_is_deleted_through_the_per_meeting_delete_path(client, aws
     assert result.deleted == ["acme-1"]
     assert [m.call_id for m in result.skipped_in_progress] == ["acme-live"]
     (invocation,) = aws.lambda_.invocations
-    assert invocation["FunctionName"] == "test-lma-stack-MeetingControlsLambda"
+    assert invocation["FunctionName"] == "test-lma-stack-MeetingControlsLambda-img"
     assert invocation["event"] == {
         "identity": {"username": "alice", "groups": []},
         "arguments": {

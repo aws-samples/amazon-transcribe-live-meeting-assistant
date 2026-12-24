@@ -55,7 +55,7 @@ lma publish --public
 | `--region TEXT` | AWS Region to publish to (default: `AWS_DEFAULT_REGION`, then the AWS CLI profile). The artifact bucket, every packaged template URL, and the AWS and SAM CLI commands the build runs all use this Region; see [Region resolution](#region-resolution) |
 | `--public` | Make artifacts publicly readable |
 | `--force` | Force full rebuild (delete checksums) |
-| `--image-builder [auto\|local\|remote]` | Where the container images are built: `local` Docker with buildx, `remote` (AWS CodeBuild in the publishing account), or `auto` (local Docker, or remote on a host where Docker is not installed, which also needs `SAM_BUILD_IN_CONTAINER=false`). Default: `LMA_IMAGE_BUILDER`, then `auto`. See [Building the images without Docker](deployment-artifacts.md#building-the-images-without-docker) |
+| `--image-builder [auto\|local\|remote]` | Where the container images are built: `local` Docker with buildx, `remote` (AWS CodeBuild in the publishing account), or `auto` (local Docker, or remote on a host where Docker is not installed). Default: `LMA_IMAGE_BUILDER`, then `auto`. See [Building the images without Docker](deployment-artifacts.md#building-the-images-without-docker) |
 | `--version TEXT` | Override version string |
 | `--no-validate` | Skip CloudFormation template validation |
 | `-v, --verbose` | Enable verbose build output |
@@ -173,7 +173,7 @@ lma logs FetchTranscript --since 60 --limit 200
 
 ### `lma check-prereqs` — Prerequisite Check
 
-Verify all publish prerequisites are installed (SAM CLI, Node.js, etc.). Docker with buildx is checked when `LMA_IMAGE_BUILDER` is `local`, or `auto` (the default) on a host where Docker is installed; a running Docker is also required whenever `SAM_BUILD_IN_CONTAINER` is not `false`, in every mode, because SAM builds the Lambda bundles in a container. With `auto`, no Docker installed and `SAM_BUILD_IN_CONTAINER=false`, the command warns that the container images will be built in AWS CodeBuild.
+Verify all publish prerequisites are installed (SAM CLI, Node.js, etc.). Docker with buildx is checked when `LMA_IMAGE_BUILDER` is `local`, or `auto` (the default) on a host where Docker is installed. With `auto` and no Docker installed, the command warns that the container images will be built in AWS CodeBuild.
 
 ```bash
 lma check-prereqs
@@ -363,7 +363,7 @@ The command acts with your AWS credentials, which are what allow it at all;
 | `cloudformation:DescribeStackResource` | The LMA stack and its AI stack | Finding the meetings table |
 | `cognito-idp:AdminGetUser`, `cognito-idp:ListUsers`, `cognito-idp:AdminListGroupsForUser` | The LMA user pool | Looking up the user and whether they are an Admin |
 | `dynamodb:Query`, `dynamodb:BatchGetItem` | The meetings table and its `TypeDateIndex` | Finding the meetings and their labels |
-| `lambda:InvokeFunction` | `<stack-name>-MeetingControlsLambda` | Deleting, with `--confirm` only |
+| `lambda:InvokeFunction` | The AI stack's `MeetingControlsResolverFunction` (`<stack-name>-MeetingControlsLambda-img`, or `<stack-name>-MeetingControlsLambda` on a stack of release 0.4.2 or earlier), found with `cloudformation:DescribeStackResource` | Deleting, with `--confirm` only |
 
 It is not offered as an MCP tool.
 

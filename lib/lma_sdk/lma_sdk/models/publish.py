@@ -32,6 +32,9 @@ class StackPackageType(str, Enum):
     # builds; the image is uploaded as an OCI layout and the template is stamped
     # with its digest. Used by lma-websocket-transcriber-stack.
     CONTAINER_IMAGE = "container_image"
+    # lma-ai-stack: its Python Lambda functions are built as container images and
+    # zips (lambda_build.py), its templates stamped and `sam package`d.
+    AI_STACK = "ai_stack"
 
 
 class StackDefinition(BaseModel):
@@ -48,6 +51,9 @@ class StackDefinition(BaseModel):
     hash_template_field: str = "source_hash"
     s3_template_path: str | None = None
     supports_change_detection: bool = True
+    # Directories outside the stack's own (relative to the project root) whose
+    # contents its artifacts include, so that a change there is a change too.
+    extra_hash_dirs: tuple[str, ...] = ()
 
 
 class PublishConfig(BaseModel):

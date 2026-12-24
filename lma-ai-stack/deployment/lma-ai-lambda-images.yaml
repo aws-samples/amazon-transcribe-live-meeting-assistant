@@ -1,0 +1,208 @@
+# Copyright (c) 2025 Amazon.com
+# This file is licensed under the MIT-0 License.
+# See the LICENSE file in the project root for full license information.
+
+---
+# The AI stack's Lambda image repository and the custom resource that fills it.
+# A nested stack of lma-ai-stack.yaml, kept apart because the parent is at its
+# resource budget (test_resource_budget.py).
+#
+# `lma publish` builds every container-image function of the AI stack and its
+# nested stacks, uploads the images as one OCI layout under
+# <prefix>/<version>/images/ in the artifacts bucket, and writes the image
+# list's key and SHA-256 into this template. ImageBootstrap copies the images
+# into ImageRepository byte for byte, and the stack's RepositoryUri output is
+# read from it, so no function that names an image by digest is created before
+# its image is in the repository. Nothing is built while the stack deploys. The
+# bootstrap's code is lib/lma_sdk/lma_sdk/_core/image_bootstrap/, inlined by the
+# publish, the same code as the websocket transcriber's and the Virtual
+# Participant's. See docs/deployment-artifacts.md.
+AWSTemplateFormatVersion: "2010-09-09"
+
+Description: Amazon Transcribe Live Meeting Assist - AI Stack - Lambda images
+
+Parameters:
+  AIStackName:
+    Type: String
+    Description: >-
+      The AI stack's own name. Prefixes this stack's log group
+      (/<AI stack name>/images/lambda/ImageBootstrapFunction).
+  CloudWatchLogsExpirationInDays:
+    Type: Number
+  CustomerManagedEncryptionKeyArn:
+    Type: String
+  PermissionsBoundaryArn:
+    Type: String
+
+Conditions:
+  HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, ""]]
+
+Resources:
+  ImageRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      # Its images are the release's and are copied again by any later deployment.
+      EmptyOnDelete: true
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      EncryptionConfiguration:
+        EncryptionType: KMS
+        KmsKey: !Ref CustomerManagedEncryptionKeyArn
+      # The bootstrap tags every image it writes (sha256-<hex>) and deletes old
+      # generations itself, so this collects only strays pushed without a tag.
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {
+            "rules": [
+              {
+                "rulePriority": 1,
+                "description": "Expire untagged images after one day",
+                "selection": {
+                  "tagStatus": "untagged",
+                  "countType": "sinceImagePushed",
+                  "countUnit": "days",
+                  "countNumber": 1
+                },
+                "action": { "type": "expire" }
+              }
+            ]
+          }
+      # Lambda pulls a function's image with the service's own identity.
+      RepositoryPolicyText:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: LambdaPullForThisAccountsFunctions
+            Effect: Allow
+            Principal:
+              Service: !Sub "lambda.${AWS::URLSuffix}"
+            Action:
+              - ecr:BatchGetImage
+              - ecr:GetDownloadUrlForLayer
+            Condition:
+              StringLike:
+                aws:sourceArn: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:*"
+
+  ImageBootstrapRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: !Sub "lambda.${AWS::URLSuffix}"
+            Action: sts:AssumeRole
+      # Tracing is on, and the role writes the function's traces.
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXRayDaemonWriteAccess"
+      PermissionsBoundary: !If
+        - HasPermissionsBoundary
+        - !Ref PermissionsBoundaryArn
+        - !Ref AWS::NoValue
+      Policies:
+        - PolicyName: FunctionLogGroup
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt ImageBootstrapFunctionLogGroup.Arn
+
+  # The copy's grants. A policy of its own, so it can name the function (for the
+  # continuation that carries a long copy into a second invocation) without a
+  # circular reference; ImageBootstrap waits for it.
+  ImageBootstrapPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: CopyImages
+      Roles:
+        - !Ref ImageBootstrapRole
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: s3:GetObject
+            Resource: !Sub "arn:${AWS::Partition}:s3:::<IMAGES_SOURCE_BUCKET_TOKEN>/<IMAGES_READ_PREFIX_TOKEN>/*/images/*"
+          - Effect: Allow
+            Action:
+              - ecr:BatchCheckLayerAvailability
+              - ecr:InitiateLayerUpload
+              - ecr:UploadLayerPart
+              - ecr:CompleteLayerUpload
+              - ecr:PutImage
+              - ecr:ListImages
+              - ecr:DescribeImages
+              - ecr:BatchDeleteImage
+            Resource: !GetAtt ImageRepository.Arn
+          - Effect: Allow
+            Action: cloudformation:DescribeStacks
+            Resource: !Ref AWS::StackId
+          - Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource: !GetAtt ImageBootstrapFunction.Arn
+
+  ImageBootstrapFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/${AIStackName}/images/lambda/ImageBootstrapFunction"
+      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  ImageBootstrapFunction:
+    Type: AWS::Lambda::Function
+    DependsOn:
+      - ImageBootstrapFunctionLogGroup
+    Metadata:
+      cfn_nag:
+        rules_to_suppress:
+          - id: W89
+            reason: Function does not require VPC access as it only interacts with AWS services via APIs
+          - id: W92
+            reason: Function does not require reserved concurrency as it runs only during stack operations
+    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency as it runs only during stack operations"
+    # checkov:skip=CKV_AWS_116: "DLQ not required for Cfn Custom Resource function"
+    # checkov:skip=CKV_AWS_117: "Function does not require VPC access as it only interacts with AWS services via APIs"
+    # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data"
+    Properties:
+      Role: !GetAtt ImageBootstrapRole.Arn
+      Runtime: python3.12
+      Handler: index.handler
+      # The copier's measured sizing: 16 upload threads need about 1 GB.
+      MemorySize: 2048
+      Timeout: 900
+      Description: Copies the published Lambda container images into the AI stack's image repository.
+      TracingConfig:
+        Mode: Active
+      Environment:
+        Variables:
+          LOG_LEVEL: INFO
+      LoggingConfig:
+        LogGroup: !Ref ImageBootstrapFunctionLogGroup
+      Code:
+        ZipFile: <IMAGE_BOOTSTRAP_CODE_TOKEN>
+
+  ImageBootstrap:
+    Type: Custom::LmaImageBootstrap
+    DependsOn:
+      - ImageBootstrapPolicy
+    Properties:
+      ServiceToken: !GetAtt ImageBootstrapFunction.Arn
+      # CloudFormation's own wait for the answer: a long copy continues in a
+      # second invocation, and the chain must answer within this.
+      ServiceTimeout: 3600
+      Mode: copy
+      RepositoryUri: !GetAtt ImageRepository.RepositoryUri
+      UrlSuffix: !Ref AWS::URLSuffix
+      SourceBucket: <IMAGES_SOURCE_BUCKET_TOKEN>
+      ManifestKey: <IMAGES_MANIFEST_KEY_TOKEN>
+      ManifestSha256: <IMAGES_MANIFEST_SHA256_TOKEN>
+
+Outputs:
+  RepositoryUri:
+    Description: >-
+      The repository, read from ImageBootstrap so that it is available only
+      once every image of the release is in it
+    Value: !GetAtt ImageBootstrap.RepositoryUri

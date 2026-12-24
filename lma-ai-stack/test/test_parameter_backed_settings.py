@@ -41,7 +41,7 @@ from typing import Any, Dict, Iterator, List, Tuple
 
 import pytest
 import yaml
-from ai_stack_templates import flattened
+from ai_stack_templates import flattened, function_layers, function_source
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAIN_TEMPLATE = REPO_ROOT / "lma-main.yaml"
@@ -222,8 +222,8 @@ def _ai_readers() -> List[Tuple[str, Dict[str, Any], Tuple[str, str, str]]]:
     for name, resource in AI["Resources"].items():
         if resource.get("Type") != "AWS::Serverless::Function":
             continue
-        code = resource["Properties"].get("CodeUri", "")
-        if not isinstance(code, str) or "lambda_functions/" not in code:
+        code = function_source(resource)
+        if "lambda_functions/" not in code:
             continue
         directory = AI_FUNCTIONS / code.rstrip("/").split("lambda_functions/")[1]
         for source in _sources(directory):
@@ -308,7 +308,7 @@ def test_an_ai_stack_reader_can_reach_the_table(function, resource, read) -> Non
     assert properties["Environment"]["Variables"].get("CONFIGURATION_TABLE_NAME") == {
         "Ref": "ConfigurationTable"
     }
-    assert {"Ref": "ConfigurationPythonLayer"} in properties.get("Layers", [])
+    assert "configuration_layer" in function_layers(resource)
     policies = (
         _role(AI, properties)["Properties"]["Policies"]
         if "Role" in properties
@@ -332,18 +332,31 @@ def test_a_meeting_assist_reader_can_reach_the_table(function, resource, read) -
         "Fn::If": ["HasConfiguration", {"Ref": "ConfigurationTableName"}, ""]
     }
     assert {
-        "Fn::If": ["HasConfiguration", {"Ref": "ConfigurationLayerArn"}, {"Ref": "AWS::NoValue"}]
+        "Fn::If": ["HasConfiguration", {"Ref": "ConfigurationLayer"}, {"Ref": "AWS::NoValue"}]
     } in properties["Layers"]
     rendered = json.dumps(_role(MEETING_ASSIST, properties)["Properties"]["Policies"], default=str)
     assert "dynamodb:GetItem" in rendered and "${ConfigurationTableName}" in rendered
 
 
-def test_the_meeting_assist_configuration_is_read_only_when_both_inputs_are_given() -> None:
+def test_the_meeting_assist_configuration_is_read_only_when_the_table_is_given() -> None:
     condition = MEETING_ASSIST["Conditions"]["HasConfiguration"]
-    rendered = json.dumps(condition)
-    assert "ConfigurationTableName" in rendered and "ConfigurationLayerArn" in rendered
-    for name in ("ConfigurationTableName", "ConfigurationLayerArn"):
-        assert MEETING_ASSIST["Parameters"][name]["Default"] == ""
+    assert condition == {"Fn::Not": [{"Fn::Equals": [{"Ref": "ConfigurationTableName"}, ""]}]}
+    assert MEETING_ASSIST["Parameters"]["ConfigurationTableName"]["Default"] == ""
+
+
+def test_the_meeting_assist_stack_has_its_own_copy_of_the_configuration_layer() -> None:
+    """Its two agents stay zip functions (the meeting assistant is given the MCP
+    servers' layer at run time), so they read configuration through a layer of
+    this stack's own, which publish.sh fills from the AI stack's accessor."""
+    layer = MEETING_ASSIST["Resources"]["ConfigurationLayer"]
+    assert layer["Type"] == "AWS::Lambda::LayerVersion"
+    assert layer["Condition"] == "HasConfiguration"
+    assert layer["Properties"]["Content"] == "./configuration_layer"
+    script = (REPO_ROOT / "lma-meetingassist-setup-stack" / "publish.sh").read_text(
+        encoding="utf-8"
+    )
+    assert "lma-ai-stack/source/lambda_layers/configuration_layer" in script
+    assert "./configuration_layer/python" in script
 
 
 # ── the TypeScript readers ──────────────────────────────────────────────────
@@ -712,15 +725,12 @@ def test_the_configuration_guide_names_the_parameter_a_default(entry) -> None:
     )
 
 
-def test_the_main_template_gives_the_meeting_assist_stack_the_table_and_the_layer() -> None:
+def test_the_main_template_gives_the_meeting_assist_stack_the_table() -> None:
     passed = MAIN["Resources"]["MEETINGASSISTSETUP"]["Properties"]["Parameters"]
     assert passed["ConfigurationTableName"] == {
         "Fn::GetAtt": "AISTACK.Outputs.ConfigurationTableName"
     }
-    assert passed["ConfigurationLayerArn"] == {
-        "Fn::GetAtt": "AISTACK.Outputs.ConfigurationPythonLayerArn"
-    }
-    assert "ConfigurationPythonLayerArn" in AI["Outputs"]
+    assert "ConfigurationLayerArn" not in passed
 
 
 # ── the writers that give a record an expiry ────────────────────────────────
@@ -745,8 +755,8 @@ def _retention_writers() -> List[Any]:
     for name, resource in AI["Resources"].items():
         if resource.get("Type") != "AWS::Serverless::Function":
             continue
-        code = resource["Properties"].get("CodeUri", "")
-        if not isinstance(code, str) or "lambda_functions/" not in code:
+        code = function_source(resource)
+        if "lambda_functions/" not in code:
             continue
         directory = AI_FUNCTIONS / code.rstrip("/").split("lambda_functions/")[1]
         text = "\n".join(p.read_text(encoding="utf-8") for p in _sources(directory))
@@ -782,7 +792,7 @@ def test_a_retention_writer_carries_the_parameter_and_can_read_the_section(
         f"{function} writes records that expire, so it must set {variable} from {parameter}"
     )
     assert variables.get("CONFIGURATION_TABLE_NAME") == {"Ref": "ConfigurationTable"}
-    assert {"Ref": "ConfigurationPythonLayer"} in properties.get("Layers", [])
+    assert "configuration_layer" in function_layers(resource)
     policies = (
         _role(AI, properties)["Properties"]["Policies"]
         if "Role" in properties

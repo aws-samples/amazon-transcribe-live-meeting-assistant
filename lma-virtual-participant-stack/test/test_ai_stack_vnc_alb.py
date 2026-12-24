@@ -328,10 +328,12 @@ def test_the_edge_function_is_told_where_to_resolve_the_secret(template: dict) -
 
 
 def test_a_source_change_still_triggers_a_redeploy() -> None:
-    """The Makefile hashes the deployer sources into the custom resource."""
-    makefile = (TEMPLATE.parents[1] / "Makefile").read_text()
-    assert "EDGE_AUTH_CODE_HASH_PLACEHOLDER" in makefile
-    assert "edge_auth_deployer" in makefile
+    """`lma publish` hashes the deployer sources into the custom resource."""
+    publish = (
+        TEMPLATE.parents[2] / "lib" / "lma_sdk" / "lma_sdk" / "_core" / "publish.py"
+    ).read_text()
+    assert "EDGE_AUTH_CODE_HASH_PLACEHOLDER" in publish
+    assert "edge_auth_deployer" in publish
 
 
 def test_the_edge_function_has_no_third_party_imports(edge_code: str) -> None:

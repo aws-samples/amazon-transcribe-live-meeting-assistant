@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from ai_stack_templates import flattened
+from ai_stack_templates import flattened, function_layers
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAIN = REPO_ROOT / "lma-main.yaml"
@@ -217,7 +217,7 @@ def test_the_mcp_server_builds_meeting_exports_with_the_function(ai_stack: dict)
     ]
     assert {"Fn::GetAtt": "MeetingArchiveFunction.Arn"} in invokes
     archive = ai_stack["MeetingArchiveFunction"]["Properties"]
-    assert archive["Layers"] == [{"Ref": "ConfigurationPythonLayer"}]
+    assert function_layers(ai_stack["MeetingArchiveFunction"]) == ["configuration_layer"]
     assert archive["Environment"]["Variables"]["LMA_VERSION"] == {"Ref": "BootstrapVersion"}
 
 
@@ -225,10 +225,10 @@ def test_the_function_invokes_only_itself(ai_stack: dict) -> None:
     invoke = _for_action(ai_stack, "lambda:InvokeFunction")
     assert len(invoke) == 1
     assert _resources_of(invoke[0]) == [
-        "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-MeetingArchive"
+        "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${LMAStackName}-MeetingArchive-img"
     ]
     assert ai_stack["MeetingArchiveFunction"]["Properties"]["FunctionName"] == {
-        "Fn::Sub": "${AWS::StackName}-MeetingArchive"
+        "Fn::Sub": "${LMAStackName}-MeetingArchive-img"
     }
 
 

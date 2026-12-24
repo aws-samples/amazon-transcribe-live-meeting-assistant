@@ -2193,7 +2193,7 @@ def cleanup_target(monkeypatch):
     _own_run_state(monkeypatch, meeting_cleanup)
     table = _FakeTable()
     lam = _FakeLambda(table)
-    target = meeting_cleanup.Target("stack", "table", "stack-MeetingControlsLambda", table, lam)
+    target = meeting_cleanup.Target("stack", "table", "stack-MeetingControlsLambda-img", table, lam)
     monkeypatch.setattr(meeting_cleanup, "target", lambda *args, **kwargs: target)
     return meeting_cleanup, table, lam
 

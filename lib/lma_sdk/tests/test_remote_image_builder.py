@@ -527,7 +527,6 @@ def test_build_images_uses_the_tar_builder_and_imports_what_it_wrote(tmp_path):
 def test_docker_is_a_prerequisite_only_for_a_local_image_build(monkeypatch):
     from lma_sdk._core import publish
 
-    monkeypatch.setenv("SAM_BUILD_IN_CONTAINER", "false")
     monkeypatch.setattr(
         publish, "_check_docker_running", lambda: "'docker' is not installed."
     )
@@ -543,7 +542,6 @@ def test_docker_is_a_prerequisite_only_for_a_local_image_build(monkeypatch):
     assert publish.check_prerequisites("remote") == []
     assert "'docker' is not installed." in publish.check_prerequisites("local")
     # Installed but stopped: auto reports it (once) rather than going to AWS.
-    monkeypatch.setenv("SAM_BUILD_IN_CONTAINER", "true")
     monkeypatch.setattr(publish.shutil, "which", lambda _cmd: "/usr/bin/docker")
     monkeypatch.setattr(
         publish, "_check_docker_running", lambda: "Docker is not running."
@@ -570,7 +568,8 @@ def test_a_permissions_boundary_is_set_on_the_role_it_creates(tmp_path):
         _builder(environ={remote.BOUNDARY_VARIABLE: "not-an-arn"})
 
 
-def test_a_missing_docker_for_sam_says_why_it_is_still_needed(monkeypatch):
+def test_no_docker_is_needed_for_the_lambda_functions_when_images_are_built_remotely(monkeypatch):
+    """No publish runs `sam build` any more, whatever SAM_BUILD_IN_CONTAINER says."""
     from lma_sdk._core import publish
 
     monkeypatch.setenv("SAM_BUILD_IN_CONTAINER", "true")
@@ -580,5 +579,4 @@ def test_a_missing_docker_for_sam_says_why_it_is_still_needed(monkeypatch):
     for check in ("_check_sam_version", "_check_node_version"):
         monkeypatch.setattr(publish, check, lambda: None)
     monkeypatch.setattr(publish, "_check_command", lambda *_a: None)
-    (error,) = publish.check_prerequisites("remote")
-    assert "SAM_BUILD_IN_CONTAINER=false" in error
+    assert publish.check_prerequisites("remote") == []

@@ -16,19 +16,13 @@ are the minimum requirements for building the solution:
 
 ### Build and S3 staging steps
 
-* Configure the bucket name of your target Amazon S3 distribution bucket
-```
-export DIST_OUTPUT_BUCKET=my-bucket-name # bucket where customized code will reside
-export SOLUTION_NAME=my-solution-name
-export VERSION=my-version # version number for the customized code
-```
-_Note:_ You would have to create an S3 bucket with the prefix 'my-bucket-name-<aws_region>'; aws_region is where you are testing the customized solution. Also, the assets in bucket should be publicly accessible.
+The AI stack is published with the rest of LMA by `lma publish` (or `lma deploy
+--from-code`), which builds its Lambda functions as container images and zips and
+packages its templates; see [Deployment Artifacts](../docs/deployment-artifacts.md).
+From the repository root:
 
-* Now build and upload the distributable template and artifacts:
 ```
-cd deployment &&
-chmod +x ./build-s3-dist.sh \n
-./build-s3-dist.sh $DIST_OUTPUT_BUCKET $SOLUTION_NAME $VERSION \n
+lma publish --bucket-basename <bucket base name> --prefix <prefix> --region <region>
 ```
 
 * Get the link of the solution template uploaded to your Amazon S3 bucket (in the output of the previous command).

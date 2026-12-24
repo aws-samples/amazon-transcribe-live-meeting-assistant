@@ -21,6 +21,7 @@ import copy
 import importlib.util
 import json
 import os
+import re
 import sys
 from decimal import Decimal
 from pathlib import Path
@@ -682,8 +683,8 @@ def test_the_lease_default_is_the_templates_and_outlasts_the_function() -> None:
     # A run killed at its timeout must not keep the meeting locked past its
     # lease; the code's default and the template's value are one number.
     template = (HERE.parents[2] / "deployment" / "lma-ai-lambda-resolvers.yaml").read_text()
-    block = template.split("CodeUri: ../source/lambda_functions/live_guidance_analyzer", 1)[1]
-    block = block.split("CodeUri:", 1)[0]
+    block = template.split("\n  LiveGuidanceAnalyzerFunction:\n", 1)[1]
+    block = re.split(r"\n  [A-Za-z0-9]+:\n", block, maxsplit=1)[0]
     timeout = int(block.split("Timeout:", 1)[1].split()[0])
     lease = int(block.split("LEASE_SECONDS:", 1)[1].split()[0].strip('"'))
     assert lease == 360 and lease > timeout

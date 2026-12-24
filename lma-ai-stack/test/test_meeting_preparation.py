@@ -18,7 +18,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from ai_stack_templates import flattened
+from ai_stack_templates import flattened, function_layers, function_source
 
 AI_STACK = Path(__file__).resolve().parents[1]
 APPSYNC = AI_STACK / "source" / "appsync"
@@ -162,9 +162,9 @@ def test_the_lambda_writes_meeting_rows_only(resources):
     dynamo = next(s for s in statements if "dynamodb:UpdateItem" in s["Action"])
     assert dynamo["Action"] == ["dynamodb:GetItem", "dynamodb:UpdateItem"]
     assert dynamo["Condition"]["ForAllValues:StringLike"]["dynamodb:LeadingKeys"] == ["c#*"]
-    function = resources["MeetingPreparationResolverFunction"]["Properties"]
-    assert function["Layers"] == [{"Ref": "ConfigurationPythonLayer"}]
-    assert function["CodeUri"].endswith("meeting_preparation_resolver")
+    function = resources["MeetingPreparationResolverFunction"]
+    assert function_layers(function) == ["configuration_layer"]
+    assert function_source(function).endswith("meeting_preparation_resolver")
 
 
 def test_a_virtual_participant_is_checked_before_it_is_stored(resources):

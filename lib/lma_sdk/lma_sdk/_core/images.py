@@ -837,6 +837,7 @@ def build_images(
     log: Callable[[str], None] = print,
     tar_builder: TarBuilder | None = None,
     resolver: Resolver | None = None,
+    workers: int = 1,
 ) -> dict:
     """Build each image into the layout at ``layout_dir``; ``{key: record}``.
 
@@ -844,6 +845,8 @@ def build_images(
     without building, unless ``no_cache``. ``tar_builder`` builds an image that is
     not; by default the local ``docker buildx`` (through ``runner``) does.
     ``resolver`` resolves each base image to its current digest for the cache key.
+    With ``workers`` above one, that many images are built at once; the records are
+    the same, in the order of ``specs``.
     """
     # Resolved, so the paths soci sees in a container match the mount.
     layout_dir = Path(layout_dir).resolve()
@@ -852,12 +855,23 @@ def build_images(
     cache_dir = layout_dir / "cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
     run = runner or _default_runner(log)
-    builder_ready = False
+    resolved: dict = {}
+
+    def resolve(ref: str) -> str:
+        # One registry lookup per base image per publish, however many images use it.
+        if ref not in resolved:
+            resolved[ref] = (resolver or resolve_base_image)(ref)
+        return resolved[ref]
+
+    specs = list(specs)
     records: dict = {}
+    to_build: list = []
+    seen: set = set()
     for spec in specs:
-        if spec.key in records:
+        if spec.key in seen:
             raise ImageBuildError(f"image key {spec.key!r} is listed twice")
-        bases = base_image_digests(spec, resolver)
+        seen.add(spec.key)
+        bases = base_image_digests(spec, resolve)
         for ref, digest in bases.items():
             log(f"[{spec.key}] base image {ref} is {digest}")
         key = cache_key(spec, bases)
@@ -875,6 +889,15 @@ def build_images(
         # told at once rather than after the build (a remote build adds the index
         # in CodeBuild and needs nothing here).
         soci = soci_command(layout_dir / "tools", run) if spec.soci and tar_builder is None else None
+        to_build.append((spec, cached, bases, soci))
+    if to_build and tar_builder is None:
+        ensure_builder(run)
+    elif to_build and len(to_build) > 1 and workers > 1 and hasattr(tar_builder, "ensure"):
+        # Create the remote builder's resources once, before the builds race to.
+        tar_builder.ensure()
+
+    def build(item: tuple) -> tuple:
+        spec, cached, bases, soci = item
         tmp_dir = Path(tempfile.mkdtemp(prefix="lma-image-", dir=layout_dir))
         try:
             tar_path = tmp_dir / "image.tar"
@@ -882,9 +905,6 @@ def build_images(
             if tar_builder is not None:
                 tar_builder(spec, tar_path, no_cache)
             else:
-                if not builder_ready:
-                    ensure_builder(run)
-                    builder_ready = True
                 code, output = run(buildx_command(spec, tar_path, no_cache))
                 if code != 0:
                     raise ImageBuildError(
@@ -905,8 +925,15 @@ def build_images(
             shutil.rmtree(tmp_dir, ignore_errors=True)
         _atomic_json(cached, {"digest": manifest.digest, "key": spec.key})
         log(f"[{spec.key}] built {manifest.digest}")
-        records[spec.key] = _record(spec, manifest, bases)
-    return records
+        return spec.key, _record(spec, manifest, bases)
+
+    if workers > 1 and len(to_build) > 1:
+        with concurrent.futures.ThreadPoolExecutor(min(workers, len(to_build))) as pool:
+            built = list(pool.map(build, to_build))
+    else:
+        built = [build(item) for item in to_build]
+    records.update(built)
+    return {spec.key: records[spec.key] for spec in specs}
 
 
 def write_image_list(layout_dir: Path, records: Iterable[dict], name: str) -> tuple[Path, str]:

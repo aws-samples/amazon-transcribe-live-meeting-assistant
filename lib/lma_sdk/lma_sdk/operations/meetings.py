@@ -36,6 +36,7 @@ role (an SSO or role profile).
 from __future__ import annotations
 
 import json
+import logging
 import time
 from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Mapping, Optional
 from urllib.parse import unquote
@@ -50,6 +51,8 @@ from lma_sdk.models.meetings import MeetingDeleteResult, MeetingFailure, Meeting
 if TYPE_CHECKING:
     from lma_sdk.client import LMAClient
 
+logger = logging.getLogger(__name__)
+
 #: The Cognito group whose members read, and may delete, every meeting.
 ADMIN_GROUP = "Admin"
 #: The AI stack's logical id in the main stack, and the meetings table's in it.
@@ -58,8 +61,12 @@ MEETINGS_TABLE_LOGICAL_ID = "EventSourcingTable"
 #: The index every meeting's list row is on (ItemType "call", sorted by creation).
 LIST_INDEX = "TypeDateIndex"
 LIST_ITEM_TYPE = "call"
-#: The meeting controls function, named after the main stack.
-MEETING_CONTROLS_FUNCTION = "{stack}-MeetingControlsLambda"
+#: The meeting controls function, found by its logical id in the AI stack. When
+#: that lookup is refused, its names: the container image release's first, then
+#: that of an earlier release, whose function was a zip package.
+MEETING_CONTROLS_LOGICAL_ID = "MeetingControlsResolverFunction"
+MEETING_CONTROLS_FUNCTION = "{stack}-MeetingControlsLambda-img"
+MEETING_CONTROLS_FUNCTION_BEFORE_IMAGES = "{stack}-MeetingControlsLambda"
 #: Its answer when every meeting it was given was deleted.
 DELETED = "Meetings deleted successfully"
 #: BatchGetItem's limit on keys per request.
@@ -238,6 +245,26 @@ class MeetingOperations:
 
     # ── finding the meetings ───────────────────────────────────────────────
 
+    def _meeting_controls_functions(self) -> List[str]:
+        """The meeting controls function to invoke, or the names to try in turn."""
+        stack = self._client._require_stack()  # noqa: SLF001
+        cfn = self._client.session.client("cloudformation")
+        try:
+            ai_stack = cfn.describe_stack_resource(
+                StackName=stack, LogicalResourceId=AI_STACK_LOGICAL_ID
+            )["StackResourceDetail"]["PhysicalResourceId"]
+            name = cfn.describe_stack_resource(
+                StackName=ai_stack, LogicalResourceId=MEETING_CONTROLS_LOGICAL_ID
+            )["StackResourceDetail"]["PhysicalResourceId"]
+            if name:
+                return [name]
+        except Exception as err:  # noqa: BLE001 -- fall back to the names the releases gave it
+            logger.debug("could not look up %s, trying its names: %s", MEETING_CONTROLS_LOGICAL_ID, err)
+        return [
+            MEETING_CONTROLS_FUNCTION.format(stack=stack),
+            MEETING_CONTROLS_FUNCTION_BEFORE_IMAGES.format(stack=stack),
+        ]
+
     @property
     def table_name(self) -> str:
         """The meetings table, found through the stack's resources."""
@@ -387,17 +414,21 @@ class MeetingOperations:
             },
             "info": {"fieldName": "deleteMeetings"},
         }
-        function = MEETING_CONTROLS_FUNCTION.format(
-            stack=self._client._require_stack()  # noqa: SLF001
-        )
-        try:
-            response = self._client.session.client("lambda").invoke(
-                FunctionName=function,
-                InvocationType="RequestResponse",
-                Payload=json.dumps(event).encode("utf-8"),
-            )
-        except Exception as err:  # noqa: BLE001
-            return f"could not invoke {function}: {err}"
+        names = self._meeting_controls_functions()
+        lam = self._client.session.client("lambda")
+        for function in names:
+            try:
+                response = lam.invoke(
+                    FunctionName=function,
+                    InvocationType="RequestResponse",
+                    Payload=json.dumps(event).encode("utf-8"),
+                )
+                break
+            except Exception as err:  # noqa: BLE001
+                code = getattr(err, "response", {}).get("Error", {}).get("Code")
+                if code == "ResourceNotFoundException" and function != names[-1]:
+                    continue
+                return f"could not invoke {function}: {err}"
         body = response["Payload"].read() if response.get("Payload") is not None else b""
         try:
             answer = json.loads(body or b"null")

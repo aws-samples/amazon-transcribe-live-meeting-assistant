@@ -40,7 +40,7 @@ import meeting_consent_probe
 import pytest
 
 #: The meeting controls function, named after the main stack (lma-ai-stack.yaml).
-MEETING_CONTROLS_FUNCTION = "{stack}-MeetingControlsLambda"
+MEETING_CONTROLS_FUNCTION = "{stack}-MeetingControlsLambda-img"
 TTL_IDENTITY = {"type": "Service", "principalId": "dynamodb.amazonaws.com"}
 #: Days past the meeting record's retention the backstop allows at the least
 #: (EVIDENCE_BACKSTOP_MARGIN_DAYS in lma-main.yaml is 14).
