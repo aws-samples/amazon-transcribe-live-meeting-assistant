@@ -244,5 +244,9 @@ next to that, and nothing while no meeting is summarised, shared or deleted.
 Update the stack with `EnableAwsContext=false`. The nested stack is deleted
 with everything in it: the Agent Context and the graph built from LMA's
 summaries, the connection, the knowledge base and its documents, the identity
-provider and the roles. Turning it on again starts empty; summaries are
-published again as their meetings' records change.
+provider and the roles. Deleting the knowledge base takes several minutes
+(about 13 on one stack); in the rare case that it is still under way when the
+provisioner's time runs out, the update completes and the deletion finishes in
+the background, so wait for it before turning the integration on again. Turning
+it on again starts empty; summaries are published again as their meetings'
+records change.
