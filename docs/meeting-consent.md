@@ -934,6 +934,39 @@ are not.
 The chat is unaffected by all of this: there `LMA` is typed, and only `LMA`
 addresses a reply, and only the phrases typed are read.
 
+**A custom vocabulary for `LMA` while consent is awaited (Amazon Transcribe).**
+The listening session that runs while consent is awaited (below) uses an Amazon
+Transcribe custom vocabulary that holds the acronym, `L.M.A.`, one for each
+language it listens in. Amazon Transcribe then writes a spoken `LMA` as
+*"L.M.A."*, which is read as `LMA`. LMA creates and deletes these vocabularies
+itself: a function in the Virtual Participant stack
+(`<stack name>-AddresseeVocabulary`) creates the vocabulary of the stack's
+language settings when the stack is deployed, creates the vocabulary of any
+other language the first time a Virtual Participant listens in it, and deletes
+all of them, named `<stack name>-addressee-<language code>`, when the stack is
+deleted. A new vocabulary takes a few minutes to become ready; until then the
+session listens without it, and it reopens itself with the vocabulary once the
+vocabulary is ready. With language identification the session names one
+vocabulary per language option (`VocabularyNames`), and only once every option
+has one, because Amazon Transcribe ends a stream whose identified language has
+none. A language whose rules do not accept the acronym is listened in without a
+vocabulary.
+
+- The meeting's transcription does not use this vocabulary, and keeps the
+  **Custom vocabulary** configured for Amazon Transcribe. The listening session
+  uses LMA's vocabulary in its place, because a streaming request takes one
+  vocabulary per language and the session's text is read only for a reply; when
+  LMA's vocabulary is not ready, the listening session uses the configured one,
+  as before.
+- Amazon Transcribe no longer reads pronunciations (the `SoundsLike` and `IPA`
+  columns) in a custom vocabulary, so the vocabulary cannot list the
+  mis-hearings seen for `LMA`; those are handled by the reading rules above. On
+  synthetic speech (eight Amazon Polly voices, en-US) the vocabulary changed how
+  `LMA` was written but not how often it was recognised: 38 of 40 clips with
+  `LMA` were recognised both with and without it on clean audio, and 30 of 40
+  on narrow-band audio with noise at 10 dB SNR, with no `LMA` written for the 24
+  sentences without it. It has not been measured on live meeting audio.
+
 A reply said aloud can still be missed when the engine mis-hears it in another
 way, which is why every notice also gives the form to type in the chat. Only
 final results are read, never the engine's partial results.

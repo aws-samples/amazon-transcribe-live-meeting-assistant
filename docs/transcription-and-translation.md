@@ -489,7 +489,7 @@ To use a custom vocabulary:
 
 2. Name it in **Amazon Transcribe › Custom vocabulary** on the [Configuration page](configuration-guide.md), in a Custom configuration profile, and save. It was the `CustomVocabularyName` stack parameter before 0.4.0.
 
-A custom vocabulary is used only with a fixed language: LMA does not combine one with language identification, and a meeting transcribed by an [ASR MicroVM](microvm-asr.md) does not use it. Amazon Transcribe checks the vocabulary when each meeting starts, and a meeting whose vocabulary it cannot use is not transcribed, so a vocabulary must exist and be in the `READY` state before it is named.
+A custom vocabulary is used only with a fixed language: LMA does not combine one with language identification, and a meeting transcribed by an [ASR MicroVM](microvm-asr.md) does not use it. Amazon Transcribe checks the vocabulary when each meeting starts, and a meeting whose vocabulary it cannot use is not transcribed, so a vocabulary must exist and be in the `READY` state before it is named. The Virtual Participant's session that listens for spoken consent replies uses a vocabulary of LMA's own in its place, which holds only `LMA` and which LMA creates and deletes itself (see [Spoken replies](meeting-consent.md#spoken-replies)); the meeting's transcription is unaffected.
 
 ### Custom vocabulary suggestions
 

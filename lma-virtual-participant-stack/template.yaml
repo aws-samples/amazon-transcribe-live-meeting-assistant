@@ -190,8 +190,10 @@ Parameters:
     Type: String
     Default: ""
     Description: >-
-      S3 key of the MicroVM launcher Lambda deployment package. Only used when
-      VPLaunchType=MICROVM.
+      S3 key of the MicroVM launcher Lambda deployment package. The launcher
+      itself is used only when VPLaunchType=MICROVM; the same package holds the
+      function that manages the custom vocabularies for spoken consent replies,
+      which every launch type uses.
 
   MicrovmSourceCodeLocation:
     Type: String
@@ -671,6 +673,9 @@ Parameters:
 
 
 Conditions:
+  # The launcher package also holds the function that manages the "LMA"
+  # custom vocabularies (addressee_vocabulary.py), so they need it too.
+  HasLauncherPackage: !Not [!Equals [!Ref MicrovmLauncherS3Key, ""]]
   # Nova Sonic reached outside the stack's own region: the task role needs the
   # model ARN in that region too, or the client is pointed somewhere IAM denies.
   HasCustomNovaSonicRegion: !Not [!Equals [!Ref AmazonNovaSonicRegion, ""]]
@@ -1376,6 +1381,18 @@ Resources:
                 - Effect: Allow
                   Action: lambda:InvokeFunction
                   Resource: !Ref AsrLauncherFunctionArn
+          - !Ref AWS::NoValue
+        # Asks for the "LMA" custom vocabularies of the languages it listens for
+        # spoken consent replies in; the function alone creates them.
+        - !If
+          - HasLauncherPackage
+          - PolicyName: AddresseeVocabularyPolicy
+            PolicyDocument:
+              Version: 2012-10-17
+              Statement:
+                - Effect: Allow
+                  Action: lambda:InvokeFunction
+                  Resource: !GetAtt AddresseeVocabularyFunction.Arn
           - !Ref AWS::NoValue
         - PolicyName: DetectPIIPolicy
           PolicyDocument:
@@ -2587,6 +2604,113 @@ Resources:
       # next success.
       LatestActiveImageVersion: !GetAtt VPMicrovmImage.LatestActiveImageVersion
 
+  # The Amazon Transcribe custom vocabularies holding "LMA", one per language a
+  # Virtual Participant listens for spoken consent replies in
+  # (lambda_functions/microvm_launcher/addressee_vocabulary.py). Created for the
+  # stack's own languages here, for other languages when a Virtual Participant
+  # first asks, and all deleted with the stack.
+  AddresseeVocabularyRole:
+    Type: AWS::IAM::Role
+    Condition: HasLauncherPackage
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
+      Policies:
+        # Writes to its own declared log group only. No logs:CreateLogGroup:
+        # see the custom resource section of lma-ai-stack/test/test_log_destinations.py.
+        - PolicyName: FunctionLogGroup
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt AddresseeVocabularyLogGroup.Arn
+        - PolicyName: AddresseeVocabularies
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # The stack's own vocabularies only, by their name prefix.
+              - Effect: Allow
+                Action:
+                  - transcribe:CreateVocabulary
+                  - transcribe:GetVocabulary
+                  - transcribe:DeleteVocabulary
+                  - transcribe:TagResource
+                Resource: !Sub "arn:${AWS::Partition}:transcribe:${AWS::Region}:${AWS::AccountId}:vocabulary/${LMAStackName}-addressee-*"
+              # ListVocabularies has no resource-level permission; it is used
+              # only to find the stack's vocabularies when the stack is deleted.
+              - Effect: Allow
+                Action: transcribe:ListVocabularies
+                Resource: "*"
+
+  AddresseeVocabularyLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: HasLauncherPackage
+    Properties:
+      LogGroupName: !Sub "/${AWS::StackName}/lambda/AddresseeVocabulary"
+      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  AddresseeVocabularyFunction:
+    Type: AWS::Lambda::Function
+    Condition: HasLauncherPackage
+    Metadata:
+      cdk_nag:
+        rules_to_suppress:
+          - id: AwsSolutions-L1
+            reason: 'python3.12 is an actively supported Lambda runtime per AWS'
+      cfn_nag:
+        rules_to_suppress:
+          - id: W89
+            reason: Function does not require VPC access as it only interacts with AWS services via APIs
+          - id: W92
+            reason: Function does not require reserved concurrency as it is called once per stack operation and at most once a minute per Virtual Participant
+    # checkov:skip=CKV_AWS_115: "Called once per stack operation and at most once a minute per Virtual Participant; reserved concurrency not required"
+    # checkov:skip=CKV_AWS_116: "Invoked synchronously or as a Cfn custom resource that reports its own outcome; DLQ not required"
+    # checkov:skip=CKV_AWS_117: "VPC access not required; reaches AWS public APIs only"
+    Properties:
+      FunctionName: !Sub "${LMAStackName}-AddresseeVocabulary"
+      LoggingConfig:
+        LogGroup: !Ref AddresseeVocabularyLogGroup
+      Handler: addressee_vocabulary.lambda_handler
+      Runtime: python3.12
+      Timeout: 60
+      MemorySize: 128
+      TracingConfig:
+        Mode: Active
+      Role: !GetAtt AddresseeVocabularyRole.Arn
+      Environment:
+        Variables:
+          VOCABULARY_PREFIX: !Ref LMAStackName
+          LMA_STACK_NAME: !Ref LMAStackName
+          LOG_LEVEL: !Ref LogLevel
+      Code:
+        # The launcher's deployment package, which ships this module.
+        S3Bucket: !Ref ArtifactBucket
+        S3Key: !Ref MicrovmLauncherS3Key
+
+  AddresseeVocabularies:
+    Type: Custom::AddresseeVocabularies
+    Condition: HasLauncherPackage
+    Properties:
+      ServiceToken: !GetAtt AddresseeVocabularyFunction.Arn
+      # The stack's own language settings, so their vocabularies are ready
+      # before the first meeting. The Configuration page can name others, which
+      # are created when a Virtual Participant first asks for them.
+      LanguageCode: !Ref TranscribeLanguageCode
+      LanguageOptions: !Ref TranscribeLanguageOptions
+
   # EventBridge Scheduler assumes this to invoke the launcher for meetings booked
   # in advance (the MICROVM equivalent of TargetECSRole, which Scheduler uses to
   # call ecs:RunTask on the ECS launch types).
@@ -2856,6 +2980,8 @@ Resources:
               Value: !Ref CustomVocabularyName
             - Name: ASR_LAUNCHER_FUNCTION_ARN
               Value: !Ref AsrLauncherFunctionArn
+            - Name: ADDRESSEE_VOCABULARY_FUNCTION_ARN
+              Value: !If [HasLauncherPackage, !GetAtt AddresseeVocabularyFunction.Arn, ""]
             - Name: ASR_MODEL_LANGUAGES
               Value: !Ref AsrModelLanguages
             # The container's own diagnostics, including the per-result

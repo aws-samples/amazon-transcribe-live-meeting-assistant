@@ -45,6 +45,13 @@ import {
     type UtteranceLine,
 } from './spoken-replies.js';
 import type { HeardResult, ListenerEngines, ListeningSession } from './consent-listener.js';
+import {
+    AddresseeVocabularies,
+    PENDING_RECHECK_MS,
+    addresseeVocabularyParams,
+    functionLookup,
+    streamLanguages,
+} from './addressee-vocabulary.js';
 import { agentSpeakingDetector } from './agent-speaking-detector.js';
 import { configuredWakePhrases, foldWakeSpellings, isStopTalkingRequest } from './stop-request.js';
 import { OpenPartialTracker, assistantRowSpan, onAssistantTurn } from './translator-transcript.js';
@@ -337,6 +344,10 @@ export class TranscriptionService {
     private lastAssistantRowEnd = 0;
     private assistantRows = 0;
     private assistantTurnSubscription: (() => void) | null = null;
+    // The "LMA" custom vocabularies of the session listening for spoken consent
+    // replies on Amazon Transcribe (addressee-vocabulary.ts); null without the
+    // stack's vocabulary function, or once a request using one was refused.
+    private addresseeVocabularies: AddresseeVocabularies | null = null;
 
     constructor() {
         // In local test mode, explicitly use default provider which checks credentials file first
@@ -353,6 +364,8 @@ export class TranscriptionService {
         }
         
         this.transcribeClient = new TranscribeStreamingClient(clientConfig);
+        const vocabularyLookup = functionLookup(process.env.ADDRESSEE_VOCABULARY_FUNCTION_ARN || '', clientConfig.region);
+        this.addresseeVocabularies = vocabularyLookup ? new AddresseeVocabularies(vocabularyLookup) : null;
         
         // Initialize voice assistant wake phrases from environment variable
         this.wakePhrases = configuredWakePhrases();
@@ -1709,6 +1722,13 @@ export class TranscriptionService {
      * language settings, mono, reading only final results. Opened in the
      * background, since a request is not answered until audio flows; a request
      * that fails reports the session ended. Metered like any other request.
+     *
+     * It uses the "LMA" custom vocabulary of its language (or of every
+     * language option, with language identification) in place of the meeting's
+     * own custom vocabulary, once it is READY (addressee-vocabulary.ts). While
+     * one is still being created the session asks again every
+     * PENDING_RECHECK_MS, and when it becomes READY ends itself, so the
+     * listener reopens it with the vocabulary.
      */
     private openListenerTranscribe(onFinal: (result: HeardResult) => void, onEnded: () => void): ListeningSession {
         const queue = new PcmQueue();
@@ -1723,11 +1743,41 @@ export class TranscriptionService {
                 }
             }
         };
+        let recheck: NodeJS.Timeout | null = null;
         const run = async (): Promise<void> => {
             let accepted = false;
             let redaction = false;
+            let usedVocabulary = false;
             try {
-                const { params } = transcribeLanguageParams();
+                const { params, langCode, langOptions } = transcribeLanguageParams();
+                const vocabularies = this.addresseeVocabularies;
+                if (vocabularies) {
+                    const languages = streamLanguages(langCode, langOptions);
+                    const { ready, pending } = await vocabularies.resolve(languages);
+                    const vocabulary = addresseeVocabularyParams(langCode, langOptions, ready);
+                    if (vocabulary.VocabularyName || vocabulary.VocabularyNames) {
+                        delete params.VocabularyName;
+                        Object.assign(params, vocabulary);
+                        usedVocabulary = true;
+                        log.info(`[consent] listening with the LMA custom vocabulary (${languages.join(', ')})`);
+                    } else if (pending && !closing) {
+                        recheck = setInterval(() => {
+                            void vocabularies.resolve(languages).then((next) => {
+                                const now = addresseeVocabularyParams(langCode, langOptions, next.ready);
+                                if ((now.VocabularyName || now.VocabularyNames) && !closing) {
+                                    log.info('[consent] the LMA custom vocabulary is ready; reopening the listening session to use it');
+                                    if (recheck) clearInterval(recheck);
+                                    recheck = null;
+                                    queue.end();
+                                } else if (!next.pending && recheck) {
+                                    clearInterval(recheck);
+                                    recheck = null;
+                                }
+                            });
+                        }, PENDING_RECHECK_MS);
+                        recheck.unref();
+                    }
+                }
                 redaction = Boolean(params.ContentRedactionType);
                 const response = await this.transcribeClient.send(
                     new StartStreamTranscriptionCommand({
@@ -1753,7 +1803,15 @@ export class TranscriptionService {
                 if (!closing) {
                     log.warn(`[consent] the Amazon Transcribe session listening for spoken replies failed: ${error?.message || error}`);
                 }
+                if (usedVocabulary && !accepted && !closing) {
+                    // A request refused with the vocabulary: listen without one from
+                    // now on, rather than fail every reopened session the same way.
+                    log.warn('[consent] listening without the LMA custom vocabulary from now on');
+                    this.addresseeVocabularies = null;
+                }
             } finally {
+                if (recheck) clearInterval(recheck);
+                recheck = null;
                 queue.end();
                 if (accepted) {
                     await meterTranscribeRequest(
