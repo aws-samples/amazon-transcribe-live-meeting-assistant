@@ -114,9 +114,9 @@ credentials). No Cognito sign-in is needed, but the principal must be allowed
 to call the API (`appsync:GraphQL`, or `execute-api:Invoke` on the REST API's
 IAM route). `client.appsync` is the same object, kept for existing callers.
 
-The transport is `LMA_API_TRANSPORT`:
+The transport is `rest` when `LMA_API_URL` is set or the stack has the `ApiBaseUrl` output, and `appsync` for an older stack; `LMA_API_TRANSPORT` (or `transport=`) overrides it:
 
-- `appsync` (the default): the GraphQL operation is posted to the stack's AppSync endpoint.
+- `appsync`: the GraphQL operation is posted to the stack's AppSync endpoint.
 - `rest`: the operation's root field and its arguments are posted to the REST API's IAM route, `POST <ApiBaseUrl>/iam/op/<field>`, and the answer is reduced to the operation's selection set, as AppSync answers. The base URL is `LMA_API_URL`, or the stack's `ApiBaseUrl` output. A document must select exactly one root field, without an alias; subscriptions are not sent.
 
 | Method / property | Description | Returns |
