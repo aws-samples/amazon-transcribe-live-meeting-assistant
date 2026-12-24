@@ -329,6 +329,66 @@ def test_a_large_message_is_sent_as_a_stub() -> None:
     assert frame["type"] == "stub" and frame["ref"] == {"CallId": "c1"}
 
 
+def test_a_batch_too_large_for_one_frame_is_split_and_only_an_oversized_item_stubbed() -> None:
+    store, sender = MemoryStore(), RecordingSender()
+    subscriber(store, "k1", "s1", "onAddTranscriptSegment", OWNER, "User", {"CallId": "c1"})
+    third = MAX_FRAME_BYTES // 3
+    segments = [
+        {
+            "CallId": "c1",
+            "SegmentId": f"s{i}",
+            "IsPartial": False,
+            "Owner": OWNER,
+            "Channel": "CALLER",
+            "Transcript": "x" * (MAX_FRAME_BYTES + 10 if i == 3 else third),
+        }
+        for i in range(6)
+    ]
+    publisher(store, sender).publish_batch("addTranscriptSegment", segments)
+    frames = sender.frames("k1")
+    delivered = []
+    for frame in frames:
+        assert len(json.dumps(frame).encode()) <= MAX_FRAME_BYTES + 1000
+        if frame["type"] == "stub":
+            delivered.append(("stub", frame["ref"]["SegmentId"]))
+        else:
+            for item in frame.get("batch") or [frame]:
+                delivered.append(("data", item["data"]["SegmentId"]))
+    assert delivered == [
+        ("data", "s0"),
+        ("data", "s1"),
+        ("data", "s2"),
+        ("stub", "s3"),
+        ("data", "s4"),
+        ("data", "s5"),
+    ]
+
+
+def test_results_past_the_budget_are_journaled_and_counted_not_sent() -> None:
+    clock = Clock()
+
+    class Slow(MemoryStore):
+        def subscriptions(self, field, call_id):
+            clock.now += 1  # each lookup takes a second
+            return super().subscriptions(field, call_id)
+
+    store, sender = Slow(), RecordingSender()
+    subscriber(store, "k1", "s1", "onAddTranscriptSegment", OWNER, "User", {"CallId": "c1"})
+    segments = [
+        {
+            "CallId": f"c{i}",
+            "SegmentId": "s",
+            "IsPartial": False,
+            "Owner": OWNER,
+            "Channel": "CALLER",
+        }
+        for i in (1, 2, 3)
+    ]
+    report = publisher(store, sender, clock=clock).publish_batch("addTranscriptSegment", segments)
+    assert report.over_budget and report.failures >= 1
+    assert all(store.query(keys.meeting_journal(f"c{i}")) for i in (1, 2, 3))
+
+
 def test_an_expired_token_gets_reauth_and_its_connection_is_removed() -> None:
     store, sender = MemoryStore(), RecordingSender()
     subscriber(store, "k1", "s1", "onUpdateCall", OWNER, "User", token_exp=NOW - 400)

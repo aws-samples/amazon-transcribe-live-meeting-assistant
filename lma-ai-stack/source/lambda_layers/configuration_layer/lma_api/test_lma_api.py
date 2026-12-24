@@ -451,6 +451,22 @@ def test_a_field_whose_function_is_not_deployed_is_not_found() -> None:
     assert answer["statusCode"] == 404
 
 
+def test_a_next_token_this_api_did_not_issue_is_refused() -> None:
+    import base64
+
+    from lma_api.dynamodb import DataSourceError, _start_key
+
+    for token in (
+        "not base64 !",
+        base64.urlsafe_b64encode(b"5").decode(),
+        base64.urlsafe_b64encode(b'{"PK": 1}').decode(),
+    ):
+        with pytest.raises(DataSourceError):
+            _start_key(token)
+    good = base64.urlsafe_b64encode(b'{"PK": {"S": "a"}}').decode()
+    assert _start_key(good) == {"PK": {"S": "a"}}
+
+
 class _Payload(io.BytesIO):
     pass
 

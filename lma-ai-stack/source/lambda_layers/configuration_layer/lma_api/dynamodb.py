@@ -133,9 +133,12 @@ def _start_key(token: str | None) -> dict | None:
     if not token:
         return None
     try:
-        return json.loads(base64.urlsafe_b64decode(token.encode()).decode())
+        key = json.loads(base64.urlsafe_b64decode(token.encode()).decode())
     except ValueError as error:
         raise DataSourceError("DynamoDB:ValidationException", "Invalid nextToken") from error
+    if not isinstance(key, dict) or not all(isinstance(v, dict) for v in key.values()):
+        raise DataSourceError("DynamoDB:ValidationException", "Invalid nextToken")
+    return key
 
 
 def _client_error(error: Exception) -> DataSourceError:

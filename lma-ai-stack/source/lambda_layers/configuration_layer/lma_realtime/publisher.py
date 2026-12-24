@@ -15,7 +15,8 @@ results of one mutation, as the call event processor writes them):
 4. reads the subscriptions naming the meeting and those naming none, keeps the
    ones the message reaches (``filters.matches``), and sends each one frame:
    ``{"type": "data", "id", "seq", "data"}``, or ``"batch"`` when several
-   messages of one call reach it. A frame over 120 KB is sent as a ``stub``
+   messages of one call reach it (split into as many frames as keep each
+   under 120 KB). A message over 120 KB on its own is sent as a ``stub``
    naming the item, for the client to read it again.
 
 Within a batch only the last partial of each transcript segment is sent
@@ -23,9 +24,10 @@ Within a batch only the last partial of each transcript segment is sent
 ago is sent ``reauth`` and its connection's items are deleted; a connection
 that has gone has its items deleted.
 
-Publishing never fails the write that preceded it: errors are logged, counted
-in the ``RealtimePublishFailures`` metric, and the work stops at the time
-budget (1.5 s by default).
+Publishing never fails the write that preceded it: errors are logged and
+counted in the ``RealtimePublishFailures`` metric. Every result is journaled;
+sending stops at the time budget (1.5 s by default), and what was not sent by
+then is counted as failed and left for the clients to read with changesSince.
 
 ``revoke_meeting`` closes subscriptions to a meeting whose sharing changed or
 which was deleted; ``revoke_user`` closes a user's connections after a role
@@ -197,17 +199,23 @@ class Publisher:
         if not fields or not results:
             return
         plans = {name: subscription_map["subscriptions"][name] for name in fields}
-        # (connection, subscription id) -> [frames items]; and subscription items.
+        # (connection, subscription id) -> [{"seq", "data"}, ...]
         outgoing: dict = {}
         cache: dict = {}
         now = self.clock()
         expired: set = set()
+        skipped = 0
         for result in results:
             if not isinstance(result, dict):
                 continue
             seq = self.sequence.next()
             messages = {name: self.message(name, plans[name], result) for name in fields}
-            report.journaled += self._journal(mutation, seq, result, messages, plans)
+            # Every result is journaled, whatever the time: a client that missed
+            # a message reads it from there.
+            report.add("journaled", self._journal(mutation, seq, result, messages, plans))
+            if self.clock() - started > self.budget_seconds:
+                skipped += 1
+                continue
             call_id = result.get("CallId")
             for name in fields:
                 message = messages[name]
@@ -232,30 +240,52 @@ class Publisher:
                         continue
                     target = (connection, subscription.get("SubId"))
                     outgoing.setdefault(target, []).append({"seq": seq, "data": message})
-            if self.clock() - started > self.budget_seconds:
-                report.over_budget = True
-                LOGGER.warning("realtime publish of %s stopped at its time budget", mutation)
-                break
-        for connection in expired:
-            self._send_frame(connection, {"type": "reauth"}, report)
-            self.store.delete_connection(connection)
-            report.reauth.append(connection)
-        self._send_all(outgoing, report, started)
+        if skipped:
+            # Journaled, not sent live: the clients read them with changesSince.
+            report.over_budget = True
+            report.add("failures", skipped)
+            LOGGER.warning(
+                "realtime publish of %s: %d results journaled but not sent, at the time budget",
+                mutation,
+                skipped,
+            )
+        report.reauth.extend(sorted(expired))
+        self._send_all(outgoing, report, started, expired)
 
-    def _frame(self, subscription_id: str, items: list) -> dict:
-        if len(items) == 1:
-            frame = {"type": "data", "id": subscription_id, **items[0]}
-        else:
-            frame = {"type": "data", "id": subscription_id, "batch": items}
-        if len(_dumps(frame)) <= MAX_FRAME_BYTES:
-            return frame
-        last = items[-1]
-        return {
-            "type": "stub",
-            "id": subscription_id,
-            "seq": last["seq"],
-            "ref": _stub_ref(last["data"]),
-        }
+    def _frames(self, subscription_id: str, items: list) -> list:
+        """The frames that carry ``items`` to one subscription: as few as fit
+        MAX_FRAME_BYTES each, in order; an item too large on its own is a stub."""
+        frames: list = []
+        batch: list = []
+
+        def flush() -> None:
+            if not batch:
+                return
+            if len(batch) == 1:
+                frames.append({"type": "data", "id": subscription_id, **batch[0]})
+            else:
+                frames.append({"type": "data", "id": subscription_id, "batch": list(batch)})
+            batch.clear()
+
+        for item in items:
+            single = {"type": "data", "id": subscription_id, **item}
+            if len(_dumps(single)) > MAX_FRAME_BYTES:
+                flush()
+                frames.append(
+                    {
+                        "type": "stub",
+                        "id": subscription_id,
+                        "seq": item["seq"],
+                        "ref": _stub_ref(item["data"]),
+                    }
+                )
+                continue
+            candidate = {"type": "data", "id": subscription_id, "batch": [*batch, item]}
+            if batch and len(_dumps(candidate)) > MAX_FRAME_BYTES:
+                flush()
+            batch.append(item)
+        flush()
+        return frames
 
     def _send_frame(self, connection: str, frame: dict, report: Report) -> None:
         try:
@@ -268,12 +298,15 @@ class Publisher:
             LOGGER.exception("realtime post to a connection failed")
             report.add("failures")
 
-    def _send_all(self, outgoing: dict, report: Report, started: float) -> None:
-        if not outgoing:
+    def _send_all(self, outgoing: dict, report: Report, started: float, expired: set) -> None:
+        if not outgoing and not expired:
             return
         by_connection: dict = {}
         for (connection, subscription_id), items in outgoing.items():
-            by_connection.setdefault(connection, []).append(self._frame(subscription_id, items))
+            by_connection.setdefault(connection, []).extend(self._frames(subscription_id, items))
+        for connection in expired:
+            # Sent with the data frames, under the same deadline.
+            by_connection.setdefault(connection, []).append({"type": "reauth"})
 
         def send(connection: str, frames: list) -> None:
             for frame in frames:
@@ -294,6 +327,11 @@ class Publisher:
             if cancelled:
                 report.add("failures", cancelled)
                 LOGGER.warning("realtime publish: %d sends cancelled at the time budget", cancelled)
+        for connection in expired:
+            try:
+                self.store.delete_connection(connection)
+            except Exception:  # noqa: BLE001
+                LOGGER.exception("deleting an expired connection failed")
         for connection in set(report.gone):
             try:
                 self.store.delete_connection(connection)
