@@ -2234,17 +2234,12 @@ Resources:
                 - FUNCTION_NAME="STRANDS-${LMA_STACK_NAME}-MeetingAssist"
                 - echo "Building Lambda layer with Python dependencies"
                 - mkdir -p layer/python && cd layer/python
-                - echo "Step 1 - Installing base Python dependencies (required for Lambda function)"
-                # Not Strands or boto3: the meeting assistant's own layers pin
-                # them, and Step 3 leaves them out of this layer.
-                - echo "tavily-python>=0.3.0" > requirements.txt
-                - echo "gql>=3.4.0" >> requirements.txt
-                - echo "requests>=2.31.0" >> requirements.txt
-                - echo "requests-toolbelt>=0.10.0" >> requirements.txt
-                - echo "mcp>=1.0.0" >> requirements.txt
-                - cat requirements.txt
-                - python3.12 -m pip install -r requirements.txt -t . --no-cache-dir --upgrade
-                - echo "Base dependencies installed successfully"
+                # Step 1 installs nothing: everything the meeting assistant imports
+                # (Strands and the mcp client, boto3, gql and its transports, Tavily)
+                # is in its own Strands and boto3 layers, and a copy here would be
+                # imported in place of theirs. This layer holds only what the
+                # servers' packages install (Step 2), less what Step 3 leaves out.
+                - echo "Step 1 - No base packages: the meeting assistant's own layers provide them"
                 - |
                   if [ "$SERVER_COUNT" -gt "0" ]; then
                     echo "Step 2 - Installing MCP server packages from DynamoDB";
@@ -2456,6 +2451,8 @@ Resources:
                               continue
                           top = norm(re.split(r"==|>=|<=|~=", spec)[0])
                           unmet = []
+                          if top not in dists and top not in excluded:
+                              print(f"WARNING: MCP server {spec}: its package is not in the layer, so its requirements were not checked")
                           if top in excluded:
                               unmet.append(f"{top} is not installed in the MCP layer; the meeting assistant's {provided.get(top, 'own')} is used")
                           # Every requirement reachable from the server's package through
