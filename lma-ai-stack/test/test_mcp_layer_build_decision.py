@@ -12,6 +12,7 @@ to the filters ``package_lines`` mirrors, and the custom resource to what it nee
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -101,8 +102,6 @@ def test_attaching_the_layer_keeps_the_functions_other_layers(resources):
 def test_the_build_may_read_every_layer_it_writes_back(resources):
     """UpdateFunctionConfiguration needs lambda:GetLayerVersion on each layer in the
     list, so the build role covers every layer the meeting assistant is given."""
-    import re
-
     setup = (Path(__file__).resolve().parents[2] / "lma-meetingassist-setup-stack" / "template.yaml").read_text()
     function = setup[setup.index("FunctionName: !Sub \"STRANDS-${LMAStackName}-MeetingAssist\""):]
     layers_block = function[function.index("Layers:"): function.index("Timeout:")]
@@ -118,3 +117,16 @@ def test_the_build_may_read_every_layer_it_writes_back(resources):
     for name in ("layer:Boto3Layer:*", "layer:${LMAStackName}-strands-layer:*", "layer:ConfigurationPythonLayer:*"):
         assert any(name in g for g in granted), name
     assert re.search(r"LayerName: !Sub \"\$\{LMAStackName\}-strands-layer\"", setup)
+
+
+def test_the_detach_may_read_the_layers_it_keeps(resources):
+    """The skip path's detach writes back the other layers too, so its role needs
+    lambda:GetLayerVersion on them as the build role does."""
+    statements = [
+        st
+        for policy in resources["LambdaCodeBuildStartBuildExecutionRole"]["Properties"]["Policies"]
+        for st in policy["PolicyDocument"]["Statement"]
+    ]
+    granted = [str(r) for st in statements if st.get("Action") == "lambda:GetLayerVersion" for r in st["Resource"]]
+    for name in ("layer:Boto3Layer:*", "layer:${LMAStackName}-strands-layer:*", "layer:ConfigurationPythonLayer:*"):
+        assert any(name in g for g in granted), name

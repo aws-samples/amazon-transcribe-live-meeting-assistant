@@ -124,8 +124,11 @@ def ensure_detached(
 ) -> str:
     """Remove every version of the layer from the function.
 
-    Returns ``absent`` (no such function yet), ``none`` (nothing attached) or
-    ``detached``. The function's other layers keep their order. While the function
+    Returns ``absent`` (no such function yet), ``none`` (nothing attached),
+    ``detached``, or ``kept`` when the MCP layer is the function's only layer: an
+    earlier build could leave it so, and the MCP layer's own Strands and boto3 are
+    then what the function runs on, so removing it would leave it with no layers.
+    The function's other layers keep their order. While the function
     is still applying an earlier update (``LastUpdateStatus`` ``InProgress``, or a
     ``ResourceConflictException``), it waits and tries again, up to
     :data:`DETACH_ATTEMPTS` times and not past ``deadline`` (a ``time.monotonic()``
@@ -142,6 +145,8 @@ def ensure_detached(
         kept = [arn for arn in current if _layer_name_of(arn) != layer_name]
         if kept == current:
             return "none"
+        if not kept:
+            return "kept"
         last = attempt == DETACH_ATTEMPTS or (
             deadline is not None and time.monotonic() + DETACH_RETRY_SECONDS > deadline
         )

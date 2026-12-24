@@ -152,20 +152,20 @@ def test_a_detach_waits_for_an_update_in_progress(no_sleep):
 
 
 def test_a_detach_retries_a_conflict(no_sleep):
-    fake = FakeLambda(layers=[layer_arn(3)], conflicts=2)
+    fake = FakeLambda(layers=[PINNED, layer_arn(3)], conflicts=2)
     assert mcp_layer.ensure_detached(fake, FUNCTION, LAYER) == "detached"
-    assert fake.updates == [[]]
+    assert fake.updates == [[PINNED]]
     assert len(no_sleep) == 2
 
 
 def test_a_detach_gives_up_after_its_attempts():
-    fake = FakeLambda(layers=[layer_arn(3)], conflicts=mcp_layer.DETACH_ATTEMPTS)
+    fake = FakeLambda(layers=[PINNED, layer_arn(3)], conflicts=mcp_layer.DETACH_ATTEMPTS)
     with pytest.raises(Conflict):
         mcp_layer.ensure_detached(fake, FUNCTION, LAYER)
 
 
 def test_a_detach_stops_retrying_at_its_deadline(no_sleep):
-    fake = FakeLambda(layers=[layer_arn(3)], conflicts=1)
+    fake = FakeLambda(layers=[PINNED, layer_arn(3)], conflicts=1)
     with pytest.raises(Conflict):
         mcp_layer.ensure_detached(fake, FUNCTION, LAYER, deadline=mcp_layer.time.monotonic())
     assert no_sleep == []
@@ -182,7 +182,7 @@ def test_the_handler_keeps_time_for_its_response(starter, monkeypatch):
 
 def test_a_failed_detach_still_skips_the_build():
     logged = []
-    fake = FakeLambda(layers=[layer_arn(3)], conflicts=mcp_layer.DETACH_ATTEMPTS)
+    fake = FakeLambda(layers=[PINNED, layer_arn(3)], conflicts=mcp_layer.DETACH_ATTEMPTS)
     decision = mcp_layer.decide(PROPS, FakeDynamoDB([{"Items": []}]), fake, logged.append)
     assert decision.action == "skip"
     assert "detach failed" in decision.reason and logged
@@ -295,3 +295,11 @@ def test_a_needed_build_goes_to_the_polling_helper(starter, monkeypatch):
     starter.handler(event(McpLayer=PROPS), None)
     assert len(starter.HELPER.calls) == 1
     assert starter.NO_BUILD_HELPER.calls == []
+
+
+def test_a_function_left_with_only_the_mcp_layer_keeps_it():
+    """An earlier build could leave the MCP layer as the function's only layer; it
+    then supplies Strands and boto3, so it is not removed to leave no layers."""
+    fake = FakeLambda(layers=[layer_arn(3)])
+    assert mcp_layer.ensure_detached(fake, FUNCTION, LAYER) == "kept"
+    assert fake.updates == []
