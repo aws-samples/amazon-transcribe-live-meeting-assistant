@@ -398,7 +398,8 @@ CLASSIFICATION: Dict[str, Classification] = {
         "Sets the LMA REST API's endpoint type, and for PRIVATE its resource policy limiting it to the named VPC endpoints.",
     ),
     "ApiVpcEndpointIds": _c(
-        RESOURCE, "Names the VPC endpoints of a PRIVATE LMA REST API, in its endpoint configuration and resource policy."
+        RESOURCE,
+        "Names the VPC endpoints of a PRIVATE LMA REST API, in its endpoint configuration and resource policy.",
     ),
     "ApiAllowedIPv4Ranges": _c(
         RESOURCE,
