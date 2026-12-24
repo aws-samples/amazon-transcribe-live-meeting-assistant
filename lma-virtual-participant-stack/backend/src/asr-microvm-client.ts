@@ -206,13 +206,13 @@ const GET_ASR_CONFIG = `
  * API URL (none: the defaults); `call` is injected in tests.
  */
 export async function fetchAsrRuntimeSwitches(
-    endpoint: string = lmaApiUrl(),
+    endpoint: string | undefined = undefined,
     call: LmaApiCaller | undefined = undefined,
 ): Promise<AsrRuntimeSwitches> {
-    if (!endpoint) {
-        return { ...DEFAULT_SWITCHES };
-    }
     try {
+        if (!(endpoint ?? lmaApiUrl())) {
+            return { ...DEFAULT_SWITCHES };
+        }
         const send = call ?? createLmaApiCaller({ region: AWS_REGION });
         const body = await send(GET_ASR_CONFIG, { AsrConfigId: 'CustomAsrConfig' });
         if (body.httpStatus !== undefined && (body.httpStatus < 200 || body.httpStatus >= 300)) {

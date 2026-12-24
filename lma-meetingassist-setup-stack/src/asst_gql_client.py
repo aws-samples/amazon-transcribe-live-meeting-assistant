@@ -11,6 +11,8 @@ configuration layer) carries each operation and ``url`` is not used; the
 callers here never fetch the schema, so none is needed. Without that layer
 (the stack deployed on its own), AppSync.
 """
+import logging
+import os
 from typing import Optional
 from urllib.parse import urlparse
 
@@ -18,6 +20,9 @@ from gql.client import Client
 from gql.transport.appsync_auth import AppSyncIAMAuthentication
 from gql.transport.requests import RequestsHTTPTransport
 from requests.auth import AuthBase
+
+
+LOGGER = logging.getLogger(__name__)
 
 
 class RequestsIamAuth(AuthBase):
@@ -48,6 +53,13 @@ class AppsyncRequestsGqlClient(Client):
             import lma_api_client  # the stack's configuration layer
         except ImportError:  # deployed without the layer: AppSync, as before
             lma_api_client = None
+            named = (api_transport or os.environ.get("LMA_API_TRANSPORT") or "").strip().lower()
+            if named and named != "appsync":
+                LOGGER.warning(
+                    "LMA_API_TRANSPORT=%s needs the configuration layer, which this "
+                    "function does not have; sending to AppSync",
+                    named,
+                )
         self.lma_api_transport = (
             lma_api_client.transport_name(
                 {"LMA_API_TRANSPORT": api_transport} if api_transport else None

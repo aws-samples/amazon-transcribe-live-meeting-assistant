@@ -64,8 +64,10 @@ def test_rest_transport_sends_the_mutation_to_the_iam_route(monkeypatch):
     assert "/execute-api/aws4_request" in sent[0]["auth"]
 
 
-def test_without_the_configuration_layer_it_is_appsync(monkeypatch):
+def test_without_the_configuration_layer_it_is_appsync_and_says_so(monkeypatch, caplog):
     monkeypatch.setenv("LMA_API_TRANSPORT", "rest")
     monkeypatch.setitem(sys.modules, "lma_api_client", None)  # import fails
-    client = asst_gql_client.AppsyncRequestsGqlClient(url=APPSYNC_URL)
+    with caplog.at_level("WARNING"):
+        client = asst_gql_client.AppsyncRequestsGqlClient(url=APPSYNC_URL)
     assert client.lma_api_transport == "appsync"
+    assert "needs the configuration layer" in caplog.text

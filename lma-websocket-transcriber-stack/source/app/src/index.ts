@@ -114,7 +114,7 @@ import {
 } from './video-admission';
 
 import { CONSENT_REQUEST_TIMEOUT_MS, ConsentApi } from './consent/appsync';
-import { createLmaApiCaller, lmaApiUrl } from './lma-api';
+import { createLmaApiCaller } from './lma-api';
 import {
     RETENTION_PLACEHOLDER,
     decideAtStart,
@@ -172,33 +172,22 @@ const s3Client = new S3Client({ region: AWS_REGION });
 // on the meeting through the LMA API with this task's role (lma-api.ts: AppSync
 // at GRAPHQL_ENDPOINT unless LMA_API_TRANSPORT says otherwise); without the
 // endpoint no consent can be recorded, so an opt-in meeting is not captured.
-const LMA_API_URL = ((): string => {
-    try {
-        return lmaApiUrl();
-    } catch (error) {
-        console.error(`[LMA API]: not used: ${error instanceof Error ? error.message : String(error)}`);
-        return '';
-    }
-})();
+// Configured at all (any of the three variables set): a setting the client
+// cannot use (an unknown transport, no LMA_API_URL for rest, a URL that is not
+// https) stops the server here, so that no START is taken without its checks.
+const LMA_API_CONFIGURED = ['GRAPHQL_ENDPOINT', 'LMA_API_TRANSPORT', 'LMA_API_URL'].some((name) =>
+    Boolean(process.env[name])
+);
 const CONSENT_EVIDENCE_PREFIX = process.env['CONSENT_EVIDENCE_PREFIX'] || 'lma-consent-evidence/';
-// A URL the client cannot use (not https, or an unknown LMA_API_TRANSPORT) is
-// reported once and treated as no API, rather than stopping the server.
-const apiCaller = (timeoutMs: number): ReturnType<typeof createLmaApiCaller> | undefined => {
-    if (!LMA_API_URL) {
-        return undefined;
-    }
-    try {
-        return createLmaApiCaller({ region: AWS_REGION, timeoutMs });
-    } catch (error) {
-        console.error(`[LMA API]: not used: ${error instanceof Error ? error.message : String(error)}`);
-        return undefined;
-    }
-};
-const graphqlCaller = apiCaller(CONSENT_REQUEST_TIMEOUT_MS);
+const graphqlCaller = LMA_API_CONFIGURED
+    ? createLmaApiCaller({ region: AWS_REGION, timeoutMs: CONSENT_REQUEST_TIMEOUT_MS })
+    : undefined;
 const consentApi = graphqlCaller ? new ConsentApi(graphqlCaller) : undefined;
 // The meeting-record read at START holds the client's audio, so its requests
 // are abandoned after a few seconds rather than the consent calls' timeout.
-const meetingRecordCaller = apiCaller(MEETING_READ_ATTEMPT_TIMEOUT_MS);
+const meetingRecordCaller = LMA_API_CONFIGURED
+    ? createLmaApiCaller({ region: AWS_REGION, timeoutMs: MEETING_READ_ATTEMPT_TIMEOUT_MS })
+    : undefined;
 
 // The file name a new meeting's stored files are named with is claimed for it
 // in the meeting table at START (calleventdata/storage-name.ts).
