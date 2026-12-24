@@ -2217,6 +2217,110 @@ Resources:
       EncryptionKey: alias/aws/s3
       Artifacts:
         Type: NO_ARTIFACTS
+      # The build's steps, described here rather than in BuildSpec, which
+      # CodeBuild limits to 25600 characters (a unit test holds it to that):
+      #
+      # Step 1 installs nothing: everything the meeting assistant imports
+      # (Strands and the mcp client, boto3, gql and its transports, Tavily)
+      # is in its own Strands and boto3 layers, and a copy here would be
+      # imported in place of theirs. This layer holds only what the
+      # servers' packages install (Step 2), less what Step 3 leaves out.
+      #
+      # (Step 2) Filter out HTTP servers (they don't need package installation)
+      #
+      # (Step 2) Also include servers without PackageType (backward compatibility - assume pypi)
+      #
+      # (Step 2) Each line must be a bare distribution name with at most one
+      # version pin. The two alternatives are the pypi and npm forms
+      # the MCPServerManager function accepts on write, character for
+      # character; a unit test runs this same pattern through grep and
+      # compares the two definitions in both directions, so neither can
+      # be widened on its own. This build step re-checks rather than
+      # trusting that the write-time check ran, so neither layer is the
+      # only gate.
+      #
+      # Character ranges in a POSIX ERE follow the locale's collation
+      # order, so the locale is fixed here: the pattern then matches the
+      # same set of characters whatever LANG the builder image sets.
+      #
+      # Step 3 leaves out of this layer the packages the meeting assistant's
+      # own layers pin (LAYER_EXCLUDED_PACKAGES): this layer is the
+      # function's last, so a copy here would be imported in place of
+      # theirs. A server's install can still bring them in as
+      # requirements; they are removed after every install, with the files
+      # their RECORD lists. A server whose requirements on them the
+      # versions in the function's other layers do not meet is installed
+      # anyway, and runs with those versions: the build logs a WARNING and
+      # records the message on the server (BuildWarning), which the MCP
+      # Servers page shows. It also checks what the function's own copies
+      # of those packages require of a package this layer holds (mcp,
+      # pydantic and others), and reports a conflict on the servers that
+      # use that package, or on all of them. The versions are read from the function's
+      # other layers themselves (their dist-info directories), so they are
+      # the ones the function imports. The script runs isolated (-I), so
+      # no module an installed package put in this directory is imported
+      # in place of the standard library's. A failure to remove the packages
+      # fails a build an install, update or uninstall started; a failure
+      # to check the requirements only logs a WARNING.
+      #
+      # (Step 3's script) Remove the excluded distributions: every file their RECORD lists inside
+      # this layer, their dist-info, and a top-level directory left with no
+      # module in it (only stale bytecode).
+      #
+      # (Step 3's script) A version this cannot parse is not judged (no warning).
+      #
+      # (Step 3's script) The versions the function's other layers provide, and what those
+      # copies of the packages left out require; a later layer's copy is
+      # the one imported.
+      #
+      # (Step 3's script) The other direction: what the meeting assistant's own copies of
+      # those packages require of a package this layer holds, whose copy
+      # here is the one imported (mcp, pydantic and others).
+      #
+      # (Step 3's script) The distribution name of a pypi specifier. An npm-form one
+      # (@scope/name@1.0) matches none and is logged as not checked.
+      #
+      # (Step 3's script) Every requirement reachable from the server's package through
+      # the distributions this layer keeps, with the extras asked for.
+      #
+      # (Step 3's script) A package the meeting assistant's copies need another version of
+      # is reported on the servers whose requirements reach it, or on
+      # every server when none does (the walk could not reach it, for
+      # example from a server whose package is not a distribution here).
+      #
+      # Attach the new layer version in place of the earlier one, keeping
+      # every other layer of the function (its boto3, Strands and
+      # configuration layers), then record which MCP layer the function
+      # should keep in MCP_LAYER_PARAMETER. The meeting assistant's own
+      # nested stack reads that parameter when it sets the function's
+      # layers, so a stack update keeps this layer. It records "none"
+      # when no installed server has a package: such a layer holds no
+      # packages.
+      # A failure here fails a build that an install, update or uninstall
+      # started (ACTION is set), and marks a server being installed
+      # FAILED: such a build must not report success. The build a stack
+      # create or update runs (MCPLayerCodeBuildRun, no ACTION) logs the
+      # error and succeeds instead, because failing it would fail the
+      # stack operation and its rollback would run this build again.
+      # It records the newer of the version it published and the MCP layer
+      # it reads back from the function once its change has applied: when
+      # a build that published a later version overlaps this one and
+      # attaches after it, the record names that later layer; when an
+      # older layer is put back meanwhile (an overlapping build that
+      # published earlier, or the meeting assistant stack's setup resource
+      # during a stack update), the record still names this build's, so
+      # the next stack update attaches it. Only a change between the read
+      # and the write, or an overlapping build that sees other servers,
+      # can still leave the two different. PACKAGED_SERVERS counts what the build installs packages for:
+      # every server that is not streamable-http (mcp_server_manager
+      # refuses a server without a package name).
+      #
+      # Records on each server with a package what Step 3 found: its
+      # BuildWarning is set when its requirements on the packages left out
+      # are not met and removed otherwise, so the MCP Servers page shows the
+      # current build's result. A server removed meanwhile is not written
+      # back (the condition). When the check did not run, the earlier
+      # warnings are kept.
       Source:
         Type: NO_SOURCE
         BuildSpec: |
@@ -2237,20 +2341,13 @@ Resources:
                 - FUNCTION_NAME="STRANDS-${LMA_STACK_NAME}-MeetingAssist"
                 - echo "Building Lambda layer with Python dependencies"
                 - mkdir -p layer/python && cd layer/python
-                # Step 1 installs nothing: everything the meeting assistant imports
-                # (Strands and the mcp client, boto3, gql and its transports, Tavily)
-                # is in its own Strands and boto3 layers, and a copy here would be
-                # imported in place of theirs. This layer holds only what the
-                # servers' packages install (Step 2), less what Step 3 leaves out.
                 - echo "Step 1 - No base packages: the meeting assistant's own layers provide them"
                 - |
                   if [ "$SERVER_COUNT" -gt "0" ]; then
                     echo "Step 2 - Installing MCP server packages from DynamoDB";
                     
-                    # Filter out HTTP servers (they don't need package installation)
                     jq -r '.Items[] | select(.PackageType.S != "streamable-http" and .PackageType.S != null) | .NpmPackage.S' /tmp/servers.json > mcp-servers.txt;
                     
-                    # Also include servers without PackageType (backward compatibility - assume pypi)
                     jq -r '.Items[] | select(.PackageType.S == null) | .NpmPackage.S' /tmp/servers.json >> mcp-servers.txt;
                     
                     PACKAGE_COUNT=$(wc -l < mcp-servers.txt | tr -d ' ')
@@ -2259,18 +2356,6 @@ Resources:
                     if [ "$PACKAGE_COUNT" -gt "0" ]; then
                       echo "MCP packages to install:";
                       cat mcp-servers.txt;
-                      # Each line must be a bare distribution name with at most one
-                      # version pin. The two alternatives are the pypi and npm forms
-                      # the MCPServerManager function accepts on write, character for
-                      # character; a unit test runs this same pattern through grep and
-                      # compares the two definitions in both directions, so neither can
-                      # be widened on its own. This build step re-checks rather than
-                      # trusting that the write-time check ran, so neither layer is the
-                      # only gate.
-                      #
-                      # Character ranges in a POSIX ERE follow the locale's collation
-                      # order, so the locale is fixed here: the pattern then matches the
-                      # same set of characters whatever LANG the builder image sets.
                       export LC_ALL=C;
                       PACKAGE_SPEC_REGEX='^(([A-Za-z0-9][A-Za-z0-9._-]*((==|>=|<=|~=)[A-Za-z0-9][A-Za-z0-9.*+_-]*)?)|((@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*(@[A-Za-z0-9][A-Za-z0-9.*+_-]*)?))$';
                       while IFS= read -r package; do
@@ -2294,25 +2379,6 @@ Resources:
                   else
                     echo "Step 2 - No MCP servers configured, skipping MCP package installation";
                   fi
-                # Step 3 leaves out of this layer the packages the meeting assistant's
-                # own layers pin (LAYER_EXCLUDED_PACKAGES): this layer is the
-                # function's last, so a copy here would be imported in place of
-                # theirs. A server's install can still bring them in as
-                # requirements; they are removed after every install, with the files
-                # their RECORD lists. A server whose requirements on them the
-                # versions in the function's other layers do not meet is installed
-                # anyway, and runs with those versions: the build logs a WARNING and
-                # records the message on the server (BuildWarning), which the MCP
-                # Servers page shows. It also checks what the function's own copies
-                # of those packages require of a package this layer holds (mcp,
-                # pydantic and others), and reports a conflict on the servers that
-                # use that package, or on all of them. The versions are read from the function's
-                # other layers themselves (their dist-info directories), so they are
-                # the ones the function imports. The script runs isolated (-I), so
-                # no module an installed package put in this directory is imported
-                # in place of the standard library's. A failure to remove the packages
-                # fails a build an install, update or uninstall started; a failure
-                # to check the requirements only logs a WARNING.
                 - |
                   echo "Step 3 - Leaving out the packages the meeting assistant's own layers provide: $LAYER_EXCLUDED_PACKAGES";
                   : > /tmp/own-layers.txt;
@@ -2332,18 +2398,11 @@ Resources:
                   if python3.12 -I - "$PWD" /tmp/servers.json /tmp/own-layers.txt /tmp/build-warnings.json <<'PY'
                   import csv, email.parser, json, os, re, shutil, sys, tempfile, urllib.request, zipfile
                   from pathlib import Path
-
                   layer, servers_file, urls_file, out_file = (Path(a) for a in sys.argv[1:5])
                   layer = layer.resolve()
-
-
                   def norm(name):
                       return re.sub(r"[-_.]+", "-", name).lower()
-
-
                   excluded = [norm(n) for n in os.environ["LAYER_EXCLUDED_PACKAGES"].split()]
-
-
                   def read_dists():
                       dists = {}
                       for info in sorted(layer.glob("*.dist-info")):
@@ -2354,13 +2413,7 @@ Resources:
                               if headers.get("Name"):
                                   dists[norm(headers["Name"])] = (info, headers.get("Version", ""), headers.get_all("Requires-Dist") or [])
                       return dists
-
-
                   dists = read_dists()
-
-                  # Remove the excluded distributions: every file their RECORD lists inside
-                  # this layer, their dist-info, and a top-level directory left with no
-                  # module in it (only stale bytecode).
                   removed = []
                   for name in excluded:
                       if name not in dists:
@@ -2384,31 +2437,20 @@ Resources:
                               shutil.rmtree(top_dir)
                       removed.append(f"{name} {version}")
                   print("Left out of the layer: " + (", ".join(removed) or "none of them were installed"))
-
                   warnings = {}
                   try:
                       from pip._vendor.packaging.requirements import Requirement
                       from pip._vendor.packaging.version import Version
-
-
                       def parse(text):
                           try:
                               return Requirement(text)
                           except Exception:
                               return None
-
-
                       def meets(req, version):
-                          # A version this cannot parse is not judged (no warning).
                           try:
                               return req.specifier.contains(Version(version), prereleases=True)
                           except Exception:
                               return True
-
-
-                      # The versions the function's other layers provide, and what those
-                      # copies of the packages left out require; a later layer's copy is
-                      # the one imported.
                       provided, provided_requires = {}, {}
                       urls = [u for u in urls_file.read_text().split() if u != "None"]
                       if not urls:
@@ -2428,10 +2470,6 @@ Resources:
                                               headers = email.parser.HeaderParser().parsestr(archive.read(entry).decode("utf-8", "replace"))
                                               provided_requires[name] = headers.get_all("Requires-Dist") or []
                       print("The meeting assistant's layers provide: " + (", ".join(f"{n} {provided[n]}" for n in excluded if n in provided) or "none of them"))
-
-                      # The other direction: what the meeting assistant's own copies of
-                      # those packages require of a package this layer holds, whose copy
-                      # here is the one imported (mcp, pydantic and others).
                       layer_unmet = {}
                       for name, texts in sorted(provided_requires.items()):
                           for req in filter(None, map(parse, texts)):
@@ -2443,7 +2481,6 @@ Resources:
                               text = f"the meeting assistant's {name} {provided[name]} requires {dep}{req.specifier}; the MCP layer has {dep} {dists[dep][1]}"
                               layer_unmet.setdefault(dep, []).append(text)
                               print(f"WARNING: {text}")
-
                       servers = json.loads(servers_file.read_text()).get("Items", [])
                       packaged = []
                       for server in servers:
@@ -2452,16 +2489,12 @@ Resources:
                           server_id = server.get("ServerId", {}).get("S", "")
                           if package_type == "streamable-http" or not spec or not server_id:
                               continue
-                          # The distribution name of a pypi specifier. An npm-form one
-                          # (@scope/name@1.0) matches none and is logged as not checked.
                           top = norm(re.split(r"==|>=|<=|~=", spec)[0])
                           unmet = []
                           if top not in dists and top not in excluded:
                               print(f"WARNING: MCP server {spec}: its package is not in the layer, so its requirements were not checked")
                           if top in excluded:
                               unmet.append(f"{top} is not installed in the MCP layer; the meeting assistant's {provided.get(top, 'own')} is used")
-                          # Every requirement reachable from the server's package through
-                          # the distributions this layer keeps, with the extras asked for.
                           seen, stack = set(), [(top, frozenset())]
                           while stack:
                               name, extras = stack.pop()
@@ -2482,10 +2515,6 @@ Resources:
                                   elif req.specifier and not meets(req, have):
                                       unmet.append(f"{name} requires {wanted}; the meeting assistant provides {dep} {have}")
                           packaged.append((server_id, spec, unmet, {n for n, _ in seen}))
-                      # A package the meeting assistant's copies need another version of
-                      # is reported on the servers whose requirements reach it, or on
-                      # every server when none does (the walk could not reach it, for
-                      # example from a server whose package is not a distribution here).
                       users = {dep: [s for s in packaged if dep in s[3]] or packaged for dep in layer_unmet}
                       for server_id, spec, unmet, _ in packaged:
                           for dep, texts in layer_unmet.items():
@@ -2501,7 +2530,6 @@ Resources:
                   except Exception as error:
                       print(f"WARNING: the requirements on the packages left out were not checked ({type(error).__name__}: {error})")
                       warnings = None
-
                   out_file.write_text(json.dumps({"removed": removed, "warnings": warnings}))
                   PY
                   then
@@ -2544,32 +2572,6 @@ Resources:
                   fi
                 - echo "Published layer version $(cat /tmp/version.txt)"
                 - echo "Target Lambda function $FUNCTION_NAME"
-                # Attach the new layer version in place of the earlier one, keeping
-                # every other layer of the function (its boto3, Strands and
-                # configuration layers), then record which MCP layer the function
-                # should keep in MCP_LAYER_PARAMETER. The meeting assistant's own
-                # nested stack reads that parameter when it sets the function's
-                # layers, so a stack update keeps this layer. It records "none"
-                # when no installed server has a package: such a layer holds no
-                # packages.
-                # A failure here fails a build that an install, update or uninstall
-                # started (ACTION is set), and marks a server being installed
-                # FAILED: such a build must not report success. The build a stack
-                # create or update runs (MCPLayerCodeBuildRun, no ACTION) logs the
-                # error and succeeds instead, because failing it would fail the
-                # stack operation and its rollback would run this build again.
-                # It records the newer of the version it published and the MCP layer
-                # it reads back from the function once its change has applied: when
-                # a build that published a later version overlaps this one and
-                # attaches after it, the record names that later layer; when an
-                # older layer is put back meanwhile (an overlapping build that
-                # published earlier, or the meeting assistant stack's setup resource
-                # during a stack update), the record still names this build's, so
-                # the next stack update attaches it. Only a change between the read
-                # and the write, or an overlapping build that sees other servers,
-                # can still leave the two different. PACKAGED_SERVERS counts what the build installs packages for:
-                # every server that is not streamable-http (mcp_server_manager
-                # refuses a server without a package name).
                 - |
                   if ! (
                     fail_attach() {
@@ -2615,12 +2617,6 @@ Resources:
                     if [ -n "$ACTION" ]; then exit 1; fi;
                     echo "ERROR: the MCP servers layer was not attached to $FUNCTION_NAME, or not recorded (see above). This is the build a stack create or update runs, so it does not fail: that would fail the stack operation, and a rollback would run this build again.";
                   fi
-                # Records on each server with a package what Step 3 found: its
-                # BuildWarning is set when its requirements on the packages left out
-                # are not met and removed otherwise, so the MCP Servers page shows the
-                # current build's result. A server removed meanwhile is not written
-                # back (the condition). When the check did not run, the earlier
-                # warnings are kept.
                 - |
                   if [ -f /tmp/build-warnings.json ] && [ "$(jq '.warnings != null' /tmp/build-warnings.json)" = "true" ]; then
                     jq -r '.Items[] | select(.PackageType.S != "streamable-http") | .ServerId.S // empty' /tmp/servers.json > /tmp/packaged-servers.txt;

@@ -483,3 +483,10 @@ def test_a_version_that_cannot_be_parsed_does_not_stop_the_check(build):
         in out["warnings"]["s-1"]
     )
     assert "mcp" not in out["warnings"]["s-1"]
+
+
+def test_the_buildspec_fits_codebuild_s_limit():
+    """CodeBuild refuses a project whose buildspec is longer than 25600 characters,
+    which fails the stack update; the steps' descriptions are YAML comments outside it."""
+    spec = flattened()["Resources"]["MCPLayerBuildProject"]["Properties"]["Source"]["BuildSpec"]
+    assert len(spec) <= 24000, len(spec)
