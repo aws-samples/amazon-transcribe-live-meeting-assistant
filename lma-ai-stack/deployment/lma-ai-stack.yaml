@@ -2452,6 +2452,8 @@ Resources:
                           server_id = server.get("ServerId", {}).get("S", "")
                           if package_type == "streamable-http" or not spec or not server_id:
                               continue
+                          # The distribution name of a pypi specifier. An npm-form one
+                          # (@scope/name@1.0) matches none and is logged as not checked.
                           top = norm(re.split(r"==|>=|<=|~=", spec)[0])
                           unmet = []
                           if top not in dists and top not in excluded:
@@ -2481,8 +2483,9 @@ Resources:
                                       unmet.append(f"{name} requires {wanted}; the meeting assistant provides {dep} {have}")
                           packaged.append((server_id, spec, unmet, {n for n, _ in seen}))
                       # A package the meeting assistant's copies need another version of
-                      # is reported on the servers that use it, or on every server when
-                      # none does (it is then one of the build's base packages).
+                      # is reported on the servers whose requirements reach it, or on
+                      # every server when none does (the walk could not reach it, for
+                      # example from a server whose package is not a distribution here).
                       users = {dep: [s for s in packaged if dep in s[3]] or packaged for dep in layer_unmet}
                       for server_id, spec, unmet, _ in packaged:
                           for dep, texts in layer_unmet.items():
@@ -2547,8 +2550,8 @@ Resources:
                 # should keep in MCP_LAYER_PARAMETER. The meeting assistant's own
                 # nested stack reads that parameter when it sets the function's
                 # layers, so a stack update keeps this layer. It records "none"
-                # when no installed server has a package: such a layer carries
-                # only shared packages the function's own layers already provide.
+                # when no installed server has a package: such a layer holds no
+                # packages.
                 # A failure here fails a build that an install, update or uninstall
                 # started (ACTION is set), and marks a server being installed
                 # FAILED: such a build must not report success. The build a stack

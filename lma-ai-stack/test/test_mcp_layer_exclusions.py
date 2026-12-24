@@ -152,6 +152,14 @@ def build(steps: dict, tmp_path: Path):
         if os.environ.get("CI"):
             pytest.fail("jq is not installed; CI must install it to run the buildspec step")
         pytest.skip("jq is not installed")
+    # The step's requirement check uses the packaging module pip vendors, as the
+    # build's python3.12 has it.
+    try:
+        import pip._vendor.packaging.requirements  # noqa: F401
+    except ImportError:
+        if os.environ.get("CI"):
+            pytest.fail("pip is not installed in the test interpreter; the step's check needs it")
+        pytest.skip("pip is not installed in the test interpreter")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "aws").write_text(f"#!{sys.executable}\n{STUB}")
@@ -454,7 +462,7 @@ def test_a_package_the_pinned_strands_needs_another_version_of_is_reported(build
     assert f"WARNING: {text}" in result.stdout
 
 
-def test_a_conflict_in_the_base_packages_is_reported_on_every_server(build):
+def test_a_conflict_no_server_reaches_is_reported_on_every_server(build):
     layer = build.layer
     _dist(layer, "mcp", "2.1.0", {"mcp/__init__.py": ""})
     _dist(layer, "a", "1.0.0", {"a/__init__.py": ""})
