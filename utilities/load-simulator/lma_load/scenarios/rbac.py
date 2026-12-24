@@ -32,6 +32,7 @@ from typing import Any
 from rich.console import Console
 from rich.table import Table
 
+from lma_load.api_request import api_url, user_request
 from lma_load.auth.cognito import SyntheticUserPool
 from lma_load.auth.token_cache import TokenCache
 from lma_load.run_context import RunContext
@@ -75,9 +76,9 @@ class RbacParams:
 # ---------------------------------------------------------------------------
 def run(ctx: RunContext, stack: LMAStackInfo, params: RbacParams) -> dict[str, Any]:
     ctx.assert_not_prod()
-    if not stack.user_pool_id or not stack.appsync_graphql_url:
+    if not stack.user_pool_id or not api_url(stack):
         raise RuntimeError(
-            "Stack is missing user_pool_id or appsync_graphql_url — cannot run RBAC."
+            "Stack is missing user_pool_id or an API URL (ApiBaseUrl or AppSync) — cannot run RBAC."
         )
     if params.users <= 0:
         raise ValueError("--users must be > 0")
@@ -141,29 +142,16 @@ async def _measure_latency(
         now = datetime.now(timezone.utc)
         start = (now - timedelta(days=params.window_days)).isoformat(timespec="milliseconds")
         end = now.isoformat(timespec="milliseconds")
-        headers = {"authorization": user.id_token, "content-type": "application/json"}
         t0 = time.monotonic()
-        async with session.post(
-            stack.appsync_graphql_url,
-            headers=headers,
-            json={
-                "query": _LIST_CALLS_QUERY,
-                "variables": {"start": start, "end": end, "limit": 100},
-            },
-        ) as resp:
-            body = await resp.json()
+        body = await user_request(
+            session, stack, _LIST_CALLS_QUERY, {"start": start, "end": end, "limit": 100}, user.id_token
+        )
         elapsed_list = (time.monotonic() - t0) * 1000
 
         t1 = time.monotonic()
-        async with session.post(
-            stack.appsync_graphql_url,
-            headers=headers,
-            json={
-                "query": _CALL_COUNT_QUERY,
-                "variables": {"start": start, "end": end},
-            },
-        ) as resp2:
-            count_body = await resp2.json()
+        count_body = await user_request(
+            session, stack, _CALL_COUNT_QUERY, {"start": start, "end": end}, user.id_token
+        )
         elapsed_count = (time.monotonic() - t1) * 1000
 
         call_count = (

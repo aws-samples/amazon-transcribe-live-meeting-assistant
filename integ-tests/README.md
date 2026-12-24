@@ -98,7 +98,7 @@ them afterwards. Their clients are `lma_api_http.py` and `realtime_client.py`.
 | `test_required_output_present[*]` | key CFN outputs exist & non-empty | UI/extension wiring |
 | `test_transcriber_alb_targets_healthy` | transcriber ALB target group has a HEALTHY target (server passing `/health/check`) | **Fastify 3→5 boot** |
 | `test_transcriber_ecs_service_running` | transcriber ECS service has running tasks, not crash-looping | **Fastify 5 runtime stability** |
-| `test_appsync_reachable` | IAM-signed GraphQL query succeeds | AppSync data plane |
+| `test_api_reachable` | IAM-signed query succeeds (REST API's IAM route) | LMA API data plane |
 | `test_kds_pipeline_creates_meeting` | synthetic START on Kinesis → CallEventProcessor → meeting row in DynamoDB | **gql/AppSync introspection (the gql 4 regression)** |
 | `test_meeting_events.py` *(module; every test in it)* | a temporary rule and SQS queue on the meeting event bus receive Meeting Started, Summary Ready and Meeting Ended for a synthetic meeting driven through Kinesis, and Virtual Participant Status Changed for a synthetic Virtual Participant record moved to `MANUAL_ACTION_REQUIRED`; every event carries only the contract's fields and no meeting content, and a write that leaves the status alone publishes nothing. Skips when `EnableMeetingEvents` is `false`. Self-cleaning | meeting lifecycle events (docs/meeting-events.md) |
 | `test_meeting_chat_segment_is_stored_read_and_deleted` | a synthetic MEETING_CHAT segment on Kinesis is stored with an expiry, returned by `getTranscriptSegments`, left out of FetchTranscript, and removed by the transcript deletion function | meeting chat in the transcript (enum, processor gates, readers, deletion) |

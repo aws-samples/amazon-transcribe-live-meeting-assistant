@@ -259,7 +259,7 @@ def _validate_concurrent_args(
             raise click.UsageError(
                 f"--meeting-ids-file not found: {meeting_ids_file!r}"
             )
-        # The vp-loader iframe authenticates to AppSync/Cognito with a JWT,
+        # The vp-loader iframe authenticates to the LMA API/Cognito with a JWT,
         # so the driver mints a throwaway Cognito user per run. That needs
         # an email inbox we can reach via the `+alias` trick.
         if not (email_prefix and email_domain):
@@ -277,7 +277,7 @@ def _validate_concurrent_args(
             p = Path(wav_path)
             if not p.is_file():
                 raise click.UsageError(f"--wav file not found: {wav_path!r}")
-        # Both drivers call AppSync/Kinesis as a real Cognito user so they
+        # Both drivers call the LMA API/Kinesis as a real Cognito user so they
         # must mint synthetic users on the fly — that needs an email inbox
         # we can reach via the `+alias` trick.
         if not (email_prefix and email_domain):
@@ -562,6 +562,8 @@ def stackinfo_cmd(stack, region, profile, run_id, results_dir, dry_run, force, v
                 f"region:               {info.region}",
                 f"cloudfront_endpoint:  {info.cloudfront_endpoint}",
                 f"ws_endpoint:          {info.ws_endpoint}",
+                f"api_base_url:         {info.api_base_url}",
+                f"realtime_url:         {info.realtime_url}",
                 f"appsync_graphql_url:  {info.appsync_graphql_url}",
                 f"user_pool_id:         {info.user_pool_id}",
                 f"user_pool_client_id:  {info.user_pool_client_id}",

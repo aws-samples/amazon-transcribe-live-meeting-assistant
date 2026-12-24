@@ -671,7 +671,7 @@ test-coverage-python: ## Coverage for the Python suites only (faster; no npm)
 # These target names collide with real paths (e.g. the integ-tests/ dir), so
 # declare them PHONY or make treats them as up-to-date files and skips them.
 .PHONY: docker-build-check docker-build-check-transcriber docker-build-check-vp \
-        docker-build-check-all integ-tests integ-tests-live integ-tests-nightly \
+        docker-build-check-all integ-tests integ-tests-live integ-tests-nightly integ-tests-poll-mode \
         integ-deploy-and-test test-lambdas \
         test-vp test-vp-template test-vp-microvm-e2e test-ai-stack \
         test-integ-plumbing test-coverage test-coverage-python test-asr \
@@ -827,6 +827,27 @@ endif
 # skill never touches a prod-looking stack by accident. ADMIN_EMAIL is required
 # only when the stack does not yet exist.
 INTEG_DEPLOY_STACK ?= $(or $(STACK),$(LMA_STACK_NAME),lma-integtest1)
+# The web UI's meeting-page probes with the page in poll mode (LMA_REALTIME_MODE=poll:
+# it reads changesSince every few seconds instead of holding the realtime
+# WebSocket; integ-tests/ui_browser.py), including the opt-in page probes and the
+# live streamed meeting (test_live_meeting_ui.py), with --no-skips so none of them
+# passes by skipping. Costs about two streamed minutes, a few assistant answers
+# and one Retrospective whiteboard run.
+POLL_MODE_TESTS ?= integ-tests/test_live_meeting_ui.py integ-tests/test_live_panel.py \
+	integ-tests/test_meeting_notifications.py integ-tests/test_participant_access.py \
+	integ-tests/test_meeting_page_roles.py integ-tests/test_whiteboard_links.py
+integ-tests-poll-mode: ## Meeting-page probes with the web UI in poll mode (Usage: make integ-tests-poll-mode STACK=<name>)
+	@echo -e "$(CYAN)Running the meeting-page probes in poll mode against '$(INTEG_STACK)'...$(NC)"
+	@if ! $(PYTHON) -c "import lma_sdk, pycognito, websockets, playwright" 2>/dev/null; then \
+		echo -e "$(RED)ERROR: test dependencies missing. Run 'make setup-cli-dev' and install integ-tests/requirements*.txt.$(NC)"; \
+		exit 1; \
+	fi
+	LMA_REALTIME_MODE=poll LMA_TEST_LIVE_MEETING_UI=1 LMA_TEST_LIVE_PANEL=1 LMA_TEST_MEETING_PAGE_ROLES=1 \
+		LMA_TEST_WHITEBOARD_LINKS=1 \
+		$(PYTHON) -m pytest $(POLL_MODE_TESTS) --stack-name "$(INTEG_STACK)" -m "not live" --no-skips \
+		-k "not test_live_updates_arrive_over_the_realtime_websocket_api and not test_the_answer_is_streamed_into_the_page"
+	@echo -e "$(GREEN)✅ Meeting-page probes passed in poll mode against '$(INTEG_STACK)'!$(NC)"
+
 integ-deploy-and-test: ## Deploy (create/update) a stack from local code, then run integ-tests (Usage: make integ-deploy-and-test [STACK=<name>] [ADMIN_EMAIL=<email>])
 	@if ! $(PYTHON) -c "import lma_sdk" 2>/dev/null; then \
 		echo -e "$(RED)ERROR: lma_sdk not importable. Run 'make setup-cli-dev' first.$(NC)"; exit 1; \
@@ -869,6 +890,7 @@ endif
 	@echo -e "$(CYAN)Running the live access tests against '$(SECTEST_STACK)'...$(NC)"
 	$(SECTEST_REGION_ENV) $(if $(filter 1 true yes,$(SHARED)),LMA_SECTEST_NO_CLIENT_CHANGE=1) \
 		$(PYTHON) -m pytest integ-tests/test_role_access.py integ-tests/test_security_access.py \
+		integ-tests/test_realtime_access.py \
 		--stack-name "$(SECTEST_STACK)" --no-skips $(RBAC_PYTEST_ARGS)
 	@echo -e "$(GREEN)✅ Live access tests passed against '$(SECTEST_STACK)'. Report: scratch/api-test-results/report.md$(NC)"
 

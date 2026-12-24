@@ -30,6 +30,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
+from lma_load.api_request import user_request
 from lma_load.auth.cognito import SyntheticUserPool
 from lma_load.run_context import RunContext
 from lma_load.stack_info import LMAStackInfo
@@ -76,7 +77,7 @@ def upload_topic(run_id: str, idx: int) -> str:
 # ---------------------------------------------------------------------------
 async def _upload_one(
     idx: int,
-    appsync_url: str,
+    stack: LMAStackInfo,
     wav_bytes: bytes,
     jwt_id: str,
     run_id: str,
@@ -103,19 +104,11 @@ async def _upload_one(
     t0 = time.monotonic()
     try:
         async with aiohttp.ClientSession() as session:
-            # 1) AppSync mutation — Cognito User Pools JWT auth (ID token).
-            async with session.post(
-                appsync_url,
-                headers={
-                    "authorization": jwt_id,
-                    "content-type": "application/json",
-                },
-                json={
-                    "query": _CREATE_UPLOAD_MEETING,
-                    "variables": {"input": input_obj},
-                },
-            ) as resp:
-                body = await resp.json()
+            # 1) The createUploadMeeting mutation as the user (ID token), on
+            #    the REST API (or AppSync on a stack without it).
+            body = await user_request(
+                session, stack, _CREATE_UPLOAD_MEETING, {"input": input_obj}, jwt_id
+            )
             if "errors" in body and body["errors"]:
                 raise RuntimeError(
                     f"createUploadMeeting failed: {body['errors']}"
@@ -190,7 +183,7 @@ async def drive_upload(ctx: RunContext, stack: LMAStackInfo, params) -> list[dic
             user = users_with_tokens[(idx - 1) % len(users_with_tokens)]
             return await _upload_one(
                 idx=idx,
-                appsync_url=stack.appsync_graphql_url,
+                stack=stack,
                 wav_bytes=wav_bytes,
                 jwt_id=user.id_token,
                 run_id=ctx.run_id,

@@ -9,7 +9,7 @@ tests and static analysis cannot reach:
 
   * Fastify 3->5 + @fastify/websocket 5->11 on the internet-facing transcriber
     (its ECS service must be healthy and the /health/check route must answer).
-  * AppSync GraphQL reachability (the UI's whole real-time data plane).
+  * LMA API reachability (the REST API's IAM route; AppSync on an older stack).
   * The Virtual Participant launch path, which for platform=ZOOM exercises the
     @zoom/meetingsdk 4->6 code path end to end.
 
@@ -22,6 +22,7 @@ Test tiers:
 
 from __future__ import annotations
 
+import os
 import time
 
 import pytest
@@ -187,15 +188,20 @@ def test_transcriber_ecs_service_running(client: LMAClient, outputs: dict[str, s
 
 
 # ────────────────────────────────────────────────────────────────────────────
-# 3. AppSync GraphQL data plane
+# 3. The LMA API data plane
 # ────────────────────────────────────────────────────────────────────────────
 
-def test_appsync_reachable(client: LMAClient) -> None:
-    """The AppSync GraphQL API is resolvable and answers an IAM-signed query.
+def test_api_reachable(client: LMAClient) -> None:
+    """The LMA API is resolvable and answers an IAM-signed query.
 
-    Uses listVirtualParticipants (an @aws_iam field) as a lightweight probe —
-    proves URL resolution, SigV4 auth, and resolver execution all work.
+    On a stack with the REST API (an ``ApiBaseUrl`` output) the SDK calls its
+    IAM route, ``POST <ApiBaseUrl>/iam/op/<field>``; an older stack is called
+    through AppSync. Uses listVirtualParticipants (an @aws_iam field) as a
+    lightweight probe: proves URL resolution, SigV4 auth, and resolver
+    execution all work.
     """
+    if client.stack.outputs().get("ApiBaseUrl") and not os.environ.get("LMA_API_TRANSPORT"):
+        assert client.api.transport == "rest", client.api.transport
     rows = client.vp.list()
     assert isinstance(rows, list), "listVirtualParticipants should return a list"
 
