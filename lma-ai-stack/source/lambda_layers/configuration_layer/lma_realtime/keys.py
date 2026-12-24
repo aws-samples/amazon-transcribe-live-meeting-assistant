@@ -7,7 +7,8 @@
 Item                PK                              SK
 ==================  ==============================  ================================
 connection          ``c#<connectionId>``            ``meta``
-subscription        ``s#<field>#<CallId or *>``     ``<connectionId>#<subscriptionId>``
+subscription        ``s#<field>#m#<CallId>``, or    ``<connectionId>#<subscriptionId>``
+                    ``s#<field>#*`` (no meeting)
 back-reference      ``c#<connectionId>``            ``s#<field>#<subscriptionId>#<scope>``
 meeting journal     ``j#m#<CallId>``                ``<seq>``
 list journal        ``j#l#<username>``, ``j#l#@admin``  ``<seq>``
@@ -47,8 +48,14 @@ def connection(connection_id: str) -> dict:
     return {"PK": f"c#{connection_id}", "SK": "meta"}
 
 
+def _scope(call_id: str | None) -> str:
+    """A meeting's scope is ``m#<CallId>``, so no CallId (``*`` included) can be
+    the scope of the subscriptions that name no meeting."""
+    return f"m#{call_id}" if call_id else ANY_MEETING
+
+
 def subscription_partition(field: str, call_id: str | None) -> str:
-    return f"s#{field}#{call_id or ANY_MEETING}"
+    return f"s#{field}#{_scope(call_id)}"
 
 
 def subscription(field: str, call_id: str | None, connection_id: str, subscription_id: str) -> dict:
@@ -63,7 +70,7 @@ def back_reference(
 ) -> dict:
     return {
         "PK": f"c#{connection_id}",
-        "SK": f"s#{field}#{subscription_id}#{call_id or ANY_MEETING}",
+        "SK": f"s#{field}#{subscription_id}#{_scope(call_id)}",
     }
 
 

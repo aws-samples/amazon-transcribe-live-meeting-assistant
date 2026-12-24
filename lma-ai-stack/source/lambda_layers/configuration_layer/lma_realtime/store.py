@@ -125,7 +125,8 @@ class Store:
         for ref in self.query(f"c#{connection_id}", prefix="s#"):
             _, rest = ref["SK"].split("#", 1)
             field, subscription_id, scope = rest.split("#", 2)
-            found.append((field, None if scope == keys.ANY_MEETING else scope, subscription_id))
+            call_id = None if scope == keys.ANY_MEETING else scope[len("m#") :]
+            found.append((field, call_id, subscription_id))
         return found
 
     def delete_subscription(self, connection_id: str, subscription_id: str) -> bool:

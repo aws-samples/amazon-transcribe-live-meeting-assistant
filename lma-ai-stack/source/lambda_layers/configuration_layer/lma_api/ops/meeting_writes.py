@@ -183,14 +183,11 @@ def create_call_request(ctx: Context) -> dict:
 
 
 def _cancellation_reasons(ctx: Context) -> list:
-    """The transaction's cancellation reasons, read where AppSync puts them
-    (``$ctx.result.cancellationReasons``, each with a ``type``), or where
-    lma_api.dynamodb leaves them (``ctx.error.data``, each with a ``Code``)."""
+    """The transaction's cancellation reasons, where AppSync (and
+    lma_api.dynamodb) puts them: ``$ctx.result.cancellationReasons``, each with
+    a ``type``."""
     result = ctx.result if isinstance(ctx.result, dict) else {}
     reasons = result.get("cancellationReasons")
-    if reasons is None:
-        data = (ctx.error or {}).get("data") or {}
-        reasons = data.get("cancellationReasons")
     return reasons if isinstance(reasons, list) else []
 
 
@@ -198,7 +195,7 @@ def create_call_response(ctx: Context) -> dict:
     if (ctx.error or {}).get("type") == "DynamoDB:TransactionCanceledException":
         reasons = _cancellation_reasons(ctx)
         first = reasons[0] if reasons and isinstance(reasons[0], dict) else {}
-        if (first.get("type") or first.get("Code")) == "ConditionalCheckFailed":
+        if first.get("type") == "ConditionalCheckFailed":
             util.error("Item already exists")
         util.error(ctx.error.get("message"), ctx.error.get("type"))
     keys = (ctx.result or {}).get("keys") if isinstance(ctx.result, dict) else None

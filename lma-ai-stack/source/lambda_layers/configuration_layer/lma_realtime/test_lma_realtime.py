@@ -591,10 +591,21 @@ def test_a_call_id_holding_a_hash_round_trips_through_the_back_reference() -> No
     )
 
 
+def test_a_meeting_named_star_is_not_the_scope_of_subscriptions_naming_none() -> None:
+    store, sender = MemoryStore(), RecordingSender()
+    subscriber(store, "k-any", "s1", "onUpdateCall", LISTED, "User")
+    subscriber(store, "k-star", "s1", "onUpdateCall", LISTED, "User", {"CallId": "*"})
+    assert len(store.subscriptions("onUpdateCall", "*")) == 2
+    closed = publisher(store, sender).revoke_meeting("*", None)
+    assert [c[1] for c in closed] == ["k-star"]
+    assert store.subscriptions("onUpdateCall", None)
+    assert store.subscriptions_of("k-star") == []
+
+
 def test_the_dynamodb_store_reads_subscriptions_by_partition() -> None:
     client = boto3.client("dynamodb", region_name="us-east-1")
     stub = Stubber(client)
-    for pk in ("s#onUpdateCall#*", "s#onUpdateCall#c1"):
+    for pk in ("s#onUpdateCall#*", "s#onUpdateCall#m#c1"):
         stub.add_response(
             "query",
             {
@@ -615,5 +626,5 @@ def test_the_dynamodb_store_reads_subscriptions_by_partition() -> None:
         )
     with stub:
         found = DynamoStore(client, "rt").subscriptions("onUpdateCall", "c1")
-    assert [item["PK"] for item in found] == ["s#onUpdateCall#*", "s#onUpdateCall#c1"]
+    assert [item["PK"] for item in found] == ["s#onUpdateCall#*", "s#onUpdateCall#m#c1"]
     assert found[0]["TokenExp"] == 5

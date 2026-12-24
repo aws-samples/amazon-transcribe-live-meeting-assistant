@@ -25,7 +25,9 @@ def load(name: str) -> dict:
         spec = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise SpecUnavailable(f"{path.name}: {error}") from error
-    if not isinstance(spec, dict) or spec.get("version") != SUPPORTED_VERSION:
+    if not isinstance(spec, dict):
+        raise SpecUnavailable(f"{path.name}: a {type(spec).__name__}, not an object")
+    if spec.get("version") != SUPPORTED_VERSION:
         raise SpecUnavailable(f"{path.name}: version {spec.get('version')!r} is not supported")
     return spec
 

@@ -308,6 +308,23 @@ class Publisher:
             # Sent with the data frames, under the same deadline.
             by_connection.setdefault(connection, []).append({"type": "reauth"})
 
+        self._deliver(by_connection, report, started)
+        for connection in expired:
+            try:
+                self.store.delete_connection(connection)
+            except Exception:  # noqa: BLE001
+                LOGGER.exception("deleting an expired connection failed")
+        for connection in set(report.gone):
+            try:
+                self.store.delete_connection(connection)
+            except Exception:  # noqa: BLE001
+                LOGGER.exception("deleting a gone connection failed")
+
+    def _deliver(self, by_connection: dict, report: Report, started: float) -> None:
+        """Send each connection its frames, in parallel, until the time budget."""
+        if not by_connection:
+            return
+
         def send(connection: str, frames: list) -> None:
             for frame in frames:
                 self._send_frame(connection, frame, report)
@@ -326,20 +343,13 @@ class Publisher:
             cancelled = sum(1 for future in pending if future.cancelled())
             if cancelled:
                 report.add("failures", cancelled)
-                LOGGER.warning("realtime publish: %d sends cancelled at the time budget", cancelled)
-        for connection in expired:
-            try:
-                self.store.delete_connection(connection)
-            except Exception:  # noqa: BLE001
-                LOGGER.exception("deleting an expired connection failed")
-        for connection in set(report.gone):
-            try:
-                self.store.delete_connection(connection)
-            except Exception:  # noqa: BLE001
-                LOGGER.exception("deleting a gone connection failed")
+                LOGGER.warning("realtime: %d sends cancelled at the time budget", cancelled)
 
     @staticmethod
     def _metric(failures: int) -> None:
+        # One CloudWatch embedded-metric line on stdout. The configuration layer
+        # has no third-party dependencies (it serves functions of both
+        # architectures), so this is the line Powertools' Metrics would print.
         print(
             json.dumps(
                 {
@@ -362,24 +372,31 @@ class Publisher:
 
     def revoke_meeting(self, call_id: str, meeting: dict | None) -> list:
         """Close the subscriptions to ``call_id`` that its sharing no longer allows
-        (all of them when ``meeting`` is None: deleted). Returns the closed ones."""
+        (all of them when ``meeting`` is None: deleted). Returns the closed ones.
+
+        The subscriptions are deleted first, so nothing more reaches them; the
+        ``complete`` frames are then sent under the same time budget as a
+        publish."""
+        started = self.clock()
         subscription_map = specs.subscription_map()["subscriptions"]
         closed = []
+        frames: dict = {}
+        reason = "deleted" if meeting is None else "revoked"
         for name, plan in subscription_map.items():
             if not any(arg["name"] == "CallId" for arg in plan["args"]):
                 continue
             for subscription in self.store.query(keys.subscription_partition(name, call_id)):
                 if meeting is not None and still_allowed(plan, subscription, meeting):
                     continue
-                reason = "deleted" if meeting is None else "revoked"
-                report = Report()
-                self._send_frame(
-                    subscription["ConnId"],
-                    {"type": "complete", "id": subscription["SubId"], "reason": reason},
-                    report,
-                )
                 self.store.delete_subscription(subscription["ConnId"], subscription["SubId"])
+                frames.setdefault(subscription["ConnId"], []).append(
+                    {"type": "complete", "id": subscription["SubId"], "reason": reason}
+                )
                 closed.append((name, subscription["ConnId"], subscription["SubId"]))
+        report = Report()
+        self._deliver(frames, report, started)
+        if report.failures:
+            self._metric(report.failures)
         return closed
 
     def revoke_user(self, username: str) -> list:

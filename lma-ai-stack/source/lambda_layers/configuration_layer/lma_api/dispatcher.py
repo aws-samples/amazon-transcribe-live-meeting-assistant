@@ -213,14 +213,12 @@ class Dispatcher:
 
 # ── invokers ────────────────────────────────────────────────────────────────
 
-#: Invoke failures that never ran the resolver, worth one more attempt.
+#: Invoke failures that never ran the resolver, worth one more attempt: the
+#: function was throttled, or could not be given a network interface. Any other
+#: failure (a Lambda service error included) may have run it, and a mutation run
+#: twice is worse than one refused, so it is not retried.
 RETRYABLE_INVOKE_ERRORS = frozenset(
-    {
-        "TooManyRequestsException",
-        "ServiceException",
-        "EC2ThrottledException",
-        "ENILimitReachedException",
-    }
+    {"TooManyRequestsException", "EC2ThrottledException", "ENILimitReachedException"}
 )
 
 
@@ -283,8 +281,7 @@ class LambdaInvoker:
                 ) from error
             except ClientError as error:
                 code = error.response.get("Error", {}).get("Code", "")
-                status = (error.response.get("ResponseMetadata") or {}).get("HTTPStatusCode") or 0
-                if attempt == 2 or not (code in RETRYABLE_INVOKE_ERRORS or status >= 500):
+                if attempt == 2 or code not in RETRYABLE_INVOKE_ERRORS:
                     raise errors.internal() from error
         raw = answer["Payload"].read()
         data = json.loads(raw) if raw else None

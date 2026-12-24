@@ -467,6 +467,26 @@ def test_a_next_token_this_api_did_not_issue_is_refused() -> None:
     assert _start_key(good) == {"PK": {"S": "a"}}
 
 
+def test_the_lambda_invoker_does_not_retry_a_failure_that_may_have_run_the_resolver() -> None:
+    client = boto3.client("lambda", region_name="us-east-1")
+    stub = Stubber(client)
+    stub.add_client_error("invoke", "ServiceException", http_status_code=500)
+    invoker = LambdaInvoker(
+        {"F": "arn:aws:lambda:us-east-1:123456789012:function:F"}, client=client
+    )
+    with stub, pytest.raises(errors.ApiError) as raised:
+        invoker.invoke("F", {})
+    assert raised.value.status == 500
+    stub.assert_no_pending_responses()
+
+
+def test_a_spec_that_is_not_an_object_is_unavailable(tmp_path, monkeypatch) -> None:
+    (tmp_path / "broken.json").write_text("[]")
+    monkeypatch.setattr(specs, "SPECS_DIR", tmp_path)
+    with pytest.raises(specs.SpecUnavailable):
+        specs.load.__wrapped__("broken")
+
+
 class _Payload(io.BytesIO):
     pass
 

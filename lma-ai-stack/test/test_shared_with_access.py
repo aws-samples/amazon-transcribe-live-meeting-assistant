@@ -786,8 +786,9 @@ PYTHON_READERS = [
 PY_BEGIN = "# BEGIN shared_with_entries"
 PY_END = "# END shared_with_entries"
 LAYERS = AI_STACK / "source" / "lambda_layers"
-#: The layer modules that read SharedWith: lma_access, the REST dispatcher's and
-#: the realtime publisher's copy of the access rule.
+#: The layer modules that read SharedWith: lma_access, the one copy of the access
+#: rule that the REST dispatcher (lma_api) and the realtime publisher
+#: (lma_realtime) share.
 LAYER_READERS = ["configuration_layer/lma_access/__init__.py"]
 
 
