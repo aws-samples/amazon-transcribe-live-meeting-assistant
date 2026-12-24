@@ -785,7 +785,7 @@ class AsrSession:
         diarization on a non-diarizing build is therefore a documented no-op, not
         an error: transcription still works, just without speaker labels.
         """
-        if config.hotwords and not getattr(self._engine, "supports_hotwords", False):
+        if config.hotwords and not self._engine.supports_hotwords:
             # As with diarize below: a bundle without hotword support transcribes
             # the session unbiased, and the echo says so.
             _LOG.info(

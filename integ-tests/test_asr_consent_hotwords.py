@@ -207,6 +207,7 @@ def test_a_session_with_the_lma_hotword_recognises_it_more_often_than_one_withou
         for label, result in (("biased", biased), ("unbiased", plain)):
             assert "error" not in result, f"{label}: the engine sent an error: {result.get('error')}"
             assert result["termination"] is not None, f"{label}: no termination"
+            assert result["ready"] is not None, f"{label}: the session never got its ready message"
         assert biased["ready"]["effective_config"].get("hotwords") == ["LMA"], (
             "the deployed bundle did not accept the hotword: "
             f"{biased['ready']['effective_config'].get('hotwords')}"

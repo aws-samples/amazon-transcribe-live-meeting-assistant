@@ -53,7 +53,7 @@ const SAMPLES_PER_SECOND = 16000;
  * towards (its hotwords): the addressee every spoken reply starts with. Only
  * that session is biased; the meeting's transcription never is. Measured for
  * issue #1096 on synthetic speech with the default bundle, this took "LMA" from
- * 35 to 40 of 40 clips found at 10 dB SNR with no false "LMA" in ordinary
+ * 35 (greedy decoding, as before) to 40 of 40 clips found at 10 dB SNR with no false "LMA" in ordinary
  * sentences; the engine sets the bias strength.
  */
 export const CONSENT_LISTENING_HOTWORDS: readonly string[] = ['LMA'];

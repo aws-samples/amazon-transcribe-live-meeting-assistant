@@ -237,6 +237,7 @@ def test_the_config_accepts_a_short_list_of_plain_words() -> None:
         [""],
         ["x" * 41],
         ["w"] * 9,
+        ["snake_case"],
     ],
 )
 def test_the_config_refuses_hotwords_that_are_not_plain_words(words: list[str]) -> None:

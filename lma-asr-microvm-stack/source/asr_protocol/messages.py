@@ -39,7 +39,9 @@ class EnrolledVoiceConfig(BaseModel):
 #: syntax ("/" between words, ":" before a score) or a line break.
 Hotword = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=40, pattern=r"^[\w' -]+$"),
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=40, pattern=r"^(?:[^\W_]|[' -])+$"
+    ),
 ]
 
 

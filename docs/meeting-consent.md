@@ -940,7 +940,7 @@ asks the engine to bias its final text towards `LMA` (a hotword; see
 [Hotwords](microvm-asr.md#hotwords)). Only that session is biased: the
 meeting's transcription, including the results a spoken objection is read from
 while capture runs, is not. On synthetic speech with the default bundle this took
-`LMA` from 34 to 40 of 40 replies recognised at 10 dB SNR, with no `LMA` written for
+`LMA` from 35 (as decoded today) to 40 of 40 replies recognised at 10 dB SNR, with no `LMA` written for
 sentences without it. A bundle without hotword support listens unbiased.
 
 A reply said aloud can still be missed when the engine mis-hears it in another
