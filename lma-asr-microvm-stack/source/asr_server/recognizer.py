@@ -192,8 +192,9 @@ class SessionConfig:
     enrolled_voices: tuple[EnrolledVoiceSeed, ...] = ()
     # Words this session's final decode is biased towards (asr_protocol
     # Config.hotwords). Per-session, so only the session that asks for them, such
-    # as a Virtual Participant listening for replies addressed to "LMA", is biased,
-    # and every other session on the same engine decodes exactly as before.
+    # as a Virtual Participant listening for replies addressed to "LMA", is biased;
+    # every other session on the same engine decodes unbiased (with beam search on
+    # an engine that supports hotwords, see offline_recognizer).
     hotwords: tuple[str, ...] = ()
 
 
