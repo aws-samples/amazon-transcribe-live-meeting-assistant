@@ -187,10 +187,21 @@ STATE_MACHINES_SRC_FILES := $(wildcard \
 # every image function names its image by a digest the publish writes in. Deploy
 # with `lma deploy --from-code .` from the repository root instead.
 SAM_BUILD_TOML_FILE := $(SAM_BUILD_DIR)/build.toml
-build package publish:
-	@echo '[ERROR] `make $@` no longer works for the AI stack: its functions are built by `lma publish`; deploy with `lma deploy --from-code .` (see docs/deployment-artifacts.md)' >&2
+LMA_PUBLISH_HINT := its functions are built by `lma publish`; deploy with `lma deploy --from-code .` from the repository root (see docs/deployment-artifacts.md)
+build:
+	@echo '[ERROR] `make build` no longer works for the AI stack: $(LMA_PUBLISH_HINT)' >&2
 	@exit 1
-.PHONY: build package publish
+.PHONY: build
+
+package:
+	@echo '[ERROR] `make package` no longer works for the AI stack: $(LMA_PUBLISH_HINT)' >&2
+	@exit 1
+.PHONY: package
+
+publish:
+	@echo '[ERROR] `make publish` no longer works for the AI stack: $(LMA_PUBLISH_HINT)' >&2
+	@exit 1
+.PHONY: publish
 
 ##########################################################################
 # release

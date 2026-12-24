@@ -178,15 +178,13 @@ Validates dependencies, builds all stacks (SAM + npm), uploads artifacts to
 S3, prints CloudFormation deploy URLs. End-to-end deployment via the
 emitted URL takes 35–40 minutes.
 
-**Per-stack (in `lma-ai-stack/`):**
-```bash
-# CONFIG_ENV is required (set in config.mk or config-$USER.mk)
-AWS_PROFILE=default make install
-AWS_PROFILE=default make build
-AWS_PROFILE=default make package
-AWS_PROFILE=default make deploy
-AWS_PROFILE=default make test-local-invoke-default
-```
+**The AI stack:** its Python functions are container images and zips that
+`lma publish` builds (`lib/lma_sdk/lma_sdk/_core/lambda_build.py`; see
+`docs/deployment-artifacts.md`), so `make build`, `make package` and `make
+deploy` in `lma-ai-stack/` stop with a pointer to `lma deploy --from-code .`.
+A new Python function there is `PackageType: Image` with `ImageConfig.Command`
+and `Metadata.LmaImage` (`Source`, and `Layers` for the `source/lambda_layers/`
+directories it uses); `lma-ai-stack/test/test_lambda_packaging.py` checks it.
 
 **Deploying from local code with the LMA CLI:**
 `lma deploy --from-code` exits 0 but **no-ops if there are untracked files
