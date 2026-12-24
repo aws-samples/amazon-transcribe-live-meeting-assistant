@@ -3692,8 +3692,9 @@ Resources:
         # The shared configuration table, which the switches above are read
         # from; the ASR table stays as the fallback read.
         ConfigurationTableName: !GetAtt AISTACK.Outputs.ConfigurationTableName
-        # Where a streaming client's consent step is recorded on its meeting.
-        LMARestApiId: !GetAtt AISTACK.Outputs.RestApiId
+        # Where a streaming client's consent step is recorded on its meeting:
+        # the transcriber's own API function, which it invokes directly.
+        LMAApiFunctionArn: !GetAtt AISTACK.Outputs.TranscriberBackendApiFunctionArn
         LMAApiUrl: !GetAtt AISTACK.Outputs.ApiBaseUrl
         # Empty when voice enrollment is off, which is how the transcriber knows
         # not to ask. The AI stack decides that, since the enrollments live there.
@@ -3816,12 +3817,13 @@ Resources:
         LMASettingsParameterName: !Ref LMASettingsParameter
         UpdateLMASettingsFunctionArn: !GetAtt UpdateLMASettingsFunction.Arn
         CustomerManagedEncryptionKeyArn: !GetAtt CustomerManagedEncryptionKey.Arn
-        # The REST API the Virtual Participant sends its requests to, and the
-        # realtime table it reads the meeting assistant's browser commands from.
+        # The Virtual Participant's own API function, which it invokes for its
+        # API requests, and the realtime table it reads the meeting
+        # assistant's browser commands from.
         LMAApiUrl: !GetAtt AISTACK.Outputs.ApiBaseUrl
+        LMAApiFunctionArn: !GetAtt AISTACK.Outputs.VirtualParticipantBackendApiFunctionArn
         RealtimeTableName: !GetAtt AISTACK.Outputs.RealtimeTableName
         RealtimeTableArn: !GetAtt AISTACK.Outputs.RealtimeTableArn
-        LMARestApiId: !GetAtt AISTACK.Outputs.RestApiId
         CloudFrontDomainName: !GetAtt AISTACK.Outputs.CloudFrontDomainName
         VPTaskRegistryTableName: !GetAtt AISTACK.Outputs.VPTaskRegistryTableName
         DomSelectorCacheTableName: !GetAtt AISTACK.Outputs.DomSelectorCacheTableName

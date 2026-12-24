@@ -22,6 +22,11 @@
 7. the response: the field's value as the JSON body, or ``{"errors":
    [{"message", "errorType"}]}`` with the status of its type.
 
+``Dispatcher.handle_backend(event, caller)`` serves a backend that invokes
+its own function directly (``backend``): the same steps, with the caller taken
+from the function's configuration and held to its field list after the group
+floor.
+
 ``Dispatcher.call`` is steps 3 to 6 for a caller already identified, which the
 in-process transport of the hot-path publishers uses.
 """
@@ -36,7 +41,7 @@ import time
 from decimal import Decimal
 from typing import Any, Callable, Mapping
 
-from . import authz, errors, ops, payloads, projection, specs, validation
+from . import authz, backend, errors, ops, payloads, projection, specs, validation
 from .appsync import AppSyncError, Context
 from .identity import COGNITO, IAM, Request, normalize
 from .ops import LambdaError
@@ -160,6 +165,24 @@ class Dispatcher:
         except Exception:  # noqa: BLE001
             LOGGER.exception("unexpected API failure")
             return error_response(errors.internal(), origin)
+
+    def handle_backend(self, event: Any, caller: "backend.BackendCaller | None") -> dict:
+        """A direct invocation by the backend ``caller`` (see ``lma_api.backend``),
+        answered as the IAM route answers."""
+        try:
+            request = backend.backend_request(event, caller)
+            type_name = authz.enforce(request)
+            if caller is None or not caller.admits(request.field):
+                raise errors.unauthorized(request.field, type_name, backend.CONTROL)
+            value = self.call(request)
+            return response(200, value)
+        except errors.ApiError as error:
+            if error.status >= 500:
+                LOGGER.error("API error %s: %s", error.error_type, errors.redact(error.message))
+            return error_response(error)
+        except Exception:  # noqa: BLE001
+            LOGGER.exception("unexpected API failure")
+            return error_response(errors.internal())
 
     # ── one field ───────────────────────────────────────────────────────────
 

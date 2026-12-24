@@ -15,6 +15,15 @@
 #                          execute-api:Invoke on .../POST/iam/op/<field>
 #   OPTIONS /op/{field}    CORS preflight, answered by API Gateway itself
 #
+# The backends that run inside the VPC (the WebSocket transcriber and the
+# Virtual Participant) do not call the REST API: an execute-api interface VPC
+# endpoint with private DNS in that VPC would take their requests away from a
+# REGIONAL API. Each instead invokes a backend function of its own
+# (<Caller>BackendApiFunction, lma_api/backend.py) with lambda:InvokeFunction;
+# the function runs the dispatcher's code as that caller, with the fields the
+# caller may call listed in its configuration (the fields its role was
+# granted on the IAM route).
+#
 # Every other method and path is refused by API Gateway. The dispatcher then
 # applies each field's roles (lma_api/specs/api_rbac_manifest.json, from the
 # schema's directives), validates the arguments, calls the field's resolver
@@ -500,7 +509,10 @@ Resources:
                 Action:
                   - logs:CreateLogStream
                   - logs:PutLogEvents
-                Resource: !GetAtt ApiDispatcherFunctionLogGroup.Arn
+                Resource:
+                  - !GetAtt ApiDispatcherFunctionLogGroup.Arn
+                  - !GetAtt TranscriberBackendApiFunctionLogGroup.Arn
+                  - !GetAtt VirtualParticipantBackendApiFunctionLogGroup.Arn
         - PolicyName: ApiConfiguration
           PolicyDocument:
             Version: "2012-10-17"
@@ -639,6 +651,130 @@ Resources:
           # The fields whose resolver is also given the caller's verified ID
           # token: the meeting assistant's AWS Context tool (docs/aws-context.md).
           LMA_API_ID_TOKEN_FIELDS: !If [IsAwsContextEnabled, "sendChatMessage", ""]
+
+  # ── the backend functions (lma_api/backend.py) ───────────────────────────
+  # One per backend that runs inside the VPC, invoked with lambda:InvokeFunction
+  # by that backend's role only (its own template grants it, on the ARN the main
+  # stack passes it). Lambda does not tell a function who invoked it, so each
+  # function's configuration names its caller: LMA_BACKEND_IDENTITY_ARN is the
+  # IAM identity its requests carry (an assumed-role ARN, as the resolvers'
+  # backend check reads), and LMA_BACKEND_FIELDS / LMA_BACKEND_DENIED_FIELDS the
+  # fields the caller may call, which are the fields its role was granted on
+  # the IAM route (lma-ai-stack/test/test_backend_api_functions.py pins them).
+  # Same code, role and settings as ApiDispatcherFunction otherwise.
+
+  TranscriberBackendApiFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/${AIStackName}/api/lambda/TranscriberBackendApiFunction"
+      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  TranscriberBackendApiFunction:
+    Type: AWS::Serverless::Function
+    DependsOn:
+      - TranscriberBackendApiFunctionLogGroup
+    Metadata:
+      LmaZip:
+        Layers:
+          - configuration_layer
+      cfn_nag:
+        rules_to_suppress:
+          - id: W89
+            reason: Function does not require VPC access - it invokes Lambda functions and uses DynamoDB
+          - id: W92
+            reason: Function does not require reserved concurrency
+    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency"
+    # checkov:skip=CKV_AWS_116: "DLQ not applicable - invoked synchronously by the transcriber"
+    # checkov:skip=CKV_AWS_117: "Function does not require VPC access"
+    # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data; the token secret is read from Secrets Manager at start"
+    Properties:
+      Description: Serves the LMA API to the WebSocket transcriber (invoked directly)
+      CodeUri: ../source/lambda_functions/api_dispatcher
+      Handler: index.backend_handler
+      Runtime: python3.12
+      Architectures:
+        - arm64
+      MemorySize: 1024
+      Timeout: 28
+      Role: !GetAtt ApiDispatcherRole.Arn
+      Tracing: Active
+      LoggingConfig:
+        LogGroup: !Ref TranscriberBackendApiFunctionLogGroup
+      Environment:
+        Variables:
+          FIELD_FUNCTION_MAP_PARAM: !Ref FieldFunctionMapParameter
+          LMA_API_TOKEN_SECRET_ARN: !Ref ApiPageTokenSecret
+          EVENT_SOURCING_TABLE: !Ref EventSourcingTable
+          VIRTUAL_PARTICIPANT_TABLE: !Ref VirtualParticipantTable
+          MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
+          REALTIME_TABLE: !Ref RealtimeTable
+          REALTIME_MANAGEMENT_ENDPOINT: !Ref RealtimeManagementEndpoint
+          METRIC_NAMESPACE: !Ref LMAStackName
+          LMA_BACKEND_CALLER: transcriber
+          LMA_BACKEND_IDENTITY_ARN: !Sub "arn:${AWS::Partition}:sts::${AWS::AccountId}:assumed-role/${ApiDispatcherRole}/transcriber"
+          # The meeting record read at START (getCall), the retention sentences
+          # of a consent notice, and the consent mutations.
+          LMA_BACKEND_FIELDS: >-
+            getCall,getMeetingConsentDefaults,startMeetingConsent,recordMeetingConsentNotice,recordMeetingConsentEvent,attestMeetingConsent,addMeetingConsentEvidence,verifyMeetingConsentEvidence
+          LMA_BACKEND_DENIED_FIELDS: ""
+
+  VirtualParticipantBackendApiFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/${AIStackName}/api/lambda/VirtualParticipantBackendApiFunction"
+      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  VirtualParticipantBackendApiFunction:
+    Type: AWS::Serverless::Function
+    DependsOn:
+      - VirtualParticipantBackendApiFunctionLogGroup
+    Metadata:
+      LmaZip:
+        Layers:
+          - configuration_layer
+      cfn_nag:
+        rules_to_suppress:
+          - id: W89
+            reason: Function does not require VPC access - it invokes Lambda functions and uses DynamoDB
+          - id: W92
+            reason: Function does not require reserved concurrency
+    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency"
+    # checkov:skip=CKV_AWS_116: "DLQ not applicable - invoked synchronously by the Virtual Participant"
+    # checkov:skip=CKV_AWS_117: "Function does not require VPC access"
+    # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data; the token secret is read from Secrets Manager at start"
+    Properties:
+      Description: Serves the LMA API to the Virtual Participant (invoked directly)
+      CodeUri: ../source/lambda_functions/api_dispatcher
+      Handler: index.backend_handler
+      Runtime: python3.12
+      Architectures:
+        - arm64
+      MemorySize: 1024
+      Timeout: 28
+      Role: !GetAtt ApiDispatcherRole.Arn
+      Tracing: Active
+      LoggingConfig:
+        LogGroup: !Ref VirtualParticipantBackendApiFunctionLogGroup
+      Environment:
+        Variables:
+          FIELD_FUNCTION_MAP_PARAM: !Ref FieldFunctionMapParameter
+          LMA_API_TOKEN_SECRET_ARN: !Ref ApiPageTokenSecret
+          EVENT_SOURCING_TABLE: !Ref EventSourcingTable
+          VIRTUAL_PARTICIPANT_TABLE: !Ref VirtualParticipantTable
+          MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
+          REALTIME_TABLE: !Ref RealtimeTable
+          REALTIME_MANAGEMENT_ENDPOINT: !Ref RealtimeManagementEndpoint
+          METRIC_NAMESPACE: !Ref LMAStackName
+          LMA_BACKEND_CALLER: virtual-participant
+          LMA_BACKEND_IDENTITY_ARN: !Sub "arn:${AWS::Partition}:sts::${AWS::AccountId}:assumed-role/${ApiDispatcherRole}/virtual-participant"
+          # Every field the API admits IAM callers to, less the administrator
+          # mutations (the MCP server library import, the skill writes, and
+          # rejoinVirtualParticipant and reopenMeeting, which are for operators).
+          LMA_BACKEND_FIELDS: "*"
+          LMA_BACKEND_DENIED_FIELDS: >-
+            importMCPServerLibrary,rejoinVirtualParticipant,reopenMeeting,createSkill,updateSkill,deleteSkill,importSkill,importSkillLibrary
 
   # ── the REST API's routes (the RestApi is lma-ai-realtime.yaml's) ─────────
 
@@ -1209,3 +1345,13 @@ Outputs:
     Value: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod"
   ApiDispatcherFunctionArn:
     Value: !GetAtt ApiDispatcherFunction.Arn
+  TranscriberBackendApiFunctionArn:
+    Description: >-
+      The function the WebSocket transcriber invokes for its API requests
+      (LMA_API_TRANSPORT lambda).
+    Value: !GetAtt TranscriberBackendApiFunction.Arn
+  VirtualParticipantBackendApiFunctionArn:
+    Description: >-
+      The function the Virtual Participant invokes for its API requests
+      (LMA_API_TRANSPORT lambda).
+    Value: !GetAtt VirtualParticipantBackendApiFunction.Arn

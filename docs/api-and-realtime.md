@@ -93,6 +93,39 @@ The body is the same `{"arguments": {...}}` object. The Python SDK
 (`client.api`, see [LMA SDK](lma-sdk.md)) and the `lma` CLI sign these requests
 for you.
 
+### Backends that run inside the VPC
+
+The WebSocket transcriber and the Virtual Participant run in the stack's VPC,
+and they do not call the REST API. Each one invokes a function of its own with
+`lambda:InvokeFunction` and its task role: the AI stack's
+`TranscriberBackendApiFunction` and `VirtualParticipantBackendApiFunction`
+(its outputs `TranscriberBackendApiFunctionArn` and
+`VirtualParticipantBackendApiFunctionArn`). The function runs the same
+dispatcher as the REST API and returns the same answers (status, body and
+error shape) that `/iam/op/<field>` returns. The event is
+`{"field": "<name>", "arguments": {...}}`. Each function serves a fixed list
+of fields, set in its configuration: the transcriber's covers the meeting read
+at START and the meeting consent operations, and the Virtual Participant's
+covers every IAM field except the administrators' mutations.
+
+The tasks use this path because of how a VPC resolves API Gateway's names. When
+a VPC has an `execute-api` interface VPC endpoint with private DNS turned on,
+every `execute-api` hostname resolves to that endpoint from inside the VPC, and
+API Gateway accepts requests through the endpoint only for private APIs. A
+request from such a VPC to a `REGIONAL` API is answered `403 Forbidden` (see
+[Private APIs](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-private-apis.html)
+in the API Gateway documentation). Invoking a Lambda function does not depend
+on that endpoint, so the transcriber and the Virtual Participant reach the API
+in a VPC with or without one.
+
+The tasks need a network path to the AWS Lambda API, just as they need one to
+the other AWS services they call. LMA's own VPC has NAT gateways, which provide
+it. In an existing VPC (`UseExistingVPC`), the private subnets need either a
+NAT gateway or a `lambda` interface VPC endpoint, and an endpoint policy on
+that endpoint must allow the tasks to invoke these functions. The tasks set
+`LMA_API_TRANSPORT=lambda` and `LMA_API_FUNCTION`, and both clients
+(`lma-api.ts`) also still support `rest`.
+
 ### Successful answers
 
 A successful call answers HTTP 200 with the field's value as the whole JSON

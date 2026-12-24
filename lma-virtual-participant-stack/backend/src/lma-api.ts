@@ -15,15 +15,24 @@
  *
  * `createLmaApiCaller()` returns a `LmaApiCaller`: `(query, variables)` to the
  * response in the GraphQL shape, `{ data, errors }`, plus the HTTP status. The
- * root field and its arguments are read from the document and posted to the
- * REST API's IAM route, `POST <LMA_API_URL>/iam/op/<field>` with
- * `{"arguments": {...}}`, signed for `execute-api`; the answer (the field's
- * value) is reduced to the document's selection set. `LMA_API_TRANSPORT` may
- * be unset or `rest` (the only transport a task has); any other value is
- * refused.
+ * root field and its arguments are read from the document and sent on the
+ * transport `LMA_API_TRANSPORT` names; the answer (the field's value) is
+ * reduced to the document's selection set.
+ *
+ * - `lambda` (what the stacks set: these tasks run inside the VPC): the
+ *   task's own API function, `LMA_API_FUNCTION`, is invoked with
+ *   `{"field": ..., "arguments": {...}}` (`lambda:InvokeFunction`, with the
+ *   task's role). No HTTPS request goes to API Gateway, so how the VPC
+ *   resolves execute-api names does not matter. The function answers as the
+ *   IAM route answers, and the answer is read the same way.
+ * - `rest` (the default when unset): `POST <LMA_API_URL>/iam/op/<field>` with
+ *   `{"arguments": {...}}`, signed for `execute-api`.
+ *
+ * Any other value is refused.
  */
 import { createHash, createHmac } from 'node:crypto';
 
+import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { defaultProvider } from '@aws-sdk/credential-provider-node';
 import { SignatureV4 } from '@smithy/signature-v4';
 
@@ -46,44 +55,65 @@ export interface LmaApiResponse {
 /** Sends one GraphQL operation. Injected in tests. */
 export type LmaApiCaller = (query: string, variables: Record<string, unknown>) => Promise<LmaApiResponse>;
 
-export type LmaApiTransport = 'rest';
+export type LmaApiTransport = 'rest' | 'lambda';
 
 export const TRANSPORT_ENV = 'LMA_API_TRANSPORT';
 export const API_URL_ENV = 'LMA_API_URL';
+export const API_FUNCTION_ENV = 'LMA_API_FUNCTION';
 export const DEFAULT_TIMEOUT_MS = 30_000;
 
 type Credentials = { accessKeyId: string; secretAccessKey: string; sessionToken?: string };
 type CredentialProvider = () => Promise<Credentials>;
 
+/** What the `lambda` transport needs of a Lambda client. Injected in tests. */
+export interface LmaApiLambdaClient {
+    send(
+        command: InvokeCommand,
+        options?: { abortSignal?: AbortSignal }
+    ): Promise<{ StatusCode?: number; FunctionError?: string; Payload?: Uint8Array }>;
+}
+
 export interface LmaApiCallerOptions {
     /** The region to sign for when the URL does not name one. */
     readonly region: string;
-    /** `rest`; `LMA_API_TRANSPORT` when absent, else `rest`. */
+    /** `lambda` or `rest`; `LMA_API_TRANSPORT` when absent, else `rest`. */
     readonly transport?: string;
     /** The REST API's base URL; `LMA_API_URL` when absent. */
     readonly apiUrl?: string;
+    /** The API function's ARN (`lambda`); `LMA_API_FUNCTION` when absent. */
+    readonly functionName?: string;
     /** Abandons a request not answered by then. */
     readonly timeoutMs?: number;
     /** For tests: credentials, and the fetch to send with. */
     readonly credentials?: CredentialProvider;
     readonly fetchImpl?: typeof fetch;
+    readonly lambdaClient?: LmaApiLambdaClient;
 }
 
 /** The transport named by `value`, else `LMA_API_TRANSPORT`, else `rest`. */
 export const transportName = (value?: string): LmaApiTransport => {
     const name = (value ?? process.env[TRANSPORT_ENV] ?? '').trim().toLowerCase() || 'rest';
-    if (name !== 'rest') {
+    if (name !== 'rest' && name !== 'lambda') {
         const reason = name === 'appsync' ? ' (the LMA API is served by its REST API only)' : '';
-        throw new Error(`${TRANSPORT_ENV}=${JSON.stringify(name)} is not rest${reason}`);
+        throw new Error(`${TRANSPORT_ENV}=${JSON.stringify(name)} is not lambda or rest${reason}`);
     }
     return name;
 };
 
-/** The REST API's base URL, or '' when it is not configured. */
-export const lmaApiUrl = (options: { transport?: string; apiUrl?: string } = {}): string => {
-    transportName(options.transport);
+/**
+ * Where the API requests go on the configured transport: the API function's
+ * ARN (`lambda`) or the REST API's base URL (`rest`); '' when it is not
+ * configured, which callers read as "no LMA API".
+ */
+export const lmaApiUrl = (options: { transport?: string; apiUrl?: string; functionName?: string } = {}): string => {
+    if (transportName(options.transport) === 'lambda') {
+        return options.functionName ?? process.env[API_FUNCTION_ENV] ?? '';
+    }
     return options.apiUrl ?? process.env[API_URL_ENV] ?? '';
 };
+
+/** `arn:<partition>:lambda:<region>:<account>:function:<name>`. */
+const FUNCTION_ARN = /^arn:aws[a-z-]*:lambda:([a-z0-9-]+):\d{12}:function:[A-Za-z0-9_-]{1,64}$/;
 
 // ── the document ────────────────────────────────────────────────────────────
 
@@ -576,6 +606,9 @@ const apiErrorBody = (text: string, status?: number): boolean => {
  * when the REST API's URL is not https.
  */
 export const createLmaApiCaller = (options: LmaApiCallerOptions): LmaApiCaller => {
+    if (transportName(options.transport) === 'lambda') {
+        return createLambdaCaller(options);
+    }
     const target = lmaApiUrl({ transport: options.transport, apiUrl: options.apiUrl });
     if (!target.startsWith('https://')) {
         throw new Error(`${API_URL_ENV} is not set to the LMA API`);
@@ -618,29 +651,107 @@ export const createLmaApiCaller = (options: LmaApiCallerOptions): LmaApiCaller =
 
     const base = target.replace(/\/+$/, '');
     return async (query, variables = {}) => {
-        const root = parseRootField(query, variables);
-        if (root.operation === 'subscription') {
-            throw new DocumentError('Subscriptions are not sent through the LMA API client');
-        }
+        const root = rootOf(query, variables);
         const { status, text } = await post(`${base}/iam/op/${root.name}`, 'execute-api', JSON.stringify({ arguments: root.arguments }));
-        if (status >= 200 && status < 300) {
-            let value: unknown;
-            try {
-                value = text ? JSON.parse(text) : null;
-            } catch {
-                return { data: { [root.name]: null }, errors: [{ message: 'The LMA API answered with a body that is not JSON', errorType: 'HttpError', path: [root.name] }], httpStatus: status };
-            }
-            return { data: { [root.name]: selectFields(value, root.selections) }, httpStatus: status };
+        return answerOf(root, status, text);
+    };
+};
+
+const rootOf = (query: string, variables: Record<string, unknown>): RootField => {
+    const root = parseRootField(query, variables);
+    if (root.operation === 'subscription') {
+        throw new DocumentError('Subscriptions are not sent through the LMA API client');
+    }
+    return root;
+};
+
+/** The response in the GraphQL shape for the API's answer: its status and body. */
+const answerOf = (root: RootField, status: number, text: string): LmaApiResponse => {
+    if (status >= 200 && status < 300) {
+        let value: unknown;
+        try {
+            value = text ? JSON.parse(text) : null;
+        } catch {
+            return { data: { [root.name]: null }, errors: [{ message: 'The LMA API answered with a body that is not JSON', errorType: 'HttpError', path: [root.name] }], httpStatus: status };
         }
-        const errors = errorsOf(status, text, 'the LMA API').map((error) => ({ ...error, path: error.path ?? [root.name] }));
-        // The API's own error body is a field's error, reported as 200 so a
-        // caller reads `errors` for it; an answer without one (API Gateway
-        // refusing the request) keeps its status.
-        const answered = apiErrorBody(text, status);
-        return {
-            data: status === 401 || status === 403 ? null : { [root.name]: null },
-            errors,
-            httpStatus: answered ? 200 : status,
-        };
+        return { data: { [root.name]: selectFields(value, root.selections) }, httpStatus: status };
+    }
+    const errors = errorsOf(status, text, 'the LMA API').map((error) => ({ ...error, path: error.path ?? [root.name] }));
+    // The API's own error body is a field's error, reported as 200 so a
+    // caller reads `errors` for it; an answer without one (API Gateway
+    // refusing the request) keeps its status.
+    const answered = apiErrorBody(text, status);
+    return {
+        data: status === 401 || status === 403 ? null : { [root.name]: null },
+        errors,
+        httpStatus: answered ? 200 : status,
+    };
+};
+
+/**
+ * The `lambda` transport: invokes the task's API function, which answers with
+ * the IAM route's response (`statusCode`, `body`). The invocation's own
+ * failures are reported as API Gateway reports them on the REST transport: a
+ * function that failed or answered something else is a 502, and Lambda's
+ * refusal of the invocation keeps its status (403 for a role not allowed to
+ * invoke the function), so callers read every outcome the same way on both
+ * transports. A timeout or a network failure throws, as `fetch` does.
+ */
+const createLambdaCaller = (options: LmaApiCallerOptions): LmaApiCaller => {
+    const functionName = lmaApiUrl({ transport: 'lambda', functionName: options.functionName });
+    const arn = FUNCTION_ARN.exec(functionName);
+    if (!arn) {
+        throw new Error(`${API_FUNCTION_ENV} is not set to the LMA API function's ARN`);
+    }
+    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const client: LmaApiLambdaClient =
+        options.lambdaClient ??
+        new LambdaClient({
+            region: arn[1],
+            credentials: options.credentials ?? defaultProvider(),
+            // One attempt, as on the REST transport: a retried mutation could run twice.
+            maxAttempts: 1,
+        });
+    const failed = { status: 502, text: JSON.stringify({ message: 'Internal server error' }) };
+
+    const invoke = async (payload: string): Promise<{ status: number; text: string }> => {
+        let output: Awaited<ReturnType<LmaApiLambdaClient['send']>>;
+        try {
+            output = await client.send(
+                new InvokeCommand({
+                    FunctionName: functionName,
+                    InvocationType: 'RequestResponse',
+                    Payload: new TextEncoder().encode(payload),
+                }),
+                { abortSignal: AbortSignal.timeout(timeoutMs) }
+            );
+        } catch (error) {
+            const status = (error as { $metadata?: { httpStatusCode?: number } } | undefined)?.$metadata?.httpStatusCode;
+            if (typeof status === 'number' && status >= 400) {
+                const message = error instanceof Error && error.message ? error.message : `HTTP ${status}`;
+                return { status, text: JSON.stringify({ message }) };
+            }
+            throw error;
+        }
+        if (output.FunctionError) {
+            return failed;
+        }
+        let answer: unknown;
+        try {
+            answer = JSON.parse(output.Payload ? new TextDecoder().decode(output.Payload) : 'null');
+        } catch {
+            return failed;
+        }
+        const record = answer !== null && typeof answer === 'object' ? (answer as Record<string, unknown>) : undefined;
+        if (typeof record?.['statusCode'] !== 'number' || typeof record['body'] !== 'string') {
+            return failed;
+        }
+        return { status: record['statusCode'], text: record['body'] };
+    };
+
+    return async (query, variables = {}) => {
+        const root = rootOf(query, variables);
+        const { status, text } = await invoke(JSON.stringify({ field: root.name, arguments: root.arguments }));
+        return answerOf(root, status, text);
     };
 };

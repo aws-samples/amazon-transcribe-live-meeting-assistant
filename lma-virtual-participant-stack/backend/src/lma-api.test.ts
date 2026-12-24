@@ -13,9 +13,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { createLmaApiCaller, DocumentError, lmaApiUrl, parseRootField, selectFields, transportName } from './lma-api.js';
+import {
+    createLmaApiCaller,
+    DocumentError,
+    lmaApiUrl,
+    parseRootField,
+    selectFields,
+    transportName,
+    type LmaApiLambdaClient,
+} from './lma-api.js';
 
 const API_URL = 'https://r3st4p1.execute-api.us-west-2.amazonaws.com/prod/';
+const FUNCTION_ARN = 'arn:aws:lambda:us-west-2:123456789012:function:LMA-TranscriberBackendApi';
 const credentials = async () => ({ accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 'secret', sessionToken: 'token' });
 
 interface Sent {
@@ -23,6 +32,39 @@ interface Sent {
     body: Record<string, unknown>;
     authorization: string;
 }
+
+interface Invoked {
+    functionName: string;
+    payload: Record<string, unknown>;
+}
+
+type Outcome = { payload?: unknown; functionError?: string } | Error;
+
+/** A Lambda client answering each invocation with the next outcome. */
+const invoker = (...outcomes: Outcome[]): { lambdaClient: LmaApiLambdaClient; invoked: Invoked[] } => {
+    const invoked: Invoked[] = [];
+    const lambdaClient: LmaApiLambdaClient = {
+        send: async (command) => {
+            const input = command.input;
+            invoked.push({
+                functionName: String(input.FunctionName),
+                payload: JSON.parse(new TextDecoder().decode(input.Payload as Uint8Array)),
+            });
+            const outcome = outcomes.shift() ?? new Error('no outcome');
+            if (outcome instanceof Error) {
+                throw outcome;
+            }
+            const payload = outcome.payload === undefined ? undefined : new TextEncoder().encode(JSON.stringify(outcome.payload));
+            return { StatusCode: 200, FunctionError: outcome.functionError, Payload: payload };
+        },
+    };
+    return { lambdaClient, invoked };
+};
+
+/** The IAM route's response, as the API function answers. */
+const proxied = (statusCode: number, body: unknown) => ({
+    payload: { statusCode, headers: { 'Content-Type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body) },
+});
 
 const recorder = (...answers: Array<[number, unknown]>): { fetchImpl: typeof fetch; sent: Sent[] } => {
     const sent: Sent[] = [];
@@ -95,12 +137,14 @@ test('selection reduces a value to the selected fields under their aliases', () 
     assert.equal(selectFields(null, root.selections), null);
 });
 
-test('the transport defaults to rest and refuses every other name', () => {
+test('the transport defaults to rest, may be lambda, and refuses every other name', () => {
     const saved = process.env['LMA_API_TRANSPORT'];
     try {
         delete process.env['LMA_API_TRANSPORT'];
         assert.equal(transportName(), 'rest');
         assert.equal(transportName(' REST '), 'rest');
+        assert.equal(transportName('Lambda'), 'lambda');
+        assert.equal(lmaApiUrl({ transport: 'lambda', functionName: FUNCTION_ARN, apiUrl: API_URL }), FUNCTION_ARN);
         assert.throws(() => transportName('inprocess'));
         assert.throws(() => transportName('appsync'), /REST API only/);
         process.env['LMA_API_TRANSPORT'] = 'rest';
@@ -178,4 +222,92 @@ test('a caller without the https REST API URL is refused', () => {
     assert.throws(() => createLmaApiCaller({ region: 'us-east-1', transport: 'rest', apiUrl: '', credentials }));
     assert.throws(() => createLmaApiCaller({ region: 'us-east-1', apiUrl: 'http://x/prod', credentials }));
     assert.throws(() => createLmaApiCaller({ region: 'us-east-1', transport: 'appsync', apiUrl: API_URL, credentials }));
+});
+
+test('lambda invokes the API function with the field and its arguments, and sends nothing over HTTPS', async () => {
+    const { lambdaClient, invoked } = invoker(proxied(200, { CallId: 'c', Owner: 'o', Status: 'STARTED' }));
+    const { fetchImpl, sent } = recorder();
+    const call = createLmaApiCaller({ region: 'us-east-1', transport: 'lambda', functionName: FUNCTION_ARN, apiUrl: API_URL, credentials, fetchImpl, lambdaClient });
+    const answer = await call('mutation ($input: UpdateCallStatusInput!) { updateCallStatus(input: $input) { CallId s: Status } }', {
+        input: { CallId: 'c', Status: 'STARTED' },
+    });
+    assert.deepEqual(answer, { data: { updateCallStatus: { CallId: 'c', s: 'STARTED' } }, httpStatus: 200 });
+    assert.deepEqual(invoked, [{ functionName: FUNCTION_ARN, payload: { field: 'updateCallStatus', arguments: { input: { CallId: 'c', Status: 'STARTED' } } } }]);
+    assert.equal(sent.length, 0);
+});
+
+test('lambda answers exactly as rest answers for the same response of the API', async () => {
+    const responses: Array<[number, unknown]> = [
+        [200, { CallId: 'c', Extra: 1 }],
+        [200, null],
+        [200, 'not json'],
+        [403, { errors: [{ message: 'Not Authorized to access getCall on type Query', errorType: 'Unauthorized', authzControl: 'backend-field-list' }] }],
+        [404, { errors: [{ message: 'no meeting c', errorType: 'NotFound' }] }],
+        [400, { errors: [{ message: 'Validation error', errorType: 'ValidationError' }] }],
+        [500, { errors: [{ message: 'The request could not be completed', errorType: 'InternalFailure' }] }],
+    ];
+    for (const [status, body] of responses) {
+        const rest = createLmaApiCaller({ region: 'us-east-1', transport: 'rest', apiUrl: API_URL, credentials, fetchImpl: recorder([status, body]).fetchImpl });
+        const direct = createLmaApiCaller({ region: 'us-east-1', transport: 'lambda', functionName: FUNCTION_ARN, credentials, lambdaClient: invoker(proxied(status, body)).lambdaClient });
+        const query = 'query { getCall(CallId: "c") { CallId } }';
+        assert.deepEqual(await direct(query, {}), await rest(query, {}), `${status} ${JSON.stringify(body)}`);
+    }
+});
+
+test('lambda reports failures of the invocation itself as API Gateway reports them', async () => {
+    const query = 'query { getCall(CallId: "c") { CallId } }';
+    // The function failed (an unhandled error), or answered something that is not the route's response.
+    for (const outcome of [{ functionError: 'Unhandled', payload: { errorMessage: 'boom' } }, { payload: { unexpected: true } }, { payload: undefined }]) {
+        const call = createLmaApiCaller({ region: 'us-east-1', transport: 'lambda', functionName: FUNCTION_ARN, credentials, lambdaClient: invoker(outcome).lambdaClient });
+        const answer = await call(query, {});
+        assert.equal(answer.httpStatus, 502);
+        assert.deepEqual(answer.data, { getCall: null });
+        assert.deepEqual(answer.errors, [{ message: 'Internal server error', errorType: 'HttpError', path: ['getCall'] }]);
+    }
+    // Lambda refused the invocation: a role not allowed to invoke the function.
+    const refusal = Object.assign(new Error('User is not authorized to perform: lambda:InvokeFunction'), {
+        name: 'AccessDeniedException',
+        $metadata: { httpStatusCode: 403 },
+    });
+    let call = createLmaApiCaller({ region: 'us-east-1', transport: 'lambda', functionName: FUNCTION_ARN, credentials, lambdaClient: invoker(refusal).lambdaClient });
+    let answer = await call(query, {});
+    assert.equal(answer.httpStatus, 403);
+    assert.equal(answer.data, null);
+    assert.equal(answer.errors?.[0].errorType, 'Unauthorized');
+    // A network failure or a timeout throws, as fetch does.
+    const network = Object.assign(new Error('socket hang up'), { name: 'TimeoutError' });
+    call = createLmaApiCaller({ region: 'us-east-1', transport: 'lambda', functionName: FUNCTION_ARN, credentials, lambdaClient: invoker(network).lambdaClient });
+    await assert.rejects(call(query, {}), /socket hang up/);
+    // Throttled: its status, not a field's error.
+    const throttled = Object.assign(new Error('Rate exceeded'), { name: 'TooManyRequestsException', $metadata: { httpStatusCode: 429 } });
+    call = createLmaApiCaller({ region: 'us-east-1', transport: 'lambda', functionName: FUNCTION_ARN, credentials, lambdaClient: invoker(throttled).lambdaClient });
+    answer = await call(query, {});
+    assert.equal(answer.httpStatus, 429);
+    assert.deepEqual(answer.data, { getCall: null });
+});
+
+test('lambda refuses subscriptions and multi-field documents before invoking', async () => {
+    const { lambdaClient, invoked } = invoker();
+    const call = createLmaApiCaller({ region: 'us-east-1', transport: 'lambda', functionName: FUNCTION_ARN, credentials, lambdaClient });
+    await assert.rejects(call('subscription { onUpdateCall { CallId } }', {}), DocumentError);
+    await assert.rejects(call('query { a b }', {}), DocumentError);
+    assert.equal(invoked.length, 0);
+});
+
+test('a lambda caller without the ARN of the API function is refused', () => {
+    const saved = process.env['LMA_API_FUNCTION'];
+    try {
+        delete process.env['LMA_API_FUNCTION'];
+        assert.throws(() => createLmaApiCaller({ region: 'us-east-1', transport: 'lambda', credentials }), /LMA_API_FUNCTION/);
+        assert.throws(() => createLmaApiCaller({ region: 'us-east-1', transport: 'lambda', functionName: 'LMA-TranscriberBackendApi', credentials }));
+        assert.throws(() => createLmaApiCaller({ region: 'us-east-1', transport: 'lambda', functionName: `${FUNCTION_ARN}:live`, credentials }));
+        process.env['LMA_API_FUNCTION'] = FUNCTION_ARN;
+        assert.doesNotThrow(() => createLmaApiCaller({ region: 'us-east-1', transport: 'lambda', credentials, lambdaClient: invoker().lambdaClient }));
+    } finally {
+        if (saved === undefined) {
+            delete process.env['LMA_API_FUNCTION'];
+        } else {
+            process.env['LMA_API_FUNCTION'] = saved;
+        }
+    }
 });

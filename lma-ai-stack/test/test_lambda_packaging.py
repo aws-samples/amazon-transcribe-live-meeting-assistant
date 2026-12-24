@@ -36,6 +36,8 @@ ZIP_FOR_OTHER_REASONS = {
     # for the authorizer, PyJWT), compiled to bytecode by the publish.
     "ApiAuthorizerFunction": "every REST request and WebSocket connection runs it",
     "ApiDispatcherFunction": "every REST request runs it",
+    "TranscriberBackendApiFunction": "every API request of the transcriber, at START among them, runs it",
+    "VirtualParticipantBackendApiFunction": "every API request of the Virtual Participant runs it",
     "RealtimeHandlerFunction": "every WebSocket frame runs it",
 }
 LAYER_DIRECTORIES = {p.name for p in (DEPLOYMENT.parent / "source" / "lambda_layers").iterdir()}
