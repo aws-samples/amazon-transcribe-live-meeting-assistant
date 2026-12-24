@@ -10,6 +10,11 @@ companion to `../pr-review/SKILL.md` (which reviews someone else's PR/MR).
 
 ## Pre-Submit Commands
 
+On a shared host, run anything heavy in this list (a whole suite, `make
+docker-build-check*`, a from-code deploy) on the remote runner: `make remote
+TARGET="<targets>"` or `make remote-deploy STACK=<name> PREFIX=<prefix>`
+(`docs/remote-runner.md`). Single test files stay local.
+
 If the change is going to a PR, the `Lint and unit tests` CI check runs every
 suite below on each push (see "Testing: let CI run the full suites" in
 `CLAUDE.md`). Before pushing, run only the tests for the code you changed, plus

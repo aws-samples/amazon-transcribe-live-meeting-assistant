@@ -160,6 +160,22 @@ or **NOT RUN (not asked)**, never started.
    listing every stack, user, secret, artifact prefix and background process the run
    creates, as it creates them. Teardown works from that list.
 
+On a shared host, run the one publish below and the offline tier's heavy targets
+on the remote runner (`docs/remote-runner.md`), and keep every deploy from the
+template URL local (they build nothing):
+
+```bash
+python3 scripts/remote_run.py deploy --repo ../lma-rc-<x.y.z> -- \
+  lma publish --source-dir . --prefix lma-rc-<x.y.z> --region us-east-1 --force \
+  > ../lma-rc-<x.y.z>/scratch/release-validation/publish.log 2>&1
+make remote TARGET="<targets>"
+```
+
+Do not use `make remote-deploy` for the candidate stacks: it rebuilds every stack
+per deploy, so the stacks would not run identical artifacts. Remote builds do not
+share a host, so the one-build-at-a-time rule below applies only to builds on this
+host.
+
 ## Build once, deploy three times
 
 Build the candidate once and deploy every stack from the same template, so the

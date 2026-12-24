@@ -118,6 +118,12 @@ referencing it. That is what keeps the weekly run from re-raising it.
 
 ## Step 4 — Local verification (the part CI does not do)
 
+On a shared host, run these recipes on the remote runner from the PR's worktree:
+`make remote TARGET="docker-build-check-all"`, or `python3 scripts/remote_run.py run
+-- bash -c '<recipe>'` for the `pip install -r` and `npm ci` checks
+(`docs/remote-runner.md`). It starts from a clean environment, which is what these
+checks want.
+
 ### CI coverage map
 
 What `code-checks.yml` actually installs and exercises:
