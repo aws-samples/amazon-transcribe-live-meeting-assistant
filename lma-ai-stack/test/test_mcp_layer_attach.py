@@ -99,6 +99,12 @@ if (service, op) == ("lambda", "update-function-configuration"):
             break
         layers.append(value)
     record({"call": "update-function-configuration", "layers": layers})
+    if not state.get("fail_update") and not state.get("conflicts"):
+        # What the function has once this change applies, or what another
+        # build that overlaps this one left there.
+        applied = state.get("overlapping_layers") or layers
+        state["configuration"]["Layers"] = [{"Arn": arn} for arn in applied]
+        json.dump(state, open(os.path.join(here, "state.json"), "w"))
     if state.get("fail_update"):
         sys.stderr.write("An error occurred (AccessDeniedException)\n")
         sys.exit(254)
@@ -421,3 +427,16 @@ def test_the_meeting_assistant_lists_the_recorded_mcp_layer_last(resources):
     }
     # Lambda allows five layers; boto3, Strands, configuration and MCP are four.
     assert len(layers) <= 5
+
+
+def test_an_overlapping_build_s_layer_is_recorded_when_the_function_has_it(run_attach):
+    """Another build that sets the function's layers after this one leaves its own
+    MCP layer there; the record names the layer the function has, not this build's."""
+    other = f"arn:aws:lambda:{REGION}:{ACCOUNT}:layer:{AI_STACK}-mcp-servers:8"
+    code, calls = run_attach(
+        _configuration(BOTO3, STRANDS, CONFIG),
+        [PYPI_SERVER],
+        overlapping_layers=[BOTO3, STRANDS, CONFIG, other],
+    )
+    assert code == 0
+    assert _recorded(calls) == [(PARAMETER, other)]
