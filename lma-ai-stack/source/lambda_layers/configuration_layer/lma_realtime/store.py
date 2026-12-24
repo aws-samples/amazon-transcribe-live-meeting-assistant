@@ -11,6 +11,7 @@ written once.
 
 from __future__ import annotations
 
+import contextlib
 import threading
 import time
 from decimal import Decimal
@@ -125,13 +126,21 @@ class Store:
             "CallId": call_id,
             "ExpiresAt": expires,
         }
-        self.put(item)
-        self.put(
-            {
-                **keys.back_reference(connection_id, field, call_id, subscription_id),
-                "ExpiresAt": expires,
-            }
-        )
+        # The back-reference before the subscription, so a subscription is never
+        # stored that the connection's cleanup cannot find; on a failure the
+        # items written so far are removed and the id is free again.
+        try:
+            self.put(
+                {
+                    **keys.back_reference(connection_id, field, call_id, subscription_id),
+                    "ExpiresAt": expires,
+                }
+            )
+            self.put(item)
+        except Exception:
+            with contextlib.suppress(Exception):
+                self.delete_subscription_of(connection_id, subscription_id, field, call_id)
+            raise
         return item
 
     def subscriptions_of(self, connection_id: str) -> list:

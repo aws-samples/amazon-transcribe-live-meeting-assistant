@@ -601,3 +601,16 @@ def test_the_allowed_origin_is_answered_when_configured(monkeypatch) -> None:
     assert (
         "Access-Control-Allow-Origin" not in response(200, {}, "https://other.example")["headers"]
     )
+
+
+def test_a_next_token_is_signed_when_the_stack_has_a_secret(monkeypatch) -> None:
+    from lma_api.dynamodb import DataSourceError, _start_key, _token
+
+    monkeypatch.setenv("LMA_API_TOKEN_SECRET", "s3cret")
+    key = {"PK": {"S": "trs#c1"}, "SK": {"S": "s#9"}}
+    token = _token(key)
+    assert "." in token and _start_key(token) == key
+    unsigned = token.split(".")[0]
+    for bad in (unsigned, unsigned + ".x", token[:-2] + "AA"):
+        with pytest.raises(DataSourceError):
+            _start_key(bad)

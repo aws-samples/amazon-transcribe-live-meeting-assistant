@@ -624,6 +624,19 @@ def test_a_subscription_that_cannot_be_deleted_has_its_connection_closed() -> No
     assert not sender.frames("k1")
 
 
+def test_a_subscription_is_not_stored_without_its_back_reference() -> None:
+    class Failing(MemoryStore):
+        def put(self, item):
+            if item["PK"].startswith("s#"):
+                raise RuntimeError("unavailable")
+            super().put(item)
+
+    store = Failing()
+    with pytest.raises(RuntimeError):
+        store.put_subscription("k1", "s1", "onUpdateCall", "c1", {}, now=NOW)
+    assert not [k for k in store.items if k[0].startswith("c#k1")]
+
+
 def test_the_failure_metric_uses_the_stacks_namespace(monkeypatch) -> None:
     lines = []
     monkeypatch.delenv("METRIC_NAMESPACE", raising=False)

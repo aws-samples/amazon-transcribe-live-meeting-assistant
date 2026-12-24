@@ -12,7 +12,7 @@ AppSync gave the response template as ``$ctx.result``:
 * PutItem: the item written; UpdateItem: the item after the update (ALL_NEW);
   DeleteItem: the item deleted (ALL_OLD), or None;
 * Query and Scan: ``{"items": [...], "nextToken": ..., "scannedCount": n}``,
-  ``nextToken`` an opaque string;
+  ``nextToken`` an opaque string (signed when ``LMA_API_TOKEN_SECRET`` is set);
 * TransactWriteItems: ``{"keys": [...], "cancellationReasons": None}``;
 * BatchGetItem: ``{"data": {table: [items]}, "unprocessedKeys": {...}}``.
 
@@ -27,7 +27,10 @@ are converted to the wire form boto3 sends (``{"N": "5"}``, ``{"NULL": True}``).
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import json
+import os
 from decimal import Decimal
 from typing import Any
 
@@ -123,19 +126,41 @@ def _expression(block: dict | None, prefix: str, params: dict) -> None:
         params.setdefault("ExpressionAttributeValues", {}).update(wire_map(values))
 
 
+#: When set (a secret of the stack), every nextToken carries an HMAC-SHA256 of
+#: its key under it, and a token without a valid one is refused, so a token is
+#: accepted only as this API issued it.
+TOKEN_SECRET_ENV = "LMA_API_TOKEN_SECRET"
+
+
+def _signature(body: bytes) -> str | None:
+    secret = os.environ.get(TOKEN_SECRET_ENV, "")
+    if not secret:
+        return None
+    digest = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(digest).decode().rstrip("=")
+
+
 def _token(key: dict | None) -> str | None:
     if not key:
         return None
-    return base64.urlsafe_b64encode(json.dumps(key, sort_keys=True).encode()).decode()
+    body = json.dumps(key, sort_keys=True, separators=(",", ":")).encode()
+    token = base64.urlsafe_b64encode(body).decode()
+    signature = _signature(body)
+    return f"{token}.{signature}" if signature else token
 
 
 def _start_key(token: str | None) -> dict | None:
     if not token:
         return None
+    encoded, _, given = token.partition(".")
     try:
-        key = json.loads(base64.urlsafe_b64decode(token.encode()).decode())
+        body = base64.urlsafe_b64decode(encoded.encode())
+        key = json.loads(body.decode())
     except ValueError as error:
         raise DataSourceError("DynamoDB:ValidationException", "Invalid nextToken") from error
+    expected = _signature(body)
+    if expected is not None and not hmac.compare_digest(expected, given):
+        raise DataSourceError("DynamoDB:ValidationException", "Invalid nextToken")
     if not isinstance(key, dict) or not all(isinstance(v, dict) for v in key.values()):
         raise DataSourceError("DynamoDB:ValidationException", "Invalid nextToken")
     return key

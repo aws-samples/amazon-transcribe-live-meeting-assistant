@@ -456,7 +456,8 @@ class Publisher:
                             "deleting a revoked subscription failed twice; closing its connection"
                         )
                         report.add("failures")
-                        self._close_connection(connection)
+                        if not self._close_connection(connection):
+                            report.add("failures")
                         continue
                     frames.setdefault(connection, []).append(
                         {"type": "complete", "id": subscription_id, "reason": reason}
@@ -467,15 +468,20 @@ class Publisher:
         self._metric(report.failures)
         return closed
 
-    def _close_connection(self, connection: str) -> None:
+    def _close_connection(self, connection: str) -> bool:
+        """Close a connection and delete its items; False if either failed."""
+        ok = True
         try:
             self.sender.close(connection)
         except Exception:  # noqa: BLE001
             LOGGER.exception("closing a connection failed")
+            ok = False
         try:
             self.store.delete_connection(connection)
         except Exception:  # noqa: BLE001
             LOGGER.exception("deleting a closed connection failed")
+            ok = False
+        return ok
 
     def revoke_user(self, username: str) -> list:
         """Record that ``username``'s tokens issued until now are refused, and close
