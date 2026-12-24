@@ -188,9 +188,11 @@ def normalize(event: Mapping[str, Any]) -> Request:
             raise errors.unauthorized(field_name, None, "identity")
         if role not in ROLES:
             raise errors.unauthorized(field_name, None, "identity")
-        groups = _split(verified.get("groups"))
-        if role not in groups:
-            groups = [role, *groups]
+        # One role, read once: the verified role, and the token's other groups
+        # without any other role name, as the pre token generation trigger
+        # writes cognito:groups. The group floor and the resolvers' Admin
+        # checks then read the same value.
+        groups = [role, *(g for g in _split(verified.get("groups")) if g not in ROLES)]
         identity = cognito_identity(
             username=username,
             sub=sub,

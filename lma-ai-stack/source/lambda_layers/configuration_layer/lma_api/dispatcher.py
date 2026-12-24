@@ -197,6 +197,9 @@ class Dispatcher:
                 self.publisher.revoke_meetings([(c, self._meeting(c)) for c in call_ids])
         except Exception:  # noqa: BLE001 - never fail the write that preceded
             LOGGER.exception("realtime work after %s failed", field)
+            metric = getattr(self.publisher, "_metric", None)
+            if callable(metric):
+                metric(1)
 
     def _meeting(self, call_id: str) -> dict | None:
         from .dynamodb import execute  # noqa: PLC0415

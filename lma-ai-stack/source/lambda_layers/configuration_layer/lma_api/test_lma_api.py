@@ -92,6 +92,13 @@ def test_a_user_pool_caller_is_named_by_cognito_username() -> None:
     assert request.headers["user-agent"] == "test-agent"
 
 
+def test_the_identitys_groups_carry_the_verified_role_and_no_other() -> None:
+    event = rest_event("getCall", {"CallId": "c1"}, role="User", groups=["Admin", "Beta"])
+    request = identity.normalize(event)
+    assert request.role == "User" and request.identity["groups"] == ["User", "Beta"]
+    assert request.identity["claims"]["cognito:groups"] == ["User", "Beta"]
+
+
 def test_an_iam_caller_has_the_identity_appsync_gave_it() -> None:
     request = identity.normalize(iam_event("getCall", {"CallId": "c1"}))
     assert request.identity["userArn"].endswith(":assumed-role/LambdaRole/session")
