@@ -169,3 +169,9 @@ def test_setting_the_layers_is_retried_while_another_change_applies(monkeypatch)
                                         "StrandsMeetingAssistLayers": [BOTO3, STRANDS, CONFIG, MCP]})
     assert len([c for c in fake.calls if c[0] == "update"]) == 3
     assert fake.layers == [BOTO3, STRANDS, CONFIG, MCP]
+
+
+def test_the_setup_function_retries_throttled_lambda_calls():
+    retries = setup_fn.lam.meta.config.retries
+    assert retries["mode"] == "standard"
+    assert retries["total_max_attempts"] >= 10 or retries.get("max_attempts", 0) >= 10

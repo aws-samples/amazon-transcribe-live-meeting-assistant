@@ -2342,9 +2342,17 @@ Resources:
                 # create or update runs (MCPLayerCodeBuildRun, no ACTION) logs the
                 # error and succeeds instead, because failing it would fail the
                 # stack operation and its rollback would run this build again.
-                # Two builds that overlap each attach and record their own layer; the
-                # one that finishes last wins both, so the record and the function
-                # agree. PACKAGED_SERVERS counts what the build installs packages for:
+                # It records the newer of the version it published and the MCP layer
+                # it reads back from the function once its change has applied: when
+                # a build that published a later version overlaps this one and
+                # attaches after it, the record names that later layer; when an
+                # older layer is put back meanwhile (an overlapping build that
+                # published earlier, or the meeting assistant stack's setup resource
+                # during a stack update), the record still names this build's, so
+                # the next stack update attaches it. Only a change between the read
+                # and the write, or an overlapping build that sees other servers,
+                # can still leave the two different.
+                # PACKAGED_SERVERS counts what the build installs packages for:
                 # every server that is not streamable-http (mcp_server_manager
                 # refuses a server without a package name).
                 - |
@@ -2375,7 +2383,11 @@ Resources:
                       aws lambda wait function-updated-v2 --function-name "$FUNCTION_NAME" || fail_attach "the new layers of $FUNCTION_NAME were not applied";
                       echo "Lambda function updated with new layer";
                       PACKAGED_SERVERS=$(jq '[.Items[] | select(.PackageType.S != "streamable-http")] | length' /tmp/servers.json) || fail_attach "could not count the installed servers";
-                      if [ "$PACKAGED_SERVERS" -gt "0" ]; then KEPT_LAYER="$NEW_LAYER_ARN"; else KEPT_LAYER="none"; fi;
+                      aws lambda get-function-configuration --function-name "$FUNCTION_NAME" --query 'Layers[].Arn' --output json > /tmp/attached.json || fail_attach "could not read the new layers of $FUNCTION_NAME";
+                      ATTACHED_LAYER=$(jq -r '(. // []) | map(select(contains("mcp-servers"))) | last // empty' /tmp/attached.json) || fail_attach "could not read the new layers of $FUNCTION_NAME";
+                      KEPT_LAYER="$NEW_LAYER_ARN";
+                      if [ -n "$ATTACHED_LAYER" ] && [ "${ATTACHED_LAYER##*:}" -gt "${NEW_LAYER_ARN##*:}" ]; then KEPT_LAYER="$ATTACHED_LAYER"; fi;
+                      if [ "$PACKAGED_SERVERS" -eq "0" ]; then KEPT_LAYER="none"; fi;
                       aws ssm put-parameter --name "$MCP_LAYER_PARAMETER" --type String --overwrite --value "$KEPT_LAYER" > /dev/null || fail_attach "could not record the MCP servers layer in $MCP_LAYER_PARAMETER";
                       echo "Recorded the MCP servers layer the meeting assistant keeps on stack updates: $KEPT_LAYER";
                     elif grep -q ResourceNotFoundException /tmp/get-function.err; then

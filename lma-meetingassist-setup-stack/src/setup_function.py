@@ -4,6 +4,7 @@
 
 #
 import boto3
+from botocore.config import Config
 import cfnresponse
 import json
 import os
@@ -17,12 +18,15 @@ aws_partition = 'aws'
 #: while another change to the function is applying.
 LAYER_UPDATE_ATTEMPTS = 6
 LAYER_UPDATE_RETRY_SECONDS = 5
-#: Each wait for the function to apply a change: at most two minutes, so every
-#: wait and retry together stay inside the function's 900-second timeout.
-LAYER_WAIT = {"Delay": 5, "MaxAttempts": 24}
+#: Each wait for the function to apply a change: at most one minute, so the
+#: waits and retries together (at most about 450 seconds) leave the function
+#: time to respond within its 900-second timeout.
+LAYER_WAIT = {"Delay": 5, "MaxAttempts": 12}
 
 cf = boto3.client('cloudformation')
-lam = boto3.client('lambda')
+# Standard retries ride out a throttled call, which would otherwise fail the
+# setup resource and with it the stack update.
+lam = boto3.client('lambda', config=Config(retries={'mode': 'standard', 'max_attempts': 10}))
 
 
 def getStackResource(stackName, logicaResourceId):

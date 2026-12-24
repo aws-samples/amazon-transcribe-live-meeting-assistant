@@ -89,6 +89,7 @@ if (service, op) == ("lambda", "get-function-configuration"):
     if state.get("fail_read"):
         sys.stderr.write("An error occurred (AccessDeniedException)\n")
         sys.exit(254)
+    record({"call": "get-function-configuration"})
     print(json.dumps(jmespath.search(opt("--query"), state["configuration"])))
     sys.exit(0)
 if (service, op) == ("lambda", "update-function-configuration"):
@@ -99,6 +100,12 @@ if (service, op) == ("lambda", "update-function-configuration"):
             break
         layers.append(value)
     record({"call": "update-function-configuration", "layers": layers})
+    if not state.get("fail_update") and not state.get("conflicts"):
+        # What the function has once this change applies, or what another
+        # build that overlaps this one left there.
+        applied = state.get("overlapping_layers") or layers
+        state["configuration"]["Layers"] = [{"Arn": arn} for arn in applied]
+        json.dump(state, open(os.path.join(here, "state.json"), "w"))
     if state.get("fail_update"):
         sys.stderr.write("An error occurred (AccessDeniedException)\n")
         sys.exit(254)
@@ -276,8 +283,15 @@ def test_the_layers_are_applied_before_the_layer_is_recorded(run_attach):
     assert code == 0
     order = [c["call"] for c in calls]
     # Waits for any earlier change first, and for its own change before recording.
-    assert order == ["wait", "update-function-configuration", "wait", "put-parameter"]
-    assert calls[0]["waiter"] == calls[2]["waiter"] == "function-updated-v2"
+    assert order == [
+        "wait",
+        "get-function-configuration",
+        "update-function-configuration",
+        "wait",
+        "get-function-configuration",
+        "put-parameter",
+    ]
+    assert calls[0]["waiter"] == calls[3]["waiter"] == "function-updated-v2"
 
 
 def test_the_build_fails_when_the_layers_are_not_applied(run_attach):
@@ -421,3 +435,42 @@ def test_the_meeting_assistant_lists_the_recorded_mcp_layer_last(resources):
     }
     # Lambda allows five layers; boto3, Strands, configuration and MCP are four.
     assert len(layers) <= 5
+
+
+def test_an_overlapping_build_s_layer_is_recorded_when_the_function_has_it(run_attach):
+    """Another build that sets the function's layers after this one leaves its own
+    MCP layer there; the record names the layer the function has, not this build's."""
+    other = f"arn:aws:lambda:{REGION}:{ACCOUNT}:layer:{AI_STACK}-mcp-servers:8"
+    code, calls = run_attach(
+        _configuration(BOTO3, STRANDS, CONFIG),
+        [PYPI_SERVER],
+        overlapping_layers=[BOTO3, STRANDS, CONFIG, other],
+    )
+    assert code == 0
+    assert _recorded(calls) == [(PARAMETER, other)]
+
+
+def test_an_older_layer_put_back_meanwhile_does_not_replace_this_build_s_in_the_record(run_attach):
+    """The meeting assistant stack's setup resource, or a build that published
+    earlier, can put an older MCP layer back after this build's change; the record
+    keeps naming the newer one, so the next stack update attaches it."""
+    code, calls = run_attach(
+        _configuration(BOTO3, STRANDS, CONFIG, OLD_MCP),
+        [PYPI_SERVER],
+        overlapping_layers=[BOTO3, STRANDS, CONFIG, OLD_MCP],
+    )
+    assert code == 0
+    assert _recorded(calls) == [(PARAMETER, NEW_MCP)]
+
+
+def test_a_build_that_sees_no_packaged_server_records_none(run_attach):
+    """Even when an overlapping build that saw a packaged server attached a newer
+    layer: each build records from the servers it read (a gap the buildspec names)."""
+    newer = f"arn:aws:lambda:{REGION}:{ACCOUNT}:layer:{AI_STACK}-mcp-servers:8"
+    code, calls = run_attach(
+        _configuration(BOTO3, STRANDS, CONFIG),
+        [HTTP_SERVER],
+        overlapping_layers=[BOTO3, STRANDS, CONFIG, newer],
+    )
+    assert code == 0
+    assert _recorded(calls) == [(PARAMETER, "none")]
