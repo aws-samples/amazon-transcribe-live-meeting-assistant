@@ -111,20 +111,17 @@ client = LMAClient(
 
 SigV4-signed calls to the LMA API with the calling IAM principal (your AWS
 credentials). No Cognito sign-in is needed, but the principal must be allowed
-to call the API (`appsync:GraphQL`, or `execute-api:Invoke` on the REST API's
-IAM route). `client.appsync` is the same object, kept for existing callers.
+to call the API (`execute-api:Invoke` on `POST /iam/op/<field>` of the REST
+API's `prod` stage). `client.appsync` is the same object, kept for existing
+callers.
 
-The transport is `rest` when `LMA_API_URL` is set or the stack has the `ApiBaseUrl` output, and `appsync` for an older stack; `LMA_API_TRANSPORT` (or `transport=`) overrides it:
-
-- `appsync`: the GraphQL operation is posted to the stack's AppSync endpoint.
-- `rest`: the operation's root field and its arguments are posted to the REST API's IAM route, `POST <ApiBaseUrl>/iam/op/<field>`, and the answer is reduced to the operation's selection set, as AppSync answers. The base URL is `LMA_API_URL`, or the stack's `ApiBaseUrl` output. A document must select exactly one root field, without an alias; subscriptions are not sent.
+Every request goes to the REST API: the operation's root field and its arguments are posted to the REST API's IAM route, `POST <ApiBaseUrl>/iam/op/<field>`, signed for `execute-api`, and the answer is reduced to the operation's selection set. The base URL is `LMA_API_URL`, or the stack's `ApiBaseUrl` output; a stack without that output predates the REST API and is refused with a message saying so. A document must select exactly one root field, without an alias; subscriptions are not sent. `LMA_API_TRANSPORT` (or `transport=`) may be unset or `rest`; any other value, `appsync` included, is refused.
 
 | Method / property | Description | Returns |
 |-------------------|-------------|---------|
-| `graphql(query, variables=None, operation_name=None, timeout_s=30.0)` | Run a GraphQL query or mutation on the configured transport; the response's `data` | `dict` |
-| `call(field, arguments=None, timeout_s=30.0)` | One root field through the REST API whatever the transport, answered with every field of its return type | the field's value |
-| `transport` (property) | `appsync` or `rest` | `str` |
-| `graphql_url` (property) | The AppSync URL from the CloudFormation outputs (`GraphqlApiUrl`, `AppSyncGraphqlUrl`, or the `LocalUITestingEnv` blob) | `str` |
+| `graphql(query, variables=None, operation_name=None, timeout_s=30.0)` | Run a GraphQL query or mutation through the REST API; the response's `data` | `dict` |
+| `call(field, arguments=None, timeout_s=30.0)` | One root field through the REST API, answered with every field of its return type | the field's value |
+| `transport` (property) | Always `rest` | `str` |
 | `api_url` (property) | The REST API's base URL (`LMA_API_URL`, else the `ApiBaseUrl` output) | `str` |
 
 ```python
@@ -145,7 +142,7 @@ Programmatic CRUD + launch flow for LMA Virtual Participants. Mirrors what
 the LMA Web UI's `EmbedVpLoader` component does, but using SigV4 and the
 Python SDK (no Cognito login required). The lifecycle is:
 
-1. `createVirtualParticipant` AppSync mutation writes a row in
+1. `createVirtualParticipant` mutation writes a row in
    `VirtualParticipantTable` with status `INITIALIZING`.
 2. `stepfunctions:StartSyncExecution` is invoked on the LMA VP scheduler
    Express state machine to place an ECS task that joins the meeting.
@@ -183,7 +180,7 @@ for row in client.vp.list():
 client.vp.end(result.id, reason="Test complete")
 ```
 
-Raises `LMAVirtualParticipantError` on any failure (AppSync error, SFN
+Raises `LMAVirtualParticipantError` on any failure (LMA API error, SFN
 `FAILED`, placement failure, or — when `wait=True` — failure to launch
 within `timeout_s`). Failed launches are best-effort cleaned up to avoid
 orphan `INITIALIZING` rows in the UI.
@@ -306,7 +303,7 @@ All models are Pydantic `BaseModel` subclasses defined in `lma_sdk.models`:
 - **`PublishResult`** — success, per-stack results, template URL, console URL
 - **`StackPublishResult`** — per-stack success, skipped, duration
 - **`PublishConfig`** — bucket, prefix, region, stacks, force
-- **`VpRow`** — Virtual Participant row from AppSync (id, meeting fields, status, CallId, owner, VNC info)
+- **`VpRow`** — Virtual Participant row from the LMA API (id, meeting fields, status, CallId, owner, VNC info)
 - **`VpLaunchResult`** — Result of `client.vp.create(...)` (id, status, call_id, elapsed_ms, sfn_execution_arn, …)
 - **`MeetingSession`** — Result of `client.meetings.reopen(...)` (call_id, session_number, session_offset_seconds, reopened_at)
 - **`VpStatus`** — Enum of VP lifecycle states (`INITIALIZING`, `JOINING`, `JOINED`, `ACTIVE`, `COMPLETED`, `ENDED`, `FAILED`, …)
@@ -330,7 +327,7 @@ from lma_sdk.exceptions import (
     LMAValidationError,           # Input validation failure
     LMAAuthError,                 # Authentication failure
     LMATimeoutError,              # Operation timeout
-    LMAAppSyncError,              # LMA API call failure (AppSync or REST)
+    LMAAppSyncError,              # LMA API call failure
     LMAApiError,                  # The same, raised by client.api (a subclass)
     LMAVirtualParticipantError,   # Virtual Participant operation failure
 )
@@ -350,7 +347,7 @@ lma_sdk/
 ├── operations/                  # Thin namespace wrappers (public API)
 │   ├── stack.py                 # StackOperations
 │   ├── publish.py               # PublishOperations
-│   ├── api.py                   # ApiOperations (client.api: AppSync or REST, SigV4)
+│   ├── api.py                   # ApiOperations (client.api: the REST API, SigV4)
 │   ├── appsync.py               # AppSyncOperations, the same class (client.appsync)
 │   └── virtual_participant.py   # VirtualParticipantOperations
 └── _core/                       # Core implementations (internal)

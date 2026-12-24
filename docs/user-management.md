@@ -282,8 +282,8 @@ A user's names keep their own record of who last set them, `UpdatedBy` on the na
 
 Authorization for user management is enforced at **three independent layers**:
 
-1. **AppSync schema** — `listUsers`, `createUser`, `setUserRole` and `deleteUser` are declared with `@aws_cognito_user_pools(cognito_groups: ["Admin"])`. Non-admin callers are rejected by AppSync before the Lambda resolver is even invoked. (Note: `@aws_cognito_user_pools` is the correct directive when the API uses more than one auth type — `@aws_auth` only works for single-auth APIs.)
-2. **Lambda resolver** — `UserManagementFunction` re-checks the caller's `cognito:groups` claim from the signed JWT that AppSync passes through. This is belt-and-braces protection in case a resolver is ever wired to a field without the directive.
+1. **API schema** — `listUsers`, `createUser`, `setUserRole` and `deleteUser` are declared with `@aws_cognito_user_pools(cognito_groups: ["Admin"])`. The REST API's dispatcher refuses non-admin callers (from the role manifest generated from the schema) before the Lambda resolver is even invoked.
+2. **Lambda resolver** — `UserManagementFunction` re-checks the caller's `cognito:groups` claim from the signed JWT that the API dispatcher passes through. This is belt-and-braces protection in case a resolver is ever wired to a field without the directive.
 3. **Web UI** — the User Management navigation link and page are hidden from non-admin users. Direct navigation shows an access-denied message.
 
 The same Lambda function also answers `getMeetingParticipantAccounts` and `createParticipantAccounts`, which name `Admin` and `User` in their directives and apply the meeting-owner checks described in [Participant accounts for a meeting](#participant-accounts-for-a-meeting). Each operation's roles are listed in the function itself and checked against the [role matrix](user-based-access-control.md#roles) by its unit tests.

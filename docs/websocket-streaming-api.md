@@ -388,8 +388,8 @@ capturing and do not reconnect for that meeting.
 | `MEETING_NOT_CHECKED` | The server could not read the meeting record (it tried twice, waiting up to 3 seconds each time). Try again. |
 | `CALLER_NOT_VERIFIED` | The connection's access token did not verify at START, carried no username, or named another user than the upgrade did (see [Authentication](#4-authentication)). Reconnect with a fresh access token. |
 
-The server reads the meeting record through LMA's AppSync API, with the
-transcriber task's role.
+The server reads the meeting record through the LMA REST API's IAM route, with
+the transcriber task's role.
 
 #### Continuing an existing meeting
 
@@ -405,21 +405,23 @@ uses. From a script, `lma meetings reopen --id <callId>` or
 `client.meetings.reopen(call_id)` makes the call in step 1 and prints or
 answers the session (see [LMA CLI](lma-cli.md#lma-meetings--meeting-operations)).
 
-1. Call the `reopenMeeting` mutation on LMA's AppSync API, authorized with the
-   user's Cognito token (ID or access token) in the `Authorization` header, or
-   signed with IAM by an assumed role (the CLI and SDK), which is accepted as a
-   backend role:
+1. Call `reopenMeeting` on the LMA REST API: `POST <ApiBaseUrl>/op/reopenMeeting`
+   with the user's Cognito **ID token** in the `Authorization` header (the API
+   refuses an access token), or `POST <ApiBaseUrl>/iam/op/reopenMeeting` signed
+   with SigV4 for the `execute-api` service by an assumed role (the CLI and SDK),
+   which is accepted as a backend role. `ApiBaseUrl` is a stack output. The body
+   is the field's arguments:
 
-   ```graphql
-   mutation ReopenMeeting($input: ReopenMeetingInput!) {
-     reopenMeeting(input: $input) { CallId SessionNumber SessionOffsetSeconds ReopenedAt }
-   }
+   ```json
+   {"arguments": {"input": {"CallId": "<the meeting's callId>"}}}
    ```
 
-   with `{"input": {"CallId": "<the meeting's callId>"}}`. The answer names the
+   The answer (the field's value: `CallId`, `SessionNumber`,
+   `SessionOffsetSeconds`, `ReopenedAt`) names the
    session (`SessionNumber`, 2 for the first continuation, and so on) and where
    it starts on the meeting's transcript timeline (`SessionOffsetSeconds`). A
-   refusal is a GraphQL error whose `errorType` is one of:
+   refusal is answered with `{"errors": [{"message", "errorType"}]}`, where
+   `errorType` is one of:
 
    | `errorType` | Meaning |
    |---|---|

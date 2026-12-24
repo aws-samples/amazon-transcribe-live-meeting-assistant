@@ -37,8 +37,8 @@ LMA is deployed as a set of 11 nested CloudFormation stacks providing a fully se
 3. **Two-channel audio** is streamed to Amazon Transcribe.
 4. **Transcription results** are written to a Kinesis Data Stream in real time.
 5. The **Call Event Processor Lambda** consumes from Kinesis, processes transcript segments, and integrates with the Strands agent for meeting assistance.
-6. **Results are persisted** to DynamoDB via AppSync mutations.
-7. **Real-time updates** are pushed to the UI via AppSync GraphQL subscriptions.
+6. **Results are persisted** to DynamoDB through the LMA API (in the processor itself, or through the REST API).
+7. **Real-time updates** are pushed to the UI over the realtime WebSocket API (API Gateway).
 8. **End-to-end latency** is typically a few seconds.
 9. **Meeting lifecycle events** (Meeting Started, Meeting Ended, Summary Ready, Virtual Participant Status Changed) are published to the stack's own EventBridge bus, `<stack name>-meeting-events`, for other systems to subscribe to with a rule. They carry identifiers and states only. See [Meeting Lifecycle Events](meeting-events.md).
 
@@ -46,7 +46,7 @@ LMA is deployed as a set of 11 nested CloudFormation stacks providing a fully se
 
 | Stack | Purpose |
 |-------|---------|
-| lma-ai-stack | Core stack: Lambda functions, AppSync API, DynamoDB, Cognito, CloudFront UI. Nests `lma-ai-lambda-resolvers` (the Lambda functions behind AppSync data sources) and, when `EnableMeetingEvents` is `true`, `lma-ai-meeting-events` (the Virtual Participant status event publisher) |
+| lma-ai-stack | Core stack: Lambda functions, DynamoDB, Cognito, CloudFront UI. Nests the LMA API stacks (`lma-ai-realtime`: the realtime WebSocket API, its authorizer and the REST API resource; `lma-ai-api`: the REST API's routes and dispatcher), `lma-ai-lambda-resolvers` (the resolver Lambda functions of the API's Lambda-served fields) and, when `EnableMeetingEvents` is `true`, `lma-ai-meeting-events` (the Virtual Participant status event publisher) |
 | lma-websocket-transcriber-stack | WebSocket server on ECS Fargate with Application Load Balancer |
 | lma-virtual-participant-stack | VP ECS tasks and Step Functions scheduler |
 | lma-vpc-stack | VPC, public/private subnets (2 AZs), NAT gateway, security groups |
@@ -108,7 +108,7 @@ When you update an existing stack:
 
 ### In Transit
 
-- **HTTPS/TLS** for all connections including WebSocket, AppSync, and CloudFront
+- **HTTPS/TLS** for all connections including WebSocket, the REST API, and CloudFront
 - All API communications are encrypted end-to-end
 
 ## Integration Credentials
@@ -461,7 +461,7 @@ When WAF is enabled, the WebACL is automatically associated with:
 
 - **The LMA REST API** (`ApiBaseUrl`), which the web UI, the capture clients and the backends call. The realtime WebSocket API (`RealtimeUrl`) cannot be associated with AWS WAF.
 
-The WAF WebACL uses `REGIONAL` scope, making it compatible with API Gateway REST APIs, Application Load Balancers, and AppSync APIs in the same region. Future resources can be associated with the same WebACL by adding additional `AWS::WAFv2::WebACLAssociation` resources.
+The WAF WebACL uses `REGIONAL` scope, making it compatible with API Gateway REST APIs and Application Load Balancers in the same region. Future resources can be associated with the same WebACL by adding additional `AWS::WAFv2::WebACLAssociation` resources.
 
 ### Cost
 
@@ -484,7 +484,7 @@ The MCP API Gateway includes the following security controls regardless of WAF e
 
 ### LMA REST and realtime WebSocket APIs
 
-The stack deploys a REST API (`ApiBaseUrl`) and a realtime WebSocket API (`RealtimeUrl`) which the web UI, the browser extension, the Desktop Capture App and the backends use (AppSync is still deployed in this release, and nothing calls it). Their controls:
+The stack deploys a REST API (`ApiBaseUrl`) and a realtime WebSocket API (`RealtimeUrl`) which the web UI, the browser extension, the Desktop Capture App and the backends use. Their controls:
 
 | Control | Description |
 |---------|-------------|
@@ -544,7 +544,7 @@ The Content-Security-Policy allows:
 | `media-src` | `'self'`, `blob:`, and the deployment's regional S3 endpoint in both URL forms, `https://*.s3.<region>.<suffix>` and `https://s3.<region>.<suffix>`, for presigned links to recordings and video |
 | `font-src` | `'self' data:` |
 | `worker-src` | `'self' blob:` |
-| `connect-src` | `'self'`; the stack's AppSync GraphQL host (`https://`) and real-time host (`wss://`); `cognito-idp`, `cognito-identity`, `ssm` and `translate` in the stack's Region (a Virtual Participant is launched through AppSync, so no Step Functions host is named); the regional S3 endpoint as above; `https://registry.modelcontextprotocol.io` for the MCP Servers page; `wss://*.cloudfront.net` for the WebSocket transcriber, which has its own CloudFront distribution; and `wss://*.lambda-microvm.<region>.on.aws` for the Virtual Participant's live view when `VPLaunchType=MICROVM` |
+| `connect-src` | `'self'`; the stack's REST API host (`https://<id>.execute-api...`) and realtime WebSocket API host (`wss://<id>.execute-api...`); `cognito-idp`, `cognito-identity`, `ssm` and `translate` in the stack's Region (a Virtual Participant is launched through the LMA API, so no Step Functions host is named); the regional S3 endpoint as above; `https://registry.modelcontextprotocol.io` for the MCP Servers page; `wss://*.cloudfront.net` for the WebSocket transcriber, which has its own CloudFront distribution; and `wss://*.lambda-microvm.<region>.on.aws` for the Virtual Participant's live view when `VPLaunchType=MICROVM` |
 | `object-src`, `base-uri` | `'none'` |
 
 `frame-ancestors` names the origins whose pages may show the web UI in a frame.
@@ -596,7 +596,7 @@ that constructs another AWS SDK client fails
 
 - **AWS X-Ray tracing** for distributed request tracing across Lambda functions and API calls
 - **CloudWatch Logs** with configurable retention (1 to 3653 days)
-- **CloudWatch metrics** for Lambda, ECS, and AppSync services
+- **CloudWatch metrics** for Lambda, ECS, and API Gateway
 
 ## Data Retention
 
@@ -633,10 +633,10 @@ deployment with a data-residency requirement can check each one.
 LMA's own resources all run in the AWS Region the stack is deployed to: the
 WebSocket transcriber, the Virtual Participant tasks, the Lambda functions, the
 ASR MicroVM speech engine where it is deployed (see [MicroVM ASR](microvm-asr.md)), and the
-DynamoDB tables, S3 buckets, Kinesis stream and AppSync API that store and carry
+DynamoDB tables, S3 buckets, Kinesis stream and the REST and WebSocket APIs that store and carry
 meeting content. The web UI is served through CloudFront, whose edge locations
 cache the UI's static files only; meeting content reaches the browser from the
-Region's AppSync API.
+Region's REST and WebSocket APIs.
 
 ### Amazon Transcribe
 

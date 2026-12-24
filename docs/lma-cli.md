@@ -138,7 +138,7 @@ lma status --stack-name MyLMA
 
 ### `lma outputs` — Stack Outputs
 
-Show stack outputs (CloudFront URL, AppSync endpoint, Cognito pool, etc.).
+Show stack outputs (CloudFront URL, REST API URL, Cognito pool, etc.).
 
 ```bash
 lma outputs
@@ -189,7 +189,7 @@ lma list-stacks
 
 ### `lma vp` — Virtual Participant Operations
 
-Create, fetch, end, and list Virtual Participants directly from the CLI. These commands talk to the LMA AppSync API and the VP scheduler Step Function via SigV4-signed AWS calls (no Cognito login required — your AWS credentials are used).
+Create, fetch, end, and list Virtual Participants directly from the CLI. These commands talk to the LMA REST API's IAM route and the VP scheduler Step Function via SigV4-signed AWS calls (no Cognito login required — your AWS credentials are used).
 
 ```bash
 # Create + launch a VP, waiting until it leaves INITIALIZING
@@ -257,7 +257,7 @@ lma vp create --name "Weekly sync" --platform ZOOM --id 1234567890 \
               --as-user alice@example.com
 ```
 
-`--as-user` needs these permissions in addition to the ones `lma vp create` always uses (`appsync:GraphQL` on the LMA API and `states:StartSyncExecution` on the VP scheduler state machine):
+`--as-user` needs these permissions in addition to the ones `lma vp create` always uses (`execute-api:Invoke` on the LMA REST API's `/prod/POST/iam/op/<field>` paths and `states:StartSyncExecution` on the VP scheduler state machine):
 
 | Action | Resource | Used for |
 |--------|----------|----------|

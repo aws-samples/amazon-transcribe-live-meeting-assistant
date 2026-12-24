@@ -23,7 +23,12 @@ Audio reaches LMA by one of two routes and leaves as transcript segments:
 - Both engines emit identical ADD_TRANSCRIPT_SEGMENT events onto a Kinesis Data
   Stream, so nothing downstream of Kinesis is engine-aware.
 - The Call Event Processor Lambda consumes Kinesis, writes DynamoDB and
-  publishes to AppSync, which pushes GraphQL subscriptions to the React UI.
+  publishes the updates to the realtime WebSocket API (API Gateway), which
+  pushes them to the React UI's subscriptions.
+- The web UI and the other backends call the LMA REST API (API Gateway), served
+  by the API dispatcher Lambda; a Lambda authorizer checks each request and
+  WebSocket connection. Discovery files their access logs, the dispatcher, the
+  authorizer and the realtime connection handler under the lma-api component.
 - The Meeting Assistant is a separate Strands Agents Lambda calling Amazon
   Bedrock, with optional MCP servers and Bedrock Guardrails.
 
@@ -175,8 +180,7 @@ Query only names that discover_log_groups returned, verbatim. Log group names in
 this solution cannot be derived from the stack name: most are named after the
 generated nested-stack name rather than the name the operator chose, a few are
 named after the parent stack instead, the MicroVM groups sit under
-/aws/lambda-microvms/ outside the stack-name namespace entirely, and the
-AppSync group is named after the API id. A guessed name produces an empty
+/aws/lambda-microvms/ outside the stack-name namespace entirely. A guessed name produces an empty
 result that reads exactly like an absence of evidence, and reporting that
 absence as a finding is the single most likely way for you to be confidently
 wrong.

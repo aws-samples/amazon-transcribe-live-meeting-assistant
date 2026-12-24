@@ -3596,8 +3596,8 @@ Resources:
         # The function sets Tracing: Active, and the role is declared here
         # rather than generated, so SAM adds nothing: without this the traces
         # the function is configured to emit have nowhere to go. Same policy and
-        # same reason as GetEventApiDnsRole and GetCloudFrontPrefixListRole, the
-        # other custom resources in this template that trace.
+        # same reason as GetCloudFrontPrefixListRole, the other custom resource
+        # in this template that traces.
         - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXRayDaemonWriteAccess"
         - !Ref ConfigurationRevisionWriteAccess
       Policies:

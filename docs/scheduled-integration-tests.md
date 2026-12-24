@@ -12,7 +12,7 @@ See the LICENSE file in the project root for full license information.
 
 The suite in `integ-tests/` runs against a **live deployed LMA stack**. It is the
 only thing in this repository that exercises the WebSocket transcriber, Amazon
-Transcribe, Kinesis, the Call Event Processor and AppSync together in one pass —
+Transcribe, Kinesis, the Call Event Processor and the LMA API together in one pass —
 and it has historically run only when someone remembered to run it.
 
 The `nightly_integ_tests` job in `.gitlab-ci.yml` runs it on a schedule instead.
@@ -395,7 +395,7 @@ below is then what limits who can use it: one GitLab group and one project.
 
 If you would rather scope the role down, the suite itself — as opposed to the
 deploy — needs only read access to the stack and its resources (CloudFormation,
-ELBv2, ECS, Kinesis), `appsync:GraphQL` on the stack's API, read/write on the
+ELBv2, ECS, Kinesis), `execute-api:Invoke` on the stack's REST API (`/prod/POST/iam/op/*`), read/write on the
 EventSourcing DynamoDB table (it creates rows and deletes them),
 `dynamodb:DescribeContinuousBackups` on the stack's DynamoDB tables (to compare
 their point-in-time recovery with the stack parameter),

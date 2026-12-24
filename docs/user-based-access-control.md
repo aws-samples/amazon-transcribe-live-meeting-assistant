@@ -86,7 +86,7 @@ sign-in or token refresh, which is at most an hour later.
 
 Each entry point then admits only the roles the role matrix lists for it:
 
-- **AppSync GraphQL API.** Every query, mutation and subscription names the
+- **The LMA REST and realtime WebSocket APIs.** Every query, mutation and subscription in the GraphQL schema names the
   roles that may call it (`@aws_cognito_user_pools(cognito_groups: [...])`), and
   a field that names none is refused to every signed-in caller. Resolvers still
   apply their per-meeting rules (owner, shared with, Admin) on top. For
@@ -101,7 +101,7 @@ Each entry point then admits only the roles the role matrix lists for it:
   to a role that may not stream meetings.
 - **Cognito identity pool credentials for the web UI.** The web UI signs some
   requests itself: transcript translation and the deployment settings. It
-  launches a Virtual Participant through AppSync instead
+  launches a Virtual Participant through the LMA REST API instead
   (`startVirtualParticipant`), which builds the launch on the server from the
   Virtual Participant's record and the signed-in user, for the Virtual
   Participant's owner or an Admin. The identity pool chooses the IAM role from the
@@ -235,7 +235,7 @@ role may call and which answer a meeting only when its sharing list names the
 caller. The queries return types of their own (`ParticipantMeeting`,
 `ParticipantTranscriptSegment` and the types inside them), built from an
 allowlist, rather than the meeting record with fields removed; the
-subscription returns the transcript's own type, as AppSync requires of a
+subscription returns the transcript's own type, as the schema requires of a
 subscription to `addTranscriptSegment`, and is refused any selection beyond the
 fields `ParticipantTranscriptSegment` has, and any selection that does not name
 each field directly (an alias, fragment, directive, comment or block string): a field the meeting record gains in a later
@@ -484,7 +484,7 @@ Different users see different meeting lists based on ownership and sharing:
 ## Recording Playback
 
 Meeting *metadata* — the meeting list, transcript segments, summaries and meeting-assistant
-history — is served by the AppSync GraphQL API, and the owner / shared-with rules described
+history — is served by the LMA REST API and its realtime WebSocket API, and the owner / shared-with rules described
 above are applied there before any result is returned.
 
 The audio and video *recordings* are private objects in the recordings bucket. The web UI
