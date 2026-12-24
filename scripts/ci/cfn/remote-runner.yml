@@ -88,7 +88,7 @@ Parameters:
     MaxValue: 100
     Description: >-
       Builds each project runs at once. Past it a build queues, and after 30
-      minutes in the queue it fails (the client reports exit 125, no verdict).
+      minutes in the queue CodeBuild ends it (the client reports no verdict).
 
 Conditions:
   HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, ""]]

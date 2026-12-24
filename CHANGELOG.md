@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **For contributors: a remote runner that runs test suites, lint, Docker and SAM builds and `lma deploy --from-code` deploys on AWS CodeBuild in a development account instead of on your machine (`make remote TARGET=...`, `make remote-deploy STACK=... PREFIX=...`).** Gate runs have no AWS credentials, as in CI; deploy runs build and start the stack operation remotely, then wait for CloudFormation from your machine. It needs the `lma-remote-runner` stack in that account, whose deploy role is equivalent to administrator access there, so it is for development accounts only. See [Remote Runner](docs/remote-runner.md). (#1633)
+
 ### Changed
 
 - **A remote MCP server's endpoint may no longer be on a loopback, link-local, unspecified or multicast address.** Adding a `streamable-http` MCP server (on the MCP Servers page, with `installMCPServer`, through the server library import, or by an OAuth sign-in that creates the server) now refuses an endpoint whose host is, or resolves to, such an address (for example `localhost`, `127.0.0.1`, `169.254.169.254` or `::1`), with a message saying so, and saves nothing. The meeting assistant applies the same rule each time it connects, so a server saved earlier with such an endpoint is skipped, and its tools are not offered, until its endpoint is changed; uninstall it and add it again with an endpoint the rule accepts. Public and private (internal network) addresses, over `http://` or `https://`, are accepted as before. A meeting assistant deployed on its own, without the AI stack's configuration layer (`ConfigurationLayerArn`), no longer connects to remote MCP servers. See [MCP Servers](docs/mcp-servers.md#authentication-methods).

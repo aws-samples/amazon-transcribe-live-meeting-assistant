@@ -84,8 +84,11 @@ The client works from any worktree: it packages the worktree it is run in, or th
 one `--repo` names. Each run gets its own run id, its own keys in the staging
 bucket, its own build and its own output directory, so sessions can use it at the
 same time with nothing shared between them. Each project allows 20 concurrent
-builds; a build past that queues, the client prints a line saying so, and a build
-still queued after 30 minutes fails with no verdict (exit 125).
+builds; a build past that queues, the client prints a line saying so once it has
+waited 30 seconds, and CodeBuild ends a build still queued after 30 minutes. That
+is never a verdict: the client exits 124 if CodeBuild reports the build as timed
+out and 125 if it reports it as failed (which of the two it reports for a queue
+timeout has not been observed).
 
 `--from-code` deploys still need their own `--prefix` per checkout (two checkouts
 that share `lma/<VERSION>/` overwrite each other's artifacts, remotely as
@@ -111,7 +114,7 @@ on the command" and exits with one of these instead:
 | 2 | A failure before anything was uploaded: no configuration file, credentials for another account, an upstream ref this checkout does not have, a tree that packs past 1 GiB, nothing to run, or a malformed option |
 | 123 | The client itself failed: an AWS call failed after botocore's standard retries, or an unexpected error, whose traceback it prints. A build already started is stopped |
 | 124 | The build timed out (CodeBuild's timeout, or the client's own deadline 45 minutes after it, which allows 30 minutes of queueing and 15 for the log tail, when it stops the build), or, in deploy mode, the stack was still in progress after `--stack-wait-minutes` (120 by default; the stack operation continues) |
-| 125 | The build ended without running the command to completion: the environment could not be built (`failed_in` and the log name the phase), the build failed some other way, or it never left the queue |
+| 125 | The build ended without running the command to completion: the environment could not be built (`failed_in` and the log name the phase), or the build failed some other way, including a queue timeout CodeBuild reports as failed |
 | 130 | The build was stopped, or you interrupted the client, which stops it. Interrupting the stack wait does not stop the stack operation |
 
 A deploy to a stack that already has an operation in progress is refused before

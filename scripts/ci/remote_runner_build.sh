@@ -63,6 +63,8 @@ DOCKER_SHA256_X64=4f798b3ee1e0140eab5bf30b0edc4e84f4cdb53255a429dc3bbae9524845d6
 # and validate-template).
 SAM_CLI_VERSION=1.172.1
 AWSCLI_VERSION=1.46.3
+# The Docker message a lost SAM container-port race ends with (see the run phase).
+SAM_PORT_RACE="port is already allocated"
 
 MODE="${LMA_REMOTE_MODE:-}"
 
@@ -219,46 +221,68 @@ mapfile -d '' -t argv < <(python3 -c 'import json, sys; sys.stdout.write("\0".jo
 # never ran, so an empty argv is a setup failure.
 [ "${#argv[@]}" -gt 0 ] || setup_failed "meta.json holds no command to run"
 REGION=$(meta region)
-echo "\$ ${argv[*]}"
-(
-	for name in $(compgen -e); do
-		case "$name" in
-		CODEBUILD_*) unset "$name" ;;
-		AWS_*) [ "$MODE" = gate ] && unset "$name" ;;
-		esac
-	done
-	if [ "$MODE" = deploy ]; then
-		[ -n "$REGION" ] && export AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION"
-		# The ambient profile names on the caller's host mean nothing here.
-		unset AWS_PROFILE
-	fi
-	python3 -c 'import json, sys
+python3 -c 'import json, sys
 for key, value in json.load(open(sys.argv[1])).get("env", {}).items():
     print(f"{key}={value}")' "$SRC_DIR/meta.json" >"$WORK_DIR/extra.env"
-	while IFS='=' read -r key value; do
-		[ -n "$key" ] && export "$key=$value"
-	done <"$WORK_DIR/extra.env"
-	exec "${argv[@]}"
-)
+run_command() {
+	(
+		for name in $(compgen -e); do
+			case "$name" in
+			CODEBUILD_*) unset "$name" ;;
+			AWS_*) [ "$MODE" = gate ] && unset "$name" ;;
+			esac
+		done
+		if [ "$MODE" = deploy ]; then
+			[ -n "$REGION" ] && export AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION"
+			# The ambient profile names on the caller's host mean nothing here.
+			unset AWS_PROFILE
+		fi
+		while IFS='=' read -r key value; do
+			[ -n "$key" ] && export "$key=$value"
+		done <"$WORK_DIR/extra.env"
+		exec "${argv[@]}"
+	) 2>&1 | tee "$WORK_DIR/run.log"
+	return "${PIPESTATUS[0]}"
+}
+echo "\$ ${argv[*]}"
+run_command
 rc=$?
+# SAM CLI chooses each build container's host port by test-binding a random free
+# port and releasing it before Docker binds it, so two containers of one parallel
+# `sam build --use-container` can race for the same port and the build fails with
+# Docker's "port is already allocated". In deploy mode that failure happens while
+# building, before any stack operation starts, so the command is run once more.
+if [ "$rc" -ne 0 ] && [ "$MODE" = deploy ] && grep -q "$SAM_PORT_RACE" "$WORK_DIR/run.log"; then
+	echo ""
+	echo "##### remote-runner: the SAM build lost a container port race (\"$SAM_PORT_RACE\"); running the command once more"
+	echo "retried-after-port-race" >"$RESULTS/retried"
+	run_command
+	rc=$?
+fi
 echo "$rc" >"$RESULTS/exit_code"
 end_phase
 
 # ---------------------------------------------------------------- results
 begin_phase results
-mkdir -p "$RESULTS/files"
-find . \( -path ./.venv -o -name node_modules -o -path ./.git -o -name .aws-sam \) -prune -o \
-	\( -type d \( -name test-reports -o -name coverage \) -print \) >"$WORK_DIR/report-dirs.txt"
-while IFS= read -r dir; do
-	mkdir -p "$RESULTS/files/$dir"
-	cp -R "$dir/." "$RESULTS/files/$dir/"
-done <"$WORK_DIR/report-dirs.txt"
-find . \( -path ./.venv -o -name node_modules -o -path ./.git -o -name .aws-sam -o -name test-reports -o -name coverage \) -prune -o \
-	\( -type f \( -name 'coverage*.xml' -o -name 'junit*.xml' -o -name 'test-results*.xml' \) -print \) >"$WORK_DIR/report-files.txt"
-while IFS= read -r f; do
-	mkdir -p "$RESULTS/files/$(dirname "$f")"
-	cp "$f" "$RESULTS/files/$f"
-done <"$WORK_DIR/report-files.txt"
+# Test reports, coverage and JUnit XML from a gate run. A deploy run has none,
+# and its build trees hold vendored packages that only look like reports.
+if [ "$MODE" = gate ]; then
+	mkdir -p "$RESULTS/files"
+	prune='( -path ./.venv -o -name node_modules -o -path ./.git -o -name .aws-sam -o -name site-packages -o -path ./lma-ai-stack/out )'
+	# shellcheck disable=SC2086
+	find . $prune -prune -o \( -type d -name test-reports -print \) >"$WORK_DIR/report-dirs.txt"
+	while IFS= read -r dir; do
+		mkdir -p "$RESULTS/files/$dir"
+		cp -R "$dir/." "$RESULTS/files/$dir/"
+	done <"$WORK_DIR/report-dirs.txt"
+	# shellcheck disable=SC2086
+	find . $prune -prune -o -name test-reports -prune -o \
+		\( -type f \( -name 'coverage*.xml' -o -name 'junit*.xml' -o -name 'test-results*.xml' \) -print \) >"$WORK_DIR/report-files.txt"
+	while IFS= read -r f; do
+		mkdir -p "$RESULTS/files/$(dirname "$f")"
+		cp "$f" "$RESULTS/files/$f"
+	done <"$WORK_DIR/report-files.txt"
+fi
 end_phase
 
 echo ""

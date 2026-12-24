@@ -686,21 +686,33 @@ def _stack(cfn: Any, stack_name: str) -> dict[str, Any] | None:
         raise
 
 
-def failed_events(cfn: Any, stack_name: str, limit: int = 10) -> list[str]:
-    """The newest ``*_FAILED`` events of the stack, oldest first, as lines."""
+def failed_events(cfn: Any, stack_name: str, limit: int = 10, max_pages: int = 20) -> list[str]:
+    """The newest ``*_FAILED`` events of the stack, oldest first, as lines.
+
+    A rollback writes many more events than one page holds, so the pages are read
+    newest first until ``limit`` failures are found or ``max_pages`` are read.
+    """
     lines: list[str] = []
+    token: str | None = None
     try:
-        events = cfn.describe_stack_events(StackName=stack_name)["StackEvents"]
+        for _ in range(max_pages):
+            kwargs: dict[str, Any] = {"StackName": stack_name}
+            if token:
+                kwargs["NextToken"] = token
+            page = cfn.describe_stack_events(**kwargs)
+            for event in page.get("StackEvents", []):
+                if str(event.get("ResourceStatus", "")).endswith("_FAILED"):
+                    lines.append(
+                        f"  {event.get('LogicalResourceId')} {event.get('ResourceStatus')}: "
+                        f"{event.get('ResourceStatusReason', '')}"
+                    )
+                if len(lines) >= limit:
+                    return list(reversed(lines))
+            token = page.get("NextToken")
+            if not token:
+                break
     except Exception:  # noqa: BLE001 - only a diagnostic
-        return lines
-    for event in events:
-        if str(event.get("ResourceStatus", "")).endswith("_FAILED"):
-            lines.append(
-                f"  {event.get('LogicalResourceId')} {event.get('ResourceStatus')}: "
-                f"{event.get('ResourceStatusReason', '')}"
-            )
-        if len(lines) >= limit:
-            break
+        pass
     return list(reversed(lines))
 
 

@@ -164,6 +164,7 @@ On a shared host, anything heavier than the changed tests (a whole suite, `make
 docker-build-check*`, a from-code deploy for the integration tests) goes to the
 remote runner: `make remote TARGET="<targets>"` or `make remote-deploy
 STACK=<name> PREFIX=<prefix>` (`docs/remote-runner.md`).
+
 ### The local pre-filter
 
 Run the tests for the code you changed and the lint for the files you changed,

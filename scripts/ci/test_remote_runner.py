@@ -1002,3 +1002,34 @@ def test_the_busy_check_runs_before_anything_is_uploaded(
     assert code == remote_run.EXIT_CONFIG
     assert clients.s3.put == {}
     assert clients.codebuild.started == {}
+
+
+def test_failed_events_are_found_past_the_first_page() -> None:
+    class Paged:
+        def describe_stack_events(
+            self, StackName: str, NextToken: str | None = None
+        ) -> dict[str, Any]:  # noqa: N803
+            if NextToken is None:
+                deletes = [
+                    {"LogicalResourceId": f"R{i}", "ResourceStatus": "DELETE_COMPLETE"}
+                    for i in range(100)
+                ]
+                return {"StackEvents": deletes, "NextToken": "page2"}
+            failed = {
+                "LogicalResourceId": "AISTACK",
+                "ResourceStatus": "CREATE_FAILED",
+                "ResourceStatusReason": "nested stack failed",
+            }
+            return {"StackEvents": [failed]}
+
+    assert remote_run.failed_events(Paged(), "LMA-Dev") == [
+        "  AISTACK CREATE_FAILED: nested stack failed"
+    ]
+
+
+def test_the_build_script_retries_only_a_lost_sam_port_race_in_deploy_mode() -> None:
+    text = BUILD.read_text(encoding="utf-8")
+    assert 'SAM_PORT_RACE="port is already allocated"' in text
+    assert '[ "$rc" -ne 0 ] && [ "$MODE" = deploy ] && grep -q "$SAM_PORT_RACE"' in text
+    # Exactly one retry.
+    assert text.count("run_command\n") == 2

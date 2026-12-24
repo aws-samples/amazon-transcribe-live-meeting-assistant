@@ -175,6 +175,7 @@ Do not use `make remote-deploy` for the candidate stacks: it rebuilds every stac
 per deploy, so the stacks would not run identical artifacts. Remote builds do not
 share a host, so the one-build-at-a-time rule below applies only to builds on this
 host.
+
 ## Build once, deploy three times
 
 Build the candidate once and deploy every stack from the same template, so the
