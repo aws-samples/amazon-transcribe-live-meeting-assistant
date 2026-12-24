@@ -40,9 +40,15 @@ public sealed class Config
     /// </summary>
     public int SessionNumber;
     /// <summary>
-    /// LMA's AppSync GraphQL endpoint, for reopenMeeting ("Continue an existing
-    /// meeting…"). Baked into lma-config.json as graphqlEndpoint; empty in
-    /// packages built before the option, which then cannot offer it.
+    /// LMA's REST API base URL, for reopenMeeting ("Continue an existing
+    /// meeting…"), preferred over GraphqlEndpoint. Baked into lma-config.json as
+    /// apiEndpoint; empty in packages stamped by stacks that predate the REST API.
+    /// </summary>
+    public string ApiEndpoint = "";
+    /// <summary>
+    /// LMA's AppSync GraphQL endpoint, for reopenMeeting when ApiEndpoint is
+    /// empty. Baked into lma-config.json as graphqlEndpoint; empty in packages
+    /// built before the option, which then cannot offer it.
     /// </summary>
     public string GraphqlEndpoint = "";
     /// <summary>
@@ -198,6 +204,7 @@ public sealed class Config
             ClientId = Value("client-id", "LMA_CLIENT_ID", "clientId"),
             Region = Value("region", "LMA_REGION", "region"),
             WebEndpoint = Value("web-endpoint", "LMA_WEB_ENDPOINT", "webEndpoint"),
+            ApiEndpoint = Value("api-endpoint", "LMA_API_ENDPOINT", "apiEndpoint"),
             GraphqlEndpoint = Value("graphql-endpoint", "LMA_GRAPHQL_ENDPOINT", "graphqlEndpoint"),
             RecordingDisclaimer = Value("disclaimer", "LMA_RECORDING_DISCLAIMER", "recordingDisclaimer",
                                         DefaultDisclaimer),

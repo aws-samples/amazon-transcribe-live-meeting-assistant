@@ -6,8 +6,10 @@ import FoundationNetworking
 /// "Continue an existing meeting…": capture into a meeting that already exists,
 /// even one shown as Done in LMA, on the same transcript timeline.
 ///
-/// Before streaming, the app asks LMA's AppSync API to reopen the meeting
-/// (the `reopenMeeting` mutation). The server checks that the signed-in user is
+/// Before streaming, the app asks LMA's API to reopen the meeting (the
+/// `reopenMeeting` mutation) with the signed-in user's Cognito ID token: on the
+/// REST API (`POST <apiEndpoint>/op/reopenMeeting`) when lma-config.json names
+/// it, otherwise on the AppSync endpoint an older stack baked in. The server checks that the signed-in user is
 /// the meeting's owner or an Admin, that the meeting is not still being
 /// captured and that its transcript has not been deleted, and answers with the
 /// next capture session's number. The app then streams with the meeting's ID as
@@ -27,7 +29,7 @@ enum MeetingReopen {
     }
 
     enum Failure: Error, Equatable {
-        /// This download has no AppSync endpoint in its lma-config.json.
+        /// This download has no usable API endpoint in its lma-config.json.
         case notConfigured
         /// What was pasted is neither a meeting ID nor a meeting page link.
         case invalidMeetingId
@@ -59,6 +61,43 @@ enum MeetingReopen {
         let lowered = text.lowercased()
         if lowered.hasPrefix("http://") || lowered.hasPrefix("https://") { return nil }
         return text
+    }
+
+    /// Where the request goes: the REST API when lma-config.json names a usable
+    /// one (apiEndpoint), otherwise the AppSync endpoint (graphqlEndpoint).
+    enum Target: Equatable {
+        case rest(String)
+        case graphql(String)
+    }
+
+    private static func usable(_ endpoint: String) -> Bool {
+        guard !endpoint.isEmpty, !endpoint.contains("[placeholder]"),
+              let url = URL(string: endpoint) else { return false }
+        return url.scheme?.lowercased() == "https"
+    }
+
+    static func target(apiEndpoint: String, graphqlEndpoint: String) -> Target? {
+        if usable(apiEndpoint) { return .rest(apiEndpoint) }
+        if usable(graphqlEndpoint) { return .graphql(graphqlEndpoint) }
+        return nil
+    }
+
+    /// The POST to the REST API: `{"arguments": {"input": {"CallId": ...}}}` to
+    /// `<apiEndpoint>/op/reopenMeeting`, authorized with the user's ID token.
+    static func restRequest(apiEndpoint: String, token: String, callId: String) -> URLRequest? {
+        var base = apiEndpoint
+        while base.hasSuffix("/") { base.removeLast() }
+        guard let url = URL(string: base + "/op/reopenMeeting"), url.scheme?.lowercased() == "https",
+              let body = try? JSONSerialization.data(withJSONObject: [
+                  "arguments": ["input": ["CallId": callId]],
+              ]) else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(token, forHTTPHeaderField: "Authorization")
+        req.httpBody = body
+        req.timeoutInterval = 20
+        return req
     }
 
     /// The POST to the AppSync endpoint, authorized with the user's Cognito token.
@@ -96,6 +135,27 @@ enum MeetingReopen {
         return .success(Session(callId: callId, sessionNumber: number, offsetSeconds: offset))
     }
 
+    /// The REST API's answer, read as AppSync's: the body is the field's value,
+    /// or `{"errors": [...]}` with the same error types whatever the HTTP
+    /// status. A refusal from API Gateway itself (no `errors`) is reported by
+    /// its status.
+    static func parseRestResponse(_ data: Data, status: Int) -> Result<Session, Failure> {
+        let parsed = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+        if let obj = parsed as? [String: Any], obj["errors"] is [[String: Any]] {
+            return parseResponse(data, status: status)
+        }
+        if status == 401 || status == 403 {
+            return .failure(.unavailable("Your session was not accepted (HTTP \(status)); sign in again."))
+        }
+        guard (200..<300).contains(status), let value = parsed as? [String: Any],
+              let wrapped = try? JSONSerialization.data(withJSONObject: ["data": ["reopenMeeting": value]]) else {
+            return .failure(.unavailable(
+                (200..<300).contains(status)
+                    ? "LMA did not reopen the meeting (HTTP \(status))." : "LMA answered with HTTP \(status)."))
+        }
+        return parseResponse(wrapped, status: status)
+    }
+
     /// What the user is told. The server's own message for the refusals it names.
     static func describe(_ failure: Failure) -> String {
         switch failure {
@@ -122,14 +182,20 @@ enum MeetingReopen {
         }
     }
 
-    /// Ask LMA to reopen the meeting. `token` is the user's Cognito ID token (the
-    /// access token works as well).
-    static func reopen(endpoint: String, token: String, callId: String,
+    /// Ask LMA to reopen the meeting. `token` is the user's Cognito ID token,
+    /// which the REST API requires.
+    static func reopen(apiEndpoint: String, graphqlEndpoint: String, token: String, callId: String,
                        session: URLSession = .shared) async -> Result<Session, Failure> {
-        guard !endpoint.isEmpty else { return .failure(.notConfigured) }
-        guard let req = request(endpoint: endpoint, token: token, callId: callId) else {
+        guard let destination = MeetingReopen.target(apiEndpoint: apiEndpoint,
+                                                     graphqlEndpoint: graphqlEndpoint) else {
             return .failure(.notConfigured)
         }
+        let built: URLRequest?
+        switch destination {
+        case .rest(let endpoint): built = restRequest(apiEndpoint: endpoint, token: token, callId: callId)
+        case .graphql(let endpoint): built = request(endpoint: endpoint, token: token, callId: callId)
+        }
+        guard let req = built else { return .failure(.notConfigured) }
         do {
             // A data task rather than `data(for:)`, which swift-corelibs-foundation
             // lacks: the same code then builds for the Linux self-test check.
@@ -143,6 +209,7 @@ enum MeetingReopen {
                 }.resume()
             }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if case .rest = destination { return parseRestResponse(data, status: status) }
             if status == 401 || status == 403 {
                 return .failure(.unavailable("Your session was not accepted (HTTP \(status)); sign in again."))
             }

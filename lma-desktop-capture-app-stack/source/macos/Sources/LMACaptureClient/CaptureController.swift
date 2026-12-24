@@ -326,8 +326,11 @@ final class CaptureController {
     // MARK: - Streaming lifecycle
 
     /// Whether this download can continue an existing meeting: its
-    /// lma-config.json names LMA's AppSync endpoint.
-    var canContinueMeetings: Bool { !config.graphqlEndpoint.isEmpty }
+    /// lma-config.json names LMA's REST API (apiEndpoint) or, from an older
+    /// stack, its AppSync endpoint (graphqlEndpoint).
+    var canContinueMeetings: Bool {
+        MeetingReopen.target(apiEndpoint: config.apiEndpoint, graphqlEndpoint: config.graphqlEndpoint) != nil
+    }
 
     /// Ask LMA to reopen an existing meeting for one more capture session
     /// (MeetingReopen.swift). On success, pass the answer's callId and session
@@ -338,9 +341,18 @@ final class CaptureController {
             _ = await tokens.refreshIfNeeded()
         }
         let idToken = tokenStore?.idToken ?? config.idToken
-        let token = idToken.isEmpty ? (tokenStore?.accessToken ?? config.accessToken) : idToken
+        // The REST API takes the ID token only; AppSync also took the access token.
+        let onRest: Bool
+        if case .rest = MeetingReopen.target(apiEndpoint: config.apiEndpoint,
+                                             graphqlEndpoint: config.graphqlEndpoint) {
+            onRest = true
+        } else {
+            onRest = false
+        }
+        let token = idToken.isEmpty && !onRest ? (tokenStore?.accessToken ?? config.accessToken) : idToken
         guard !token.isEmpty else { return .failure(.unavailable("You are not signed in.")) }
-        return await MeetingReopen.reopen(endpoint: config.graphqlEndpoint, token: token, callId: callId)
+        return await MeetingReopen.reopen(apiEndpoint: config.apiEndpoint, graphqlEndpoint: config.graphqlEndpoint,
+                                          token: token, callId: callId)
     }
 
     /// Begin capture + streaming. Uses a fresh callId per session unless the

@@ -3796,7 +3796,9 @@ Resources:
         CognitoClientId: !GetAtt COGNITOSTACK.Outputs.CognitoClientId
         CognitoLoginUrl: !GetAtt COGNITOSTACK.Outputs.CognitoLoginUrl
         CloudfrontEndpoint: !GetAtt AISTACK.Outputs.CloudfrontEndpoint
-        # For "Continue an existing meeting…" (reopenMeeting).
+        # For "Continue an existing meeting…" (reopenMeeting): the REST API,
+        # and AppSync for builds that predate it.
+        ApiBaseUrl: !GetAtt AISTACK.Outputs.ApiBaseUrl
         AppSyncGraphQLUrl: !GetAtt AISTACK.Outputs.AppSyncGraphQLUrl
         WebAppCloudFrontDistribution: !GetAtt AISTACK.Outputs.CloudFrontDistributionId
         WebAppBucket: !GetAtt AISTACK.Outputs.WebAppBucket
@@ -3818,7 +3820,9 @@ Resources:
         CognitoClientId: !GetAtt COGNITOSTACK.Outputs.CognitoClientId
         Region: !Ref AWS::Region
         CloudfrontEndpoint: !GetAtt AISTACK.Outputs.CloudfrontEndpoint
-        # For "Continue an existing meeting…" (reopenMeeting).
+        # For "Continue an existing meeting…" (reopenMeeting): the REST API,
+        # and AppSync for builds that predate it.
+        ApiBaseUrl: !GetAtt AISTACK.Outputs.ApiBaseUrl
         AppSyncGraphQLUrl: !GetAtt AISTACK.Outputs.AppSyncGraphQLUrl
         WebAppCloudFrontDistribution: !GetAtt AISTACK.Outputs.CloudFrontDistributionId
         WebAppBucket: !GetAtt AISTACK.Outputs.WebAppBucket

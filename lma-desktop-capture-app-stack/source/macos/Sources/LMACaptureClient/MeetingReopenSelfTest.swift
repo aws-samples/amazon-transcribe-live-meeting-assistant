@@ -79,6 +79,46 @@ enum MeetingReopenSelfTest {
         } else {
             check("a first-session answer is not a reopen", "false", "true")
         }
+        // The REST API (apiEndpoint), preferred over AppSync.
+        let api = "https://r.execute-api.us-east-1.amazonaws.com/prod"
+        let both = MeetingReopen.target(apiEndpoint: api, graphqlEndpoint: "https://g/graphql")
+        check("REST endpoint is preferred", "\(both == .rest(api))", "true")
+        let noRest = MeetingReopen.target(apiEndpoint: "", graphqlEndpoint: "https://g/graphql")
+        check("AppSync endpoint when the REST one is empty", "\(noRest == .graphql("https://g/graphql"))", "true")
+        let insecure = MeetingReopen.target(apiEndpoint: "http://r/prod", graphqlEndpoint: "https://g/graphql")
+        check("AppSync endpoint when the REST one is not https", "\(insecure == .graphql("https://g/graphql"))", "true")
+        let neither = MeetingReopen.target(apiEndpoint: "", graphqlEndpoint: "[placeholder]")
+        check("no endpoint, nothing to reopen with", "\(neither == nil)", "true")
+        let rest = MeetingReopen.restRequest(apiEndpoint: api + "/", token: "id-token", callId: "m 1")
+        check("REST request goes to /op/reopenMeeting", rest?.url?.absoluteString ?? "nil", api + "/op/reopenMeeting")
+        check("REST request carries the ID token", rest?.value(forHTTPHeaderField: "Authorization") ?? "nil", "id-token")
+        let restBody = rest?.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let restInput = ((restBody?["arguments"] as? [String: Any])?["input"] as? [String: Any])?["CallId"] as? String
+        check("REST request names the meeting in its arguments", restInput ?? "nil", "m 1")
+        func parseRest(_ json: String, _ status: Int) -> Result<MeetingReopen.Session, MeetingReopen.Failure> {
+            MeetingReopen.parseRestResponse(Data(json.utf8), status: status)
+        }
+        if case .success(let s) = parseRest("{\"CallId\":\"m 1\",\"SessionNumber\":2,\"SessionOffsetSeconds\":60}", 200) {
+            check("REST answer: the field's value is the session", "\(s.sessionNumber) \(s.callId)", "2 m 1")
+        } else {
+            check("REST answer parses", "failure", "success")
+        }
+        if case .failure(let f) = parseRest("{\"errors\":[{\"errorType\":\"Unauthorized\",\"message\":\"\"}]}", 403) {
+            check("REST refusal with a 403 is read as the refusal it names",
+                  "\(f == .refused(code: "Unauthorized", message: ""))", "true")
+        } else {
+            check("REST refusal parses", "success", "failure")
+        }
+        if case .failure(.unavailable(let why)) = parseRest("{\"message\":\"Unauthorized\"}", 401) {
+            check("gateway refusal asks to sign in again", "\(why.contains("sign in again"))", "true")
+        } else {
+            check("gateway refusal asks to sign in again", "false", "true")
+        }
+        if case .failure(.unavailable) = parseRest("null", 200) {
+            check("REST answer without a session is not a reopen", "true", "true")
+        } else {
+            check("REST answer without a session is not a reopen", "false", "true")
+        }
         return out
     }
 }
