@@ -167,8 +167,11 @@ Both projects run `scripts/ci/remote_runner_build.sh` as root in
 `code_checks` job runs in, on x86_64 Linux. The phases, each timed in
 `phases.tsv`:
 
-1. **Toolchain.** `make`, `git`, `curl`, `jq`, `zip` and `xz` from Debian, and
-   Docker 27.5.1 as static binaries checked against a pinned SHA-256. The Docker
+1. **Toolchain.** `make`, `git`, `curl`, `jq`, `zip` and `xz` from Debian,
+   Docker 27.5.1 as static binaries and the buildx plugin 0.39.1, each checked
+   against a pinned SHA-256. Publishes that build the container images with
+   `docker buildx` (a `docker-container` builder, `linux/amd64`) need nothing
+   more; the AI stack's SAM build registers QEMU for its arm64 functions itself. The Docker
    daemon runs in CodeBuild's privileged mode with its data root on the build's
    source volume, because overlay2 cannot stack on the container's own overlay
    root filesystem.
@@ -197,9 +200,10 @@ Both projects run `scripts/ci/remote_runner_build.sh` as root in
 The deploy project is x86_64 because that is what LMA's local build is known to
 work on: the AI stack's `sam build` runs in SAM's x86_64 build image and registers
 QEMU emulators (`multiarch/qemu-user-static`, pulled from Docker Hub) for its arm64
-functions, exactly as on an x86_64 workstation. No LMA container image is built
-during a publish (the transcriber, Virtual Participant and ASR images are built by
-CodeBuild projects inside the deployed stack), so nothing here needs an arm64
+functions, exactly as on an x86_64 workstation. On `develop` the container images
+are built by CodeBuild projects inside the deployed stack; where the publish builds
+the transcriber and Virtual Participant images itself, it builds them for
+`linux/amd64` with buildx, which the runner has. Nothing here needs an arm64
 compute type.
 
 ## The stack

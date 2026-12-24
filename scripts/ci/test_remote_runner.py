@@ -1033,3 +1033,12 @@ def test_the_build_script_retries_only_a_lost_sam_port_race_in_deploy_mode() -> 
     assert '[ "$rc" -ne 0 ] && [ "$MODE" = deploy ] && grep -q "$SAM_PORT_RACE"' in text
     # Exactly one retry.
     assert text.count("run_command\n") == 2
+
+
+def test_the_build_installs_a_checksummed_buildx_plugin() -> None:
+    text = BUILD.read_text(encoding="utf-8")
+    assert "/usr/local/lib/docker/cli-plugins/docker-buildx" in text
+    assert (
+        'verify_sha256 /usr/local/lib/docker/cli-plugins/docker-buildx "$BUILDX_SHA256_X64"' in text
+    )
+    assert "docker buildx version || setup_failed" in text

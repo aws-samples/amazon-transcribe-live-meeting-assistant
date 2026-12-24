@@ -26,8 +26,9 @@
 #           their source with `git ls-files`.
 #
 # What it does, in order, each phase timed:
-#   1. toolchain: make, git, curl, jq, zip and xz from the distribution, and a
-#      Docker daemon from the static release pinned (with its SHA-256) below.
+#   1. toolchain: make, git, curl, jq, zip and xz from the distribution, a Docker
+#      daemon from the static release and the buildx plugin, both pinned (with
+#      their SHA-256) below.
 #   2. checkout: a blobless clone of the upstream, the caller's commits from the
 #      bundle, HEAD checked out on the caller's branch name, the uploaded tree laid
 #      over it and the files the caller deleted removed.
@@ -58,6 +59,10 @@ PHASES="$RESULTS/phases.tsv"
 # The Docker release IDP's remote gate runner and GitLab docker-in-docker use.
 DOCKER_VERSION=27.5.1
 DOCKER_SHA256_X64=4f798b3ee1e0140eab5bf30b0edc4e84f4cdb53255a429dc3bbae9524845d640
+# The buildx plugin: the publish builds the transcriber and Virtual Participant
+# images with `docker buildx` (a docker-container builder, linux/amd64).
+BUILDX_VERSION=0.39.1
+BUILDX_SHA256_X64=903090816da68f8bc1a2ff5346dd163a5adacfce4548d003c75df42cd47a9bf4
 # The SAM CLI and AWS CLI the shared development host runs (the AWS CLI is v1 from
 # PyPI here, which has every command the publish uses: s3, cloudformation package
 # and validate-template).
@@ -117,6 +122,11 @@ curl -fsSL --retry 3 --retry-all-errors -o /tmp/docker.tgz \
 verify_sha256 /tmp/docker.tgz "$DOCKER_SHA256_X64"
 tar -xzf /tmp/docker.tgz -C /usr/local/bin --strip-components=1 || setup_failed "unpack docker"
 rm -f /tmp/docker.tgz
+mkdir -p /usr/local/lib/docker/cli-plugins
+curl -fsSL --retry 3 --retry-all-errors -o /usr/local/lib/docker/cli-plugins/docker-buildx \
+	"https://github.com/docker/buildx/releases/download/v$BUILDX_VERSION/buildx-v$BUILDX_VERSION.linux-amd64" || setup_failed "download buildx"
+verify_sha256 /usr/local/lib/docker/cli-plugins/docker-buildx "$BUILDX_SHA256_X64"
+chmod 0755 /usr/local/lib/docker/cli-plugins/docker-buildx
 # overlay2 cannot stack on the build container's own overlay root, so Docker's
 # data root goes on the first candidate that is a different filesystem:
 # CodeBuild's source volume is a bind mount of the host's disk.
@@ -148,6 +158,7 @@ until docker info >/dev/null 2>&1; do
 	waited=$((waited + 2))
 done
 docker --version
+docker buildx version || setup_failed "docker buildx does not run"
 end_phase
 
 # ---------------------------------------------------------------- checkout
