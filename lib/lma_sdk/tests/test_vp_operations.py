@@ -59,7 +59,7 @@ def services(client, mock_session):
         "createVirtualParticipant": {"id": "vp-1", "status": "INITIALIZING"},
     }
     client._stack_ops = stack
-    client._appsync_ops = appsync
+    client._api_ops = appsync
     client.vp._scheduler_arn = SFN_ARN
     return {"cognito": cognito, "secrets": secrets, "sfn": sfn, "appsync": appsync}
 

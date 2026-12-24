@@ -439,7 +439,7 @@ class KinesisStreamManager {
    */
   private async linkCallToVP(vpId: string, callId: string): Promise<void> {
     if (!details.graphqlEndpoint) {
-        log.warn('Warning: GRAPHQL_ENDPOINT not set, cannot link CallId');
+        log.warn('Warning: no LMA API endpoint, cannot link CallId');
         return;
     }
     const { createStatusManager } = await import('./status-manager.js');

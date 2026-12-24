@@ -188,7 +188,7 @@ class MeetingOperations:
                 "Give the meeting ID, or the link to the meeting's page in LMA."
             )
         try:
-            data = self._client.appsync.graphql(
+            data = self._client.api.graphql(
                 query=_REOPEN_MUTATION, variables={"input": {"CallId": meeting_id}}
             )
         except LMAAppSyncError as err:

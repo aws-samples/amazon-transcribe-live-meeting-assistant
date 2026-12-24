@@ -30,7 +30,7 @@ def _run(shared_with, user_id, is_admin=False):
     response = MagicMock()
     response.json.return_value = {"data": {"getVirtualParticipant": vp}}
     with (
-        patch.object(get_virtual_participant_status.boto3, "Session") as session,
+        patch("boto3.Session") as session,
         patch("botocore.auth.SigV4Auth.add_auth"),
         patch("requests.post", return_value=response),
     ):

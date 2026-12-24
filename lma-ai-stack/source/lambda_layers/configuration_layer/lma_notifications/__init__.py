@@ -33,9 +33,7 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import time
-import urllib.request
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional
 
@@ -325,33 +323,18 @@ def build_input(  # pylint: disable=too-many-arguments,too-many-locals,redefined
 def appsync_graphql(
     query: str, variables: Mapping[str, Any], timeout: float = 30
 ) -> Dict[str, Any]:
-    """One request to LMA's AppSync API, signed with this function's IAM role.
+    """One request to the LMA API through ``lma_api_client``, signed with this
+    function's IAM role (AppSync unless ``LMA_API_TRANSPORT`` says otherwise).
 
     Returns the response's ``data``; raises NotificationError for its first error.
     """
     # pylint: disable=import-outside-toplevel
-    import boto3
-    from botocore.auth import SigV4Auth
-    from botocore.awsrequest import AWSRequest
+    import lma_api_client
 
-    url = os.environ.get("APPSYNC_GRAPHQL_URL", "")
-    if not url.startswith("https://"):
-        raise NotificationError("APPSYNC_GRAPHQL_URL is not set to the AppSync endpoint")
-    session = boto3.Session()
-    credentials = session.get_credentials()
-    if credentials is None:
-        raise NotificationError("No AWS credentials to sign the AppSync request with")
-    region = session.region_name or os.environ.get("AWS_REGION", "")
-    body = json.dumps({"query": query, "variables": dict(variables)})
-    signed = AWSRequest(
-        method="POST", url=url, data=body, headers={"Content-Type": "application/json"}
-    )
-    SigV4Auth(credentials, "appsync", region).add_auth(signed)
-    request = urllib.request.Request(  # noqa: S310 -- an https URL checked above
-        url, data=body.encode("utf-8"), headers=dict(signed.headers), method="POST"
-    )
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
-        result = json.loads(response.read().decode("utf-8"))
+    try:
+        result = lma_api_client.execute(query, variables, timeout=timeout)
+    except lma_api_client.LmaApiError as error:
+        raise NotificationError(error.message, error.error_type) from error
     errors = result.get("errors") or []
     if errors:
         first = errors[0]

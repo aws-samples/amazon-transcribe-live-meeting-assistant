@@ -10,7 +10,11 @@ from urllib.parse import urlparse
 from gql.client import Client
 from gql.transport.appsync_auth import AppSyncIAMAuthentication
 from gql.transport.requests import RequestsHTTPTransport
+from lma_api_client import APPSYNC, transport_name
+from lma_api_client import Client as LmaApiClient
 from requests.auth import AuthBase
+
+from .lma_api_transport import LmaApiSyncTransport, gql_client_arguments
 
 
 class RequestsIamAuth(AuthBase):
@@ -28,16 +32,34 @@ class RequestsIamAuth(AuthBase):
 
 
 class AppsyncRequestsGqlClient(Client):
-    """AppSync Requests Gql Client"""
+    """The LMA API as a synchronous gql client.
 
-    def __init__(
+    With ``LMA_API_TRANSPORT`` unset or ``appsync``, gql's requests transport
+    to ``url`` (the AppSync endpoint), signed with the function's role. With
+    ``rest`` or ``inprocess``, ``lma_api_client`` carries each operation
+    (``timeout`` applies to each request; gql's ``retries`` does not), and
+    ``url`` is not used (see ``lma_api_transport``).
+    """
+
+    def __init__(  # pylint: disable=too-many-arguments
         self,
         url: str,
         retries: int = 3,
         timeout: Optional[int] = 5,
+        api_transport: Optional[str] = None,
         **kwargs,
     ):
-        auth = RequestsIamAuth(url=url)
-        transport = RequestsHTTPTransport(url=url, auth=auth, retries=retries, timeout=timeout)
-
-        super().__init__(transport=transport, **kwargs)
+        self.lma_api_transport = transport_name(
+            {"LMA_API_TRANSPORT": api_transport} if api_transport else None
+        )
+        if self.lma_api_transport == APPSYNC:
+            auth = RequestsIamAuth(url=url)
+            gql_transport = RequestsHTTPTransport(
+                url=url, auth=auth, retries=retries, timeout=timeout
+            )
+            super().__init__(transport=gql_transport, **kwargs)
+            return
+        api = LmaApiClient(self.lma_api_transport)
+        super().__init__(
+            transport=LmaApiSyncTransport(api, timeout=timeout), **gql_client_arguments(kwargs)
+        )

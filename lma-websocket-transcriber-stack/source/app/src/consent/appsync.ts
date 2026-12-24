@@ -5,120 +5,24 @@
  */
 
 /**
- * The meeting consent mutations, called on the AppSync GraphQL API with this
- * task's role (SigV4). The meeting consent resolver treats a request signed by
- * one of LMA's own roles as a backend role: it may start a meeting's consent,
- * record its notice, relay the owner's attestation, record a reply read from
- * the meeting, and add evidence it stored under the meeting's folder. The task
- * role is granted these mutations and nothing else on the API.
+ * The meeting consent mutations, called on the LMA API with this task's role
+ * (SigV4, through ../lma-api.ts). The meeting consent resolver treats a request
+ * signed by one of LMA's own roles as a backend role: it may start a meeting's
+ * consent, record its notice, relay the owner's attestation, record a reply
+ * read from the meeting, and add evidence it stored under the meeting's folder.
+ * The task role is granted these mutations and nothing else on the API.
  */
-import { createHash, createHmac } from 'node:crypto';
+import type { LmaApiCaller, LmaApiError, LmaApiResponse } from '../lma-api';
 
-import { defaultProvider } from '@aws-sdk/credential-provider-node';
-import { SignatureV4 } from '@smithy/signature-v4';
+export type GraphqlError = LmaApiError;
 
-export interface GraphqlError {
-    readonly message?: string;
-    readonly errorType?: string;
-}
+export type GraphqlResponse = LmaApiResponse;
 
-export interface GraphqlResponse {
-    readonly data?: Record<string, unknown> | null;
-    readonly errors?: readonly GraphqlError[];
-}
-
-/** Sends one GraphQL operation. Injected in tests. */
-export type GraphqlCaller = (query: string, variables: Record<string, unknown>) => Promise<GraphqlResponse>;
-
-type SourceData = string | ArrayBuffer | ArrayBufferView;
-
-const bytesOf = (data: SourceData): string | Buffer => {
-    if (typeof data === 'string') {
-        return data;
-    }
-    if (ArrayBuffer.isView(data)) {
-        return Buffer.from(data.buffer, data.byteOffset, data.byteLength);
-    }
-    return Buffer.from(data);
-};
-
-/** SHA-256 for the signer, from node:crypto (keyed for HMAC when given a secret). */
-class NodeSha256 {
-    private hash: ReturnType<typeof createHash> | ReturnType<typeof createHmac>;
-
-    private readonly secret: string | Buffer | undefined;
-
-    constructor(secret?: SourceData) {
-        this.secret = secret === undefined ? undefined : bytesOf(secret);
-        this.hash = this.secret !== undefined ? createHmac('sha256', this.secret) : createHash('sha256');
-    }
-
-    update(data: SourceData): void {
-        this.hash.update(bytesOf(data));
-    }
-
-    async digest(): Promise<Uint8Array> {
-        return new Uint8Array(this.hash.digest());
-    }
-
-    reset(): void {
-        this.hash = this.secret !== undefined ? createHmac('sha256', this.secret) : createHash('sha256');
-    }
-}
+/** Sends one GraphQL operation (lma-api.ts's `LmaApiCaller`). Injected in tests. */
+export type GraphqlCaller = LmaApiCaller;
 
 /** Long enough for verifyMeetingConsentEvidence, which waits for a vision model's answer. */
-const REQUEST_TIMEOUT_MS = 35_000;
-
-/**
- * A GraphqlCaller that signs each request with this task's credentials.
- * `timeoutMs` abandons a request that has not been answered by then; the
- * default suits the consent mutations.
- */
-export const createSignedGraphqlCaller = (
-    endpoint: string,
-    region: string,
-    options: { timeoutMs?: number } = {}
-): GraphqlCaller => {
-    const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
-    const url = new URL(endpoint);
-    const signer = new SignatureV4({
-        service: 'appsync',
-        region,
-        credentials: defaultProvider(),
-        sha256: NodeSha256,
-    });
-    return async (query, variables) => {
-        const body = JSON.stringify({ query, variables });
-        const signed = await signer.sign({
-            method: 'POST',
-            protocol: url.protocol,
-            hostname: url.hostname,
-            path: url.pathname,
-            query: {},
-            headers: { host: url.hostname, 'content-type': 'application/json' },
-            body,
-        });
-        const headers: Record<string, string> = {};
-        for (const [name, value] of Object.entries(signed.headers)) {
-            // fetch sets Host itself, to the same value that was signed.
-            if (name.toLowerCase() !== 'host') {
-                headers[name] = String(value);
-            }
-        }
-        const response = await fetch(endpoint, {
-            method: 'POST',
-            headers,
-            body,
-            signal: AbortSignal.timeout(timeoutMs),
-        });
-        const text = await response.text();
-        try {
-            return JSON.parse(text) as GraphqlResponse;
-        } catch {
-            return { errors: [{ message: `HTTP ${response.status} from the GraphQL API` }] };
-        }
-    };
-};
+export const CONSENT_REQUEST_TIMEOUT_MS = 35_000;
 
 /**
  * The whole record, as docs/meeting-consent.md asks a writer to select: a

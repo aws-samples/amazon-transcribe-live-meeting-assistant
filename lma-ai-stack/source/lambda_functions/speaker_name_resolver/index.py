@@ -30,12 +30,10 @@ import os
 from datetime import datetime, timezone
 
 import boto3
+import lma_api_client  # configuration layer
 import pure
-import requests
 from bedrock_compat import SPEAKER_NAMING_MAX_TOKENS, build_inference_config, extract_text
 from boto3.dynamodb.types import TypeDeserializer
-from botocore.auth import SigV4Auth
-from botocore.awsrequest import AWSRequest
 from botocore.config import Config
 
 # pylint: disable=import-error
@@ -59,7 +57,6 @@ LOGGER.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
 FALLBACK_MODEL_ID = "global.anthropic.claude-sonnet-5-5"
 
 EVENT_SOURCING_TABLE = os.environ["EVENT_SOURCING_TABLE"]
-APPSYNC_GRAPHQL_URL = os.environ["APPSYNC_GRAPHQL_URL"]
 BEDROCK_REGION = os.environ.get("BEDROCK_REGION_OVERRIDE") or os.environ["AWS_REGION"]
 
 # Upper bound on turns handed to the model. A long meeting's whole transcript
@@ -362,7 +359,7 @@ _CALL_FIELDS = """
 
 
 def write_identities(call_id, identities):
-    """Store the map through AppSync, so subscribers re-label without polling.
+    """Store the map through the LMA API, so subscribers re-label without polling.
 
     Writing to DynamoDB directly would be fewer moving parts but would skip the
     `onUpdateCall` publish, and every open meeting page would keep showing voice
@@ -373,29 +370,8 @@ def write_identities(call_id, identities):
         "  updateSpeakerIdentities(input: $input) {" + _CALL_FIELDS + "  }\n"
         "}\n"
     )
-    payload = json.dumps(
-        {
-            "query": query,
-            "variables": {
-                "input": {"CallId": call_id, "SpeakerIdentities": json.dumps(identities)}
-            },
-        }
-    )
-    session = boto3.Session()
-    request = AWSRequest(
-        method="POST",
-        url=APPSYNC_GRAPHQL_URL,
-        data=payload,
-        headers={"Content-Type": "application/json"},
-    )
-    SigV4Auth(session.get_credentials(), "appsync", session.region_name).add_auth(request)
-    response = requests.post(
-        APPSYNC_GRAPHQL_URL,
-        data=payload,
-        headers=dict(request.headers),
-        timeout=20,
-    )
-    body = response.json()
+    variables = {"input": {"CallId": call_id, "SpeakerIdentities": json.dumps(identities)}}
+    body = lma_api_client.execute(query, variables, timeout=20)
     if body.get("errors"):
         raise RuntimeError(f"updateSpeakerIdentities failed: {body['errors']}")
     return body

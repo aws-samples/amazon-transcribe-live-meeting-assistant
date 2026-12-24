@@ -293,8 +293,7 @@ test('the per-VP override beats the Virtual Participant engine setting, and both
     );
 });
 
-const answering = (record: unknown) =>
-    (async () => new Response(JSON.stringify({ data: { getAsrConfig: record } }))) as unknown as typeof fetch;
+const answering = (record: unknown) => async () => ({ data: { getAsrConfig: record }, httpStatus: 200 });
 
 test('the runtime switches are read from getAsrConfig; any failure means Amazon Transcribe with voice separation', async () => {
     assert.deepEqual(
@@ -310,15 +309,21 @@ test('the runtime switches are read from getAsrConfig; any failure means Amazon 
         diarizeVirtualParticipant: true,
     });
 
-    const failing = (async () => {
+    const failing = async (): Promise<never> => {
         throw new Error('network');
-    }) as unknown as typeof fetch;
+    };
     assert.deepEqual(await fetchAsrRuntimeSwitches('https://example/graphql', failing), {
         virtualParticipantEngineMicrovm: false,
         diarizeVirtualParticipant: true,
     });
 
     assert.deepEqual(await fetchAsrRuntimeSwitches(''), {
+        virtualParticipantEngineMicrovm: false,
+        diarizeVirtualParticipant: true,
+    });
+
+    const refused = async () => ({ errors: [{ message: 'Unauthorized' }], httpStatus: 401 });
+    assert.deepEqual(await fetchAsrRuntimeSwitches('https://example/graphql', refused), {
         virtualParticipantEngineMicrovm: false,
         diarizeVirtualParticipant: true,
     });

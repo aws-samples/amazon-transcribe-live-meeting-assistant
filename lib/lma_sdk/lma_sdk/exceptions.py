@@ -52,5 +52,11 @@ class LMAAppSyncError(LMAError):
         return first.get("errorType")
 
 
+class LMAApiError(LMAAppSyncError):
+    """Raised when an LMA API call (``client.api``) returns errors, on any
+    transport. A subclass of ``LMAAppSyncError``, which callers of
+    ``client.appsync`` already catch."""
+
+
 class LMAVirtualParticipantError(LMAError):
     """Raised when a Virtual Participant operation fails."""

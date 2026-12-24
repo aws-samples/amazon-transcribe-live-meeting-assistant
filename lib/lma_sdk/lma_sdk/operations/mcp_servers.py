@@ -55,7 +55,7 @@ class McpServerOperations:
 
     def export_library(self) -> Dict[str, Any]:
         """The deployment's installed MCP servers as a library document, with no credentials."""
-        data = self._client.appsync.graphql(EXPORT_QUERY, operation_name="ExportMCPServerLibrary")
+        data = self._client.api.graphql(EXPORT_QUERY, operation_name="ExportMCPServerLibrary")
         raw = data.get("exportMCPServerLibrary")
         document = json.loads(raw) if isinstance(raw, str) else raw
         if not isinstance(document, dict) or document.get("kind") != LIBRARY_KIND:
@@ -82,7 +82,7 @@ class McpServerOperations:
                 f"the library is format version {document.get('version')!r}; "
                 f"this SDK reads version {LIBRARY_VERSION}"
             )
-        data = self._client.appsync.graphql(
+        data = self._client.api.graphql(
             IMPORT_MUTATION,
             variables={"library": json.dumps(document)},
             operation_name="ImportMCPServerLibrary",

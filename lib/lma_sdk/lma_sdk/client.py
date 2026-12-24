@@ -84,7 +84,7 @@ class LMAClient:
         # Lazily initialised operation namespaces
         self._stack_ops = None
         self._publish_ops = None
-        self._appsync_ops = None
+        self._api_ops = None
         self._vp_ops = None
         self._mcp_ops = None
         self._skill_ops = None
@@ -133,17 +133,23 @@ class LMAClient:
         return self._publish_ops
 
     @property
-    def appsync(self):
-        """AppSync GraphQL operations (SigV4-signed ``graphql()`` helper).
+    def api(self):
+        """The LMA API (SigV4-signed ``graphql()`` and ``call()``), on the
+        transport ``LMA_API_TRANSPORT`` names (AppSync by default).
 
         Returns:
-            AppSyncOperations instance.
+            ApiOperations instance.
         """
-        if self._appsync_ops is None:
-            from lma_sdk.operations.appsync import AppSyncOperations
+        if self._api_ops is None:
+            from lma_sdk.operations.api import ApiOperations
 
-            self._appsync_ops = AppSyncOperations(self)
-        return self._appsync_ops
+            self._api_ops = ApiOperations(self)
+        return self._api_ops
+
+    @property
+    def appsync(self):
+        """The same object as ``api``, under the name existing callers use."""
+        return self.api
 
     @property
     def vp(self):

@@ -1,6 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { createSignedFetcher } from 'aws-sigv4-fetch';
+import { createLmaApiCaller, lmaApiUrl, type LmaApiCaller } from './lma-api.js';
 import { AppSyncEventsClient } from './events-api-client.js';
 import { createHash } from 'crypto';
 import { createLogger } from './logger.js';
@@ -18,6 +18,7 @@ export class MCPCommandHandler {
     private callId: string;
     private mcpClient: Client | null = null;
     private graphqlEndpoint: string;
+    private apiCaller: LmaApiCaller | undefined;
     private eventsApiUrl: string;
     private awsRegion: string;
     private eventsClient: AppSyncEventsClient | null = null;
@@ -27,12 +28,12 @@ export class MCPCommandHandler {
     constructor(vpId: string, callId: string) {
         this.vpId = vpId;
         this.callId = callId;
-        this.graphqlEndpoint = process.env.GRAPHQL_ENDPOINT || '';
+        this.graphqlEndpoint = lmaApiUrl();
         this.eventsApiUrl = process.env.APPSYNC_EVENTS_URL || '';
         this.awsRegion = process.env.AWS_REGION || 'us-east-1';
         
         if (!this.graphqlEndpoint) {
-            log.warn('GRAPHQL_ENDPOINT not configured - MCP command handler disabled');
+            log.warn('LMA API endpoint not configured - MCP command handler disabled');
         }
         
         if (!this.eventsApiUrl) {
@@ -286,42 +287,28 @@ export class MCPCommandHandler {
     }
     
     /**
-     * Send a GraphQL request to AppSync using SigV4 signing
+     * Send a GraphQL request to the LMA API, signed with this task's role (lma-api.ts)
      */
     private async sendGraphQLRequest(query: string, variables: any): Promise<any> {
         try {
-            const signedFetch = createSignedFetcher({
-                service: 'appsync',
-                region: this.awsRegion,
-            });
-            
-            const payload = JSON.stringify({ query, variables });
-            
-            const response = await signedFetch(this.graphqlEndpoint, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: payload,
-            });
-            
-            if (!response.ok) {
-                throw new Error(`GraphQL request failed: HTTP ${response.status}`);
+            this.apiCaller ??= createLmaApiCaller({ region: this.awsRegion });
+            const responseData = await this.apiCaller(query, variables ?? {});
+
+            if (responseData.httpStatus !== undefined && (responseData.httpStatus < 200 || responseData.httpStatus >= 300)) {
+                throw new Error(`GraphQL request failed: HTTP ${responseData.httpStatus}`);
             }
-            
-            const responseData = await response.json();
-            
+
             if (responseData.errors) {
                 throw new Error(`GraphQL errors: ${JSON.stringify(responseData.errors)}`);
             }
-            
+
             return responseData.data;
         } catch (error) {
             log.error('GraphQL request failed:', error);
             throw error;
         }
     }
-    
+
     /**
      * Stop the MCP command handler
      * Cleans up subscriptions and closes MCP client

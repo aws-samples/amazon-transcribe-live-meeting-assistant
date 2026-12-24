@@ -138,14 +138,9 @@ def world(monkeypatch):
         )
         posted = []
 
-        class Response:
-            @staticmethod
-            def json():
-                return {"errors": appsync_errors} if appsync_errors else {"data": {}}
-
-        def post(url, data=None, headers=None, timeout=None):  # noqa: ARG001
-            posted.append(json.loads(data))
-            return Response()
+        def execute(query, variables=None, timeout=None):  # noqa: ARG001
+            posted.append({"query": query, "variables": variables})
+            return {"errors": appsync_errors} if appsync_errors else {"data": {}}
 
         metered = []
         # Who each record names (its requested_by), in the same order.
@@ -157,10 +152,8 @@ def world(monkeypatch):
 
         monkeypatch.setattr(index, "dynamodb", dynamo)
         monkeypatch.setattr(index, "bedrock", bedrock)
-        monkeypatch.setattr(index.requests, "post", post)
+        monkeypatch.setattr(index.lma_api_client, "execute", execute)
         monkeypatch.setattr(index.METERING, "record", record)
-        monkeypatch.setattr(index.boto3, "Session", lambda: _FakeSession())
-        monkeypatch.setattr(index, "SigV4Auth", lambda *a, **k: _NoAuth())
         state.update(
             dynamo=dynamo,
             bedrock=bedrock,
@@ -171,20 +164,6 @@ def world(monkeypatch):
         return state
 
     return setup
-
-
-class _FakeSession:
-    region_name = "us-east-1"
-
-    @staticmethod
-    def get_credentials():
-        return None
-
-
-class _NoAuth:
-    @staticmethod
-    def add_auth(_request):
-        return None
 
 
 OWNER_IDENTITY = {"username": OWNER, "groups": []}

@@ -832,6 +832,17 @@ def static_signing_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(index, "APPSYNC_WRITE_BACKOFF_SECONDS", 0)
 
 
+def _send_through(monkeypatch: pytest.MonkeyPatch, fake_post) -> None:
+    """Answer the API client's requests with ``fake_post(url, data, headers,
+    timeout)``, a stand-in written in the shape of ``requests.post``."""
+
+    def send(method, url, body, headers, timeout):  # noqa: ARG001
+        response = fake_post(url, data=body.decode("utf-8"), headers=headers, timeout=timeout)
+        return 200, json.dumps(response.json()).encode("utf-8")
+
+    monkeypatch.setattr(index.lma_api_client, "_urllib3_send", send)
+
+
 def test_signing_needs_no_ambient_credentials() -> None:
     """The guard on the fixture above.
 
@@ -842,7 +853,7 @@ def test_signing_needs_no_ambient_credentials() -> None:
     source = (Path(__file__).resolve().parent / "index.py").read_text(encoding="utf-8")
     assert source.count("boto3.Session()") == 1
     assert "signing_session = boto3.Session()" in source
-    assert "signing_session.get_credentials()" in source
+    assert "lma_api_client.Client(session=signing_session" in source
 
 
 def test_the_result_is_written_through_appsync(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -861,7 +872,7 @@ def test_the_result_is_written_through_appsync(monkeypatch: pytest.MonkeyPatch) 
         posted["body"] = json.loads(data)
         return FakeResponse()
 
-    monkeypatch.setattr(index.requests, "post", fake_post)
+    _send_through(monkeypatch, fake_post)
     index.write_summary(CALL_ID, text="text", state={"status": index.STATUS_IDLE})
 
     assert posted["url"] == APPSYNC_URL
@@ -882,9 +893,8 @@ def test_a_state_only_write_sends_no_summary_text(monkeypatch: pytest.MonkeyPatc
         def json():
             return {"data": {}}
 
-    monkeypatch.setattr(
-        index.requests,
-        "post",
+    _send_through(
+        monkeypatch,
         lambda url, data=None, headers=None, timeout=None: (
             posted.update(body=json.loads(data)) or FakeResponse()
         ),
@@ -925,7 +935,7 @@ def test_an_appsync_error_is_raised_rather_than_ignored(
         def json():
             return {"errors": [{"message": "item put condition failure"}]}
 
-    monkeypatch.setattr(index.requests, "post", lambda *args, **kwargs: FakeResponse())
+    _send_through(monkeypatch, lambda *args, **kwargs: FakeResponse())
     with pytest.raises(RuntimeError):
         index.write_summary(CALL_ID, text="text")
 
@@ -944,7 +954,7 @@ def test_a_refused_write_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None
         attempts.append(1)
         return FakeResponse()
 
-    monkeypatch.setattr(index.requests, "post", fake_post)
+    _send_through(monkeypatch, fake_post)
     with pytest.raises(RuntimeError):
         index.write_summary(CALL_ID, text="text")
     assert len(attempts) == 1
@@ -968,9 +978,24 @@ def test_an_unreachable_endpoint_is_retried_before_the_summary_is_given_up_on(
             raise OSError("connection reset")
         return FakeResponse()
 
-    monkeypatch.setattr(index.requests, "post", fake_post)
+    _send_through(monkeypatch, fake_post)
     index.write_summary(CALL_ID, text="text")
     assert len(attempts) == index.APPSYNC_WRITE_ATTEMPTS
+
+
+def test_an_answer_that_is_not_the_apis_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A gateway's error page (not JSON) means the API was not reached, as
+    before, when the body could not be read as JSON."""
+    answers = [(502, b"<html>Bad Gateway</html>"), (200, b'{"data": {}}')]
+    sent = []
+
+    def send(method, url, body, headers, timeout):  # noqa: ARG001
+        sent.append(url)
+        return answers.pop(0)
+
+    monkeypatch.setattr(index.lma_api_client, "_urllib3_send", send)
+    index.write_summary(CALL_ID, text="text")
+    assert len(sent) == 2
 
 
 def test_every_attempt_is_signed_afresh(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -989,7 +1014,7 @@ def test_every_attempt_is_signed_afresh(monkeypatch: pytest.MonkeyPatch) -> None
             raise OSError("connection reset")
         return FakeResponse()
 
-    monkeypatch.setattr(index.requests, "post", fake_post)
+    _send_through(monkeypatch, fake_post)
     index.write_summary(CALL_ID, text="text")
     assert len(signatures) == index.APPSYNC_WRITE_ATTEMPTS
     # Signed, and signed with the credentials injected here rather than
@@ -1008,7 +1033,7 @@ def test_each_attempt_waits_only_as_long_as_the_configured_timeout(
         timeouts.append(timeout)
         raise OSError("connection reset")
 
-    monkeypatch.setattr(index.requests, "post", fake_post)
+    _send_through(monkeypatch, fake_post)
     with pytest.raises(RuntimeError):
         index.write_summary(CALL_ID, text="text")
     assert timeouts == [index.APPSYNC_WRITE_TIMEOUT_SECONDS] * index.APPSYNC_WRITE_ATTEMPTS
@@ -1025,7 +1050,7 @@ def test_the_backoff_doubles_and_does_not_follow_the_last_attempt(
 
     monkeypatch.setattr(index, "APPSYNC_WRITE_BACKOFF_SECONDS", 1)
     monkeypatch.setattr(index.time, "sleep", slept.append)
-    monkeypatch.setattr(index.requests, "post", never_answers)
+    _send_through(monkeypatch, never_answers)
     with pytest.raises(RuntimeError):
         index.write_summary(CALL_ID, text="text")
     assert slept == [1, 2]
@@ -1040,7 +1065,7 @@ def test_an_endpoint_that_never_answers_eventually_raises(
         attempts.append(1)
         raise OSError("connection reset")
 
-    monkeypatch.setattr(index.requests, "post", fake_post)
+    _send_through(monkeypatch, fake_post)
     with pytest.raises(RuntimeError) as raised:
         index.write_summary(CALL_ID, text="text")
     assert len(attempts) == index.APPSYNC_WRITE_ATTEMPTS
@@ -1072,7 +1097,7 @@ def test_a_failed_run_still_records_the_failure_when_the_first_write_is_slow(
     # install() stubs write_summary; this test wants the real one, captured at
     # import before anything replaced it.
     monkeypatch.setattr(index, "write_summary", REAL_WRITE_SUMMARY)
-    monkeypatch.setattr(index.requests, "post", fake_post)
+    _send_through(monkeypatch, fake_post)
     assert index.handler(RUN_EVENT, FakeContext())["ok"] is False
     assert len(posted) == 2
     state = json.loads(posted[-1]["variables"]["input"]["CallSummaryState"])

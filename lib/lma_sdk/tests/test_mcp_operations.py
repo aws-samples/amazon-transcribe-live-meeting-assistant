@@ -20,7 +20,7 @@ LIBRARY = {
 @pytest.fixture
 def appsync(client):
     mock = MagicMock(name="appsync")
-    client._appsync_ops = mock
+    client._api_ops = mock
     return mock
 
 

@@ -14,6 +14,7 @@ from typing import Any, Dict, Optional
 
 import boto3
 
+from tools import appsync_client
 from tools.agenda_helper import normalize_agenda
 from tools.platform_helper import check_zoom_meeting, normalize_meeting_id, normalize_platform
 from tools.url_helper import get_meeting_url, get_virtual_participant_url
@@ -78,9 +79,6 @@ def execute(
         check_zoom_meeting(meeting_id, meeting_password)
 
     # Create virtual participant via GraphQL mutation
-    appsync_url = os.environ.get("APPSYNC_GRAPHQL_URL")
-    if not appsync_url:
-        raise ValueError("APPSYNC_GRAPHQL_URL environment variable not set")
 
     # Prepare GraphQL mutation
     mutation = """
@@ -140,33 +138,9 @@ def execute(
         }
     }
 
-    # Execute GraphQL mutation using boto3
+    # The mutation, through the LMA API with this function's role
     try:
-        # Use IAM auth to call AppSync
-        import requests
-        from botocore.auth import SigV4Auth
-        from botocore.awsrequest import AWSRequest
-
-        session = boto3.Session()
-        credentials = session.get_credentials()
-
-        headers = {"Content-Type": "application/json"}
-
-        request_body = json.dumps({"query": mutation, "variables": variables})
-
-        request = AWSRequest(method="POST", url=appsync_url, data=request_body, headers=headers)
-
-        SigV4Auth(credentials, "appsync", session.region_name).add_auth(request)
-
-        response = requests.post(
-            appsync_url,
-            headers=dict(request.headers),
-            data=request_body,
-            timeout=(5, 30),
-        )
-
-        response.raise_for_status()
-        result = response.json()
+        result = appsync_client.execute(mutation, variables)
 
         if "errors" in result:
             logger.error(f"GraphQL errors: {result['errors']}")

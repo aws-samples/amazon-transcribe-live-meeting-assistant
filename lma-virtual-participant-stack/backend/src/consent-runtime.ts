@@ -19,6 +19,7 @@ import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import { details, exitMessagesFor } from './details.js';
 import { ConfigurationStore, declareSection } from './configuration-store.js';
 import { createConsentApi, signedGraphqlSender } from './consent-api.js';
+import { lmaApiUrl } from './lma-api.js';
 import { captureMeetingPanels, EvidenceFocus, EvidencePanels, EvidenceShot } from './consent-evidence.js';
 import { MeetingConsentFlow, VpConsentChoice } from './meeting-consent.js';
 import { rosterLagSeconds, transcriptionService } from './scribe.js';
@@ -46,7 +47,8 @@ export const MEETING_CONSENT = declareSection({
         'objection phrases, whether a meeting may use another choice, and whether a Virtual Participant leaves after an objection.',
 });
 
-const graphqlEndpoint = (): string => process.env.GRAPHQL_ENDPOINT || '';
+/** The LMA API's URL on the configured transport (lma-api.ts), or '' without one. */
+const graphqlEndpoint = (): string => lmaApiUrl();
 
 /** How long one read of this VP's consent choice may take before joining. */
 const VP_CHOICE_READ_TIMEOUT_MS = 5_000;
@@ -92,7 +94,7 @@ export const meetingConsent = new MeetingConsentFlow({
         const callId = kinesisStreamManager.currentCallId;
         if (!graphqlEndpoint() || !callId) return null;
         // The row's own id, as the backend set it; never one made up here.
-        return createConsentApi(callId, signedGraphqlSender(graphqlEndpoint(), REGION), {
+        return createConsentApi(callId, signedGraphqlSender(REGION), {
             virtualParticipantId: process.env.VIRTUAL_PARTICIPANT_ID || undefined,
         });
     },
@@ -134,7 +136,7 @@ async function readVpChoice(): Promise<VpConsentChoice | null> {
     if (!vpId || !graphqlEndpoint()) return null;
     // Short: this read holds up the join, and one that fails is retried after
     // joining with capture withheld (meeting-consent.ts), so nothing is lost.
-    const send = signedGraphqlSender(graphqlEndpoint(), REGION, VP_CHOICE_READ_TIMEOUT_MS);
+    const send = signedGraphqlSender(REGION, VP_CHOICE_READ_TIMEOUT_MS);
     const data = await send(
         'query GetVirtualParticipant($id: ID!) { getVirtualParticipant(id: $id) { id consentMode consentRule } }',
         { id: vpId },
@@ -160,7 +162,7 @@ async function readConsentSection(): Promise<Record<string, unknown>> {
  */
 export async function prepareMeetingConsent(): Promise<{ holdCapture: boolean; deferVideo: boolean }> {
     if (process.env.LOCAL_TEST === 'true' || !graphqlEndpoint()) {
-        log.info('[consent] no AppSync endpoint (local test); the consent flow does not run');
+        log.info('[consent] no LMA API endpoint (local test); the consent flow does not run');
         return { holdCapture: false, deferVideo: false };
     }
     return meetingConsent.prepare(readVpChoice, readConsentSection);

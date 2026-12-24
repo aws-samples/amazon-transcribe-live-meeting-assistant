@@ -58,15 +58,13 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import boto3
+import lma_api_client  # configuration layer
 
 # From the configuration layer: Summary Ready on the stack's meeting event bus,
 # and the in-app notification beside it (docs/meeting-events.md).
 import lma_events  # pylint: disable=import-error
 import lma_request_limits  # pylint: disable=import-error
-import requests
 from boto3.dynamodb.types import TypeDeserializer
-from botocore.auth import SigV4Auth
-from botocore.awsrequest import AWSRequest
 from botocore.config import Config
 
 # Standard logging rather than Powertools: the layer that carries Powertools is
@@ -76,7 +74,6 @@ LOGGER = logging.getLogger()
 LOGGER.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
 
 EVENT_SOURCING_TABLE = os.environ["EVENT_SOURCING_TABLE"]
-APPSYNC_GRAPHQL_URL = os.environ["APPSYNC_GRAPHQL_URL"]
 # Empty in a deployment with no summariser configured -- the LAMBDA option with
 # no hook ARN supplied. Reported to the caller rather than raising.
 TRANSCRIPT_SUMMARY_FUNCTION_ARN = os.environ.get("TRANSCRIPT_SUMMARY_FUNCTION_ARN", "")
@@ -182,7 +179,7 @@ starter_client = boto3.client(
     "lambda", config=Config(retries={"mode": "standard", "max_attempts": 1})
 )
 
-# The session used to sign the writes back to AppSync. At module scope so that
+# The session used to sign the writes back to the LMA API. At module scope so that
 # a test can replace it with one carrying static credentials (see
 # `static_signing_credentials` in test_index.py): signing must resolve its
 # credentials from this one object, not from whatever ambient chain the process
@@ -508,36 +505,27 @@ def write_summary(call_id, text=None, state=None, action_items=None):
             variables["input"]["ActionItems"] = action_items
     if state is not None:
         variables["input"]["CallSummaryState"] = json.dumps(state)
-    payload = json.dumps({"query": query, "variables": variables})
+    client = lma_api_client.Client(session=signing_session, timeout=APPSYNC_WRITE_TIMEOUT_SECONDS)
     last_error = None
     for attempt in range(APPSYNC_WRITE_ATTEMPTS):
-        # Signed inside the loop so a retry does not carry a signature from
-        # several seconds ago.
-        request = AWSRequest(
-            method="POST",
-            url=APPSYNC_GRAPHQL_URL,
-            data=payload,
-            headers={"Content-Type": "application/json"},
-        )
-        SigV4Auth(
-            signing_session.get_credentials(), "appsync", signing_session.region_name
-        ).add_auth(request)
+        # Each attempt is signed when it is sent, so a retry does not carry a
+        # signature from several seconds ago.
         try:
-            response = requests.post(
-                APPSYNC_GRAPHQL_URL,
-                data=payload,
-                headers=dict(request.headers),
-                timeout=APPSYNC_WRITE_TIMEOUT_SECONDS,
-            )
-            body = response.json()
+            body = client.execute(query, variables)
         except Exception as error:  # noqa: BLE001 - retried, then re-raised below
             last_error = error
         else:
-            if body.get("errors"):
-                raise RuntimeError(f"updateCallSummaryText failed: {body['errors']}")
-            return body
+            errors = body.get("errors") or []
+            if errors and all(e.get("errorType") == "HttpError" for e in errors):
+                # An answer that was not the API's (a gateway's error page):
+                # the endpoint was not reached, so this is worth another try.
+                last_error = RuntimeError(errors[0].get("message"))
+            elif errors:
+                raise RuntimeError(f"updateCallSummaryText failed: {errors}")
+            else:
+                return body
         if attempt + 1 < APPSYNC_WRITE_ATTEMPTS:
-            LOGGER.warning("Could not reach AppSync to store the summary; retrying")
+            LOGGER.warning("Could not reach the LMA API to store the summary; retrying")
             time.sleep(APPSYNC_WRITE_BACKOFF_SECONDS * 2**attempt)
     raise RuntimeError(f"updateCallSummaryText could not be reached: {last_error}")
 

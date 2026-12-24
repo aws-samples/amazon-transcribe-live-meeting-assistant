@@ -26,7 +26,7 @@ LIBRARY = {"kind": "lma-skill-library", "version": 1, "exportedAt": "x", "skills
 @pytest.fixture
 def appsync(client):
     mock = MagicMock(name="appsync")
-    client._appsync_ops = mock
+    client._api_ops = mock
     return mock
 
 

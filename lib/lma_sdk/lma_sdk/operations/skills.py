@@ -173,7 +173,7 @@ class SkillOperations:
         self._client = client
 
     def _call(self, query: str, operation: str, **variables: Any) -> Dict[str, Any]:
-        return self._client.appsync.graphql(
+        return self._client.api.graphql(
             query, variables=variables or None, operation_name=operation
         )
 

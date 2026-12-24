@@ -6,6 +6,7 @@ __version__ = "0.4.3.dev1"
 
 from lma_sdk.client import LMAClient
 from lma_sdk.exceptions import (
+    LMAApiError,
     LMAAppSyncError,
     LMAAuthError,
     LMAConfigurationError,
@@ -28,6 +29,7 @@ __all__ = [
     "LMAValidationError",
     "LMAAuthError",
     "LMATimeoutError",
+    "LMAApiError",
     "LMAAppSyncError",
     "LMAVirtualParticipantError",
 ]
