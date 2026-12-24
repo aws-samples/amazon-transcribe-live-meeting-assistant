@@ -12,7 +12,7 @@
  * Every mutation answers with the whole record, which is what the flow
  * decides from; `ConsentRecord` is the part of it the flow reads.
  */
-import { createLmaApiCaller } from './lma-api.js';
+import { createLmaApiCaller, type LmaApiCaller } from './lma-api.js';
 import { createLogger } from './logger.js';
 
 const log = createLogger('consent-api');
@@ -229,8 +229,11 @@ export const CONSENT_API_TIMEOUT_MS = 35_000;
  * Sends one signed request to the LMA API (lma-api.ts, on the transport
  * LMA_API_TRANSPORT names); throws ConsentApiError for an answered error.
  */
-export function signedGraphqlSender(region: string, timeoutMs = CONSENT_API_TIMEOUT_MS): GraphqlSender {
-    const call = createLmaApiCaller({ region, timeoutMs });
+export function signedGraphqlSender(
+    region: string,
+    timeoutMs = CONSENT_API_TIMEOUT_MS,
+    call: LmaApiCaller = createLmaApiCaller({ region, timeoutMs }),
+): GraphqlSender {
     return async (query, variables) => {
         const body = await call(query, variables);
         if (body.httpStatus !== undefined && (body.httpStatus < 200 || body.httpStatus >= 300)) {

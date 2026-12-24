@@ -9,7 +9,10 @@ the AppSync endpoint, signed with the function's role, as before. With
 ``rest`` or ``inprocess``, ``lma_api_client`` (from this stack's copy of the
 configuration layer) carries each operation and ``url`` is not used; the
 callers here never fetch the schema, so none is needed. Without that layer
-(the stack deployed on its own), AppSync.
+(this template deployed on its own, which it supports), AppSync, with a
+warning when another transport is named: unlike the other clients, which
+refuse a transport they cannot use, this one keeps the meeting assistant
+answering in a deployment the template allows.
 """
 import logging
 import os

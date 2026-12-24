@@ -42,7 +42,10 @@ export interface LmaApiError {
 export interface LmaApiResponse {
     readonly data?: Record<string, unknown> | null;
     readonly errors?: readonly LmaApiError[];
-    /** The HTTP status the API answered with (absent when nothing was sent). */
+    /**
+     * The HTTP status as AppSync would have answered: 200 for an answer that
+     * carries the API's errors (a field's error), the real status otherwise.
+     */
     readonly httpStatus?: number;
 }
 
@@ -552,6 +555,16 @@ const errorsOf = (status: number, text: string, what: string): LmaApiError[] => 
     return [{ message: `HTTP ${status} from ${what}`, errorType: 'HttpError' }];
 };
 
+/** Whether `text` is the API's own error body, `{"errors": [...]}`. */
+const apiErrorBody = (text: string): boolean => {
+    try {
+        const body = JSON.parse(text) as Record<string, unknown>;
+        return body !== null && typeof body === 'object' && Array.isArray(body['errors']) && body['errors'].length > 0;
+    } catch {
+        return false;
+    }
+};
+
 /**
  * A `LmaApiCaller` signing each request with this task's credentials, on the
  * configured transport. Throws when that transport's URL is not https.
@@ -630,6 +643,15 @@ export const createLmaApiCaller = (options: LmaApiCallerOptions): LmaApiCaller =
             return { data: { [root.name]: selectFields(value, root.selections) }, httpStatus: status };
         }
         const errors = errorsOf(status, text, 'the LMA API').map((error) => ({ ...error, path: error.path ?? [root.name] }));
-        return { data: status === 401 || status === 403 ? null : { [root.name]: null }, errors, httpStatus: status };
+        // The API's own error body is a field's error, which AppSync answered
+        // with HTTP 200, so it is reported as 200 and a caller reads `errors` as
+        // it did; an answer without one (API Gateway refusing the request) keeps
+        // its status, as AppSync's refusals of a request did.
+        const answered = apiErrorBody(text);
+        return {
+            data: status === 401 || status === 403 ? null : { [root.name]: null },
+            errors,
+            httpStatus: answered ? 200 : status,
+        };
     };
 };

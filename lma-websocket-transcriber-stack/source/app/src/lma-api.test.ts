@@ -151,18 +151,22 @@ test('rest errors are answered in AppSync shape', async () => {
     let answer = await call('query { getCall(CallId: "c") { CallId } }', {});
     assert.equal(answer.data, null);
     assert.deepEqual(answer.errors, [{ message: 'Not Authorized to access getCall on type Query', errorType: 'Unauthorized', path: ['getCall'] }]);
-    assert.equal(answer.httpStatus, 403);
+    // A field's error, as AppSync answered it: HTTP 200 with errors.
+    assert.equal(answer.httpStatus, 200);
 
     const failed = recorder([404, { errors: [{ message: 'no meeting c', errorType: 'NotFound' }] }]);
     call = createLmaApiCaller({ region: 'us-east-1', transport: 'rest', apiUrl: API_URL, credentials, fetchImpl: failed.fetchImpl });
     answer = await call('mutation { reopenMeeting(CallId: "c") { CallId } }', {});
     assert.deepEqual(answer.data, { reopenMeeting: null });
     assert.equal(answer.errors?.[0].errorType, 'NotFound');
+    assert.equal(answer.httpStatus, 200);
 
     const gateway = recorder([403, { message: 'Missing Authentication Token' }]);
     call = createLmaApiCaller({ region: 'us-east-1', transport: 'rest', apiUrl: API_URL, credentials, fetchImpl: gateway.fetchImpl });
     answer = await call('query { getCall(CallId: "c") { CallId } }', {});
     assert.deepEqual(answer.errors, [{ message: 'Missing Authentication Token', errorType: 'Unauthorized', path: ['getCall'] }]);
+    // API Gateway refused the request itself: its status, as AppSync's refusals.
+    assert.equal(answer.httpStatus, 403);
 });
 
 test('rest refuses subscriptions and multi-field documents before sending', async () => {

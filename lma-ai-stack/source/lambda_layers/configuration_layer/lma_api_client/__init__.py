@@ -516,6 +516,7 @@ def default_client() -> Client:
         os.environ.get(TRANSPORT_ENV, ""),
         os.environ.get(APPSYNC_URL_ENV, ""),
         os.environ.get(API_URL_ENV, ""),
+        os.environ.get(INPROCESS_FIELDS_ENV, ""),
     )
     with _DEFAULT_LOCK:
         client = _DEFAULT.get(key)
