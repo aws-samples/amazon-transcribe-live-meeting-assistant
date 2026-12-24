@@ -69,10 +69,16 @@ class _FakeWaiter:
         self.calls.append(("wait", kwargs["FunctionName"]))
 
 
+class _Conflict(Exception):
+    """Stands in for Lambda's ResourceConflictException."""
+
+
 class _FakeLambda:
-    def __init__(self, layers):
+    def __init__(self, layers, conflicts=0):
         self.layers = list(layers)
         self.calls = []
+        self.conflicts = conflicts
+        self.exceptions = types.SimpleNamespace(ResourceConflictException=_Conflict)
 
     def get_waiter(self, name):
         assert name == "function_updated_v2"
@@ -83,6 +89,9 @@ class _FakeLambda:
 
     def update_function_configuration(self, FunctionName, Layers):  # noqa: N803
         self.calls.append(("update", FunctionName, list(Layers)))
+        if self.conflicts:
+            self.conflicts -= 1
+            raise _Conflict()
         self.layers = list(Layers)
 
 
@@ -149,3 +158,13 @@ def test_the_setup_resource_is_given_the_functions_own_layer_list():
     ]
     strands = resources["StrandsLayer"]["Properties"]["LayerName"]["Sub"]
     assert strands == "${LMAStackName}-strands-layer"
+
+
+def test_setting_the_layers_is_retried_while_another_change_applies(monkeypatch):
+    fake = _FakeLambda([MCP], conflicts=2)
+    monkeypatch.setattr(setup_fn, "lam", fake)
+    monkeypatch.setattr(setup_fn.time, "sleep", lambda _seconds: None)
+    setup_fn.ensureMeetingAssistLayers({"StrandsMeetingAssistFunction": "STRANDS-LMA-MeetingAssist",
+                                        "StrandsMeetingAssistLayers": [BOTO3, STRANDS, CONFIG, MCP]})
+    assert len([c for c in fake.calls if c[0] == "update"]) == 3
+    assert fake.layers == [BOTO3, STRANDS, CONFIG, MCP]

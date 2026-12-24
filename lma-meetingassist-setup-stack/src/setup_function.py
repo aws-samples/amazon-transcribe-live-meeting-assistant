@@ -7,10 +7,16 @@ import boto3
 import cfnresponse
 import json
 import os
+import time
 
 AWS_REGION = os.environ['AWS_REGION']
 aws_account_id = ''
 aws_partition = 'aws'
+
+#: Attempts, and seconds between them, to set the meeting assistant's layers
+#: while another change to the function is applying.
+LAYER_UPDATE_ATTEMPTS = 6
+LAYER_UPDATE_RETRY_SECONDS = 5
 
 cf = boto3.client('cloudformation')
 lam = boto3.client('lambda')
@@ -99,9 +105,10 @@ def ensureMeetingAssistLayers(props):
     CloudFormation sets the function's layers only when the template's list
     changes. An MCP layer build of an earlier release could replace them with the
     MCP layer alone, and an update that leaves the template's list unchanged then
-    leaves the function that way. This resource runs when the list it is given
-    (the same list as the function's) changes, and on the update that adds it, and
-    sets the function's layers to it if they differ. The list already includes the
+    leaves the function that way. This runs whenever the setup resource does,
+    which includes every change to the list it is given (the same list as the
+    function's) and the update that adds it, and sets the function's layers to
+    it if they differ. The list already includes the
     MCP servers layer the AI stack records, so an installed layer is kept.
     """
     expected = [arn for arn in props.get("StrandsMeetingAssistLayers") or [] if arn]
@@ -114,7 +121,18 @@ def ensureMeetingAssistLayers(props):
         print(f"{name} has the layers its template lists")
         return
     print(f"Setting the layers of {name} from {current} to {expected}")
-    lam.update_function_configuration(FunctionName=name, Layers=expected)
+    # An MCP layer build an admin started can change the function at the same
+    # moment; Lambda then refuses this change until that one has applied.
+    for attempt in range(1, LAYER_UPDATE_ATTEMPTS + 1):
+        try:
+            lam.update_function_configuration(FunctionName=name, Layers=expected)
+            break
+        except lam.exceptions.ResourceConflictException:
+            if attempt == LAYER_UPDATE_ATTEMPTS:
+                raise
+            print(f"{name} is applying another change; trying again")
+            time.sleep(LAYER_UPDATE_RETRY_SECONDS)
+            lam.get_waiter("function_updated_v2").wait(FunctionName=name)
     lam.get_waiter("function_updated_v2").wait(FunctionName=name)
 
 
