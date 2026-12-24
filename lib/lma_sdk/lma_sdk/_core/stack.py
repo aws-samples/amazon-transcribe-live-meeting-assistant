@@ -31,7 +31,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Terminal states for stack operations
 # A MicroVM image build that stops after its snapshot is taken: the MicroVM
 # restored from the snapshot never runs the image's code, and CloudFormation
 # reports the image as not stabilized. Running the same deployment again
@@ -60,6 +59,7 @@ def is_retryable_microvm_image_failure(analysis: FailureAnalysis) -> bool:
     )
 
 
+# Terminal states for stack operations
 COMPLETE_STATES = {
     "CREATE_COMPLETE",
     "UPDATE_COMPLETE",

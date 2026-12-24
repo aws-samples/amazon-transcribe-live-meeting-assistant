@@ -334,7 +334,9 @@ def outputs_cmd(ctx, stack_name, region, as_json):
             print_warning("Stack has no outputs.")
 
 
-def _prepare_microvm_image_retry(client, stack_name: str, operation: str) -> None:
+def _prepare_microvm_image_retry(
+    client, stack_name: str, operation: str, attempt: int, attempts: int
+) -> None:
     """Get a stack whose MicroVM image build did not stabilize ready to deploy again.
 
     The image build can stop after its snapshot when the MicroVM restored from
@@ -346,7 +348,7 @@ def _prepare_microvm_image_retry(client, stack_name: str, operation: str) -> Non
     console.print()
     console.print(
         "[bold yellow]The deployment failed only because a MicroVM image build did "
-        "not stabilize. Running it again.[/bold yellow]"
+        f"not stabilize. Running it again (attempt {attempt} of {attempts}).[/bold yellow]"
     )
     if operation == "CREATE":
         console.print(f"Deleting the rolled-back stack '{stack_name}' before creating it again...")
@@ -458,7 +460,9 @@ def _prepare_microvm_image_retry(client, stack_name: str, operation: str) -> Non
     help=(
         "With --wait: how many times to run the deployment again when it fails "
         "only because a MicroVM image build did not stabilize. A new stack is "
-        "deleted and created again; an update is run again after its rollback."
+        "deleted and created again; an update is run again after its rollback. "
+        "A failure that repeats is reported after the last attempt; use 0 while "
+        "debugging an image."
     ),
 )
 @click.pass_context
@@ -718,7 +722,13 @@ def deploy_cmd(
                     )
                 ):
                     attempt += 1
-                    _prepare_microvm_image_retry(client, resolved_stack_name, operation)
+                    _prepare_microvm_image_retry(
+                        client,
+                        resolved_stack_name,
+                        operation,
+                        attempt + 1,
+                        microvm_image_retries + 1,
+                    )
                     continue
 
                 _display_deployment_failure(

@@ -49,7 +49,17 @@ def test_a_create_whose_image_did_not_stabilize_is_deleted_and_created_again() -
     assert result.exit_code == 0, result.output
     assert client.stack.deploy.call_count == 2
     client.stack.delete.assert_called_once_with(wait=True)
-    assert "Running it again" in result.output
+    assert "Running it again (attempt 2 of 2)" in result.output
+
+
+def test_a_create_whose_rolled_back_stack_cannot_be_deleted_is_not_created_again() -> None:
+    client = _client(exists=False, outcomes=["ROLLBACK_COMPLETE"], image_failed=[True])
+    client.stack.delete.return_value = StackDeleteResult(
+        success=False, stack_name="LMA-T", message="DELETE_FAILED"
+    )
+    result = _deploy(client)
+    assert result.exit_code == 1
+    assert client.stack.deploy.call_count == 1
 
 
 def test_an_update_whose_image_did_not_stabilize_is_run_again_without_a_delete() -> None:
