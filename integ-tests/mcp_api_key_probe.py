@@ -3,7 +3,8 @@
 # See the LICENSE file in the project root for full license information.
 """What a deployment's logs record about an MCP API key, end to end.
 
-Signs in as the Cognito test user, generates an MCP API key through AppSync,
+Signs in as the Cognito test user, generates an MCP API key through the LMA API
+(the REST API on a stack that has it, else AppSync),
 calls the API-key MCP endpoint with it (``x-api-key`` and ``Authorization:
 Bearer``) and with a well-formed key that does not exist, then revokes the key
 and reads back the two log groups the key passes through:
@@ -149,6 +150,8 @@ def run_probe(stack_name: str, region: str | None = None) -> dict:
     authorizer_group = ai["MCPApiKeyAuthorizerLogGroup"]
     api_id = _appsync_api_id(ai)
     appsync_group = f"/aws/appsync/apis/{api_id}"
+    # The REST API's dispatcher (lma-ai-api.yaml), which serves the web UI's calls.
+    dispatcher_group = f"/{ai_stack.split('/')[1] if ai_stack.startswith('arn:') else ai_stack}/api/lambda/ApiDispatcherFunction"
     log_config = session.client("appsync").get_graphql_api(apiId=api_id)["graphqlApi"].get("logConfig") or {}
 
     pool_id = outputs.get("MCPServerUserPoolId") or outputs["CognitoUserPoolTokenIssuerUrl"].rsplit("/", 1)[-1]
@@ -158,6 +161,7 @@ def run_probe(stack_name: str, region: str | None = None) -> dict:
 
     observed: dict[str, Any] = {
         "enabled": True,
+        "rest": ".execute-api." in graphql_url,
         "appsync_exclude_verbose_content": bool(log_config.get("excludeVerboseContent")),
         "appsync_field_log_level": log_config.get("fieldLogLevel"),
     }
@@ -203,12 +207,16 @@ def run_probe(stack_name: str, region: str | None = None) -> dict:
     deadline = time.monotonic() + LOG_WAIT_SECONDS
     authorizer_messages: list[str] = []
     appsync_messages: list[str] = []
+    dispatcher_messages: list[str] = []
     while True:
         authorizer_messages = _events(logs, authorizer_group, *auth_window)
         appsync_messages = _events(logs, appsync_group, *gen_window)
+        if observed["rest"]:
+            dispatcher_messages = _events(logs, dispatcher_group, *gen_window)
         with_prefix = sum(prefix in m for m in authorizer_messages)
         generate_entries = [m for m in appsync_messages if "generateMCPApiKey" in m]
-        if with_prefix >= 2 or time.monotonic() >= deadline:
+        dispatched = [m for m in dispatcher_messages if "generateMCPApiKey" in m]
+        if (with_prefix >= 2 and (dispatched or not observed["rest"])) or time.monotonic() >= deadline:
             break
         time.sleep(10)
 
@@ -221,6 +229,8 @@ def run_probe(stack_name: str, region: str | None = None) -> dict:
     observed["appsync_generate_entries_with_template"] = sum(
         _has_verbose_content(m) for m in generate_entries
     )
+    observed["dispatcher_generate_entries"] = len(dispatched)
+    observed["dispatcher_entries_with_key"] = sum(key in m for m in dispatcher_messages)
     return observed
 
 
