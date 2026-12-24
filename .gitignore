@@ -8,6 +8,8 @@
 **/boto3_layer/boto3_lambda_layer.zip
 **/strands_layer/python
 **/strands_layer/strands_layer.zip
+# Written by the meeting assistant stack's publish.sh before lma publish built that
+# stack; ignored so a checkout that still has it can deploy (no untracked files).
 lma-meetingassist-setup-stack/configuration_layer/
 **/node_transcriber_layer/transcriber-layer.zip
 .aws-sam

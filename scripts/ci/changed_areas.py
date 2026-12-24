@@ -449,7 +449,8 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     ("lma-ai-stack/deployment/lma-ai-*.yaml", "sdk_cli"),
     ("lma-ai-stack/source/lambda_functions/**", "sdk_cli"),
     ("lma-ai-stack/source/lambda_layers/**", "sdk_cli"),
-    ("lma-meetingassist-setup-stack/publish.sh", "sdk_cli"),
+    ("lma-meetingassist-setup-stack/template.yaml", "sdk_cli"),
+    ("lma-meetingassist-setup-stack/*_layer/requirements.txt", "sdk_cli"),
     ("lma-bedrockkb-stack/publish.sh", "sdk_cli"),
     ("lma-bedrockagent-stack/publish.sh", "sdk_cli"),
     # ...and publish the stacks whose deploy-time builds moved to the publish:
@@ -506,6 +507,9 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # ...and hold the MCP layer decision to the layer buildspec it mirrors
     # (test_mcp_layer_build_decision.py imports it).
     (f"{FUNCTIONS}/start_codebuild/mcp_layer.py", "ai_stack_tests"),
+    # ...and the voice enrollment seeds function's measured first invocation to the
+    # transcriber's wait for it (test_lambda_first_invoke.py).
+    (f"{TRANSCRIBER}/source/app/src/calleventdata/voice-enrollment.ts", "ai_stack_tests"),
     (f"{FUNCTIONS}/video_keyframes_resolver/index.py", "integ_plumbing"),
     (".gitignore", "integ_plumbing"),
     # The skills manager's tests import every Amazon Quick skill in the skills pack.

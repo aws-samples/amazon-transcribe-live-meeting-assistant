@@ -8,7 +8,7 @@ Live Meeting Assistant (LMA) -- an AWS-based solution for real-time meeting tran
 
 ## Build & Publish
 
-**Prerequisites:** bash, node >=22.23.4 (required by astro 7.4 in the docs site; jsdom 30 in the UI test stack needs >=22.22.2; exact pin in `.nvmrc`, installed by `make setup-node`), npm, docker (running), zip, python3, pip3, virtualenv, aws cli, sam cli (>=1.118.0).
+**Prerequisites:** bash, node >=22.23.4 (required by astro 7.4 in the docs site; jsdom 30 in the UI test stack needs >=22.22.2; exact pin in `.nvmrc`, installed by `make setup-node`), npm, docker (running, with buildx; on a host without Docker set `LMA_IMAGE_BUILDER=remote` to build the images in AWS CodeBuild, see `docs/deployment-artifacts.md`), zip, python3, pip3, virtualenv, aws cli, sam cli (>=1.118.0, for `sam package`).
 
 **AWS profile:** Always use `AWS_PROFILE=default` for build/deploy/test commands in this repo unless the user explicitly tells you otherwise. Other profiles (e.g. `bedrock`) point at unrelated accounts and will fail with `AccessDenied` on S3/CloudFormation.
 
@@ -16,15 +16,17 @@ Live Meeting Assistant (LMA) -- an AWS-based solution for real-time meeting tran
 ```bash
 ./publish.sh <cfn_bucket_basename> <cfn_prefix> <region> [public]
 ```
-This validates dependencies, builds all stacks (SAM + npm), uploads artifacts to S3, and outputs CloudFormation deploy URLs. Deployment takes 35-40 minutes via CloudFormation.
+This validates dependencies, builds all stacks (the container images, including the AI stack's Lambda functions, the remaining Lambda zips and the npm bundles; no `sam build` runs), uploads artifacts to S3, and outputs CloudFormation deploy URLs. Deployment takes 35-40 minutes via CloudFormation. To build and deploy a dev stack from the working tree in one step, run `lma deploy --from-code .` (or `make remote-deploy`, below); see `docs/deployment-artifacts.md` for what the publish builds.
 
-**AI stack Makefile** (in `lma-ai-stack/`):
-- Requires `CONFIG_ENV` env var (maps to SAM `--config-env`). Set in `config.mk` or `config-$(USER).mk`.
-- `make install` -- set up Python venvs and npm deps
-- `make build` -- build SAM application
-- `make package` -- package artifacts
-- `make deploy` -- deploy CloudFormation stack
-- `make test-local-invoke-default` -- local SAM Lambda invocation
+**AI stack** (in `lma-ai-stack/`): its Python Lambda functions are container images (and a few zips)
+that `lma publish` builds (`lib/lma_sdk/lma_sdk/_core/lambda_build.py`), so the old SAM targets of
+`lma-ai-stack/Makefile` (`make build`, `package`, `deploy`, `publish`, `release` and
+`test-local-invoke-default`) now stop with an error pointing to `lma deploy --from-code .`. Instead:
+- deploy or update a dev stack with `lma deploy --from-code .` from the repository root (or `make remote-deploy`);
+- run the Lambda unit tests with `make test-lambdas` and the template and AppSync tests with `make test-ai-stack`,
+  both from the repository root;
+- `make install` in `lma-ai-stack/` still sets up the venvs and npm dependencies its `lint-*` targets use, and
+  `make ui-bundle` builds the web UI zip the publish uploads.
 
 **UI** (in `lma-ai-stack/source/ui/`):
 ```bash
@@ -127,7 +129,7 @@ dependency-specific gaps.
 
 **On a shared host, run heavy work on the remote runner.** Where the
 `lma-remote-runner` stack is deployed (`docs/remote-runner.md`), full suites, `make
-docker-build-check*`, SAM builds and `lma deploy --from-code` deploys go to
+docker-build-check*`, publishes and `lma deploy --from-code` deploys go to
 CodeBuild in that account instead of this host: `make remote
 TARGET="<make targets>"` runs them with no AWS credentials, as CI does, and `make
 remote-deploy STACK=<name> PREFIX=<prefix> [ADMIN_EMAIL=<email>]` builds and starts

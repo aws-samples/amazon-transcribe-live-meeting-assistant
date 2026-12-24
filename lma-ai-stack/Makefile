@@ -14,16 +14,6 @@ MAKE_CONFIG_FILE ?= config.mk
 MAKE_CONFIG_USER_FILE ?= config-$(USER).mk
 -include $(MAKE_CONFIG_USER_FILE)
 
-# only the release target can proceed
-ifneq (, $(filter build% package% deploy% publish%, $(MAKECMDGOALS)))
-ifndef CONFIG_ENV
-$(error [ERROR] - the CONFIG_ENV environmental variable is not set.\
- This variable maps to the sam config-env option.\
- You can set this variable and others in your shell's environment or in the \
- $(MAKE_CONFIG_FILE) or $(MAKE_CONFIG_USER_FILE) files)
-endif
-endif
-
 all: build
 .PHONY: all
 
@@ -44,7 +34,7 @@ $(OUT_DIR):
 # if updating build dependencies
 ##########################################################################
 
-PYTHON_VERSION ?= 3.8
+PYTHON_VERSION ?= 3.12
 # python virtual environment directory
 VIRTUALENV_DEV_DIR ?= $(OUT_DIR)/venv-dev
 VENV_DEV_CFG := $(VIRTUALENV_DEV_DIR)/pyvenv.cfg

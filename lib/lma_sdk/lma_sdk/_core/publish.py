@@ -95,12 +95,13 @@ STACK_DEFINITIONS: list[StackDefinition] = [
     ),
     StackDefinition(
         name="lma-meetingassist-setup-stack",
-        package_type=StackPackageType.DELEGATE_SCRIPT,
-        delegate_script="publish.sh",
-        supports_change_detection=True,
-        # publish.sh copies the AI stack's configuration accessor into this
-        # stack's own ConfigurationLayer.
-        extra_hash_dirs=("lma-ai-stack/source/lambda_layers/configuration_layer",),
+        package_type=StackPackageType.LAMBDA_ZIPS,
+        template_file="template.yaml",
+        # Always published: its zips and layers are cached by what they are built
+        # from (including the AI stack's configuration accessor, which is its
+        # ConfigurationLayer, and lambda_tree.py), which a hash of this directory
+        # alone would not see.
+        supports_change_detection=False,
     ),
     StackDefinition(
         name="lma-bedrockkb-stack",
@@ -579,6 +580,24 @@ def _with_zip_locations(text: str, template: str, zip_uris: dict) -> str:
         if len(found) != 1:
             raise LMAPublishError(f"{template} {logical_id}: expected one CodeUri line")
         replacements.append((start + found[0].start(), start + found[0].end(), f"      CodeUri: {uri}"))
+    for start, end, line in sorted(replacements, reverse=True):
+        text = text[:start] + line + text[end:]
+    return text
+
+
+def _with_local_artifacts(text: str, template: str, paths: dict) -> str:
+    """``text`` with each named resource's ``Code`` or ``Content`` set to a local file."""
+    replacements = []
+    spans = _resource_spans(text)
+    for logical_id, path in paths.items():
+        if logical_id not in spans:
+            raise LMAPublishError(f"{template}: no resource {logical_id} to give {path}")
+        start, end = spans[logical_id]
+        found = list(re.finditer(r"^(      (?:Code|Content): )\S+[ \t]*$", text[start:end], re.M))
+        if len(found) != 1:
+            raise LMAPublishError(f"{template} {logical_id}: expected one Code or Content line")
+        line = f"{found[0].group(1)}{path}"
+        replacements.append((start + found[0].start(), start + found[0].end(), line))
     for start, end, line in sorted(replacements, reverse=True):
         text = text[:start] + line + text[end:]
     return text
@@ -1191,6 +1210,7 @@ class Publisher:
             StackPackageType.ASR_MICROVM: self._publish_asr_microvm,
             StackPackageType.CONTAINER_IMAGE: self._publish_container_image_stack,
             StackPackageType.AI_STACK: self._publish_ai_stack,
+            StackPackageType.LAMBDA_ZIPS: self._publish_lambda_zips,
         }
         handler = handlers.get(stack_def.package_type)
         if not handler:
@@ -1463,18 +1483,7 @@ class Publisher:
         # 1. The functions.
         try:
             packages = lambda_build.discover(deployment_dir)
-            tar_builder = self._image_tar_builder(bucket) if packages else None
-            builder = lambda_build.Builder(
-                stack_dir,
-                project_dir / LAMBDA_WORK_DIR,
-                no_cache=force,
-                log=log,
-                # The mode is decided here; nothing is created in AWS unless an
-                # image actually needs building (see _image_tar_builder).
-                tar_builder=tar_builder,
-                # A remote build waits on CodeBuild, not this host, so more run at once.
-                workers=lambda_build.REMOTE_BUILD_WORKERS if tar_builder else lambda_build.BUILD_WORKERS,
-            )
+            builder = self._lambda_builder(stack_dir, project_dir, bucket, force, packages, log, stack_def.name)
             built = builder.build(packages, project_dir / IMAGE_LAYOUT_DIR)
             layout_dir = project_dir / IMAGE_LAYOUT_DIR
             records = list(built.images.values())
@@ -1852,6 +1861,74 @@ class Publisher:
             "desktop_windows_package_s3_key": keys.get("windows", ""),
             "s3_template_url": https_url,
             "message": f"Zipped {', '.join(sorted(keys))} app source and uploaded",
+        }
+
+    def _lambda_builder(self, stack_dir, project_dir, bucket, force, packages, log, stack_name):
+        """The ``lambda_build.Builder`` for a stack's packages, on the local Docker or
+        the remote image builder."""
+        # The mode is decided here; nothing is created in AWS unless an image
+        # actually needs building (see _image_tar_builder).
+        tar_builder = self._image_tar_builder(bucket) if packages else None
+        return lambda_build.Builder(
+            stack_dir,
+            project_dir / LAMBDA_WORK_DIR,
+            no_cache=force,
+            log=log,
+            tar_builder=tar_builder,
+            # A remote build waits on CodeBuild, not this host, so more run at once.
+            workers=lambda_build.REMOTE_BUILD_WORKERS if tar_builder else lambda_build.BUILD_WORKERS,
+            stack_name=stack_name,
+        )
+
+    def _publish_lambda_zips(
+        self, *, stack_def, project_dir, bucket, prefix_and_version, region, tmpdir, force=False, **_kw
+    ) -> dict:
+        """Build a plain template's Python functions and layers, then package it.
+
+        Each local ``Code`` or ``Content`` directory is built as a zip by
+        ``lambda_build`` (in the Lambda Python base image, so every module has
+        python3.12 bytecode whatever Python this host runs), on the local Docker or
+        the remote image builder as the AI stack's are. A copy of the template that
+        names the zips goes through ``aws cloudformation package``, which uploads
+        each zip as it is.
+        """
+        stack_dir = project_dir / stack_def.name
+        template_path = stack_dir / stack_def.template_file
+        log = lambda line: logger.info("%s", line)  # noqa: E731
+        try:
+            found = lambda_build.discover_template_zips(template_path, stack_def.name)
+            packages = list({id(p): p for p in found.values()}.values())
+            builder = self._lambda_builder(stack_dir, project_dir, bucket, force, packages, log, stack_def.name)
+            built = builder.build(packages, project_dir / IMAGE_LAYOUT_DIR)
+        except (lambda_build.LambdaBuildError, image_build.ImageBuildError) as error:
+            raise LMAPublishError(f"{stack_def.name}: {error}") from error
+        paths = {
+            logical_id: built.zips[f"{package.template}:{package.logical_id}"].resolve()
+            for logical_id, package in found.items()
+        }
+        text = _with_local_artifacts(
+            template_path.read_text(encoding="utf-8"), stack_def.template_file, paths
+        )
+        work_dir = tmpdir / f"{stack_def.name}-stamped"
+        work_dir.mkdir(parents=True, exist_ok=True)
+        (work_dir / stack_def.template_file).write_text(text, encoding="utf-8")
+        output_file = tmpdir / f"{stack_def.name}-{stack_def.template_file}"
+        cmd = [
+            "aws", "cloudformation", "package",
+            "--template-file", stack_def.template_file,
+            "--output-template-file", str(output_file),
+            "--s3-bucket", bucket,
+            "--s3-prefix", f"{prefix_and_version}/{stack_def.name}",
+            "--region", region,
+        ]
+        self._run_command(cmd, cwd=str(work_dir), desc=f"cfn package {stack_def.name}", region=region)
+        s3_template_key = f"{prefix_and_version}/{stack_def.name}/template.yaml"
+        self._s3.upload_file(str(output_file), bucket, s3_template_key)
+        https_url = f"https://s3.{region}.amazonaws.com/{bucket}/{s3_template_key}"
+        self._validate_template(https_url)
+        return {
+            "s3_template_url": https_url,
+            "message": f"{len(packages)} zip(s) for {len(found)} function(s) and layer(s); packaged and validated",
         }
 
     def _publish_cfn_package(self, *, stack_def, project_dir, bucket, prefix_and_version, region, tmpdir, **_kw) -> dict:

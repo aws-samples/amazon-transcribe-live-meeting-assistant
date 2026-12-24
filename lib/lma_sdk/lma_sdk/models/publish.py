@@ -35,6 +35,11 @@ class StackPackageType(str, Enum):
     # lma-ai-stack: its Python Lambda functions are built as container images and
     # zips (lambda_build.py), its templates stamped and `sam package`d.
     AI_STACK = "ai_stack"
+    # A plain template whose Python functions (Code) and layers (Content) are local
+    # directories, each built as a zip (lambda_build.discover_template_zips) and
+    # packaged with `aws cloudformation package`. Used by
+    # lma-meetingassist-setup-stack.
+    LAMBDA_ZIPS = "lambda_zips"
 
 
 class StackDefinition(BaseModel):
