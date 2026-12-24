@@ -140,3 +140,128 @@ def test_the_token_is_not_logged(caplog) -> None:
         index.handler(rest(value), None)
     assert value not in caplog.text
     assert value.split(".")[2] not in json.dumps([r.getMessage() for r in caplog.records])
+
+
+# ── the decision log and the denial metric ──────────────────────────────────
+
+
+def _decisions(caplog) -> list:
+    lines = []
+    for record in caplog.records:
+        try:
+            line = json.loads(record.getMessage())
+        except ValueError:
+            continue
+        if isinstance(line, dict) and line.get("access") == "lma-api-authorizer":
+            lines.append(line)
+    return lines
+
+
+@pytest.fixture
+def metrics(monkeypatch) -> list:
+    printed: list = []
+    monkeypatch.setenv("METRIC_NAMESPACE", "LMA-Test")
+    real = index._denial_metric
+    monkeypatch.setattr(index, "_denial_metric", lambda reason: real(reason, sink=printed.append))
+    return printed
+
+
+WS_EVENT_IP = "198.51.100.7"
+
+
+def _ws_with_ip(protocols: str) -> dict:
+    event = ws(protocols)
+    event["requestContext"]["identity"] = {"sourceIp": WS_EVENT_IP}
+    return event
+
+
+@pytest.mark.parametrize(
+    ("make", "reason"),
+    [
+        (lambda: rest(""), "missing_token"),
+        (lambda: rest("not-a-token"), "malformed"),
+        (lambda: rest(fresh(aud="another-client")), "wrong_audience"),
+        (lambda: rest(fresh(token_use="access")), "wrong_token_use"),
+        (lambda: rest(KEYS.token(KEYS.claims(iat=1, exp=2))), "expired"),
+        (lambda: ws("lma-realtime"), "missing_token"),
+    ],
+)
+def test_each_refusal_is_one_line_with_its_reason_and_one_metric(caplog, metrics, make, reason):
+    caplog.set_level("INFO")
+    event = make()
+    with pytest.raises(index.Unauthorized):
+        index.handler(event, None)
+    (line,) = _decisions(caplog)
+    assert line["decision"] == "deny" and line["reason"] == reason
+    assert line["sub"] is None
+    assert line["route"] in ("prod/POST/op/getCall", "$connect")
+    (record,) = [json.loads(m) for m in metrics]
+    assert record["ApiAuthorizerDenials"] == 1 and record["Reason"] == reason
+    directive = record["_aws"]["CloudWatchMetrics"][0]
+    assert directive["Namespace"] == "LMA-Test"
+    assert directive["Dimensions"] == [[], ["Reason"]]
+    token = index._token(event)[0]
+    if token:
+        assert token not in caplog.text and token not in json.dumps(metrics)
+
+
+def test_an_allow_is_one_line_with_the_sub_and_no_metric(caplog, metrics):
+    caplog.set_level("INFO")
+    value = fresh()
+    index.handler(_ws_with_ip("lma-realtime, lma-realtime.id-token." + value), None)
+    (line,) = _decisions(caplog)
+    assert line == {
+        "access": "lma-api-authorizer",
+        "api": "realtime",
+        "decision": "allow",
+        "reason": "ok",
+        "route": "$connect",
+        "sourceIp": WS_EVENT_IP,
+        "sub": KEYS.claims()["sub"],
+    }
+    assert metrics == []
+    assert value not in caplog.text
+
+
+def test_a_revoked_token_is_logged_with_its_verified_sub(caplog, metrics, wired):
+    caplog.set_level("INFO")
+    wired.revoke_user("owner@example.com", now=time.time() + 1)
+    value = fresh()
+    with pytest.raises(index.Unauthorized):
+        index.handler(rest(value), None)
+    (line,) = _decisions(caplog)
+    assert line["reason"] == "revoked" and line["sub"] == KEYS.claims()["sub"]
+    assert line["sourceIp"] is None  # a TOKEN authorizer's event carries none
+    assert value not in caplog.text and "Authorization" not in caplog.text
+    assert [json.loads(m)["Reason"] for m in metrics] == ["revoked"]
+
+
+def test_a_decision_that_cannot_be_made_is_logged_counted_and_raised(caplog, metrics, monkeypatch):
+    caplog.set_level("INFO")
+
+    class Broken:
+        def revoked_after(self, username):
+            raise RuntimeError("the table cannot be read")
+
+    monkeypatch.setattr(index, "STORE", Broken())
+    with pytest.raises(RuntimeError):
+        index.handler(rest(fresh()), None)
+    (line,) = _decisions(caplog)
+    assert line["decision"] == "deny" and line["reason"] == "error"
+    assert [json.loads(m)["Reason"] for m in metrics] == ["error"]
+
+
+def test_every_refusal_reason_of_the_token_checks_has_a_code() -> None:
+    source = (HERE / "id_tokens.py").read_text(encoding="utf-8")
+    import re
+
+    raised = set(re.findall(r'TokenRejected\("([^"]+)"\)', source)) - {"jwks url is not https"}
+    raised |= {reason for _, reason in index.tokens._REASONS}
+    assert raised <= set(index.REASON_CODES), raised - set(index.REASON_CODES)
+
+
+def test_no_metric_is_written_without_a_namespace(monkeypatch) -> None:
+    printed: list = []
+    monkeypatch.delenv("METRIC_NAMESPACE", raising=False)
+    index._denial_metric("expired", sink=printed.append)
+    assert printed == []

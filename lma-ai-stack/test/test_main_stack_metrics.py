@@ -67,6 +67,7 @@ TRANSCRIBER_CATALOGUE_TS = (
 )
 VP_TEMPLATE = REPO_ROOT / "lma-virtual-participant-stack" / "template.yaml"
 API_TEMPLATE = REPO_ROOT / "lma-ai-stack" / "deployment" / "lma-ai-api.yaml"
+REALTIME_TEMPLATE = REPO_ROOT / "lma-ai-stack" / "deployment" / "lma-ai-realtime.yaml"
 VP_SRC = REPO_ROOT / "lma-virtual-participant-stack" / "backend" / "src"
 VP_CATALOGUE_TS = VP_SRC / "metrics-catalogue.ts"
 MONITORING_DOC = REPO_ROOT / "docs" / "monitoring.md"
@@ -216,6 +217,8 @@ EMITTERS = {
     # The realtime publisher runs in the REST API's dispatcher (a nested stack
     # of the AI stack, given the main stack's name as LMAStackName).
     "ApiDispatcherFunction": (API_TEMPLATE, catalogue.Component.REALTIME_PUBLISHER),
+    # The API's authorizer, in the realtime nested stack (also given LMAStackName).
+    "ApiAuthorizerFunction": (REALTIME_TEMPLATE, catalogue.Component.API_AUTHORIZER),
 }
 
 
@@ -941,6 +944,17 @@ def test_the_realtime_publisher_names_the_catalogues_metric():
     assert realtime_publisher.FAILURE_METRIC == catalogue.REALTIME_PUBLISH_FAILURES
     assert catalogue.names_for(catalogue.Component.REALTIME_PUBLISHER) == (
         realtime_publisher.FAILURE_METRIC,
+    )
+
+
+def test_the_api_authorizer_names_the_catalogues_metric():
+    """api_authorizer cannot import the catalogue, so it spells the name out."""
+    source = (
+        REPO_ROOT / "lma-ai-stack/source/lambda_functions/api_authorizer/index.py"
+    ).read_text(encoding="utf-8")
+    assert f'DENIAL_METRIC = "{catalogue.API_AUTHORIZER_DENIALS}"' in source
+    assert catalogue.names_for(catalogue.Component.API_AUTHORIZER) == (
+        catalogue.API_AUTHORIZER_DENIALS,
     )
 
 

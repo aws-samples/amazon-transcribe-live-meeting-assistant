@@ -76,6 +76,12 @@ Parameters:
     Type: String
   EventSourcingTableArn:
     Type: String
+  LMAStackName:
+    Type: String
+    Description: >-
+      The main stack's name: the namespace of the metrics this stack's
+      functions publish (ApiAuthorizerDenials), which the main stack's
+      dashboard reads.
   LogLevel:
     Type: String
     Default: INFO
@@ -327,6 +333,9 @@ Resources:
           USER_POOL_ISSUER: !Sub "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${UserPoolId}"
           ALLOWED_CLIENT_IDS: !Ref CognitoClientId
           REALTIME_TABLE: !Ref RealtimeTable
+          # ApiAuthorizerDenials is an embedded-metric record on stdout, in the
+          # main stack's namespace (no cloudwatch:PutMetricData grant needed).
+          METRIC_NAMESPACE: !Ref LMAStackName
 
   # ── the WebSocket API ─────────────────────────────────────────────────────
 

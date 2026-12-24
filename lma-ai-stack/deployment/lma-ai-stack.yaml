@@ -7221,6 +7221,7 @@ Resources:
         EnableApiGatewayAccessLogs: !Ref EnableApiGatewayAccessLogs
         EventSourcingTable: !Ref EventSourcingTable
         EventSourcingTableArn: !GetAtt EventSourcingTable.Arn
+        LMAStackName: !Ref LMAStackName
         LogLevel: !Ref LogLevel
         MeetingDataPointInTimeRecoveryDays: !Ref MeetingDataPointInTimeRecoveryDays
         PermissionsBoundaryArn: !Ref PermissionsBoundaryArn

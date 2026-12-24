@@ -495,7 +495,7 @@ The stack deploys a REST API (`ApiBaseUrl`) and a realtime WebSocket API (`Realt
 | **Endpoint type** | `ApiEndpointVisibility`: `REGIONAL`, or `PRIVATE`, reachable only through the interface VPC endpoints in `ApiVpcEndpointIds` |
 | **WAF** | `ApiAllowedIPv4Ranges`, above (REST API only) |
 | **Throttling** | REST: 1,000 requests a second with a burst of 2,000; WebSocket: 1,000 messages a second with a burst of 500 |
-| **Logging** | The dispatcher logs one line per request (field, auth mode, caller's sub or role session ARN, status, duration) and never a header, token or argument. API Gateway access logs, with no header, when `EnableApiGatewayAccessLogs` is `true`, which needs the Region's API Gateway account setting to name a CloudWatch Logs role |
+| **Logging** | The dispatcher logs one line per request (field, auth mode, caller's sub or role session ARN, status, duration) and never a header, token or argument. The authorizer logs one line per decision (allow or refuse, a reason code, the route, the source IP where API Gateway gives one, and the caller's sub once the token has verified), never the token or a header, and counts each refusal in the `ApiAuthorizerDenials` metric. API Gateway access logs, with no header, when `EnableApiGatewayAccessLogs` is `true`, which needs the Region's API Gateway account setting to name a CloudWatch Logs role |
 | **Response headers** | `Cache-Control: no-store`, `Strict-Transport-Security: max-age=63072000; includeSubDomains` and `X-Content-Type-Options: nosniff` on every answer: the dispatcher's, the preflight's and API Gateway's own |
 
 ## CloudFront CDN

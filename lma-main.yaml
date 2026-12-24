@@ -4816,12 +4816,13 @@ Resources:
               {
                 "type": "metric", "x": 0, "y": 58, "width": 12, "height": 6,
                 "properties": {
-                  "title": "Realtime messages not delivered live by the LMA REST API's publisher (deployed alongside AppSync) — each is kept in the 24-hour journal for clients to catch up from",
+                  "title": "LMA API: realtime messages not delivered live (each is kept in the 24-hour journal for clients to catch up from), and requests and connections the authorizer refused",
                   "region": "${AWS::Region}",
                   "stat": "Sum",
                   "period": 300,
                   "metrics": [
-                    ["${AWS::StackName}", "RealtimePublishFailures", {"label": "Not delivered live"}]
+                    ["${AWS::StackName}", "RealtimePublishFailures", {"label": "Not delivered live"}],
+                    ["${AWS::StackName}", "ApiAuthorizerDenials", {"label": "Refused by the authorizer", "yAxis": "right"}]
                   ],
                   "annotations": {
                     "horizontal": [

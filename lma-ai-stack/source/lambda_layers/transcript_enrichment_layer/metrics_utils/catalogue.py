@@ -94,6 +94,9 @@ class Component(str, Enum):
     #: The realtime publisher of the LMA REST API (``lma_realtime`` in the
     #: configuration layer), run by the API dispatcher.
     REALTIME_PUBLISHER = "realtime-publisher"
+    #: The Lambda authorizer of the LMA REST API and realtime WebSocket API
+    #: (``api_authorizer``).
+    API_AUTHORIZER = "api-authorizer"
 
 
 @dataclass(frozen=True)
@@ -170,6 +173,15 @@ MEETING_EVENTS_PUBLISH_FAILED = "MeetingEventsPublishFailed"
 # layer), which cannot import this module; a gate asserts they agree.
 
 REALTIME_PUBLISH_FAILURES = "RealtimePublishFailures"
+
+# ── API access ──────────────────────────────────────────────────────────────
+#
+# Requests and connections the LMA API's authorizer refused, as a total and per
+# reason code (the Reason dimension, a fixed set). Expired tokens are routine;
+# a rise in the other reasons is worth a look. The name is spelled out again in
+# ``api_authorizer``, which cannot import this module; a gate asserts they agree.
+
+API_AUTHORIZER_DENIALS = "ApiAuthorizerDenials"
 
 
 CATALOGUE: tuple[MetricDefinition, ...] = (
@@ -360,6 +372,19 @@ CATALOGUE: tuple[MetricDefinition, ...] = (
             "subscribers, or subscriptions not closed after a sharing change. The "
             "write succeeded and the result is in the 24-hour realtime journal, "
             "which a reconnecting or polling client reads. Alarmed."
+        ),
+    ),
+    MetricDefinition(
+        name=API_AUTHORIZER_DENIALS,
+        unit="Count",
+        component=Component.API_AUTHORIZER,
+        records_swallowed_failure=False,
+        meaning=(
+            "REST API requests and realtime WebSocket connections the LMA API's "
+            "authorizer refused, in total and by reason (the Reason dimension: "
+            "missing_token, malformed, expired, revoked, ...). Each refusal is also "
+            "one line in the authorizer's log. Expired tokens are routine; a rise "
+            "in the others is worth a look."
         ),
     ),
 )
