@@ -175,6 +175,10 @@ export default defineConfig({
               slug: "lambda-hook-functions",
             },
             {
+              label: "AWS Context Integration",
+              slug: "aws-context",
+            },
+            {
               label: "Meeting Lifecycle Events",
               slug: "meeting-events",
             },

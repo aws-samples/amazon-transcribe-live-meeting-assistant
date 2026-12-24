@@ -61,13 +61,13 @@ disagree. The description under each parameter is the one the console shows.
 
 <!-- BEGIN GENERATED PARAMETER REFERENCE: edit lma-main.yaml or scripts/cloudformation_parameters_doc.py, then run that script -->
 
-The template declares 79 parameters.
+The template declares 82 parameters.
 
 | Kind | Parameters | What changing one does |
 |---|---|---|
-| Resource | 57 | Decides which resources the stack creates or how they are built: whether a nested stack or resource exists, an IAM permission, networking, capacity, a retention rule or an alarm. Changing it is a stack update that changes resources. |
+| Resource | 59 | Decides which resources the stack creates or how they are built: whether a nested stack or resource exists, an IAM permission, networking, capacity, a retention rule or an alarm. Changing it is a stack update that changes resources. |
 | Configuration page limit | 1 | The default and the upper limit of a setting an Admin can lower, and not raise, on the web UI's Configuration page while the stack runs; see [Retention: settings the stack limits](configuration-guide.md#retention-settings-the-stack-limits). Every reader uses the smaller of the saved value and the parameter's, so a stack update that lowers the parameter applies at once. |
-| Read at run time | 5 | Passed to application code as an environment variable or a deployment setting, and only read by that code. Changing it is a stack update that changes only the configuration of whatever reads it; for a value built into the web app, that means the web app is rebuilt. Where the entry says a value is checked while the stack deploys, a value that fails the check fails the update. |
+| Read at run time | 6 | Passed to application code as an environment variable or a deployment setting, and only read by that code. Changing it is a stack update that changes only the configuration of whatever reads it; for a value built into the web app, that means the web app is rebuilt. Where the entry says a value is checked while the stack deploys, a value that fails the check fails the update. |
 | Credential | 11 | A secret, the ARN of a secret, or the identifier paired with one. Values are stored in AWS Secrets Manager; see [Integration Credentials](infrastructure-and-security.md#integration-credentials). |
 | Deployment check | 1 | Read only while the stack is deployed, by a check that runs before anything else is created. |
 | No effect | 4 | Declared by the template and read by nothing. Kept so that existing deploy commands and pipelines that pass it keep working. |
@@ -631,6 +631,44 @@ Console label: *Publish Meeting Lifecycle Events to an EventBridge Bus*
 - **Kind:** Resource. Decides whether the meeting event bus and its publishing grants exist.
 
 Create the LMA meeting event bus (named &lt;stack name&gt;-meeting-events) and publish Meeting Started, Meeting Ended, Summary Ready and Virtual Participant Status Changed to it. The events carry identifiers and states only, never meeting content. Nothing subscribes until you add a rule to the bus, so with no rule the events have no effect. The bus name and ARN are the MeetingEventBusName and MeetingEventBusArn outputs. Remove the rules you added to the bus before setting this to 'false'. See docs/meeting-events.md.
+
+## AWS Context Integration
+
+| Parameter | Default | Kind |
+|---|---|---|
+| [`EnableAwsContext`](#enableawscontext) | `false` | Resource |
+| [`AwsContextIncludeParticipants`](#awscontextincludeparticipants) | `false` | Read at run time |
+| [`AwsContextAgentContextArns`](#awscontextagentcontextarns) | (empty) | Resource |
+
+### `EnableAwsContext`
+
+Console label: *Connect to AWS Context*
+
+- **Default:** `false`
+- **Allowed values:** `true`, `false`
+- **Kind:** Resource. Decides whether the AWS Context nested stack exists (the OIDC provider, the knowledge base, the Agent Context, the publisher and the user role), in a Region where AWS Context is offered.
+
+Connect LMA to AWS Context. Meeting summaries are published to an AWS Context Agent Context, each readable only by the meeting's owner and the users it is shared with, so other applications (and other LMA deployments) can answer from them for the signed-in user; and the meeting assistant gains a business_context tool that answers from AWS Context as the signed-in user. Creates an IAM OIDC provider for the user pool, a Managed Knowledge Base and an Agent Context; AWS Context and the knowledge base are billed for what they store and answer. Only in the Regions AWS Context is offered in (us-east-1, us-west-2, eu-west-1, not GovCloud); elsewhere this setting has no effect. With false, none of it is created. See docs/aws-context.md.
+
+### `AwsContextIncludeParticipants`
+
+Console label: *Include Participant Accounts in Published Meeting Readers*
+
+- **Default:** `false`
+- **Allowed values:** `true`, `false`
+- **Kind:** Read at run time. Read by the AWS Context publisher for each meeting it publishes; a meeting already published keeps its readers until its record changes.
+
+With EnableAwsContext, whether a published meeting summary is also readable through AWS Context by the Participant (guest) accounts the meeting is shared with. By default only its owner and the Admin and User accounts it is shared with may read it.
+
+### `AwsContextAgentContextArns`
+
+Console label: *Other Agent Contexts the Meeting Assistant May Query (optional)*
+
+- **Default:** (empty)
+- **Allowed values:** Comma-separated Agent Context ARNs, without spaces, or empty.
+- **Kind:** Resource. Sets the Agent Contexts the user role may query and the meeting assistant may describe.
+
+With EnableAwsContext, comma-separated ARNs of other AWS Context Agent Contexts the meeting assistant's business_context tool may query for the signed-in user (another team's, or another LMA deployment's), beside this deployment's own. Each answer is still limited to what the user may read.
 
 ## Amazon CloudFront Configuration
 

@@ -341,6 +341,48 @@ Parameters:
       for example, updating the call summary to a CRM system. For a meeting whose transcript
       has been deleted by the Retention settings, the payload also carries TranscriptDeletedAt.
 
+  EnableAwsContext:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >-
+      Connect LMA to AWS Context. Meeting summaries are published to an AWS
+      Context Agent Context, each readable only by the meeting's owner and the
+      users it is shared with, so other applications (and other LMA
+      deployments) can answer from them for the signed-in user; and the meeting
+      assistant gains a business_context tool that answers from AWS Context as
+      the signed-in user. Creates an IAM OIDC provider for the user pool, a
+      Managed Knowledge Base and an Agent Context; AWS Context and the
+      knowledge base are billed for what they store and answer. Only in the
+      Regions AWS Context is offered in (us-east-1, us-west-2, eu-west-1, not
+      GovCloud); elsewhere this setting has no effect. With false, none of it
+      is created. See docs/aws-context.md.
+
+  AwsContextIncludeParticipants:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >-
+      With EnableAwsContext, whether a published meeting summary is also
+      readable through AWS Context by the Participant (guest) accounts the
+      meeting is shared with. By default only its owner and the Admin and User
+      accounts it is shared with may read it.
+
+  AwsContextAgentContextArns:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws[a-z-]*:context:[a-z0-9-]+:[0-9]{12}:agent-context/[A-Za-z0-9-]+(,arn:aws[a-z-]*:context:[a-z0-9-]+:[0-9]{12}:agent-context/[A-Za-z0-9-]+)*$"
+    ConstraintDescription: Comma-separated Agent Context ARNs, without spaces, or empty.
+    Description: >-
+      With EnableAwsContext, comma-separated ARNs of other AWS Context Agent
+      Contexts the meeting assistant's business_context tool may query for the
+      signed-in user (another team's, or another LMA deployment's), beside this
+      deployment's own. Each answer is still limited to what the user may read.
+
   EnableMeetingEvents:
     Type: String
     Default: "true"
@@ -1196,6 +1238,12 @@ Metadata:
           - PostCallSummaryLambdaHookFunctionArn
           - EnableMeetingEvents
       - Label:
+          default: AWS Context Integration
+        Parameters:
+          - EnableAwsContext
+          - AwsContextIncludeParticipants
+          - AwsContextAgentContextArns
+      - Label:
           default: Amazon CloudFront Configuration
         Parameters:
           - CloudFrontPriceClass
@@ -1341,6 +1389,12 @@ Metadata:
           Transcript Summary is processed (existing)
       EnableMeetingEvents:
         default: Publish Meeting Lifecycle Events to an EventBridge Bus
+      EnableAwsContext:
+        default: Connect to AWS Context
+      AwsContextIncludeParticipants:
+        default: Include Participant Accounts in Published Meeting Readers
+      AwsContextAgentContextArns:
+        default: Other Agent Contexts the Meeting Assistant May Query (optional)
       CloudFrontPriceClass:
         default: CloudFront Price Class
       CloudFrontAllowedGeos:
@@ -1617,6 +1671,17 @@ Conditions:
     - !Condition IsMicrovmRegion
   ShouldCreateOperationalAlarms: !Equals [!Ref EnableOperationalAlarms, "true"]
   ShouldEnableMeetingEvents: !Equals [!Ref EnableMeetingEvents, "true"]
+  # The Regions AWS Context is offered in. Elsewhere, and in GovCloud, the
+  # integration is not created whatever EnableAwsContext says. Extend this list
+  # when AWS Context reaches another Region.
+  IsAwsContextRegion: !Or
+    - !Equals [!Ref AWS::Region, us-east-1]
+    - !Equals [!Ref AWS::Region, us-west-2]
+    - !Equals [!Ref AWS::Region, eu-west-1]
+  ShouldDeployAwsContext: !And
+    - !Equals [!Ref EnableAwsContext, "true"]
+    - !Condition IsAwsContextRegion
+  HasAwsContextAgentContextArns: !Not [!Equals [!Ref AwsContextAgentContextArns, ""]]
   ShouldAlarmOnMeetingEvents: !And
     - !Condition ShouldCreateOperationalAlarms
     - !Condition ShouldEnableMeetingEvents
@@ -3398,6 +3463,9 @@ Resources:
         EnableMCPServer: !Ref EnableMCP
         MCPServerCallbackURLs: !Ref MCPServerCallbackURLs
         CognitoUserPoolDomain: !GetAtt COGNITOSTACK.Outputs.CognitoUserPoolDomain
+        EnableAwsContext: !If [ShouldDeployAwsContext, "true", "false"]
+        AwsContextIncludeParticipants: !Ref AwsContextIncludeParticipants
+        AwsContextAgentContextArns: !If [ShouldDeployAwsContext, !Ref AwsContextAgentContextArns, ""]
         EnableVoiceEnrollment: !Ref EnableVoiceEnrollment
         VoiceEnrollmentRetentionDays: !Ref VoiceEnrollmentRetentionDays
         VoiceEnrollmentTermsVersion: !Ref VoiceEnrollmentTermsVersion
@@ -3510,6 +3578,15 @@ Resources:
         # Where the AI stack records the MCP servers layer an admin's install
         # attached, so this stack keeps it on the meeting assistant.
         MCPServersLayerArn: !GetAtt AISTACK.Outputs.MCPServersLayerParameterName
+        # The Agent Contexts the business_context tool may query: this
+        # deployment's own and any others named (docs/aws-context.md).
+        AwsContextAgentContextArns: !If
+          - ShouldDeployAwsContext
+          - !If
+            - HasAwsContextAgentContextArns
+            - !Join [",", [!GetAtt AISTACK.Outputs.AwsContextAgentContextArn, !Ref AwsContextAgentContextArns]]
+            - !GetAtt AISTACK.Outputs.AwsContextAgentContextArn
+          - ""
         # Threaded through so this nested stack's IAM roles carry the
         # deployment's permissions boundary, as the other nested stacks' do.
         PermissionsBoundaryArn: !Ref PermissionsBoundaryArn
@@ -4926,6 +5003,12 @@ Outputs:
       or a CNAME) for the custom domain.
     Value: !GetAtt AISTACK.Outputs.CloudFrontDomainName
 
+  AwsContextAgentContextArn:
+    Condition: ShouldDeployAwsContext
+    Description: >-
+      This deployment's AWS Context Agent Context, which answers from its
+      meeting summaries for each signed-in user (docs/aws-context.md).
+    Value: !GetAtt AISTACK.Outputs.AwsContextAgentContextArn
   MeetingEventBusName:
     Condition: ShouldEnableMeetingEvents
     Description: >-

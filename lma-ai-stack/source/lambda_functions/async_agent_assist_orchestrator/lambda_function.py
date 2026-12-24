@@ -280,6 +280,12 @@ def publish_lambda_agent_assist_transcript_segment(
         attachments = message.get("AssistantAttachments")
         if isinstance(attachments, dict) and not participant:
             lambda_agent_assist_input["assistant_attachments"] = attachments
+        # The asker's short-lived AWS Context credentials (strands_chat_interface
+        # makes them for an Admin or a User only), for the business_context
+        # tool. Like the attachments, given to the meeting assistant only.
+        credentials = message.get("ContextCredentials")
+        if isinstance(credentials, dict) and not participant:
+            lambda_agent_assist_input["context_credentials"] = credentials
 
     # The signed-in user who asked (strands_chat_interface and the MCP
     # ask_meeting_assistant tool set it), named on the answer's metering
@@ -311,6 +317,7 @@ def get_lambda_agent_assist_transcript(
     requester: str = "",
     assistant_attachments: Any = None,
     requested_by: str = "",
+    context_credentials: Any = None,
 ):
     """Sends Lambda Agent Assist Requests.
 
@@ -328,6 +335,9 @@ def get_lambda_agent_assist_transcript(
     ``requested_by`` is the signed-in user who asked, from the meeting page or
     the MCP server: the meeting assistant names them on the answer's metering
     records. Nothing is streamed to them on its account.
+
+    ``context_credentials`` are the asker's short-lived AWS Context
+    credentials, passed with a chat question's request only.
     """
     call_id = transcript_segment_args["CallId"]
 
@@ -349,6 +359,8 @@ def get_lambda_agent_assist_transcript(
         payload["requester"] = requester
         if assistant_attachments:
             payload["assistant_attachments"] = assistant_attachments
+        if context_credentials:
+            payload["context_credentials"] = context_credentials
     if requested_by:
         payload["requested_by"] = requested_by
     # A wake phrase is spoken in the meeting by whoever is in it, so it is an
@@ -438,10 +450,14 @@ def process_lambda_response(lambda_response):
 def handler(event, context: LambdaContext):
     # pylint: disable=unused-argument
     """Lambda handler"""
+    # Short-lived AWS Context credentials are never logged.
+    credentials = event.pop("ContextCredentials", None) if isinstance(event, dict) else None
     # The event carries the transcript segment that asked, so DEBUG only.
     LOGGER.debug("Agent assist lambda event", extra={"event": event})
 
     data = json.loads(json.dumps(event))
+    if credentials is not None:
+        data["ContextCredentials"] = credentials
 
     if IS_LAMBDA_AGENT_ASSIST_ENABLED:
         LOGGER.info("Invoking Lambda agent assist")

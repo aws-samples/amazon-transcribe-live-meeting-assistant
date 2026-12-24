@@ -41,6 +41,15 @@ Parameters:
     Description: >-
       The AI stack's own name. Prefixes this stack's log groups
       (/<AI stack name>/api/...).
+  AwsContextEnabled:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >-
+      Whether the AWS Context integration is on: sendChatMessage's resolver is
+      then also given the caller's ID token (LMA_API_ID_TOKEN_FIELDS).
   AllowedOrigins:
     Type: String
     Description: >-
@@ -293,6 +302,7 @@ Rules:
         AssertDescription: A PRIVATE API needs at least one VPC endpoint in ApiVpcEndpointIds.
 
 Conditions:
+  IsAwsContextEnabled: !Equals [!Ref AwsContextEnabled, "true"]
   HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, ""]]
   IsPrivateApi: !Equals [!Ref ApiEndpointVisibility, PRIVATE]
   IsRegionalApi: !Not [!Condition IsPrivateApi]
@@ -626,6 +636,9 @@ Resources:
           # RealtimePublishFailures is an embedded-metric record on stdout, in the
           # main stack's namespace (no cloudwatch:PutMetricData grant needed).
           METRIC_NAMESPACE: !Ref LMAStackName
+          # The fields whose resolver is also given the caller's verified ID
+          # token: the meeting assistant's AWS Context tool (docs/aws-context.md).
+          LMA_API_ID_TOKEN_FIELDS: !If [IsAwsContextEnabled, "sendChatMessage", ""]
 
   # ── the REST API's routes (the RestApi is lma-ai-realtime.yaml's) ─────────
 

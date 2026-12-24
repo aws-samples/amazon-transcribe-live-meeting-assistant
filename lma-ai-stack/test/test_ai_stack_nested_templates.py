@@ -54,10 +54,16 @@ STATEFUL_TYPES = {
 #: never moved: nothing was replaced to put them there, and what they hold is
 #: short-lived. RealtimeTable keeps connections, subscriptions and a 24-hour
 #: journal; replacing the pagination token secret only ends the pagination
-#: tokens issued before it.
+#: tokens issued before it. AwsContextPublishedTable records what the AWS
+#: Context knowledge base beside it holds, so it must be created and removed
+#: with that knowledge base (turning the integration off and on again starts
+#: both empty); its failure queue describes records of that knowledge base's
+#: publisher only.
 CREATED_IN_NESTED_TEMPLATE = {
     ("RealtimeStack", "RealtimeTable"),
     ("ApiStack", "ApiPageTokenSecret"),
+    ("AwsContextStack", "AwsContextPublishedTable"),
+    ("AwsContextStack", "AwsContextPublishFailuresQueue"),
 }
 
 PARENT = load(TEMPLATE)
