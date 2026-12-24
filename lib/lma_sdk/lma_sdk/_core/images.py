@@ -399,9 +399,10 @@ def parse_base_images(text: str, build_args: dict | None = None) -> list:
         word, _, rest = instruction.partition(" ")
         word = word.upper()
         if word == "ARG" and not seen_from:
-            name, _, default = rest.strip().partition("=")
-            name = name.strip()
-            args[name] = (build_args or {}).get(name, default.strip().strip('"').strip("'"))
+            # One instruction may declare several: ARG A=1 B=2.
+            for token in rest.split():
+                name, _, default = token.partition("=")
+                args[name] = (build_args or {}).get(name, default.strip('"').strip("'"))
         elif word == "FROM":
             seen_from = True
             tokens = [t for t in rest.split() if not t.startswith("--")]
@@ -543,7 +544,10 @@ def buildx_command(spec: ImageSpec, output: Path, no_cache: bool) -> list:
     for name, value in sorted((spec.build_args or {}).items()):
         command += ["--build-arg", f"{name}={value}"]
     # --pull always: the cache key names the base images' current digests, so the
-    # build must use those rather than copies BuildKit cached earlier.
+    # build must use those rather than copies BuildKit cached earlier. It still
+    # pulls by tag: a tag moved in the seconds between the lookup and the pull
+    # would leave the record naming the earlier digest, and the next publish
+    # (whose key then differs) rebuilds.
     command += ["--pull"]
     if no_cache:
         command += ["--no-cache"]

@@ -399,3 +399,8 @@ def test_a_new_base_image_digest_changes_the_key_and_rebuilds(tmp_path):
     assert len(builder.builds()) == 2
     # Every build pulls, so BuildKit uses the base the key names.
     assert all("--pull" in command for command in builder.builds())
+
+
+def test_parse_base_images_reads_several_args_in_one_instruction():
+    text = "ARG REG=public.ecr.aws/docker/library TAG=3.12-slim\nFROM ${REG}/python:${TAG}\n"
+    assert images.parse_base_images(text) == ["public.ecr.aws/docker/library/python:3.12-slim"]

@@ -47,6 +47,8 @@ On a host with no Docker, such as a CI runner with no Docker daemon, the publish
 | `local` | Always with the local Docker; a host that cannot build stops the publish with the reason |
 | `remote` | Always in CodeBuild, even where Docker works |
 
+This covers the container images only. A host with no Docker at all must also set `SAM_BUILD_IN_CONTAINER=false`, because SAM builds the Lambda bundles in a container by default; that is sound only on an x86_64 host running Python 3.12, the Lambda platform, as the GitLab `nightly_publish` job asserts.
+
 The build in CodeBuild runs the same `docker buildx build` command a local build runs, on `linux/amd64`, and exports the same OCI tarball, which the publish downloads, checks against the SHA-256 and size the build reported, and imports into `.lma-publish/images/`. The image list, the template digests and the stacks are the same as after a local build. The build context it uploads is the files the cache key hashes, so `node_modules`, `dist`, `build` and the other directories the key leaves out are not sent.
 
 The first remote build creates, and later ones reuse, three resources in that account and Region, each tagged `lma:remote-image-builder=lma-publish-images`; the publish refuses to use or change a resource of the same name without that tag:

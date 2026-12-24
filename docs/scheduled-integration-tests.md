@@ -175,8 +175,10 @@ project, log group and role that section lists (a role with
 `AdministratorAccess` in a dedicated test account, as recommended under
 [3. An IAM role the pipeline can assume](#3-an-iam-role-the-pipeline-can-assume), has them); the first night creates the
 three, and later nights reuse them. Each night builds both images (the job
-publishes with `--force`), which takes CodeBuild build minutes inside the job's
-hour.
+publishes with `--force`), which took about 10 minutes of CodeBuild builds when
+measured outside CI, inside the job's 49-minute script limit
+(`RUNNER_SCRIPT_TIMEOUT`); the first nightly after this change is the first
+measurement of the whole job.
 
 ## How a failure reaches you
 

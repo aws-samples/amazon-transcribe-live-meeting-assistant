@@ -55,7 +55,7 @@ lma publish --public
 | `--region TEXT` | AWS Region to publish to (default: `AWS_DEFAULT_REGION`, then the AWS CLI profile). The artifact bucket, every packaged template URL, and the AWS and SAM CLI commands the build runs all use this Region; see [Region resolution](#region-resolution) |
 | `--public` | Make artifacts publicly readable |
 | `--force` | Force full rebuild (delete checksums) |
-| `--image-builder [auto\|local\|remote]` | Where the container images are built: `local` Docker with buildx, `remote` (AWS CodeBuild in the publishing account), or `auto` (local Docker, or remote on a host where Docker is not installed). Default: `LMA_IMAGE_BUILDER`, then `auto`. See [Building the images without Docker](deployment-artifacts.md#building-the-images-without-docker) |
+| `--image-builder [auto\|local\|remote]` | Where the container images are built: `local` Docker with buildx, `remote` (AWS CodeBuild in the publishing account), or `auto` (local Docker, or remote on a host where Docker is not installed, which also needs `SAM_BUILD_IN_CONTAINER=false`). Default: `LMA_IMAGE_BUILDER`, then `auto`. See [Building the images without Docker](deployment-artifacts.md#building-the-images-without-docker) |
 | `--version TEXT` | Override version string |
 | `--no-validate` | Skip CloudFormation template validation |
 | `-v, --verbose` | Enable verbose build output |

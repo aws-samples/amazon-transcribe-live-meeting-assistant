@@ -186,8 +186,9 @@ def publish_cmd(
 def check_prereqs_cmd():
     """Check if all publish prerequisites are installed.
 
-    Verifies Docker, SAM CLI, Node.js, npm, pip3, zip, and virtualenv
-    are available and meet minimum version requirements.
+    Verifies SAM CLI, Node.js, npm, pip3 and zip, and Docker where the build
+    needs it (SAM's container builds, and local image builds), are available
+    and meet minimum version requirements.
     """
     import shutil
 
@@ -201,7 +202,7 @@ def check_prereqs_cmd():
         print_error(str(error))
         sys.exit(1)
     errors = check_prerequisites(mode)
-    if mode == "auto" and shutil.which("docker") is None:
+    if mode == "auto" and shutil.which("docker") is None and not errors:
         print_warning("Docker is not installed. The container images will be built in AWS CodeBuild.")
 
     if errors:
