@@ -84,10 +84,11 @@ minutes ago get a 403.
 
 ### Startup checks
 
-The server and the bootstrap script both refuse to run unless DynamoDB, S3 and Secrets
-Manager all resolve to a loopback endpoint (`AWS_ENDPOINT_URL`, or the service-specific
-`AWS_ENDPOINT_URL_DYNAMODB`, `AWS_ENDPOINT_URL_S3` and `AWS_ENDPOINT_URL_SECRETSMANAGER`).
-Local mode never reads or writes a deployed stack's data.
+The server and the bootstrap script both refuse to run unless `AWS_ENDPOINT_URL` is a
+loopback endpoint, and every service-specific override (`AWS_ENDPOINT_URL_DYNAMODB` and
+the like) is one too. Every AWS call the server and the resolvers it runs make therefore
+goes to the local endpoint, and local mode never reads or writes a deployed stack's data.
+Only the Cognito sign-in check reads the user pool's published signing keys.
 
 ## Set up
 
@@ -145,7 +146,8 @@ make setup-python
    pagination tokens. Running it again leaves existing tables alone. `LOCAL_PORT` and
    `LOCAL_PREFIX` change the port and the name prefix.
 
-4. Call it:
+4. Call it. With `LMA_LOCAL_AUTH=dev`, mint a token as below; in Cognito mode, use an ID
+   token from the stack's user pool for a user signed in to that stack instead:
 
    ```bash
    TOKEN=$(python3 scripts/local/api_server.py token --username alice@example.com --role Admin)

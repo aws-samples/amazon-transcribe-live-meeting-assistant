@@ -73,10 +73,10 @@ const MAX_BACKOFF_MS = 30000;
 const MAX_PAGES = 10;
 const WS_OPEN = 1;
 
-/** The JSON an AWSJSON value holds (the API sends it as text). */
 /** The lowest sequence number at `millis` (lma_realtime.keys.seq_floor). */
 export const seqFloor = (millis) => `${String(Math.max(Math.floor(millis), 0)).padStart(13, '0')}-`;
 
+/** The JSON an AWSJSON value holds (the API sends it as text). */
 const parseJson = (value) => {
   if (typeof value !== 'string') return value ?? null;
   try {

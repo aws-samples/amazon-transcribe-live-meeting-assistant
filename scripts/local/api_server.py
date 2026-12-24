@@ -31,7 +31,8 @@ resolvers, projection, publishing, the journal -- is the deployed code.
 
 Tables, buckets and the pagination secret come from ``bootstrap_tables.py``,
 in the AWS endpoint ``AWS_ENDPOINT_URL`` names; the server refuses to start
-unless DynamoDB, S3 and Secrets Manager all resolve to a loopback endpoint.
+unless that endpoint, and every ``AWS_ENDPOINT_URL_<SERVICE>`` override, is a
+loopback endpoint, so every AWS call it and the resolvers make stays local.
 
 Auth (``--auth`` or ``LMA_LOCAL_AUTH``):
 

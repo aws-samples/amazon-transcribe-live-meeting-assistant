@@ -56,6 +56,9 @@ def test_cli_refuses_a_non_loopback_host(monkeypatch):
 def test_requires_local_endpoints_for_every_service():
     local = {"AWS_ENDPOINT_URL": "https://127.0.0.1:9297"}
     bootstrap_tables.require_local_endpoints(environ=local)
+    bootstrap_tables.require_local_endpoints(
+        environ={**local, "AWS_ENDPOINT_URL_DYNAMODB": "http://localhost:8000"}
+    )
     with pytest.raises(SystemExit):
         bootstrap_tables.require_local_endpoints(environ={})
     with pytest.raises(SystemExit):
@@ -65,13 +68,22 @@ def test_requires_local_endpoints_for_every_service():
                 "AWS_ENDPOINT_URL_DYNAMODB": "https://dynamodb.us-east-1.amazonaws.com",
             }
         )
-    bootstrap_tables.require_local_endpoints(
-        environ={
-            "AWS_ENDPOINT_URL_DYNAMODB": "http://localhost:8000",
-            "AWS_ENDPOINT_URL_S3": "https://127.0.0.1:9297",
-            "AWS_ENDPOINT_URL_SECRETSMANAGER": "https://127.0.0.1:9297",
-        }
-    )
+    with pytest.raises(SystemExit):
+        bootstrap_tables.require_local_endpoints(
+            environ={
+                **local,
+                "AWS_ENDPOINT_URL_COGNITO_IDENTITY_PROVIDER": "https://cognito-idp.us-east-1.amazonaws.com",
+            }
+        )
+    with pytest.raises(SystemExit):
+        # Service-specific local endpoints alone leave every other service on AWS.
+        bootstrap_tables.require_local_endpoints(
+            environ={
+                "AWS_ENDPOINT_URL_DYNAMODB": "http://localhost:8000",
+                "AWS_ENDPOINT_URL_S3": "https://127.0.0.1:9297",
+                "AWS_ENDPOINT_URL_SECRETSMANAGER": "https://127.0.0.1:9297",
+            }
+        )
 
 
 def test_cognito_mode_needs_a_pool_and_client(monkeypatch):

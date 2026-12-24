@@ -12,10 +12,10 @@ recordings bucket (a parameter of the stack), and the secret that signs the
 API's pagination tokens. Existing tables, buckets and secrets are left as they
 are, so running it twice is harmless.
 
-It refuses to run unless DynamoDB, S3 and Secrets Manager all resolve to a
-loopback endpoint (``AWS_ENDPOINT_URL`` or ``AWS_ENDPOINT_URL_<SERVICE>``, for
-example the AWS Emulator's ``https://127.0.0.1:9297``): it is not a way to
-create tables in an AWS account.
+It refuses to run unless ``AWS_ENDPOINT_URL`` is a loopback endpoint (for
+example the AWS Emulator's ``https://127.0.0.1:9297``) and every
+``AWS_ENDPOINT_URL_<SERVICE>`` override is one too: it is not a way to create
+tables in an AWS account.
 
     python3 scripts/local/bootstrap_tables.py [--prefix lma-local]
 """
@@ -48,12 +48,20 @@ def is_loopback_url(url: str) -> bool:
 
 
 def require_local_endpoints(services=SERVICES, environ=os.environ) -> None:
-    """Exit unless every service resolves to a loopback endpoint."""
-    remote = [s for s in services if not is_loopback_url(endpoint_for(s, environ))]
-    if remote:
+    """Exit unless every AWS call this process makes goes to a loopback endpoint:
+    ``AWS_ENDPOINT_URL`` must be set to one (the resolvers the server runs may
+    call any service), and every ``AWS_ENDPOINT_URL_<SERVICE>`` override must
+    be one too."""
+    problems = []
+    if not is_loopback_url(environ.get("AWS_ENDPOINT_URL", "").strip()):
+        problems.append("AWS_ENDPOINT_URL is not set to a local endpoint")
+    for name, value in sorted(environ.items()):
+        if name.startswith("AWS_ENDPOINT_URL_") and not is_loopback_url(value.strip()):
+            problems.append(f"{name} is not a local endpoint")
+    if problems:
         sys.exit(
-            "local mode: these services are not pointed at a local endpoint: "
-            + ", ".join(remote)
+            "local mode: "
+            + "; ".join(problems)
             + ". Start the AWS Emulator and set AWS_ENDPOINT_URL (see docs/local-mode.md)."
         )
 
