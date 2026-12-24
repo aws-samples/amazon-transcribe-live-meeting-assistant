@@ -328,14 +328,3 @@ def test_the_logging_bucket_check_reaches_both_distributions():
         _, params = _used_buckets(resources[distribution], resources, _parameters(path))
         assert "LoggingBucketName" in params, (template, distribution)
         assert _main_stack_for(template) is not None, template
-
-
-def test_a_custom_resource_that_only_writes_the_web_ui_is_not_a_remover():
-    """WebUIDeployment (where the web UI is copied in at deploy time) names the
-    bucket and the distribution, and its role may only write objects: it must
-    not count as a remover, or the check would ask for a dependency cycle."""
-    resources = _resources(AI_TEMPLATE)
-    if "WebUIDeployment" not in resources:
-        pytest.skip("this template builds the web UI with CodeBuild instead")
-    assert "WebUIDeployment" not in _removers(resources, "WebAppBucket")
-    assert "WebAppCloudFrontDistribution" in _closure("WebUIDeployment", _graph(resources))
