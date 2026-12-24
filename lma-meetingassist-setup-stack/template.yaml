@@ -211,17 +211,10 @@ Parameters:
     Description: >-
       (Optional) Name of the AI stack's configuration table, which the meeting
       assistant and the troubleshooting agent read their Amazon Bedrock models
-      from. Supply it together with ConfigurationLayerArn.
-
-  ConfigurationLayerArn:
-    Type: String
-    Default: ""
-    Description: >-
-      (Optional) ARN of the AI stack's configuration accessor layer. Supply it
-      together with ConfigurationTableName. The meeting assistant also takes
-      the MCP token URL and server endpoint rules from it; without it, no
-      OAuth token request is sent and no remote (streamable-http) MCP server is
-      connected to, so those MCP servers are not loaded.
+      from. The meeting assistant also takes the MCP token URL and server
+      endpoint rules from it; without it, no OAuth token request is sent and
+      no remote (streamable-http) MCP server is connected to, so those MCP
+      servers are not loaded.
 
 Conditions:
   ShouldUseStrandsBedrock: !Equals [!Ref MeetingAssistService, "STRANDS_BEDROCK"]
@@ -270,12 +263,9 @@ Conditions:
   # Metering for the meeting cost estimate is written only when the meeting
   # table is named; a standalone deployment of this template meters nothing.
   HasEventSourcingTable: !Not [!Equals [!Ref EventSourcingTableName, ""]]
-  # The runtime configuration is read only when both the table and the layer
-  # that reads it are supplied, as lma-main.yaml always does.
-  HasConfiguration: !And [
-    !Not [!Equals [!Ref ConfigurationTableName, ""]],
-    !Not [!Equals [!Ref ConfigurationLayerArn, ""]]
-  ]
+  # The runtime configuration is read only when the table is supplied, as
+  # lma-main.yaml always does.
+  HasConfiguration: !Not [!Equals [!Ref ConfigurationTableName, ""]]
   # The Strands layer is shared by the two agents in this stack, and either one
   # alone is reason enough to build it. Without this the layer would exist only
   # when the meeting assistant is Strands-backed, and the troubleshooting agent
@@ -290,6 +280,26 @@ Resources:
     Type: "AWS::Lambda::LayerVersion"
     Properties:
       Content: ./boto3_layer
+      CompatibleRuntimes:
+        - python3.12
+
+  # The AI stack's configuration accessor (lma-ai-stack/source/lambda_layers/
+  # configuration_layer), which publish.sh copies into configuration_layer/python.
+  # This stack's two agents stay zip functions, because the meeting assistant
+  # is given the MCP servers' layer at run time and a container image function
+  # can have no layers; the AI stack's own functions have the accessor built
+  # into their images.
+  ConfigurationLayer:
+    Type: "AWS::Lambda::LayerVersion"
+    Condition: HasConfiguration
+    Properties:
+      # Named, so the AI stack's MCP layer build can be granted it by name.
+      LayerName: !Sub "${LMAStackName}-configuration-layer"
+      Description: "LMA configuration accessor, for the meeting assistant and the troubleshooting agent"
+      Content: ./configuration_layer
+      CompatibleArchitectures:
+        - arm64
+        - x86_64
       CompatibleRuntimes:
         - python3.12
 
@@ -579,7 +589,7 @@ Resources:
       Layers:
         - !Ref Boto3Layer
         - !Ref StrandsLayer
-        - !If [HasConfiguration, !Ref ConfigurationLayerArn, !Ref AWS::NoValue]
+        - !If [HasConfiguration, !Ref ConfigurationLayer, !Ref AWS::NoValue]
       Timeout: 300
       MemorySize: 512
       TracingConfig:
@@ -927,7 +937,7 @@ Resources:
       Layers:
         - !Ref Boto3Layer
         - !Ref StrandsLayer
-        - !If [HasConfiguration, !Ref ConfigurationLayerArn, !Ref AWS::NoValue]
+        - !If [HasConfiguration, !Ref ConfigurationLayer, !Ref AWS::NoValue]
       # Comfortably longer than the agent's own wall-clock budget (240s by
       # default) so the agent reports running out of time rather than being
       # killed mid-answer.

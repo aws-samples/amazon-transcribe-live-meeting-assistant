@@ -28,6 +28,7 @@ import botocore.exceptions
 
 from lma_sdk._core import images as image_build
 from lma_sdk._core import remote_image_builder
+from lma_sdk._core import lambda_build
 from lma_sdk._core.image_bootstrap import inline as image_bootstrap_inline
 from lma_sdk.exceptions import LMAPublishError, LMAValidationError
 from lma_sdk.models.publish import (
@@ -97,6 +98,9 @@ STACK_DEFINITIONS: list[StackDefinition] = [
         package_type=StackPackageType.DELEGATE_SCRIPT,
         delegate_script="publish.sh",
         supports_change_detection=True,
+        # publish.sh copies the AI stack's configuration accessor into this
+        # stack's own ConfigurationLayer.
+        extra_hash_dirs=("lma-ai-stack/source/lambda_layers/configuration_layer",),
     ),
     StackDefinition(
         name="lma-bedrockkb-stack",
@@ -115,10 +119,12 @@ STACK_DEFINITIONS: list[StackDefinition] = [
     ),
     StackDefinition(
         name="lma-ai-stack",
-        package_type=StackPackageType.BUILD_SCRIPT,
-        build_script="build-s3-dist.sh",
+        package_type=StackPackageType.AI_STACK,
+        template_file="lma-ai-stack.yaml",
         deployment_subdir="deployment",
-        supports_change_detection=True,
+        # Always published: the function builds are cached by their sources, and
+        # the templates also carry the image bootstrap's code from lib/lma_sdk.
+        supports_change_detection=False,
     ),
     StackDefinition(
         name="lma-llm-template-setup-stack",
@@ -166,6 +172,15 @@ CONTAINER_IMAGES: dict[str, tuple[tuple[str, str, str], ...]] = {
 SOCI_IMAGES = frozenset({"virtual-participant"})
 #: The local OCI layout and build cache, under the checkout (gitignored).
 IMAGE_LAYOUT_DIR = Path(".lma-publish", "images")
+#: The Lambda function builds' work directory: layer and zip trees, generated
+#: Dockerfiles and the zips (gitignored with the rest of .lma-publish/).
+LAMBDA_WORK_DIR = Path(".lma-publish", "lambda")
+#: The AI stack's nested templates, which its publish stamps beside the parent.
+AI_NESTED_TEMPLATES = (
+    "lma-ai-lambda-images.yaml",
+    "lma-ai-lambda-resolvers.yaml",
+    "lma-ai-meeting-events.yaml",
+)
 
 
 # ──────────────────────────────────────────────────────────────
@@ -317,18 +332,12 @@ def check_prerequisites(image_builder: str = "auto") -> list[str]:
     Under ``local`` it is required.
     """
     errors = []
-    # Docker is a prerequisite here only because SAM builds the Lambda bundles in a
-    # container. A builder that sets SAM_BUILD_IN_CONTAINER=false has taken
-    # responsibility for already being the Lambda platform (see the flag in
-    # lma-ai-stack/Makefile), and needs no daemon for them.
+    # Docker is needed only for the container images (no publish runs `sam build`:
+    # the AI stack's functions are built by lambda_build.py, as images, in Docker
+    # or in AWS CodeBuild). SAM_BUILD_IN_CONTAINER is no longer read.
     checks: list[Callable[[], str | None]] = []
-    if os.environ.get("SAM_BUILD_IN_CONTAINER", "true").strip().lower() != "false":
-        checks.append(_check_docker_running)
     if image_builder == "local" or (image_builder == "auto" and shutil.which("docker")):
-        if _check_docker_running not in checks:
-            checks.append(_check_docker_running)
-        checks.append(image_build.check_buildx)
-    sam_needs_docker = _check_docker_running in checks
+        checks += [_check_docker_running, image_build.check_buildx]
     for check in checks + [
         _check_sam_version,
         lambda: _check_command("zip", "Install zip."),
@@ -345,12 +354,6 @@ def check_prerequisites(image_builder: str = "auto") -> list[str]:
     ]:
         err = check()
         if err:
-            if check is _check_docker_running and sam_needs_docker and image_builder != "local":
-                err += (
-                    " SAM builds the Lambda bundles in a container, so Docker is needed "
-                    "even when the images are built in AWS CodeBuild, unless "
-                    "SAM_BUILD_IN_CONTAINER=false is set on an x86_64 Python 3.12 host."
-                )
             errors.append(err)
     return errors
 
@@ -536,6 +539,104 @@ def _with_package_stamper_code(text: str, project_dir: Path) -> str:
     return text.replace(PACKAGE_STAMPER_TOKEN, json.dumps(code, ensure_ascii=True))
 
 
+def _images_read_prefix(prefix_and_version: str) -> str:
+    """The prefix whose ``*/images/*`` an image bootstrap may read: the release prefix."""
+    return prefix_and_version.rsplit("/", 1)[0] if "/" in prefix_and_version else ""
+
+
+def _resource_spans(text: str) -> dict:
+    """``{logical id: (start, end)}`` of each resource of a template's text."""
+    spans: dict = {}
+    match = re.search(r"^Resources:[ \t]*$", text, re.M)
+    if not match:
+        return spans
+    end_of_section = re.compile(r"^\S", re.M)
+    section_end = end_of_section.search(text, match.end() + 1)
+    stop = section_end.start() if section_end else len(text)
+    starts = [
+        (m.group(1), m.start())
+        for m in re.finditer(r"^  ([A-Za-z0-9]+):[ \t]*$", text[:stop], re.M)
+        if m.start() > match.start()
+    ]
+    for index, (logical_id, start) in enumerate(starts):
+        end = starts[index + 1][1] if index + 1 < len(starts) else stop
+        spans[logical_id] = (start, end)
+    return spans
+
+
+def _with_zip_locations(text: str, template: str, zip_uris: dict) -> str:
+    """``text`` with each built zip function's ``CodeUri`` set to its S3 location."""
+    replacements = []
+    spans = _resource_spans(text)
+    for ref, uri in zip_uris.items():
+        name, _, logical_id = ref.partition(":")
+        if name != template:
+            continue
+        if logical_id not in spans:
+            raise LMAPublishError(f"{template}: no resource {logical_id} to give {uri}")
+        start, end = spans[logical_id]
+        found = list(re.finditer(r"^      CodeUri: .*$", text[start:end], re.M))
+        if len(found) != 1:
+            raise LMAPublishError(f"{template} {logical_id}: expected one CodeUri line")
+        replacements.append((start + found[0].start(), start + found[0].end(), f"      CodeUri: {uri}"))
+    for start, end, line in sorted(replacements, reverse=True):
+        text = text[:start] + line + text[end:]
+    return text
+
+
+def _with_local_nested_templates(text: str) -> str:
+    """Point each nested stack of the AI stack at its stamped copy beside it."""
+    return re.sub(
+        r"^([ \t]+TemplateURL: )\.\./deployment/([A-Za-z0-9._-]+\.yaml)[ \t]*$",
+        r"\1./\2",
+        text,
+        flags=re.M,
+    )
+
+
+def _set_parameter_default(text: str, parameter: str, value: str) -> str:
+    """``text`` with the first ``Default:`` after ``  <parameter>:`` set to ``value``."""
+    match = re.search(rf"^  {re.escape(parameter)}:[ \t]*$", text, re.M)
+    if not match:
+        raise LMAPublishError(f"the AI stack template has no parameter {parameter}")
+    default = re.compile(r"^([ ]{4,}Default:[ \t]*).*$", re.M).search(text, match.end())
+    if not default:
+        raise LMAPublishError(f"the AI stack parameter {parameter} has no Default")
+    return text[: default.start()] + default.group(1) + value + text[default.end():]
+
+
+def _with_ai_stack_release_values(
+    text: str, *, bucket_basename: str, release_prefix: str, version: str, ui_bundle: str,
+    edge_auth_code_hash: str,
+) -> str:
+    """The values the AI stack's template is released with (bootstrap defaults and so on)."""
+    text = _set_parameter_default(text, "BootstrapBucketBaseName", bucket_basename)
+    text = _set_parameter_default(text, "BootstrapS3Prefix", release_prefix)
+    text = _set_parameter_default(text, "BootstrapVersion", version)
+    build_date_time = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return (
+        text.replace("ui-hash.zip", ui_bundle)
+        .replace("<BUILD_DATE_TIME>", build_date_time)
+        .replace("EDGE_AUTH_CODE_HASH_PLACEHOLDER", edge_auth_code_hash)
+    )
+
+
+def _edge_auth_code_hash(stack_dir: Path) -> str:
+    """The Lambda@Edge code's hash, computed as the AI stack's Makefile did.
+
+    ``find source/lambda_functions/edge_auth_deployer -type f -name '*.py' -exec
+    sha256sum {} \\; | sort | sha256sum | cut -c1-16``, so an unchanged edge
+    function keeps the value an earlier release gave it.
+    """
+    relative = Path("source", "lambda_functions", "edge_auth_deployer")
+    lines = []
+    for path in (stack_dir / relative).rglob("*.py"):
+        if path.is_file():
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            lines.append(f"{digest}  {path.relative_to(stack_dir).as_posix()}\n")
+    return hashlib.sha256("".join(sorted(lines)).encode()).hexdigest()[:16]
+
+
 def _refuse_unresolved_tokens(text: str, where: str) -> None:
     """Refuse a template that still holds a publish token: it would deploy a
     value that names nothing."""
@@ -595,15 +696,24 @@ def calculate_configuration_seed_hash(project_dir: str | Path) -> str:
     return hasher.hexdigest()[:16]
 
 
+def _stack_hash(stack_dir: Path, extra_dirs: tuple = ()) -> str:
+    """The stack directory's hash, with those of the extra directories it includes."""
+    dir_hash = _calculate_dir_hash(stack_dir)
+    for extra in extra_dirs:
+        dir_hash += " " + _calculate_dir_hash(stack_dir.parent / extra)
+    return dir_hash
+
+
 def _has_changed(
     stack_dir: Path,
     bucket: str,
     prefix_and_version: str,
     region: str,
+    extra_dirs: tuple = (),
 ) -> bool:
     """Check if a stack directory has changed since last publish."""
     checksum_file = stack_dir / ".checksum"
-    dir_hash = _calculate_dir_hash(stack_dir)
+    dir_hash = _stack_hash(stack_dir, extra_dirs)
     combined = f"{bucket} {prefix_and_version} {region} {dir_hash}"
     current_checksum = hashlib.sha256(combined.encode()).hexdigest()
 
@@ -620,10 +730,11 @@ def _update_checksum(
     bucket: str,
     prefix_and_version: str,
     region: str,
+    extra_dirs: tuple = (),
 ) -> None:
     """Save the current checksum for a stack directory."""
     checksum_file = stack_dir / ".checksum"
-    dir_hash = _calculate_dir_hash(stack_dir)
+    dir_hash = _stack_hash(stack_dir, extra_dirs)
     combined = f"{bucket} {prefix_and_version} {region} {dir_hash}"
     current_checksum = hashlib.sha256(combined.encode()).hexdigest()
     checksum_file.write_text(current_checksum + "\n")
@@ -632,10 +743,10 @@ def _update_checksum(
 # ──────────────────────────────────────────────────────────────
 # Git working-tree safety check
 # ──────────────────────────────────────────────────────────────
-# BUILD_SCRIPT stacks package their source with `git ls-files`, which
-# excludes untracked files and produces broken bundles. Fail fast if any
-# untracked files exist under a BUILD_SCRIPT stack dir (override with
-# allow_untracked=True).
+# BUILD_SCRIPT stacks, and the AI stack's web UI bundle, package their source
+# with `git ls-files`, which excludes untracked files and produces broken
+# bundles. Fail fast if any untracked files exist under such a stack's
+# directory (override with allow_untracked=True).
 
 def _list_untracked_files(directory: Path) -> list[str]:
     """Return untracked-but-not-ignored files under ``directory``.
@@ -669,21 +780,28 @@ def _list_untracked_files(directory: Path) -> list[str]:
     return [line for line in proc.stdout.splitlines() if line.strip()]
 
 
+#: The package types whose stacks bundle sources with ``git ls-files``.
+_GIT_LS_FILES_PACKAGE_TYPES = (StackPackageType.BUILD_SCRIPT, StackPackageType.AI_STACK)
+
+
 def _git_untracked_preflight(
     project_dir: Path,
     stacks_to_publish: list[StackDefinition],
     *,
     allow_untracked: bool,
 ) -> None:
-    """Abort the publish if BUILD_SCRIPT stacks contain untracked files.
+    """Abort the publish if a stack bundled with ``git ls-files`` has untracked files.
+
+    That is a BUILD_SCRIPT stack, and lma-ai-stack (AI_STACK), whose web UI bundle
+    the Makefile copies with ``git ls-files``.
 
     Raises:
-        LMAPublishError: when any targeted BUILD_SCRIPT stack has untracked
-            files in its directory and ``allow_untracked`` is False.
+        LMAPublishError: when any targeted such stack has untracked files in its
+            directory and ``allow_untracked`` is False.
     """
     offenders: list[tuple[str, list[str]]] = []
     for stack_def in stacks_to_publish:
-        if stack_def.package_type is not StackPackageType.BUILD_SCRIPT:
+        if stack_def.package_type not in _GIT_LS_FILES_PACKAGE_TYPES:
             continue
         stack_dir = project_dir / stack_def.name
         untracked = _list_untracked_files(stack_dir)
@@ -695,9 +813,9 @@ def _git_untracked_preflight(
 
     # Build a readable, actionable error message.
     lines = [
-        "Refusing to publish: the following BUILD_SCRIPT stack(s) contain "
-        "untracked files that would be EXCLUDED from the deployed source "
-        "bundle (the stack Makefile uses `git ls-files`):",
+        "Refusing to publish: the following stack(s) contain untracked files "
+        "that would be EXCLUDED from the deployed source bundle (the stack "
+        "Makefile uses `git ls-files`):",
         "",
     ]
     total = 0
@@ -876,7 +994,9 @@ class Publisher:
             if (
                 stack_def.supports_change_detection
                 and not config.force
-                and not _has_changed(stack_dir, bucket, prefix_and_version, region)
+                and not _has_changed(
+                    stack_dir, bucket, prefix_and_version, region, stack_def.extra_hash_dirs
+                )
             ):
                 # Even when skipped, compute S3 locations needed for main template tokens
                 if stack_def.name == "lma-browser-extension-stack":
@@ -941,7 +1061,9 @@ class Publisher:
 
                 # Update checksum on success
                 if stack_def.supports_change_detection:
-                    _update_checksum(stack_dir, bucket, prefix_and_version, region)
+                    _update_checksum(
+                        stack_dir, bucket, prefix_and_version, region, stack_def.extra_hash_dirs
+                    )
 
                 if progress_callback:
                     progress_callback(stack_def.name, f"Done ({duration:.1f}s)")
@@ -1068,6 +1190,7 @@ class Publisher:
             StackPackageType.HASH_AND_PACKAGE: self._publish_hash_and_package,
             StackPackageType.ASR_MICROVM: self._publish_asr_microvm,
             StackPackageType.CONTAINER_IMAGE: self._publish_container_image_stack,
+            StackPackageType.AI_STACK: self._publish_ai_stack,
         }
         handler = handlers.get(stack_def.package_type)
         if not handler:
@@ -1156,7 +1279,7 @@ class Publisher:
             uploaded.bytes_uploaded / 1e6,
             uploaded.manifest_key,
         )
-        prefix = prefix_and_version.rsplit("/", 1)[0] if "/" in prefix_and_version else ""
+        prefix = _images_read_prefix(prefix_and_version)
         return {
             "digests": {key: record["digest"] for key, record in records.items()},
             "tokens": {
@@ -1192,25 +1315,14 @@ class Publisher:
             self._tar_builder_resolved = True
         return self._tar_builder
 
-    @staticmethod
-    def _stamp_images(text: str, images: dict, where: str) -> str:
+    @classmethod
+    def _stamp_images(cls, text: str, images: dict, where: str) -> str:
         """``text`` with the image digests and bootstrap tokens filled in."""
         stamped, used = image_build.stamp_image_digests(text, images["digests"], where)
         unused = sorted(set(images["digests"]) - used)
         if unused:
             raise LMAPublishError(f"{where} names no image {', '.join(unused)} it built")
-        for token, value in images["tokens"].items():
-            # The bootstrap code is a quoted scalar of its own; replace the token
-            # with any quotes a YAML tool may have put around it.
-            if token == image_bootstrap_inline.PLACEHOLDER:
-                pattern = re.escape(token)
-                stamped = re.sub(
-                    rf"'{pattern}'|\"{pattern}\"|{pattern}", lambda _m, code=value: code, stamped
-                )
-            else:
-                stamped = stamped.replace(token, value)
-        _refuse_unresolved_tokens(stamped, where)
-        return stamped
+        return cls._stamp_tokens(stamped, images["tokens"], where)
 
     def _publish_container_image_stack(
         self, *, stack_def, project_dir, bucket, prefix_and_version, region, version, tmpdir, force=False, **_kw
@@ -1322,6 +1434,194 @@ class Publisher:
             "s3_template_url": https_url,
             "message": f"Image {', '.join(sorted(images['digests'].values()))} published",
         }
+
+    # ── The AI stack ──────────────────────────────────────────
+
+    def _publish_ai_stack(
+        self, *, stack_def, project_dir, bucket, bucket_basename, prefix_and_version, region, version,
+        tmpdir, force=False, **_kw
+    ) -> dict:
+        """Publish lma-ai-stack: its functions, web UI and templates.
+
+        Every Python function its templates package from a local directory is
+        built here (``lambda_build``): a container image for ``PackageType:
+        Image``, uploaded with the other images as an OCI layout, or a zip,
+        uploaded under the hash of its bytes. The templates are stamped into
+        ``lma-ai-stack/out/`` (digests, zip locations, the image bootstrap,
+        the bootstrap parameter defaults), from where their other local
+        artifacts (AppSync code, state machine definitions, the schema) still
+        resolve, and ``sam package`` uploads those and the nested templates.
+        """
+        stack_dir = project_dir / stack_def.name
+        deployment_dir = stack_dir / (stack_def.deployment_subdir or "deployment")
+        out_dir = stack_dir / "out"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        release_prefix = f"{prefix_and_version}/{stack_def.name}"
+        s3_prefix = f"{release_prefix}/{version}"
+        log = lambda line: logger.info("%s", line)  # noqa: E731
+
+        # 1. The functions.
+        try:
+            packages = lambda_build.discover(deployment_dir)
+            tar_builder = self._image_tar_builder(bucket) if packages else None
+            builder = lambda_build.Builder(
+                stack_dir,
+                project_dir / LAMBDA_WORK_DIR,
+                no_cache=force,
+                log=log,
+                # The mode is decided here; nothing is created in AWS unless an
+                # image actually needs building (see _image_tar_builder).
+                tar_builder=tar_builder,
+                # A remote build waits on CodeBuild, not this host, so more run at once.
+                workers=lambda_build.REMOTE_BUILD_WORKERS if tar_builder else lambda_build.BUILD_WORKERS,
+            )
+            built = builder.build(packages, project_dir / IMAGE_LAYOUT_DIR)
+            layout_dir = project_dir / IMAGE_LAYOUT_DIR
+            records = list(built.images.values())
+            list_path, list_sha256 = image_build.write_image_list(
+                layout_dir, records, stack_def.name
+            )
+            uploaded = image_build.upload_layout(
+                self._s3,
+                bucket,
+                f"{prefix_and_version}/images",
+                layout_dir,
+                records,
+                list_path,
+                list_sha256,
+                log=log,
+            )
+            code = image_bootstrap_inline.yaml_scalar(
+                image_bootstrap_inline.build_inline_code(project_dir)
+            )
+        except (
+            lambda_build.LambdaBuildError,
+            image_build.ImageBuildError,
+            image_bootstrap_inline.InlineBuildError,
+        ) as error:
+            raise LMAPublishError(f"{stack_def.name}: {error}") from error
+        logger.info(
+            "%s: %d image(s) for %d function(s), %d of %d blobs uploaded (%.1f MB)",
+            stack_def.name,
+            len(records),
+            sum(1 for p in packages if p.kind == "image"),
+            uploaded.blobs_uploaded,
+            uploaded.blobs_total,
+            uploaded.bytes_uploaded / 1e6,
+        )
+        zip_uris: dict[str, str] = {}
+        for ref, path in built.zips.items():
+            key = f"{s3_prefix}/functions/{path.name}"
+            head = image_build._head(self._s3, bucket, key)  # noqa: SLF001
+            if head is None or int(head.get("ContentLength", -1)) != path.stat().st_size:
+                self._s3.upload_file(str(path), bucket, key)
+            zip_uris[ref] = f"s3://{bucket}/{key}"
+
+        # 2. The web UI (the Makefile's ui-bundle target), uploaded beside the template.
+        ui_bundle = self._build_ui_bundle(stack_dir, version, region)
+        self._s3.upload_file(str(ui_bundle), bucket, f"{s3_prefix}/{ui_bundle.name}")
+
+        # 3. The stamped templates.
+        images = {
+            "digests": {key: record["digest"] for key, record in built.images.items()},
+            "tokens": {
+                image_bootstrap_inline.PLACEHOLDER: code,
+                "<IMAGES_SOURCE_BUCKET_TOKEN>": bucket,
+                "<IMAGES_READ_PREFIX_TOKEN>": _images_read_prefix(prefix_and_version),
+                "<IMAGES_MANIFEST_KEY_TOKEN>": uploaded.manifest_key,
+                "<IMAGES_MANIFEST_SHA256_TOKEN>": uploaded.manifest_sha256,
+            },
+        }
+        used: set = set()
+        for name in (stack_def.template_file, *AI_NESTED_TEMPLATES):
+            text = (deployment_dir / name).read_text(encoding="utf-8")
+            text = _with_zip_locations(text, name, zip_uris)
+            text = _with_local_nested_templates(text)
+            if name == stack_def.template_file:
+                text = _with_ai_stack_release_values(
+                    text,
+                    bucket_basename=bucket_basename,
+                    release_prefix=release_prefix,
+                    version=version,
+                    ui_bundle=ui_bundle.name,
+                    edge_auth_code_hash=_edge_auth_code_hash(stack_dir),
+                )
+            try:
+                text, keys = image_build.stamp_image_digests(text, images["digests"], name)
+            except image_build.ImageBuildError as error:
+                raise LMAPublishError(f"{stack_def.name}: {error}") from error
+            used |= keys
+            text = self._stamp_tokens(text, images["tokens"], name)
+            (out_dir / name).write_text(text, encoding="utf-8")
+        unused = sorted(set(images["digests"]) - used)
+        if unused:
+            raise LMAPublishError(f"{stack_def.name}: no template names the images {', '.join(unused)}")
+
+        # 4. sam package the stamped parent (it packages the nested templates too).
+        packaged = tmpdir / f"{stack_def.name}-packaged.yaml"
+        self._run_command(
+            [
+                "sam", "package",
+                "--template-file", str(out_dir / stack_def.template_file),
+                "--output-template-file", str(packaged),
+                "--s3-bucket", bucket,
+                "--s3-prefix", s3_prefix,
+                "--region", region,
+                # Required by sam package for any template with an image function.
+                # Nothing is pushed to it: every ImageUri is already a digest in the
+                # stack's own repository, which sam package leaves as it is
+                # (nor does it check the host, so the suffix needs no partition).
+                "--image-repository", f"000000000000.dkr.ecr.{region}.amazonaws.com/lma-not-pushed",
+            ],
+            cwd=str(out_dir),
+            desc=f"sam package {stack_def.name}",
+            region=region,
+        )
+        _refuse_unresolved_tokens(packaged.read_text(encoding="utf-8"), stack_def.name)
+        s3_template_key = f"{s3_prefix}/template.yaml"
+        self._s3.upload_file(str(packaged), bucket, s3_template_key)
+        https_url = f"https://s3.{region}.amazonaws.com/{bucket}/{s3_template_key}"
+        self._validate_template(https_url)
+        return {
+            "s3_template_url": https_url,
+            "message": (
+                f"{len(records)} images, {len(zip_uris)} zips, "
+                f"{uploaded.bytes_uploaded / 1e6:.1f} MB uploaded"
+            ),
+        }
+
+    @staticmethod
+    def _stamp_tokens(text: str, tokens: dict, where: str) -> str:
+        """``text`` with the image bootstrap's tokens filled in, refused if any is left."""
+        for token, value in tokens.items():
+            # The bootstrap code is a quoted scalar of its own; replace the token
+            # with any quotes a YAML tool may have put around it.
+            if token == image_bootstrap_inline.PLACEHOLDER:
+                pattern = re.escape(token)
+                text = re.sub(
+                    rf"'{pattern}'|\"{pattern}\"|{pattern}", lambda _m, code=value: code, text
+                )
+            else:
+                text = text.replace(token, value)
+        _refuse_unresolved_tokens(text, where)
+        return text
+
+    def _build_ui_bundle(self, stack_dir: Path, version: str, region: str) -> Path:
+        """Build (or reuse) the web UI zip with the Makefile's ui-bundle target."""
+        result = self._run_command(
+            ["make", "--no-print-directory", "ui-bundle", f"RELEASE_VERSION={version}"],
+            cwd=str(stack_dir),
+            desc="build the web UI",
+            region=region,
+            timeout=1800,
+        )
+        lines = [l for l in result.stdout.splitlines() if l.startswith("UI_BUNDLE_FILE=")]
+        if not lines:
+            raise LMAPublishError("build the web UI: make ui-bundle printed no UI_BUNDLE_FILE")
+        path = Path(lines[-1].split("=", 1)[1].strip())
+        if not path.is_file():
+            raise LMAPublishError(f"build the web UI: {path} was not written")
+        return path
 
     def _publish_asr_microvm(
         self, *, stack_def, project_dir, bucket, prefix_and_version, region, tmpdir, **_kw
@@ -1602,7 +1902,7 @@ class Publisher:
     def _publish_build_script(
         self, *, stack_def, project_dir, bucket, bucket_basename, prefix_and_version, region, version, tmpdir, **_kw
     ) -> dict:
-        """Run build-s3-dist.sh (for lma-ai-stack, lma-websocket-transcriber-stack)."""
+        """Run a stack's build script. No stack definition uses one at present."""
         stack_dir = project_dir / stack_def.name
         deployment_dir = stack_dir / (stack_def.deployment_subdir or "deployment")
         script = deployment_dir / stack_def.build_script
@@ -1691,7 +1991,7 @@ class Publisher:
         main_template_path = project_dir / "lma-main.yaml"
         content = main_template_path.read_text()
 
-        # ISO 8601 UTC timestamp — matches the format used by lma-ai-stack/Makefile
+        # ISO 8601 UTC timestamp — the format the AI stack's template is stamped with
         # so the value rendered in the Cognito welcome email footer is consistent
         # with the BuildDateTime shown in the UI nav panel.
         build_date_time = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

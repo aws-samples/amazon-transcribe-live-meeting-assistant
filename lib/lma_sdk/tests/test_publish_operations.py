@@ -407,6 +407,17 @@ class TestUntrackedPreflight:
         assert "git add" in msg  # actionable hint
         assert "allow-untracked" in msg  # escape hatch mentioned
 
+    def test_preflight_raises_for_the_ai_stack_with_an_untracked_ui_file(self, tmp_path):
+        """The AI stack's web UI bundle is copied with `git ls-files` too."""
+        stack_dir = self._git_init_stack(tmp_path, "lma-ai-stack")
+        (stack_dir / "source" / "ui" / "src").mkdir(parents=True)
+        (stack_dir / "source" / "ui" / "src" / "NewPage.jsx").write_text("x")
+        ai_stack = next(s for s in STACK_DEFINITIONS if s.name == "lma-ai-stack")
+        assert ai_stack.package_type is StackPackageType.AI_STACK
+        with pytest.raises(LMAPublishError) as exc:
+            _git_untracked_preflight(tmp_path, [ai_stack], allow_untracked=False)
+        assert "source/ui/src/NewPage.jsx" in str(exc.value)
+
     def test_preflight_allow_untracked_bypasses(self, tmp_path):
         """allow_untracked=True lets the publish proceed despite untracked files."""
         stack_dir = self._git_init_stack(tmp_path, "lma-ai-stack")

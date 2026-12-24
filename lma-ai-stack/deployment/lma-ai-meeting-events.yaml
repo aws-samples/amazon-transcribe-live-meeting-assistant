@@ -33,11 +33,14 @@ Parameters:
       policy.
   CloudWatchLogsExpirationInDays:
     Type: Number
-  ConfigurationPythonLayer:
-    Type: String
-    Description: ARN of the AI stack's configuration layer version (lma_events).
   CustomerManagedEncryptionKeyArn:
     Type: String
+  LambdaImageRepositoryUri:
+    Type: String
+    Description: >-
+      The AI stack's Lambda image repository, filled by its LambdaImagesStack
+      before this stack starts; every function here runs an image from it by
+      digest.
   LMAStackName:
     Type: String
     Description: The LMA stack's name, which is the namespace of its metrics.
@@ -74,20 +77,20 @@ Resources:
   VpStatusEventPublisherFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.handler
       Role: !GetAtt VpStatusEventPublisherFunctionExecutionRole.Arn
-      Runtime: python3.12
       Architectures:
         - arm64
-      CodeUri: ../source/lambda_functions/meeting_events_vp_publisher
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:meeting_events_vp_publisher.arm64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: Publishes Virtual Participant Status Changed to the meeting event bus
       MemorySize: 256
       # A publish is at most three attempts of a 2 s connect and a 3 s read, so
       # 15 s per record; a batch of 10 records that all change status is 150 s
       # at worst, half of this.
       Timeout: 300
-      Layers:
-        - !Ref ConfigurationPythonLayer
       Environment:
         Variables:
           MEETING_EVENT_BUS_NAME: !Ref MeetingEventBusName
@@ -99,6 +102,10 @@ Resources:
         LogGroup:
           Fn::Sub: /${AIStackName}/meeting-events/lambda/VpStatusEventPublisherFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/meeting_events_vp_publisher
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89

@@ -42,7 +42,7 @@ import boto3
 LIST_INDEX = "TypeDateIndex"
 LIST_ITEM_TYPE = "call"
 #: The meeting controls function, named after the main stack (lma-ai-stack.yaml).
-MEETING_CONTROLS_FUNCTION = "{stack}-MeetingControlsLambda"
+MEETING_CONTROLS_FUNCTION = "{stack}-MeetingControlsLambda-img"
 #: Its answer when every meeting it was given was deleted.
 DELETED = "Meetings deleted successfully"
 #: The partitions meeting_controls_resolver's delete_meeting removes, the record last.

@@ -149,36 +149,30 @@ AWS_PROFILE=<profile> python integ-tests/meeting_events_probe.py <stack-name> --
 
 ### The build, without a Docker daemon
 
-`nightly_publish` sets **`SAM_BUILD_IN_CONTAINER=false`**, which builds the
-Lambda bundles with the runner's own interpreter instead of inside SAM's build
-container. These shared runners have no Docker daemon and cannot start one —
-`services:` containers don't come up and `/var/run/docker.sock` doesn't exist —
-so `--use-container` fails before it builds anything.
-
-That substitution is only sound because the runner **is** the Lambda platform:
-linux/amd64 on python3.12, so the wheels it resolves are the wheels Lambda
-wants. The flag is explicit rather than inferred from `uname` for exactly that
-reason — on a developer's machine, or on a runner with a different Python, it
-would produce bundles Lambda cannot import, and the failure would surface at
-runtime as an import error rather than at build time. **Leave the default
-(`true`) alone locally**, where Docker is a prerequisite and
-`lma publish` checks for it.
-
-The transcriber and Virtual Participant container images need Docker as well,
-so `nightly_publish` also sets **`LMA_IMAGE_BUILDER=remote`**: the publish
-builds each image in AWS CodeBuild in the stack's account, downloads the result
-and carries on as after a local build (see
+These shared runners have no Docker daemon and cannot start one —
+`services:` containers don't come up and `/var/run/docker.sock` doesn't exist.
+No part of the publish needs one: the AI stack's Lambda functions and the
+transcriber and Virtual Participant images are all container builds, and
+`nightly_publish` sets **`LMA_IMAGE_BUILDER=remote`**: the publish builds each
+image in AWS CodeBuild in the stack's account, downloads the result and carries
+on as after a local build (see
 [Building the images without Docker](deployment-artifacts.md#building-the-images-without-docker)).
+The job's `SAM_BUILD_IN_CONTAINER=false` and its check that the runner is
+linux/amd64 on python3.12 are left from when SAM built the Lambda bundles on the
+runner; the publish no longer reads the variable.
+
 The role in `AWS_CREDS_TARGET_ROLE` therefore needs, besides what the deploy
 needs, the CodeBuild, CloudWatch Logs and IAM permissions on the builder's own
 project, log group and role that section lists (a role with
 `AdministratorAccess` in a dedicated test account, as recommended under
 [3. An IAM role the pipeline can assume](#3-an-iam-role-the-pipeline-can-assume), has them); the first night creates the
-three, and later nights reuse them. Each night builds both images (the job
-publishes with `--force`), which took about 10 minutes of CodeBuild builds when
-measured outside CI, inside the job's 49-minute script limit
-(`RUNNER_SCRIPT_TIMEOUT`); the first nightly after this change is the first
-measurement of the whole job.
+three, and later nights reuse them. Each night builds every image (the job
+publishes with `--force`): the two service images took about 10 minutes of
+CodeBuild builds when measured outside CI, and the AI stack's 58 Lambda builds
+run eight at a time (three of them took 65 seconds together, measured outside
+CI). Whether the whole job stays inside its 49-minute script limit
+(`RUNNER_SCRIPT_TIMEOUT`) has not been measured; the first nightly after this
+change is the first measurement.
 
 ## How a failure reaches you
 

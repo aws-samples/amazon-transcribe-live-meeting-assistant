@@ -279,7 +279,6 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
     ("lma-ai-stack/source/appsync/**", "appsync"),
     ("lma-ai-stack/deployment/**", "templates"),
     ("lma-ai-stack/test/**", "ai_stack_tests"),
-    ("lma-ai-stack/ml-stacks/**", "templates"),
     ("lma-meetingassist-setup-stack/template.yaml", ("lambdas", "templates")),
     ("lma-meetingassist-setup-stack/**", "lambdas"),
     # --- Virtual Participant -------------------------------------------------
@@ -436,12 +435,20 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # the one the Cognito app client names as its sign-in callback.
     ("lma-cognito-stack/deployment/lma-cognito-stack.yaml", "browser_extension"),
     # ...and stages the manifest version with the SDK's publish mapping.
-    ("lib/lma_sdk/lma_sdk/_core/publish.py", "browser_extension"),
+    # ...and the VP template tests read the edge code hash substitution from it
+    # (test_ai_stack_vnc_alb.py).
+    ("lib/lma_sdk/lma_sdk/_core/publish.py", ("browser_extension", "vp_template")),
     ("lib/lma_sdk/lma_sdk/operations/publish.py", "browser_extension"),
     # The SDK's publish tests hold the build scripts the publisher runs to passing
     # the target Region to sam, aws and their child processes (test_publish_region.py).
     ("lma-ai-stack/Makefile", "sdk_cli"),
-    ("lma-ai-stack/deployment/build-s3-dist.sh", "sdk_cli"),
+    # ...hold the Lambda@Edge code hash the AI stack's publish computes to the one
+    # its Makefile computed, and build every function the AI stack's templates
+    # declare from its source and layer directories (test_lambda_build.py).
+    ("lma-ai-stack/source/lambda_functions/edge_auth_deployer/**", "sdk_cli"),
+    ("lma-ai-stack/deployment/lma-ai-*.yaml", "sdk_cli"),
+    ("lma-ai-stack/source/lambda_functions/**", "sdk_cli"),
+    ("lma-ai-stack/source/lambda_layers/**", "sdk_cli"),
     ("lma-meetingassist-setup-stack/publish.sh", "sdk_cli"),
     ("lma-bedrockkb-stack/publish.sh", "sdk_cli"),
     ("lma-bedrockagent-stack/publish.sh", "sdk_cli"),

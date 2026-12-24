@@ -34,7 +34,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from ai_stack_templates import TEMPLATE, all_template_paths, flattened
+from ai_stack_templates import TEMPLATE, all_template_paths, flattened, function_layers
 
 MAIN_TEMPLATE = Path(__file__).resolve().parents[2] / "lma-main.yaml"
 
@@ -715,7 +715,7 @@ def test_the_upload_initiator_can_read_the_transcription_section(resources: dict
     assert properties["Environment"]["Variables"]["CONFIGURATION_TABLE_NAME"] == {
         "Ref": "ConfigurationTable"
     }
-    assert {"Ref": "ConfigurationPythonLayer"} in properties["Layers"]
+    assert "configuration_layer" in function_layers(function)
     role = resources[properties["Role"]["Fn::GetAtt"].split(".")[0]]
     statements = [
         statement

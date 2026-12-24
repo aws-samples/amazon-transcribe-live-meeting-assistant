@@ -18,7 +18,7 @@ import ast
 from pathlib import Path
 
 import pytest
-from ai_stack_templates import flattened
+from ai_stack_templates import flattened, function_layers
 
 AI_STACK = Path(__file__).resolve().parents[1]
 FUNCTIONS = AI_STACK / "source" / "lambda_functions"
@@ -68,7 +68,7 @@ def _actions(statement: dict) -> list:
 def test_each_counting_function_reads_the_limit_from_the_configuration(resources, function):
     props = resources[function]["Properties"]
     assert "CONFIGURATION_TABLE_NAME" in props["Environment"]["Variables"]
-    assert {"Ref": "ConfigurationPythonLayer"} in props.get("Layers", [])
+    assert "configuration_layer" in function_layers(resources[function])
     statements = _statements(resources, function, COUNTERS[function][0])
     reads = [
         s

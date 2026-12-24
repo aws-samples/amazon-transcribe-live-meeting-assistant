@@ -32,22 +32,6 @@ SAMCONFIG_FILE ?= samconfig.toml
 SAM_BUILD_DIR ?= .aws-sam
 SRC_DIR := src
 
-# Build the Lambda bundles inside SAM's build container, which is the right
-# default: it pins the interpreter and produces manylinux wheels whatever the
-# developer is running, and on macOS it is the only way to get them.
-#
-# Set SAM_BUILD_IN_CONTAINER=false to build with the local interpreter instead.
-# That is for a builder which already IS the Lambda platform and has no Docker
-# daemon to offer -- a linux/amd64 CI runner on python3.12. Getting either half
-# of that wrong yields wheels Lambda cannot import, so the flag is explicit
-# rather than inferred from `uname`.
-SAM_BUILD_IN_CONTAINER ?= true
-ifeq ($(SAM_BUILD_IN_CONTAINER),true)
-SAM_BUILD_CONTAINER_ARGS ?= --use-container --build-image public.ecr.aws/sam/build-python3.12:latest-x86_64
-else
-SAM_BUILD_CONTAINER_ARGS ?=
-endif
-
 OUT_DIR ?= out
 $(OUT_DIR):
 	@echo '[INFO] creating build output dir: [$(@)]'
@@ -197,150 +181,41 @@ STATE_MACHINES := $(wildcard $(STATE_MACHINES_DIR)/*)
 STATE_MACHINES_SRC_FILES := $(wildcard \
 	$(STATE_MACHINES_DIR)/**/*.asl.json \
 )
-# Nested templates of the AI stack, which `sam build` builds and `sam package`
-# uploads with it (TemplateURL in lma-ai-stack.yaml).
-NESTED_TEMPLATE_FILES := $(wildcard deployment/lma-ai-lambda-resolvers.yaml deployment/lma-ai-meeting-events.yaml)
-BUILD_SOURCES := $(TEMPLATE_FILE) \
-	$(NESTED_TEMPLATE_FILES) \
-	$(LAMBDA_LAYERS_SRC_FILES) \
-	$(LAMBDA_FUNCTIONS_PYTHON_SRC_FILES) \
-	$(STATE_MACHINES_SRC_FILES) \
-	$(SAMCONFIG_FILE) \
-
-ifeq ($(HAS_JS),true)
-BUILD_SOURCES += $(LAMBDA_FUNCTIONS_JS_SRC_FILES)
-endif
-
+# The AI stack's functions are container images and zips that `lma publish`
+# builds (lib/lma_sdk/lma_sdk/_core/lambda_build.py), so `sam build`, `sam
+# package` and `sam deploy` of these templates cannot produce a deployable stack:
+# every image function names its image by a digest the publish writes in. Deploy
+# with `lma deploy --from-code .` from the repository root instead.
 SAM_BUILD_TOML_FILE := $(SAM_BUILD_DIR)/build.toml
-$(SAM_BUILD_TOML_FILE): $(BUILD_SOURCES) $(BINFMT_MULTIARCH) | $(SAM_CMD)
-	@echo '[INFO] sam building config env: [$(CONFIG_ENV)]'
-	'$(SAM_CMD)' build \
-		--config-file '$(realpath $(SAMCONFIG_FILE))' \
-		--config-env '$(CONFIG_ENV)' \
-		--template-file '$(TEMPLATE_FILE)'
-
-SAM_BUILD_TEMPLATE_FILE := $(SAM_BUILD_DIR)/build/template.yaml
-$(SAM_BUILD_TEMPLATE_FILE): $(SAM_BUILD_TOML_FILE)
-
-build: $(SAM_BUILD_TEMPLATE_FILE)
+LMA_PUBLISH_HINT := its functions are built by `lma publish`; deploy with `lma deploy --from-code .` from the repository root (see docs/deployment-artifacts.md)
+build:
+	@echo '[ERROR] `make build` no longer works for the AI stack: $(LMA_PUBLISH_HINT)' >&2
+	@exit 1
 .PHONY: build
 
-##########################################################################
-# package
-##########################################################################
-PACKAGE_OUT_FILE := $(OUT_DIR)/template-packaged-$(CONFIG_ENV).yaml
-$(PACKAGE_OUT_FILE): $(TEMPLATE_FILE) $(SAM_BUILD_TEMPLATE_FILE) | $(OUT_DIR) $(SAM_CMD)
-	@echo '[INFO] sam packaging config env: [$(CONFIG_ENV)]'
-	'$(SAM_CMD)' package \
-		--config-file '$(realpath $(SAMCONFIG_FILE))' \
-		--config-env '$(CONFIG_ENV)' \
-		--output-template-file '$(@)'
-
-package: $(PACKAGE_OUT_FILE)
+package:
+	@echo '[ERROR] `make package` no longer works for the AI stack: $(LMA_PUBLISH_HINT)' >&2
+	@exit 1
 .PHONY: package
 
-##########################################################################
-# publish
-##########################################################################
-PUBLISH_OUT_FILE := $(OUT_DIR)/sam-publish-$(CONFIG_ENV).txt
-$(PUBLISH_OUT_FILE): $(PACKAGE_OUT_FILE) | $(OUT_DIR) $(SAM_CMD)
-	@echo '[INFO] sam publishing config env: [$(CONFIG_ENV)]'
-	'$(SAM_CMD)' publish \
-		--debug \
-		--config-file '$(realpath $(SAMCONFIG_FILE))' \
-		--config-env '$(CONFIG_ENV)' \
-		--template '$(PACKAGE_OUT_FILE)' \
-	| tee '$(@)'
-
-publish: $(PUBLISH_OUT_FILE)
+publish:
+	@echo '[ERROR] `make publish` no longer works for the AI stack: $(LMA_PUBLISH_HINT)' >&2
+	@exit 1
 .PHONY: publish
 
 ##########################################################################
-# release packaged template and artifacts to an S3 bucket in a region
-# AWS_REGION=us-east-1 RELEASE_S3_BUCKET_BASE=my-release-bucket make release
+# release
 #
-# The packaged template and git staged files are uploaded to the bucket
-# It replaces the default bootstrap bucket variables in the template
+# `lma publish` (lib/lma_sdk/lma_sdk/_core/publish.py) publishes this stack: it
+# builds every Lambda function (container images and zips, see
+# lib/lma_sdk/lma_sdk/_core/lambda_build.py), writes the stamped templates to
+# out/, packages them with `sam package` and uploads them. It runs the
+# `ui-bundle` target below for the web UI. See docs/deployment-artifacts.md.
 #
-# Uses sam to build and package the template (does not depend on samconfig.toml)
-#
-# The AWS_REGION variable is appended to the RELEASE_S3_BUCKET_BASE so there
-# should be an existing bucket with that region name as a suffix. For example:
-#
-# AWS_REGION=us-east-1 RELEASE_S3_BUCKET_BASEr=my-bucket -> existing bucket: my-bucket-us-east-1
-# You can also override the bucket name by setting the RELEASE_S3_BUCKET variable
-#
-# RELEASE_S3_PREFIX defaults to 'release'
-# RELEASE_VERSION defaults to content of VERSION file
-#
-# RELEASE_S3_BUCKET_BASE=mybucket RELEASE_S3_PREFIX=release RELEASE_VERSION=0.1.0 make release
-#
+# RELEASE_VERSION defaults to the content of the VERSION file.
 ##########################################################################
 VERSION_FILE ?= VERSION
-AWS_REGION ?= us-east-1
-RELEASE_S3_BUCKET := $(RELEASE_S3_BUCKET_BASE)-$(AWS_REGION)
-RELEASE_S3_PREFIX ?= release
 RELEASE_VERSION ?= $(shell cat $(VERSION_FILE))
-
-# substitute slashes with underscore for filenames
-RELEASE_S3_PREFIX_SUB := $(subst /,_,$(RELEASE_S3_PREFIX))
-
-# Compute hash of Lambda@Edge code to force updates when code changes
-EDGE_AUTH_CODE_HASH := $(shell \
-	find source/lambda_functions/edge_auth_deployer -type f -name '*.py' -exec sha256sum {} \; | \
-	sort | \
-	sha256sum | \
-	cut -d' ' -f1 | \
-	cut -c1-16 \
-)
-
-PACKAGE_RELEASE_REPLACE_OUT_FILE := $(OUT_DIR)/template-replaced-$(RELEASE_S3_BUCKET)-$(RELEASE_S3_PREFIX_SUB)-$(RELEASE_VERSION).yaml
-$(PACKAGE_RELEASE_REPLACE_OUT_FILE): $(TEMPLATE_FILE) $(NESTED_TEMPLATE_FILES) | $(OUT_DIR)
-	@[ -z '$(RELEASE_S3_BUCKET_BASE)' ] && \
-	  echo '[ERROR] need to set env var: RELEASE_S3_BUCKET_BASE' && \
-	  exit 1 || true
-	@echo '[INFO] replacing default bootstrap values - BUCKET_BASE_NAME: [$(RELEASE_S3_BUCKET_BASE)] - REGION: [$(AWS_REGION)] - S3_PREFIX: [$(RELEASE_S3_PREFIX)] - VERSION: [$(RELEASE_VERSION)]'
-	@echo '[INFO] Lambda@Edge code hash: [$(EDGE_AUTH_CODE_HASH)]'
-	sed -E \
-		" \
-		/^ {2,}BootstrapBucketBaseName:/ , /^ {2,}Default:/ s@^(.*Default: {1,})(.*)@\1 $(RELEASE_S3_BUCKET_BASE)@ ; \
-		/^ {2,}BootstrapS3Prefix:/ , /^ {2,}Default:/ s@^(.*Default: {1,})(.*)@\1 $(RELEASE_S3_PREFIX)@ ; \
-		/^ {2,}BootstrapVersion:/ , /^ {2,}Default:/ s@^(.*Default: {1,})(.*)@\1 $(RELEASE_VERSION)@ ; \
-		s@ui-hash.zip@$(shell basename $(UI_BUNDLE_FILE))@g ; \
-		s@<BUILD_DATE_TIME>@$(shell date -u +"%Y-%m-%dT%H:%M:%SZ")@g ; \
-		s@EDGE_AUTH_CODE_HASH_PLACEHOLDER@$(EDGE_AUTH_CODE_HASH)@g ; \
-		" \
-		'$(<)' > '$(@)'
-
-PACKAGE_RELEASE_FILE_NAME := template-packaged-$(RELEASE_S3_BUCKET)-$(RELEASE_S3_PREFIX_SUB)-$(RELEASE_VERSION).yaml
-PACKAGE_RELEASE_OUT_FILE := $(OUT_DIR)/$(PACKAGE_RELEASE_FILE_NAME)
-$(PACKAGE_RELEASE_OUT_FILE): $(PACKAGE_RELEASE_REPLACE_OUT_FILE) | $(OUT_DIR)
-	@[ -z '$(RELEASE_S3_BUCKET_BASE)' ] && \
-	  echo '[ERROR] need to set env var: RELEASE_S3_BUCKET_BASE' && \
-	  exit 1 || true
-
-	@echo '[INFO] configuring docker multiarchitecture for sam cross platform build'
-	@if [ "$(SAM_BUILD_IN_CONTAINER)" != "true" ]; then \
-		echo '[INFO] SAM_BUILD_IN_CONTAINER=$(SAM_BUILD_IN_CONTAINER) — skipping QEMU setup'; \
-	elif [ "$$(uname -s)" = "Linux" ]; then \
-		docker run --rm --privileged multiarch/qemu-user-static --reset -p yes; \
-	else \
-		echo '[INFO] Skipping QEMU setup on macOS (Docker Desktop handles x86_64 emulation)'; \
-	fi
-
-	@echo '[INFO] sam building template file for release $(RELEASE_VERSION)'
-	sam build \
-		$(SAM_BUILD_CONTAINER_ARGS) \
-		--parallel \
-		--cached \
-		--template-file '$(PACKAGE_RELEASE_REPLACE_OUT_FILE)' \
-
-	@echo '[INFO] sam packaging for release $(RELEASE_VERSION)'
-	sam package \
-		--region '$(AWS_REGION)' \
-		--s3-bucket '$(RELEASE_S3_BUCKET)' \
-		--s3-prefix '$(RELEASE_S3_PREFIX)/$(RELEASE_VERSION)' \
-		--output-template-file '$(@)' \
 
 # The web UI, built once here and deployed by the stack's WebUIDeployment custom
 # resource, which also writes the deployment's runtime-config.json next to it.
@@ -372,35 +247,23 @@ $(UI_BUNDLE_FILE): $(UI_SRC_FILES) | $(OUT_DIR)
 	cd '$(UI_BUILD_DIR)/$(UI_SOURCE_DIR)/build' && zip -q -r -X '$(abspath $(@))' .
 	rm -rf '$(UI_BUILD_DIR)'
 
-RELEASE_UPLOAD_FILE := $(OUT_DIR)/release-upload-$(PACKAGE_RELEASE_FILE_NAME).txt
-RELEASE_TEMPLATE_S3_URL := s3://$(RELEASE_S3_BUCKET)/$(RELEASE_S3_PREFIX)/$(RELEASE_VERSION)/template.yaml
-RELEASE_UI_S3_URL := s3://$(RELEASE_S3_BUCKET)/$(RELEASE_S3_PREFIX)/$(RELEASE_VERSION)/$(shell basename $(UI_BUNDLE_FILE))
-$(RELEASE_UPLOAD_FILE): $(PACKAGE_RELEASE_OUT_FILE) $(UI_BUNDLE_FILE) | $(OUT_DIR)
-	@echo '[INFO] uploading $(PACKAGE_RELEASE_OUT_FILE) to $(RELEASE_TEMPLATE_S3_URL)'
-	aws s3 cp --region '$(AWS_REGION)' '$(PACKAGE_RELEASE_OUT_FILE)' '$(RELEASE_TEMPLATE_S3_URL)' \
-	| tee '$(@)'
-	@echo '[INFO] uploading $(UI_BUNDLE_FILE) to $(RELEASE_UI_S3_URL)'
-	aws s3 cp --region '$(AWS_REGION)' '$(UI_BUNDLE_FILE)' '$(RELEASE_UI_S3_URL)' \
-	| tee -a '$(@)'
-	@echo '[INFO] CloudFormation template URL: https://s3.$(AWS_REGION).amazonaws.com/$(RELEASE_S3_BUCKET)/$(RELEASE_S3_PREFIX)/$(RELEASE_VERSION)/template.yaml'
-	@echo '[INFO] CloudFormation Console Launch URL: https://$(AWS_REGION).console.aws.amazon.com/cloudformation/home?region=$(AWS_REGION)#/stacks/create/review?templateURL=https://s3.$(AWS_REGION).amazonaws.com/$(RELEASE_S3_BUCKET)/$(RELEASE_S3_PREFIX)/$(RELEASE_VERSION)/template.yaml'
+# Prints the bundle's path last, for `lma publish` to read.
+ui-bundle: $(UI_BUNDLE_FILE)
+	@echo 'UI_BUNDLE_FILE=$(abspath $(UI_BUNDLE_FILE))'
+.PHONY: ui-bundle
 
-release: $(RELEASE_UPLOAD_FILE)
+release:
+	@echo '[ERROR] the AI stack is published by `lma publish` (see docs/deployment-artifacts.md)' >&2
+	@exit 1
 .PHONY: release
 
 ##########################################################################
 # deploy
 ##########################################################################
 DEPLOY_OUT_FILE := $(OUT_DIR)/sam-deploy-$(CONFIG_ENV).txt
-$(DEPLOY_OUT_FILE): $(SAM_BUILD_TOML_FILE) | $(OUT_DIR) $(SAM_CMD)
-	@rm -f '$(DELETE_STACK_OUT_FILE)'
-	@echo '[INFO] sam deploying config env: [$(CONFIG_ENV)]'
-	'$(SAM_CMD)' deploy \
-		--config-env '$(CONFIG_ENV)' \
-		--config-file '$(realpath $(SAMCONFIG_FILE))' \
-		| tee '$(@)'
-
-deploy: $(DEPLOY_OUT_FILE)
+deploy:
+	@echo '[ERROR] deploy with `lma deploy --from-code .` from the repository root (see docs/deployment-artifacts.md)' >&2
+	@exit 1
 .PHONY: deploy
 
 ##########################################################################
@@ -554,7 +417,9 @@ $(SAM_INVOKE_TARGETS): local-invoke-%: $(LAMBDA_FUNCTIONS_DIR)/% | $(OUT_DIR) $(
 		exit 1; \
 	} || true
 
-test-local-invoke-default: $(SAM_INVOKE_TARGETS)
+test-local-invoke-default:
+	@echo '[ERROR] SAM local invokes no longer work for the AI stack: $(LMA_PUBLISH_HINT)' >&2
+	@exit 1
 .PHONY: test-local-invoke-default
 
 ####
@@ -589,7 +454,7 @@ test-lambda-unit:
 	exit $$FAILED
 .PHONY: test-lambda-unit
 
-test: test-lambda-unit test-local-invoke-default
+test: test-lambda-unit
 .PHONY: test
 
 ##########################################################################

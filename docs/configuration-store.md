@@ -169,7 +169,7 @@ runtimes:
 
 | Language | Path | Consumers |
 |---|---|---|
-| Python | `lma-ai-stack/source/lambda_layers/configuration_layer/lma_config/` | The Lambda functions, via a Lambda layer |
+| Python | `lma-ai-stack/source/lambda_layers/configuration_layer/lma_config/` | The Lambda functions, built into each function that reads configuration (see [Deployment Artifacts](deployment-artifacts.md)) |
 | TypeScript | `lma-websocket-transcriber-stack/source/app/src/config/configuration-store.ts`, copied verbatim to `lma-virtual-participant-stack/backend/src/configuration-store.ts` | The Virtual Participant, for the Nova Sonic settings |
 
 Both read the table through one environment variable, `CONFIGURATION_TABLE_NAME`.

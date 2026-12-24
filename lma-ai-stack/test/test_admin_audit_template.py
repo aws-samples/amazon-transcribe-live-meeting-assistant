@@ -14,7 +14,7 @@ function has the layer, the table and the retention, and may put items under
 from __future__ import annotations
 
 import pytest
-from ai_stack_templates import flattened
+from ai_stack_templates import flattened, function_layers
 
 FUNCTIONS = (
     "UserManagementFunction",
@@ -52,7 +52,7 @@ def _audit_statements(statements: list) -> list:
 def test_the_function_has_the_layer_the_table_and_the_retention(name: str) -> None:
     function = flattened()["Resources"][name]
     properties = function["Properties"]
-    assert {"Ref": "ConfigurationPythonLayer"} in properties.get("Layers", [])
+    assert "configuration_layer" in function_layers(function)
     variables = properties["Environment"]["Variables"]
     assert variables["EVENT_SOURCING_TABLE"] == {"Ref": "EventSourcingTable"}
     assert variables["MEETING_RECORD_EXPIRATION_IN_DAYS"] == {

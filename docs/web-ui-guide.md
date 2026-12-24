@@ -1014,7 +1014,7 @@ An archive whose files come to more than 5 GB is not built; the header says so, 
 on their own.
 
 Each archive being built is one asynchronous invocation of the
-`<stack name>-MeetingArchive` function, which runs for up to 15 minutes with
+`<stack name>-MeetingArchive-img` function, which runs for up to 15 minutes with
 1 GB of memory. The function has no reserved concurrency, so builds share the
 account's unreserved Lambda concurrency with LMA's other functions: many
 archives prepared at once use as many concurrent executions, and a build that

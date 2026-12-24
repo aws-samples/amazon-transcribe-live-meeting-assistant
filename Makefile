@@ -91,6 +91,7 @@ PYTHON_LINT_PATHS := \
 CFN_TEMPLATES := \
 	lma-main.yaml \
 	$(AI_STACK_DIR)/deployment/lma-ai-stack.yaml \
+	$(AI_STACK_DIR)/deployment/lma-ai-lambda-images.yaml \
 	$(AI_STACK_DIR)/deployment/lma-ai-lambda-resolvers.yaml \
 	$(AI_STACK_DIR)/deployment/lma-ai-meeting-events.yaml \
 	$(AI_STACK_DIR)/deployment/virtual-participant-enhancements.yaml \

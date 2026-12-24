@@ -67,6 +67,14 @@ pushd strands_layer
 rm -rf ./python
 pip3 install --requirement ./requirements.txt --target=./python --platform manylinux2014_x86_64 --only-binary=:all: --python-version 3.12
 popd
+echo "Packaging configuration_layer"
+# The AI stack's configuration accessor, as this stack's own layer (ConfigurationLayer).
+rm -rf ./configuration_layer
+mkdir -p ./configuration_layer/python
+( cd ../lma-ai-stack/source/lambda_layers/configuration_layer && \
+  tar --exclude='__pycache__' --exclude='tests' --exclude='test_*.py' --exclude='*_test.py' \
+      --exclude='conftest.py' --exclude='requirements*.txt' -cf - . ) \
+  | tar -xf - -C ./configuration_layer/python
 aws cloudformation package \
 --template-file ${template} \
 --output-template-file ${tmpdir}/${template} \

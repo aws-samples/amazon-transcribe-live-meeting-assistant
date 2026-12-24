@@ -29,7 +29,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from ai_stack_templates import flattened
+from ai_stack_templates import flattened, function_source
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "deployment" / "lma-ai-stack.yaml"
 
@@ -74,7 +74,7 @@ def _voice_functions():
         if resource.get("Type") != "AWS::Serverless::Function":
             continue
         properties = resource.get("Properties") or {}
-        if MODULE not in str(properties.get("CodeUri", "")):
+        if MODULE not in function_source(resource):
             continue
         out[name] = ((properties.get("Environment") or {}).get("Variables") or {})
     return out

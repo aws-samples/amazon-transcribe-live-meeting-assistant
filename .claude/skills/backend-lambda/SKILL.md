@@ -12,9 +12,12 @@ SAM resource pattern) and `../code-review/SKILL.md` (for the pre-commit checklis
 ## Stack & Runtime
 - **Python**: 3.12
 - **Framework**: AWS SAM (`AWS::Serverless-2016-10-31`)
-- **Packaging**: Zip (most functions). Code lives at
-  `lma-ai-stack/source/lambda_functions/<name>/` and is referenced from
-  templates via `CodeUri: ../source/lambda_functions/<name>`
+- **Packaging**: a container image that `lma publish` builds (most functions).
+  Code lives at `lma-ai-stack/source/lambda_functions/<name>/`; the template
+  names it in `Metadata.LmaImage.Source` (`../source/lambda_functions/<name>`)
+  with `PackageType: Image` and `ImageConfig.Command`. Only a custom
+  resource's function, or one whose ARN other resources store, stays a zip
+  (`CodeUri`, `Metadata.LmaZip`); see `docs/deployment-artifacts.md`
 - **Logging library**: `aws_lambda_powertools` (NOT stdlib `logging`)
 - **Linting**: Pylint + Flake8 + Bandit + mypy (line-length **100**)
 - **Formatting**: Ruff (`pyproject.toml` — double quotes, py312, line-length
@@ -220,9 +223,11 @@ make lint-pylint           # Pylint
 make lint-mypy             # mypy type checking
 make lint-bandit           # security scan
 make lint-python           # pylint + flake8 + mypy + black + bandit
-make test                  # SAM unit tests + local invokes
-
-# AWS profile MUST be default for these
-AWS_PROFILE=default make build
-AWS_PROFILE=default make test-local-invoke-default
 ```
+
+The AI stack's functions are container images (or zips) that `lma publish`
+builds, so SAM's `make build` and local invokes no longer apply; deploy with
+`lma deploy --from-code .` (docs/deployment-artifacts.md). A new function is
+`PackageType: Image` with `ImageConfig.Command` and `Metadata.LmaImage`
+(`Source`, and `Layers` naming the `source/lambda_layers/` directories it
+imports); `lma-ai-stack/test/test_lambda_packaging.py` checks it.

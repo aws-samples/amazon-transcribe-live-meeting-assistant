@@ -3427,9 +3427,9 @@ Resources:
         # meeting cost estimate.
         EventSourcingTableName: !GetAtt AISTACK.Outputs.EventSourcingTableName
         # Where the meeting assistant and the troubleshooting agent read their
-        # Amazon Bedrock models, and the layer that reads it.
+        # Amazon Bedrock models. The stack has its own copy of the layer that
+        # reads it.
         ConfigurationTableName: !GetAtt AISTACK.Outputs.ConfigurationTableName
-        ConfigurationLayerArn: !GetAtt AISTACK.Outputs.ConfigurationPythonLayerArn
         # Threaded through so this nested stack's IAM roles carry the
         # deployment's permissions boundary, as the other nested stacks' do.
         PermissionsBoundaryArn: !Ref PermissionsBoundaryArn

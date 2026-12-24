@@ -38,7 +38,7 @@ import pytest
 from kds_pipeline_probe import _stream_name
 from meeting_consent_probe import Stack
 
-MEETING_CONTROLS_FUNCTION = "{stack}-MeetingControlsLambda"
+MEETING_CONTROLS_FUNCTION = "{stack}-MeetingControlsLambda-img"
 STORE_TIMEOUT_S = 90
 WAV = b"RIFF" + b"\x00" * 40
 RAW = b"\x00" * 64

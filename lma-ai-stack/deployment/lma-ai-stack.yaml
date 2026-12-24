@@ -850,11 +850,11 @@ Outputs:
       The DynamoDB table holding runtime configuration: the deployment
       baseline, the operator's profiles and the pointer naming the active one
     Value: !Ref ConfigurationTable
-  ConfigurationPythonLayerArn:
+  LambdaImageRepositoryUri:
     Description: >-
-      The configuration accessor layer, for the functions in other nested
-      stacks that read runtime configuration
-    Value: !Ref ConfigurationPythonLayer
+      The image repository this stack's Lambda functions run their container
+      images from (docs/deployment-artifacts.md)
+    Value: !GetAtt LambdaImagesStack.Outputs.RepositoryUri
   ConfigurationProfileOrigin:
     Description: >-
       How this stack's configuration profile came to exist, whenever that was:
@@ -1297,10 +1297,12 @@ Resources:
     Type: AWS::Serverless::Function
     Condition: ShouldEnableVoiceEnrollment
     Properties:
-      Handler: index.handler
       Role: !GetAtt VoiceEnrollmentManagerExecutionRole.Arn
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/voice_enrollment_manager
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:voice_enrollment_manager.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: Consent, enrollment and withdrawal for speaker voiceprints
       MemorySize: 512
       # Deliberately under AppSync's 30-second request-execution ceiling, which
@@ -1326,6 +1328,8 @@ Resources:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/VoiceEnrollmentManagerFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/voice_enrollment_manager
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -1452,10 +1456,12 @@ Resources:
     Type: AWS::Serverless::Function
     Condition: ShouldEnableVoiceEnrollment
     Properties:
-      Handler: retention.handler
       Role: !GetAtt VoiceEnrollmentRetentionExecutionRole.Arn
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/voice_enrollment_manager
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:voice_enrollment_manager.x86_64>"
+      ImageConfig:
+        Command:
+          - retention.handler
       Description: Deletes voiceprints whose consent has lapsed
       MemorySize: 256
       Timeout: 300
@@ -1472,6 +1478,8 @@ Resources:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/VoiceEnrollmentRetentionFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/voice_enrollment_manager
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -1570,10 +1578,12 @@ Resources:
     Type: AWS::Serverless::Function
     Condition: ShouldEnableVoiceEnrollment
     Properties:
-      Handler: seeds.handler
       Role: !GetAtt VoiceEnrollmentSeedsExecutionRole.Arn
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/voice_enrollment_manager
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:voice_enrollment_manager.x86_64>"
+      ImageConfig:
+        Command:
+          - seeds.handler
       Description: Lists the enrolled voices a transcription session may label by name
       MemorySize: 256
       # A meeting's first audio is buffered while this answers, so the budget is
@@ -1595,6 +1605,8 @@ Resources:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/VoiceEnrollmentSeedsFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/voice_enrollment_manager
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -1728,6 +1740,8 @@ Resources:
   BackfillWorkerFunction:
     Type: AWS::Serverless::Function
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/backfill_gsi_attributes
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -1739,10 +1753,12 @@ Resources:
     # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency"
     # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data"
     Properties:
-      FunctionName: !Sub "${AWS::StackName}-BackfillWorker"
-      Handler: index.lambda_handler
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/backfill_gsi_attributes
+      FunctionName: !Sub "${LMAStackName}-BackfillWorker-img"
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:backfill_gsi_attributes.x86_64>"
+      ImageConfig:
+        Command:
+          - index.lambda_handler
       Description: Worker for Step Functions Distributed Map that stamps ItemType on existing cls# list rows and consents given in advance, and records the file-name row of existing meetings
       Timeout: 900
       MemorySize: 512
@@ -2337,14 +2353,18 @@ Resources:
                   - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:STRANDS-${LMAStackName}-*"
               # Attaching the MCP layer rewrites the meeting assistant's whole layer
               # list, and Lambda requires lambda:GetLayerVersion on every layer in
-              # it: the boto3 and Strands layers of the meeting assist setup stack
-              # and this stack's configuration layer (lma-meetingassist-setup-stack,
+              # it: the boto3, Strands and configuration layers of the meeting assist
+              # setup stack (lma-meetingassist-setup-stack,
               # StrandsMeetingAssistFunction).
               - Effect: Allow
                 Action: lambda:GetLayerVersion
                 Resource:
                   - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:Boto3Layer:*"
                   - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:${LMAStackName}-strands-layer:*"
+                  - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:${LMAStackName}-configuration-layer:*"
+                  # The configuration layer of releases up to 0.4.2, which the
+                  # meeting assistant still has while an update from one of them
+                  # runs this stack's part, before the setup stack's.
                   - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:ConfigurationPythonLayer:*"
               - Effect: Allow
                 Action:
@@ -2412,6 +2432,10 @@ Resources:
                 Resource:
                   - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:Boto3Layer:*"
                   - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:${LMAStackName}-strands-layer:*"
+                  - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:${LMAStackName}-configuration-layer:*"
+                  # The configuration layer of releases up to 0.4.2, which the
+                  # meeting assistant still has while an update from one of them
+                  # runs this stack's part, before the setup stack's.
                   - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:ConfigurationPythonLayer:*"
           # Used by custom resource helper poller
           # https://github.com/aws-cloudformation/custom-resource-helper
@@ -2595,22 +2619,26 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       Role: !GetAtt LambdaFetchTranscriptExecutionRole.Arn
-      Runtime: python3.12
       Environment:
         Variables:
           LCA_CALL_EVENTS_TABLE: !Ref EventSourcingTable
       Timeout: 60
       MemorySize: 128
-      Handler: index.lambda_handler
-      CodeUri: ../source/lambda_functions/fetch_transcript
-      Layers:
-        # lma_channels, for the transcript channel names.
-        - !Ref ConfigurationPythonLayer
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:fetch_transcript.x86_64>"
+      ImageConfig:
+        Command:
+          - index.lambda_handler
       Description: This AWS Lambda Function fetches the call transcript for processing.
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/FetchTranscript
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/fetch_transcript
+        Layers:
+          # lma_channels, for the transcript channel names.
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -2668,7 +2696,6 @@ Resources:
     Condition: ShouldEnableBedrockSummarizer
     Properties:
       Role: !GetAtt BedrockSummaryLambdaExecutionRole.Arn
-      Runtime: python3.12
       Environment:
         Variables:
           FETCH_TRANSCRIPT_LAMBDA_ARN: !GetAtt FetchTranscript.Arn
@@ -2684,10 +2711,11 @@ Resources:
           METERING_EXPIRATION_DAYS: !Ref MeetingRecordExpirationInDays
       Timeout: 900
       MemorySize: 512
-      Handler: index.handler
-      CodeUri: ../source/lambda_functions/bedrock_summary_lambda
-      Layers:
-        - !Ref ConfigurationPythonLayer
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:bedrock_summary_lambda.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description:
         This AWS Lambda Function runs a transcript summary inference on
         the call transcript using Bedrock API
@@ -2695,6 +2723,10 @@ Resources:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/BedrockSummaryLambda
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/bedrock_summary_lambda
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -2816,7 +2848,6 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       Role: !GetAtt AsyncAgentAssistOrchestratorExecutionRole.Arn
-      Runtime: python3.12
       Environment:
         Variables:
           CALL_DATA_STREAM_NAME: !Ref CallDataStream
@@ -2834,17 +2865,22 @@ Resources:
       # for, so a slow answer is still added to the meeting's conversation.
       Timeout: 330
       MemorySize: 128
-      Handler: lambda_function.handler
-      Layers:
-        - !Ref TranscriptEnrichmentPythonLayer
-        # lma_config, for the Retention section.
-        - !Ref ConfigurationPythonLayer
-      CodeUri: ../source/lambda_functions/async_agent_assist_orchestrator
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:async_agent_assist_orchestrator.x86_64>"
+      ImageConfig:
+        Command:
+          - lambda_function.handler
       Description: This AWS Lambda Function orchestrates agent assist processing.
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/AsyncAgentAssistOrchestrator
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/async_agent_assist_orchestrator
+        Layers:
+          - transcript_enrichment_layer
+          # lma_config, for the Retention section.
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -2962,7 +2998,6 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       Role: !GetAtt AsyncTranscriptSummaryOrchestratorExecutionRole.Arn
-      Runtime: python3.12
       Environment:
         Variables:
           TRANSCRIPT_SUMMARY_FUNCTION_ARN:
@@ -2988,17 +3023,22 @@ Resources:
       # The Lambda maximum: the summary it waits for can run for most of it.
       Timeout: 900
       MemorySize: 128
-      Handler: lambda_function.handler
-      Layers:
-        - !Ref TranscriptEnrichmentPythonLayer
-        # lma_config, for the Retention section.
-        - !Ref ConfigurationPythonLayer
-      CodeUri: ../source/lambda_functions/async_transcript_summary_orchestrator
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:async_transcript_summary_orchestrator.x86_64>"
+      ImageConfig:
+        Command:
+          - lambda_function.handler
       Description: This AWS Lambda Function orchestrates call summary processing processing.
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/AsyncTranscriptSummaryOrchestrator
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/async_transcript_summary_orchestrator
+        Layers:
+          - transcript_enrichment_layer
+          # lma_config, for the Retention section.
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -3088,6 +3128,13 @@ Resources:
   CallEventProcessorFunction:
     Type: AWS::Serverless::Function
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/call_event_processor
+        Layers:
+          - transcript_enrichment_layer
+          # lma_metering, for the Comprehend sentiment counter, and lma_config,
+          # for the wake phrase and the transcript hook mode.
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -3103,7 +3150,11 @@ Resources:
     Properties:
       Architectures:
         - arm64
-      CodeUri: ../source/lambda_functions/call_event_processor
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:call_event_processor.arm64>"
+      ImageConfig:
+        Command:
+          - lambda_function.handler
       Description: !Sub >-
         Call Event and Transcript Processor for stack: ${AWS::StackName}
       Events:
@@ -3140,13 +3191,6 @@ Resources:
             # Tumbling Window is used for aggregations over different invocations
             # https://docs.aws.amazon.com/lambda/latest/dg/with-kinesis.html#services-kinesis-windows
             TumblingWindowInSeconds: 0
-      Handler: lambda_function.handler
-      Layers:
-        - !Ref TranscriptEnrichmentPythonLayer
-        # lma_metering, for the Comprehend sentiment counter, and lma_config,
-        # for the wake phrase and the transcript hook mode. Pure Python, so
-        # compatible with this function's arm64 architecture.
-        - !Ref ConfigurationPythonLayer
       MemorySize: 3000
       Policies:
         - DynamoDBCrudPolicy:
@@ -3325,7 +3369,6 @@ Resources:
                 StringEquals:
                   "kms:ViaService":
                     - !Sub "sqs.${AWS::Region}.${AWS::URLSuffix}"
-      Runtime: python3.12
       Timeout: 900
       Environment:
         Variables:
@@ -3444,27 +3487,12 @@ Resources:
       MessageRetentionPeriod: 1209600
 
   ##########################################################################
-  # Transcript Enrichment Lambda Layers
-  ##########################################################################
-  TranscriptEnrichmentPythonLayer:
-    Type: AWS::Serverless::LayerVersion
-    Metadata:
-      BuildMethod: python3.12
-    Properties:
-      Description: !Sub "Transcript Enrichment Python Layer for stack: ${AWS::StackName}"
-      ContentUri: ../source/lambda_layers/transcript_enrichment_layer
-      CompatibleArchitectures:
-        - arm64
-      CompatibleRuntimes:
-        - python3.12
-      RetentionPolicy: Delete
-
-  ##########################################################################
   # Unified configuration store
   #
-  # One table for runtime configuration, one accessor in a layer, and a
-  # deploy-time seeder. See docs/configuration-store.md for the key layout and
-  # the caching tiers.
+  # One table for runtime configuration, one accessor (the configuration_layer
+  # package, built into each function that reads it), and a deploy-time
+  # seeder. See docs/configuration-store.md for the key layout and the caching
+  # tiers.
   ##########################################################################
 
   ConfigurationTable:
@@ -3499,24 +3527,6 @@ Resources:
       # an operator changes it, and a record that expired on its own would take
       # a deployment's behaviour with it.
 
-  # The shared accessor. Pure Python over the runtime's own boto3, so it carries
-  # no compiled dependency and is declared compatible with both architectures --
-  # which is what lets it be attached to every function that reads
-  # configuration, whichever architecture that function runs on.
-  ConfigurationPythonLayer:
-    Type: AWS::Serverless::LayerVersion
-    Metadata:
-      BuildMethod: python3.12
-    Properties:
-      Description: !Sub "Shared configuration accessor and meeting metering for stack: ${AWS::StackName}"
-      ContentUri: ../source/lambda_layers/configuration_layer
-      CompatibleArchitectures:
-        - arm64
-        - x86_64
-      CompatibleRuntimes:
-        - python3.12
-      RetentionPolicy: Delete
-
   ConfigurationSeederFunctionLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
@@ -3542,11 +3552,12 @@ Resources:
       MemorySize: 256
       Timeout: 120
       Tracing: Active
-      Layers:
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup: !Ref ConfigurationSeederFunctionLogGroup
     Metadata:
+      LmaZip:
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -3897,16 +3908,14 @@ Resources:
   MeetingControlsResolverFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.lambda_handler
       Role: !GetAtt MeetingControlsResolverFunctionExecutionRole.Arn
-      Runtime: python3.12
       Architectures:
         - arm64
-      CodeUri: ../source/lambda_functions/meeting_controls_resolver
-      Layers:
-        - !Ref TranscriptEnrichmentPythonLayer
-        # lma_config, for Meeting Sharing › Share meetings with their listed participants.
-        - !Ref ConfigurationPythonLayer
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:meeting_controls_resolver.arm64>"
+      ImageConfig:
+        Command:
+          - index.lambda_handler
       Description: Lambda function for meeting controls
       MemorySize: 512
       # Sharing a meeting gives each of its transcript items, key frames and chat
@@ -3917,7 +3926,7 @@ Resources:
       # complete_sharing), so a long meeting's share finishes over as many
       # invocations as it needs.
       Timeout: 300
-      FunctionName: !Sub '${LMAStackName}-MeetingControlsLambda'
+      FunctionName: !Sub "${LMAStackName}-MeetingControlsLambda-img"
       Environment:
         Variables:
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
@@ -3936,6 +3945,12 @@ Resources:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/MeetingControlsResolverFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/meeting_controls_resolver
+        Layers:
+          - transcript_enrichment_layer
+          # lma_config, for Meeting Sharing › Share meetings with their listed participants.
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -4165,16 +4180,18 @@ Resources:
   UploadMeetingInitiatorFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.lambda_handler
       Role: !GetAtt UploadMeetingInitiatorFunctionExecutionRole.Arn
-      Runtime: python3.12
       Architectures:
         - arm64
-      CodeUri: ../source/lambda_functions/upload_meeting_initiator
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:upload_meeting_initiator.arm64>"
+      ImageConfig:
+        Command:
+          - index.lambda_handler
       Description: AppSync resolver that mints a presigned upload URL for a new pre-recorded meeting
       MemorySize: 256
       Timeout: 30
-      FunctionName: !Sub '${LMAStackName}-UploadMeetingInitiator'
+      FunctionName: !Sub "${LMAStackName}-UploadMeetingInitiator-img"
       Environment:
         Variables:
           S3_BUCKET_NAME: !Ref S3BucketName
@@ -4184,13 +4201,14 @@ Resources:
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
           # The Transcription section, whose language an upload follows.
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
-      # lma_config and lma_media_types; pure Python, so compatible with this function's arm64.
-      Layers:
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/UploadMeetingInitiatorFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/upload_meeting_initiator
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -4294,16 +4312,18 @@ Resources:
   UploadMeetingProcessorFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.lambda_handler
       Role: !GetAtt UploadMeetingProcessorFunctionExecutionRole.Arn
-      Runtime: python3.12
       Architectures:
         - arm64
-      CodeUri: ../source/lambda_functions/upload_meeting_processor
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:upload_meeting_processor.arm64>"
+      ImageConfig:
+        Command:
+          - index.lambda_handler
       Description: Triggered by S3 ObjectCreated on lma-uploads-pending/ — emits a START Kinesis event and starts a Transcribe batch job
       MemorySize: 256
       Timeout: 60
-      FunctionName: !Sub '${LMAStackName}-UploadMeetingProcessor'
+      FunctionName: !Sub "${LMAStackName}-UploadMeetingProcessor-img"
       Environment:
         Variables:
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
@@ -4312,14 +4332,14 @@ Resources:
           UPLOADS_PENDING_PREFIX: lma-uploads-pending/
           TRANSCRIPTS_PREFIX: !Ref TranscriptFilePrefix
           OUTPUT_ENCRYPTION_KMS_KEY_ID: !Ref CustomerManagedEncryptionKeyArn
-      # lma_upload_failures, for the reason a meeting whose transcription job
-      # cannot be started is given; pure Python, so compatible with arm64.
-      Layers:
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/UploadMeetingProcessorFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/upload_meeting_processor
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -4423,16 +4443,18 @@ Resources:
   UploadMeetingFinalizerFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.lambda_handler
       Role: !GetAtt UploadMeetingFinalizerFunctionExecutionRole.Arn
-      Runtime: python3.12
       Architectures:
         - arm64
-      CodeUri: ../source/lambda_functions/upload_meeting_finalizer
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:upload_meeting_finalizer.arm64>"
+      ImageConfig:
+        Command:
+          - index.lambda_handler
       Description: Triggered by Transcribe Job State Change — reads transcript JSON and emits segments + END
       MemorySize: 512
       Timeout: 300
-      FunctionName: !Sub '${LMAStackName}-UploadMeetingFinalizer'
+      FunctionName: !Sub "${LMAStackName}-UploadMeetingFinalizer-img"
       Environment:
         Variables:
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
@@ -4446,14 +4468,14 @@ Resources:
           METERING_EXPIRATION_DAYS: !Ref MeetingRecordExpirationInDays
           # The Retention section, which can shorten that expiry.
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
-      # lma_metering, lma_upload_failures and lma_media_types; pure Python, so
-      # compatible with this function's arm64.
-      Layers:
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/UploadMeetingFinalizerFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/upload_meeting_finalizer
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -4606,17 +4628,14 @@ Resources:
   StaleMeetingReaperFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: lambda_function.handler
       Role: !GetAtt StaleMeetingReaperFunctionExecutionRole.Arn
-      Runtime: python3.12
       Architectures:
         - arm64
-      Layers:
-        - !Ref TranscriptEnrichmentPythonLayer
-        # lma_config, for the inactivity timeout and the lookback. Pure Python,
-        # so compatible with this function's arm64 architecture.
-        - !Ref ConfigurationPythonLayer
-      CodeUri: ../source/lambda_functions/stale_meeting_reaper
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:stale_meeting_reaper.arm64>"
+      ImageConfig:
+        Command:
+          - lambda_function.handler
       Description: Ends meetings with no recent activity by emitting an END event
       MemorySize: 256
       Timeout: 300
@@ -4641,6 +4660,12 @@ Resources:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/StaleMeetingReaperFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/stale_meeting_reaper
+        Layers:
+          - transcript_enrichment_layer
+          # lma_config, for the inactivity timeout and the lookback.
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -4767,9 +4792,6 @@ Resources:
       Runtime: python3.12
       Architectures:
         - arm64
-      Layers:
-        # lma_config, for the setting. Pure Python, so compatible with arm64.
-        - !Ref ConfigurationPythonLayer
       CodeUri: ../source/lambda_functions/transcript_deletion
       Description: Deletes a meeting's transcript, and its recordings, once it is summarized, as the Retention settings say
       MemorySize: 256
@@ -4801,6 +4823,10 @@ Resources:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/TranscriptDeletionFunction
     Metadata:
+      LmaZip:
+        Layers:
+          # lma_config, for the setting.
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -5029,10 +5055,12 @@ Resources:
   ChatAttachmentSummarizerFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.handler
       Role: !GetAtt ChatAttachmentSummarizerFunctionExecutionRole.Arn
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/chat_attachment_summarizer
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:chat_attachment_summarizer.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: Gives a stored chat attachment its AI title and summary, once
       # Up to a 4.5 MB document read into memory and sent to the model.
       MemorySize: 512
@@ -5057,14 +5085,14 @@ Resources:
           METERING_TABLE_NAME: !Ref EventSourcingTable
           METERING_EXPIRATION_DAYS: !Ref MeetingRecordExpirationInDays
           LOG_LEVEL: !Ref LogLevel
-      # Carries lma_metering and lma_config. Pure Python, so it does not pin this
-      # function to an architecture.
-      Layers:
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/ChatAttachmentSummarizerFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/chat_attachment_summarizer
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -5168,10 +5196,12 @@ Resources:
   KeyframeTextExtractorFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.handler
       Role: !GetAtt KeyframeTextExtractorFunctionExecutionRole.Arn
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/keyframe_text_extractor
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:keyframe_text_extractor.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: Reads the text of a key frame of the shared screen once, and stores it with the frame
       MemorySize: 512
       # One image read and one model call.
@@ -5189,14 +5219,14 @@ Resources:
           # Token usage per frame, for the meeting cost estimate.
           METERING_TABLE_NAME: !Ref EventSourcingTable
           METERING_EXPIRATION_DAYS: !Ref MeetingRecordExpirationInDays
-      # Carries lma_metering and lma_config. Pure Python, so it does not pin this
-      # function to an architecture.
-      Layers:
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/KeyframeTextExtractorFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/keyframe_text_extractor
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -5315,11 +5345,13 @@ Resources:
       # The second leg of a regeneration is an asynchronous self-invoke: a
       # model call per prompt template routinely outlives the 30 seconds
       # AppSync allows a resolver, so the mutation starts the run and returns.
-      FunctionName: !Sub "${LMAStackName}-SummaryRegenerator"
-      Handler: index.handler
+      FunctionName: !Sub "${LMAStackName}-SummaryRegenerator-img"
       Role: !GetAtt SummaryRegeneratorFunctionExecutionRole.Arn
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/summary_regenerator
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:summary_regenerator.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: Re-runs a meeting's summary on demand and stores the result
       MemorySize: 256
       # Lambda's maximum. The Bedrock summariser it waits on has the same
@@ -5350,10 +5382,6 @@ Resources:
           METRIC_NAMESPACE: !Ref LMAStackName
           # The Meeting Assistant section's daily request limits.
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
-      # lma_events, lma_notifications and lma_request_limits. Pure Python, so
-      # compatible with this function's default architecture.
-      Layers:
-        - !Ref ConfigurationPythonLayer
       # The platform's own retries are off for this function. Its second leg is
       # an asynchronous invoke, which Lambda retries twice by default, and a
       # retry re-runs every model call for a summary already computed in the
@@ -5369,6 +5397,10 @@ Resources:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/SummaryRegeneratorFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/summary_regenerator
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -5458,7 +5490,7 @@ Resources:
               - Effect: Allow
                 Action:
                   - lambda:InvokeFunction
-                Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${LMAStackName}-SummaryRegenerator"
+                Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${LMAStackName}-SummaryRegenerator-img"
               - !If
                 - ShouldEnableBedrockSummarizer
                 - Effect: Allow
@@ -5643,15 +5675,16 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       # Named so that its own role can grant it the asynchronous invocation of
-      # itself that starts a worker, without a circular reference. Kept short:
-      # a nested stack's name is up to 46 characters (the 25 lma-main.yaml
-      # allows, "-AISTACK-" and a 12-character suffix) and a function name up
-      # to 64.
-      FunctionName: !Sub "${AWS::StackName}-Troubleshoot"
-      Handler: index.handler
+      # itself that starts a worker, without a circular reference. Made from
+      # the root stack's name, so it fits Lambda's 64 characters for any stack
+      # name lma-main.yaml allows (test_lambda_packaging.py).
+      FunctionName: !Sub "${LMAStackName}-Troubleshoot-img"
       Role: !GetAtt TroubleshootingResolverFunctionExecutionRole.Arn
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/troubleshooting_resolver
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:troubleshooting_resolver.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: >-
         Lambda resolver that starts troubleshooting agent diagnoses as jobs, runs
         them, and returns their answers
@@ -5670,6 +5703,8 @@ Resources:
       LoggingConfig:
         LogGroup: !Ref TroubleshootingResolverFunctionLogGroup
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/troubleshooting_resolver
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -5751,7 +5786,7 @@ Resources:
               - Effect: Allow
                 Action:
                   - lambda:InvokeFunction
-                Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-Troubleshoot"
+                Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${LMAStackName}-Troubleshoot-img"
               - !If
                 - HasTroubleshootingAgent
                 - Effect: Allow
@@ -5841,12 +5876,14 @@ Resources:
   VideoKeyframesResolverFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.handler
       Role: !GetAtt VideoKeyframesResolverFunctionExecutionRole.Arn
-      Runtime: python3.12
       Architectures:
         - arm64
-      CodeUri: ../source/lambda_functions/video_keyframes_resolver
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:video_keyframes_resolver.arm64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: >-
         Lambda resolver for a meeting's key frames, with signed links to their
         images
@@ -5864,6 +5901,8 @@ Resources:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/VideoKeyframesResolverFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/video_keyframes_resolver
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -5985,12 +6024,14 @@ Resources:
   ChatAttachmentsResolverFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.handler
       Role: !GetAtt ChatAttachmentsResolverFunctionExecutionRole.Arn
-      Runtime: python3.12
       Architectures:
         - arm64
-      CodeUri: ../source/lambda_functions/chat_attachments_resolver
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:chat_attachments_resolver.arm64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: >-
         Lambda resolver for a meeting's chat attachments, with signed links to
         their content, and for the files attached to a meeting assistant
@@ -6010,6 +6051,8 @@ Resources:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/ChatAttachmentsResolverFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/chat_attachments_resolver
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -6139,13 +6182,15 @@ Resources:
   MeetingArchiveFunction:
     Type: AWS::Serverless::Function
     Properties:
-      FunctionName: !Sub "${AWS::StackName}-MeetingArchive"
-      Handler: index.handler
+      FunctionName: !Sub "${LMAStackName}-MeetingArchive-img"
       Role: !GetAtt MeetingArchiveFunctionExecutionRole.Arn
-      Runtime: python3.12
       Architectures:
         - arm64
-      CodeUri: ../source/lambda_functions/meeting_archive
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:meeting_archive.arm64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: >-
         Lambda resolver that prepares a ZIP archive of a meeting's files, or its
         meeting export, and builds it in the background
@@ -6164,11 +6209,6 @@ Resources:
           # The release the meeting export names (docs/meeting-export.md).
           LMA_VERSION: !Ref BootstrapVersion
           LOG_LEVEL: !Ref LogLevel
-      # The meeting export names speakers, finds chat links and describes the
-      # consent record with the configuration layer's rules. Pure Python, so
-      # it does not pin an architecture.
-      Layers:
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/MeetingArchiveFunction
@@ -6176,6 +6216,10 @@ Resources:
       EventInvokeConfig:
         MaximumRetryAttempts: 0
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/meeting_archive
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -6287,7 +6331,7 @@ Resources:
               - Effect: Allow
                 Action:
                   - lambda:InvokeFunction
-                Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-MeetingArchive"
+                Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${LMAStackName}-MeetingArchive-img"
               - Effect: Allow
                 Action:
                   - kms:Decrypt
@@ -6371,12 +6415,14 @@ Resources:
   MeetingConsentResolverFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.handler
       Role: !GetAtt MeetingConsentResolverFunctionExecutionRole.Arn
-      Runtime: python3.12
       Architectures:
         - arm64
-      CodeUri: ../source/lambda_functions/meeting_consent_resolver
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:meeting_consent_resolver.arm64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: >-
         Lambda resolver for a meeting's consent record: notices, replies,
         attestation, evidence and the capture gate
@@ -6402,14 +6448,14 @@ Resources:
           # Read for the account holding each listed address and its names.
           USER_POOL_ID: !Ref UserPoolId
           LOG_LEVEL: !Ref LogLevel
-      # Carries lma_consent (the consent rules) and lma_config (the deployment's
-      # consent settings). Pure Python, so it does not pin an architecture.
-      Layers:
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/MeetingConsentResolverFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/meeting_consent_resolver
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -6577,12 +6623,14 @@ Resources:
   ConsentEvidenceVerifierFunction:
     Type: AWS::Serverless::Function
     Properties:
-      Handler: index.handler
       Role: !GetAtt ConsentEvidenceVerifierFunctionExecutionRole.Arn
-      Runtime: python3.12
       Architectures:
         - arm64
-      CodeUri: ../source/lambda_functions/consent_evidence_verifier
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:consent_evidence_verifier.arm64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: Checks a consent evidence screenshot with a vision model
       MemorySize: 512
       # One model call on one image, which the resolver waits for.
@@ -6600,14 +6648,14 @@ Resources:
           METERING_EXPIRATION_DAYS: !Ref MeetingRecordExpirationInDays
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
           LOG_LEVEL: !Ref LogLevel
-      # Carries lma_metering and lma_consent. Pure Python, so it does not pin an
-      # architecture.
-      Layers:
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AWS::StackName}/lambda/ConsentEvidenceVerifierFunction
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/consent_evidence_verifier
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -7005,14 +7053,30 @@ Resources:
       ApiId: !GetAtt AppSyncApiEncrypted.ApiId
       DefinitionS3Location: ../source/appsync/schema.graphql
 
+  # The image repository every container-image function of this stack and its
+  # nested stacks runs from, filled with the release's images by its
+  # ImageBootstrap before its RepositoryUri output exists. A function names its
+  # image as ${LambdaImagesStack.Outputs.RepositoryUri}@<digest>, which `lma
+  # publish` writes in; see lma-ai-lambda-images.yaml.
+  #
+  # The TemplateURL paths of the nested stacks are relative to this template's
+  # directory. `lma publish` writes stamped copies of all four templates to
+  # lma-ai-stack/out/ and points each TemplateURL at the copy beside it
+  # (./<template>) before `sam package` uploads them.
+  LambdaImagesStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: ../deployment/lma-ai-lambda-images.yaml
+      Parameters:
+        AIStackName: !Ref AWS::StackName
+        CloudWatchLogsExpirationInDays: !Ref CloudWatchLogsExpirationInDays
+        CustomerManagedEncryptionKeyArn: !Ref CustomerManagedEncryptionKeyArn
+        PermissionsBoundaryArn: !Ref PermissionsBoundaryArn
+
   # The Lambda functions behind most of this stack's Lambda-backed AppSync data
   # sources, with their roles, log groups and the data sources themselves. The
   # resolvers stay here and name each data source through this stack's outputs.
   # See the header of lma-ai-lambda-resolvers.yaml for what belongs there.
-  #
-  # The path is relative to this template's directory and also resolves from
-  # lma-ai-stack/out/, where `make release` writes the substituted copy that
-  # `sam build` reads; `sam package` uploads the child template.
   LambdaResolversStack:
     Type: AWS::CloudFormation::Stack
     # Ten of the functions read the configuration table, and none may go live
@@ -7033,13 +7097,13 @@ Resources:
         ChatAttachmentsDataSourceName: !GetAtt ChatAttachmentsLambdaDataSource.Name
         CloudWatchLogsExpirationInDays: !Ref CloudWatchLogsExpirationInDays
         ConfigurationBucket: !Ref ConfigurationBucket
-        ConfigurationPythonLayer: !Ref ConfigurationPythonLayer
         ConfigurationRevisionWriteAccess: !Ref ConfigurationRevisionWriteAccess
         ConfigurationTable: !Ref ConfigurationTable
         ConfigurationTableArn: !GetAtt ConfigurationTable.Arn
         CustomerManagedEncryptionKeyArn: !Ref CustomerManagedEncryptionKeyArn
         EventSourcingTable: !Ref EventSourcingTable
         EventSourcingTableArn: !GetAtt EventSourcingTable.Arn
+        LambdaImageRepositoryUri: !GetAtt LambdaImagesStack.Outputs.RepositoryUri
         LogLevel: !Ref LogLevel
         MeetingAssistFunctionArn: !If
           - ShouldEnableLambdaAgentAssist
@@ -7071,8 +7135,8 @@ Resources:
       Parameters:
         AIStackName: !Ref AWS::StackName
         CloudWatchLogsExpirationInDays: !Ref CloudWatchLogsExpirationInDays
-        ConfigurationPythonLayer: !Ref ConfigurationPythonLayer
         CustomerManagedEncryptionKeyArn: !Ref CustomerManagedEncryptionKeyArn
+        LambdaImageRepositoryUri: !GetAtt LambdaImagesStack.Outputs.RepositoryUri
         LMAStackName: !Ref LMAStackName
         LogLevel: !Ref LogLevel
         MeetingEventBusArn: !Ref MeetingEventBusArn
@@ -8242,6 +8306,8 @@ Resources:
   ListCallsGsiResolverFunction:
     Type: AWS::Serverless::Function
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/list_calls_gsi_resolver
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -8253,10 +8319,12 @@ Resources:
     # checkov:skip=CKV_AWS_117: "Function does not require VPC access"
     # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data"
     Properties:
-      FunctionName: !Sub "${LMAStackName}-ListCallsGsiResolver"
-      Handler: index.handler
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/list_calls_gsi_resolver
+      FunctionName: !Sub "${LMAStackName}-ListCallsGsiResolver-img"
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:list_calls_gsi_resolver.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: AppSync resolver for listCallsDateRange / getCallCount — queries TypeDateIndex GSI and BatchGetItems call-detail rows
       MemorySize: 512
       Timeout: 30
@@ -9508,10 +9576,12 @@ Resources:
   OAuthManagerFunction:
     Type: AWS::Serverless::Function
     Properties:
-      FunctionName: !Sub "${AWS::StackName}-OAuthManager"
-      Handler: index.handler
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/oauth_manager
+      FunctionName: !Sub "${LMAStackName}-OAuthManager-img"
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:oauth_manager.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: Manages OAuth 2.1 flow for MCP servers
       MemorySize: 256
       Timeout: 30
@@ -9534,11 +9604,6 @@ Resources:
           # meetings table, expiring with the meeting records.
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
           MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
-      # lma_admin_audit, which names who made each change, and lma_token_endpoint,
-      # the token URL rules and the session token requests are sent with (its
-      # session module uses the requests this function bundles). Pure Python.
-      Layers:
-        - !Ref ConfigurationPythonLayer
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref OAuthStateTable
@@ -9563,6 +9628,10 @@ Resources:
       LoggingConfig:
         LogGroup: !Sub "/${AWS::StackName}/lambda/OAuthManager"
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/oauth_manager
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -9684,6 +9753,8 @@ Resources:
     Type: AWS::Serverless::Function
     Condition: ShouldEnableMCPServer
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/mcp_api_key_authorizer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -9695,10 +9766,12 @@ Resources:
     # checkov:skip=CKV_AWS_117: "Function does not require VPC access"
     # checkov:skip=CKV_AWS_173: "Environment contains only non-sensitive DynamoDB table names, user pool id and log level; AWS-owned key encryption is sufficient"
     Properties:
-      FunctionName: !Sub "${LMAStackName}-MCPApiKeyAuthorizer"
-      Handler: index.handler
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/mcp_api_key_authorizer/
+      FunctionName: !Sub "${LMAStackName}-MCPApiKeyAuthorizer-img"
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:mcp_api_key_authorizer.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       MemorySize: 128
       Timeout: 10
       Environment:
@@ -9763,6 +9836,8 @@ Resources:
     Type: AWS::Serverless::Function
     Condition: ShouldEnableMCPServer
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/mcp_api_key_manager
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -9774,10 +9849,12 @@ Resources:
     # checkov:skip=CKV_AWS_117: "Function does not require VPC access"
     # checkov:skip=CKV_AWS_173: "Environment contains only non-sensitive DynamoDB table name and log level; AWS-owned key encryption is sufficient"
     Properties:
-      FunctionName: !Sub "${LMAStackName}-MCPApiKeyManager"
-      Handler: index.handler
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/mcp_api_key_manager/
+      FunctionName: !Sub "${LMAStackName}-MCPApiKeyManager-img"
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:mcp_api_key_manager.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       MemorySize: 256
       Timeout: 30
       Environment:
@@ -10854,16 +10931,13 @@ Resources:
     # checkov:skip=CKV_AWS_117: "VPC access not required; reaches AWS public APIs only"
     # checkov:skip=CKV_AWS_173: "Environment contains only non-sensitive table names, stream names, schedule group names, and ARNs; AWS-owned key encryption is sufficient"
     Properties:
-      FunctionName: !Sub "${LMAStackName}-VirtualParticipantManager"
-      Handler: index.lambda_handler
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/virtual_participant_manager
+      FunctionName: !Sub "${LMAStackName}-VirtualParticipantManager-img"
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:virtual_participant_manager.x86_64>"
+      ImageConfig:
+        Command:
+          - index.lambda_handler
       Description: Enhanced Virtual Participant Manager with ECS termination and Kinesis events
-      # lma_meeting_preparation, for the meeting preparation a Join again
-      # carries, and lma_sessions, the session rules rejoin shares with the
-      # meeting reopen resolver. Pure Python, so it does not pin an architecture.
-      Layers:
-        - !Ref ConfigurationPythonLayer
       MemorySize: 512
       Timeout: 300
       Environment:
@@ -10986,6 +11060,10 @@ Resources:
       # Join again reads the summary profiles (test_ai_stack_template.py).
       - ConfigurationSeed
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/virtual_participant_manager
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -11147,10 +11225,12 @@ Resources:
   MCPServerManagerFunction:
     Type: AWS::Serverless::Function
     Properties:
-      FunctionName: !Sub "${AWS::StackName}-MCPServerManager"
-      Handler: index.handler
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/mcp_server_manager
+      FunctionName: !Sub "${LMAStackName}-MCPServerManager-img"
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:mcp_server_manager.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: Manages MCP server installation and configuration
       MemorySize: 256
       Timeout: 60
@@ -11166,10 +11246,6 @@ Resources:
           # table, expiring with the meeting records.
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
           MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
-      # lma_admin_audit, which names who made each change, and lma_token_endpoint,
-      # whose token URL rules a saved OAuth configuration is held to. Pure Python.
-      Layers:
-        - !Ref ConfigurationPythonLayer
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref MCPServersTable
@@ -11196,6 +11272,10 @@ Resources:
       LoggingConfig:
         LogGroup: !Sub "/${AWS::StackName}/lambda/MCPServerManager"
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/mcp_server_manager
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -11503,6 +11583,10 @@ Resources:
   SkillsManagerFunction:
     Type: AWS::Serverless::Function
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/skills_manager
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -11514,18 +11598,16 @@ Resources:
     # checkov:skip=CKV_AWS_117: "Function does not require VPC access"
     # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data"
     Properties:
-      FunctionName: !Sub "${AWS::StackName}-SkillsManager"
-      Handler: index.handler
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/skills_manager
+      FunctionName: !Sub "${LMAStackName}-SkillsManager-img"
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:skills_manager.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: Manages the meeting assistant's skills library
       MemorySize: 256
       Timeout: 60
       Tracing: Active
-      # The meeting playbook rules (lma_playbooks), which check a skill's
-      # playbook section on every create, update and import.
-      Layers:
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup: !Ref SkillsManagerFunctionLogGroup
       Environment:
@@ -11842,10 +11924,12 @@ Resources:
   ZoomCredentialsManagerFunction:
     Type: AWS::Serverless::Function
     Properties:
-      FunctionName: !Sub "${LMAStackName}-ZoomCredentialsManager"
-      Handler: index.handler
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/zoom_credentials_manager
+      FunctionName: !Sub "${LMAStackName}-ZoomCredentialsManager-img"
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:zoom_credentials_manager.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: Per-user Zoom credentials manager (Secrets Manager backed)
       MemorySize: 256
       Timeout: 60
@@ -11895,6 +11979,8 @@ Resources:
       LoggingConfig:
         LogGroup: !Sub "/${AWS::StackName}/lambda/ZoomCredentialsManager"
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/zoom_credentials_manager
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -12082,10 +12168,12 @@ Resources:
   UserManagementFunction:
     Type: AWS::Serverless::Function
     Properties:
-      FunctionName: !Sub "${AWS::StackName}-UserManagement"
-      Handler: index.handler
-      Runtime: python3.12
-      CodeUri: ../source/lambda_functions/user_management
+      FunctionName: !Sub "${LMAStackName}-UserManagement-img"
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:user_management.x86_64>"
+      ImageConfig:
+        Command:
+          - index.handler
       Description: User management resolver (Admin user CRUD; Participant accounts for a meeting)
       MemorySize: 256
       Timeout: 30
@@ -12106,12 +12194,13 @@ Resources:
           # Told of each meeting in progress that counted a consent erased
           # with its account.
           MEETING_CONSENT_FUNCTION: !GetAtt MeetingConsentResolverFunction.Arn
-      # lma_config and lma_consent, for that setting. Pure Python.
-      Layers:
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup: !Sub "/${AWS::StackName}/lambda/UserManagement"
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/user_management
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -12562,6 +12651,10 @@ Resources:
     Type: AWS::Serverless::Function
     Condition: ShouldEnableMCPServer
     Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/mcp_analytics
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -12573,10 +12666,12 @@ Resources:
     # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency"
     # checkov:skip=CKV_AWS_173: "Environment contains only non-sensitive configuration (table names, S3 bucket name, KB IDs, model IDs, SSM parameter names); no secrets"
     Properties:
-      FunctionName: !Sub "${LMAStackName}-MCPServerAnalytics"
-      CodeUri: ../source/lambda_functions/mcp_analytics/
-      Handler: index.lambda_handler
-      Runtime: python3.12
+      FunctionName: !Sub "${LMAStackName}-MCPServerAnalytics-img"
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:mcp_analytics.x86_64>"
+      ImageConfig:
+        Command:
+          - index.lambda_handler
       Timeout: 900
       MemorySize: 1024
       Environment:
@@ -12622,8 +12717,6 @@ Resources:
           # The release this stack runs, reported as the MCP server's
           # serverInfo.version (the UI shows the same value).
           LMA_VERSION: !Ref BootstrapVersion
-      Layers:
-        - !Ref ConfigurationPythonLayer
       LoggingConfig:
         LogGroup: !Ref MCPServerAnalyticsLogGroup
       Policies:
@@ -13580,7 +13673,7 @@ Resources:
       SigningSecretArn: !Ref VncEdgeTokenSigningSecret
       SigningSecretRegion: !Ref AWS::Region
       # Hash of the Lambda@Edge code - changing this forces the custom resource to update
-      # This value is replaced during the build process by the Makefile
+      # This value is replaced by `lma publish` (publish.py, _edge_auth_code_hash)
       CodeHash: "EDGE_AUTH_CODE_HASH_PLACEHOLDER"
 
   ##########################################################################
