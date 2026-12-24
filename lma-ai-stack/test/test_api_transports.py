@@ -121,7 +121,9 @@ def _inprocess_fields(value: str) -> set:
 
 
 def test_the_in_process_fields_are_the_fields_the_role_may_call(templates) -> None:
-    environment = _environment(templates["lma-ai-stack.yaml"]["Resources"]["CallEventProcessorFunction"])
+    environment = _environment(
+        templates["lma-ai-stack.yaml"]["Resources"]["CallEventProcessorFunction"]
+    )
     allowed, denied = grants._grants(
         templates["lma-ai-api.yaml"],
         "CallEventProcessorApiCallerPolicy",
