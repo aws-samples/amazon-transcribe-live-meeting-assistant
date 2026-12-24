@@ -147,37 +147,73 @@ off or delete the stack:
 AWS_PROFILE=<profile> python integ-tests/meeting_events_probe.py <stack-name> --remove-control
 ```
 
-### The build, without a Docker daemon
+### The publish in CodeBuild
 
-These shared runners have no Docker daemon and cannot start one —
-`services:` containers don't come up and `/var/run/docker.sock` doesn't exist.
-No part of the publish needs one: every build it runs is a container build (the
-transcriber and Virtual Participant images, the AI stack's Lambda images and
-zips, and the meeting assistant setup stack's zips and layers), no `sam build`
-runs, and `nightly_publish` sets **`LMA_IMAGE_BUILDER=remote`**: the publish
-builds each image in AWS CodeBuild in the stack's account, downloads the result
-and carries on as after a local build (see
-[Building the images without Docker](deployment-artifacts.md#building-the-images-without-docker)).
-Nothing it builds depends on the runner's Python or architecture; the job keeps
-the `arch:amd64` tag because its `before_script` installs the x86_64 AWS CLI.
+These shared runners cannot run Docker. They are unprivileged Docker executors:
+a docker-in-docker `services:` container never passes its health check, and a
+`dockerd` started inside the job fails because it may not mount an overlay
+filesystem or change iptables (measured on the untagged and the
+`arch:amd64`/`size:large` runners, December 2026). The IDP repository's answer,
+a docker-in-docker service on its privileged `sandbox:amd64` runners, is not
+available here: no runner on this instance has that tag. Every build the publish
+runs is a `docker buildx` build (the transcriber and Virtual Participant images,
+the AI stack's Lambda images and zips, and the meeting assistant setup stack's
+zips and layers), so **`nightly_publish` runs the whole publish in AWS
+CodeBuild**, as IDP's `integration_tests` job hands its publish and deploy to a
+privileged CodeBuild project in its CI account.
 
-The role in `AWS_CREDS_TARGET_ROLE` therefore needs, besides what the deploy
-needs, the CodeBuild, CloudWatch Logs and IAM permissions on the builder's own
-project, log group and role that section lists (a role with
-`AdministratorAccess` in a dedicated test account, as recommended under
-[3. An IAM role the pipeline can assume](#3-an-iam-role-the-pipeline-can-assume), has them); the first night creates the
-three, and later nights reuse them. Each night builds every image (the job
-publishes with `--force`). The same publish, run outside CI with
-`LMA_IMAGE_BUILDER=remote --force` from a checkout with no build cache (December
-2026), took 21.8 minutes: 9.6 minutes for the Virtual Participant image, 8.7 for
-the AI stack (its 58 Lambda builds run eight at a time, then the web UI build and
-the upload of 715 MB of images), 1.7 for the transcriber image, 1.2 for the
-meeting assistant setup stack's four builds and under a minute for the rest. The
-job's `before_script` took about 2 minutes on the runner, so the job is expected
-to need about 24 of its 49-minute script limit (`RUNNER_SCRIPT_TIMEOUT`); a
-runner with a slower connection to S3 than the host it was measured on spends
-longer on the uploads and downloads. The first nightly run is the first
-measurement in CI.
+The job packages the commit, uploads it to the remote runner's staging bucket,
+starts a build on the privileged project `lma-remote-runner-deploy` and streams
+its log (`scripts/ci/gitlab_remote_run.sh`, which runs `scripts/remote_run.py`;
+the projects are [the remote runner](remote-runner.md),
+`scripts/ci/cfn/remote-runner.yml`). The build checks the commit out from the
+public repository, starts its own Docker daemon and runs `lma publish --force`
+with `LMA_IMAGE_BUILDER=local`, so every image is built there, on the build's
+service role's credentials. The job exits with the publish's exit status; when
+the job is stopped, including by its script timeout, the client stops the build.
+The build's own limit (`LMA_NIGHTLY_PUBLISH_BUILD_MINUTES`, 40) ends before the
+job's 49-minute script limit, so an overrun is reported as a timed-out build. The
+build reads the commit from GitHub, so the commit being tested must be there:
+`develop`, `staging` and the other branches of the public repository are, while
+a commit that exists only on GitLab, or only on a fork, fails at checkout with a
+message saying so.
+
+The runner stack is created by the first night in an account that does not have
+it (`remote_run.py configure --create-if-missing`); a stack that already exists
+is used as it is and never updated by a run, so update it by hand after changing
+its template (the command is in the template's header). The role in
+`AWS_CREDS_TARGET_ROLE` therefore needs, besides what the deploy needs, the
+permission to create that stack once (a role with `AdministratorAccess` in a
+dedicated test account, as recommended under
+[3. An IAM role the pipeline can assume](#3-an-iam-role-the-pipeline-can-assume),
+has it) and afterwards `cloudformation:DescribeStacks` on it, `s3:PutObject` and
+`s3:GetObject` in its staging bucket and `s3:ListBucket` on it (the client lists
+the run's results under `runs/`), `codebuild:StartBuild`, `BatchGetBuilds`
+and `StopBuild` on `lma-remote-runner-deploy`, and `logs:GetLogEvents` on its
+log group. The deploy and the test shards are unchanged: CloudFormation does the
+deploy's work and the suite needs no Docker, so both run on the runner.
+
+The IDP project's `images_smoke` job, which builds every image on merge
+requests, has its LMA counterpart in the GitHub workflow rather than here,
+because GitHub's hosted runners have Docker: the `Publish-time image builds`
+job runs `make images-smoke` (`scripts/ci/images_smoke.py`) on pull requests
+that change an image's sources, building every image the publish builds with
+`--no-cache` and uploading nothing.
+
+**Measured (December 2026)**, on three nightly runs from a branch against a
+throwaway stack in a development account: the `nightly_publish` job took 14.1,
+14.7 and 14.5 minutes of its 49-minute script limit, of which the CodeBuild build
+(`BUILD_GENERAL1_XLARGE`) was 12.5, 12.9 and 12.8 minutes: about 2.5 minutes to set
+up its tools, 7.5 for the Virtual Participant image, under 2 for the AI stack's
+61 Lambda builds and the web UI, and under a minute each for the transcriber image
+and the meeting assistant setup stack. The rest of the job is its own setup and
+the upload of the commit (about 72 MB). The 40-minute build limit is about three
+times the build's measured time. `nightly_deploy`, updating the stack, took 19.8,
+16.1 and 17.4 minutes of its 49-minute limit, and the three test shards 13.0, 30.2
+and about 32 minutes of their 44-minute script limits. When the job is stopped, the client stops the build; that the
+runner delivers the stop signal through the job's `| tee` pipeline has not been
+observed yet, so after cancelling a run, check that its build in the
+`lma-remote-runner-deploy` project stopped too.
 
 ## How a failure reaches you
 

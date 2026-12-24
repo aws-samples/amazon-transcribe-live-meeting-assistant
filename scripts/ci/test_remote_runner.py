@@ -1042,3 +1042,108 @@ def test_the_build_installs_a_checksummed_buildx_plugin() -> None:
         'verify_sha256 /usr/local/lib/docker/cli-plugins/docker-buildx "$BUILDX_SHA256_X64"' in text
     )
     assert "docker buildx version || setup_failed" in text
+
+
+# ------------------------------------------------- configure --create-if-missing
+
+
+class FakeRunnerCloudFormation:
+    """describe_stacks / create_stack / get_waiter, recording what was called."""
+
+    def __init__(self, status: str | None) -> None:
+        self.status = status
+        self.created: list[dict[str, Any]] = []
+        self.waited: list[dict[str, Any]] = []
+
+    def describe_stacks(self, StackName: str) -> dict[str, Any]:  # noqa: N803
+        if self.status is None:
+            raise RuntimeError(f"Stack with id {StackName} does not exist")
+        outputs = [
+            {"OutputKey": "GateProjectName", "OutputValue": "lma-remote-runner-gate"},
+            {"OutputKey": "DeployProjectName", "OutputValue": "lma-remote-runner-deploy"},
+            {"OutputKey": "StagingBucketName", "OutputValue": "bucket"},
+            {"OutputKey": "LogGroupName", "OutputValue": "lma-remote-runner-builds"},
+        ]
+        return {
+            "Stacks": [{"StackName": StackName, "StackStatus": self.status, "Outputs": outputs}]
+        }
+
+    def create_stack(self, **kwargs: Any) -> None:
+        self.created.append(kwargs)
+        self.status = "CREATE_COMPLETE"
+
+    def get_waiter(self, name: str) -> Any:
+        assert name == "stack_create_complete"
+        fake = self
+
+        class Waiter:
+            def wait(self, **kwargs: Any) -> None:
+                fake.waited.append(kwargs)
+
+        return Waiter()
+
+
+def test_a_missing_runner_stack_is_created_from_the_template() -> None:
+    cfn = FakeRunnerCloudFormation(None)
+    stack = remote_run.ensure_runner_stack(cfn, "lma-remote-runner", log=lambda _l: None)
+    assert stack["StackStatus"] == "CREATE_COMPLETE"
+    (created,) = cfn.created
+    assert created["StackName"] == "lma-remote-runner"
+    assert created["Capabilities"] == ["CAPABILITY_NAMED_IAM"]
+    assert created["TemplateBody"] == remote_run.RUNNER_TEMPLATE.read_text(encoding="utf-8")
+    assert cfn.waited and cfn.waited[0]["StackName"] == "lma-remote-runner"
+
+
+@pytest.mark.parametrize("status", ["CREATE_COMPLETE", "UPDATE_COMPLETE"])
+def test_an_existing_runner_stack_is_only_read(status: str) -> None:
+    cfn = FakeRunnerCloudFormation(status)
+    assert remote_run.ensure_runner_stack(cfn, "lma-remote-runner")["StackStatus"] == status
+    assert cfn.created == [] and cfn.waited == []
+
+
+@pytest.mark.parametrize(
+    "status", ["ROLLBACK_COMPLETE", "UPDATE_ROLLBACK_FAILED", "DELETE_IN_PROGRESS"]
+)
+def test_a_runner_stack_in_another_state_is_refused(status: str) -> None:
+    with pytest.raises(remote_run.RemoteRunError, match=status):
+        remote_run.ensure_runner_stack(FakeRunnerCloudFormation(status), "lma-remote-runner")
+
+
+def test_configure_auto_reads_the_account_and_creates_a_missing_stack(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfn = FakeRunnerCloudFormation(None)
+
+    class Session:
+        def client(self, name: str) -> Any:
+            return {"sts": FakeSts("444455556666"), "cloudformation": cfn}[name]
+
+    monkeypatch.setattr(remote_run, "_session", lambda profile, region: Session())
+    config_path = tmp_path / "config.json"
+    argv = ["--config", str(config_path), "configure", "--account", "auto", "--region", "us-west-2"]
+    assert remote_run.main([*argv, "--create-if-missing", "--upstream-ref", "HEAD"]) == 0
+    written = json.loads(config_path.read_text())
+    assert written["account"] == "444455556666"
+    assert written["deploy_project"] == "lma-remote-runner-deploy"
+    assert written["upstream_ref"] == "HEAD"
+    assert len(cfn.created) == 1
+
+
+def test_configure_without_the_flag_never_creates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfn = FakeRunnerCloudFormation(None)
+
+    class Session:
+        def client(self, name: str) -> Any:
+            return {"sts": FakeSts("444455556666"), "cloudformation": cfn}[name]
+
+    monkeypatch.setattr(remote_run, "_session", lambda profile, region: Session())
+    argv = ["--config", str(tmp_path / "c.json"), "configure", "--account", "auto", "--region", "r"]
+    assert remote_run.main(argv) == remote_run.EXIT_CLIENT_ERROR
+    assert cfn.created == []
+
+
+def test_sigterm_is_raised_as_an_interrupt() -> None:
+    with pytest.raises(KeyboardInterrupt):
+        remote_run._interrupt(15, None)  # noqa: SLF001

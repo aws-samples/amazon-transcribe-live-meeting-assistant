@@ -326,6 +326,7 @@ cd ../lma-rc-<x.y.z>
 AWS_PROFILE=default AWS_DEFAULT_REGION=us-east-1 PYTHONUNBUFFERED=1 \
   LMA_TEST_USER_SECRET_ID=lma/release-validation/<x.y.z>/cognito-user \
   LMA_TEST_LARGE_EXPORT=1 LMA_TEST_PLAYBOOK_DEFAULT=1 LMA_TEST_VP_VIDEO_LAUNCH=1 \
+  LMA_TEST_LIVE_MEETING_UI=1 \
   LMA_INTEG_EVENTS_CONTROL=1 \
   make integ-tests-nightly STACK=lma-rc-<xyz> INTEG_JUNIT=scratch/release-validation/integ-default.xml
 ```
@@ -380,8 +381,8 @@ run. Run them as `AWS_PROFILE=default LMA_TEST_USER_SECRET_ID=<secret> <FLAG>=1
 | `LMA_TEST_TRANSCRIPT_DELETION` | `test_transcript_deletion.py` | **alone on the stack** |
 | `LMA_TEST_RECORDING_DELETION` | `test_recording_deletion.py` | **alone on the stack**; ffmpeg |
 
-Already on in tier C: `LMA_TEST_LARGE_EXPORT`, `LMA_TEST_PLAYBOOK_DEFAULT` and
-`LMA_TEST_VP_VIDEO_LAUNCH`. The other `LMA_TEST_*` variables are not suites but
+Already on in tier C: `LMA_TEST_LARGE_EXPORT`, `LMA_TEST_PLAYBOOK_DEFAULT`,
+`LMA_TEST_VP_VIDEO_LAUNCH` and `LMA_TEST_LIVE_MEETING_UI`. The other `LMA_TEST_*` variables are not suites but
 inputs: credentials (`LMA_TEST_USERNAME`, `LMA_TEST_PASSWORD`,
 `LMA_TEST_USER_SECRET_ID`), output directories (`LMA_TEST_MEETING_EXPORT_OUT`,
 `LMA_TEST_MEETING_PACK_OUT`), knobs (`LMA_TEST_KEEP_MEETING`, `LMA_TEST_HEADED`,
@@ -432,8 +433,8 @@ the upgrade needs no build of the old release. Follow
    and `.venv/bin/pip install -r integ-tests/requirements.txt -r integ-tests/requirements-video.txt`
    in it), one streamed meeting, and the configuration a user changes (a profile edit,
    a chat button, an installed MCP server, a scheduled VP). Run the suite as
-   `AWS_PROFILE=default AWS_DEFAULT_REGION=us-east-1 LMA_TEST_USER_SECRET_ID=<upgrade secret> LMA_TEST_LARGE_EXPORT=1 LMA_TEST_PLAYBOOK_DEFAULT=1 LMA_TEST_VP_VIDEO_LAUNCH=1 make integ-tests-nightly STACK=lma-upg-<xyz>`
-   (the three opt-ins the nightly sets: those tests skip without them, and
+   `AWS_PROFILE=default AWS_DEFAULT_REGION=us-east-1 LMA_TEST_USER_SECRET_ID=<upgrade secret> LMA_TEST_LARGE_EXPORT=1 LMA_TEST_PLAYBOOK_DEFAULT=1 LMA_TEST_VP_VIDEO_LAUNCH=1 LMA_TEST_LIVE_MEETING_UI=1 make integ-tests-nightly STACK=lma-upg-<xyz>`
+   (the four opt-ins the nightly sets: those tests skip without them, and
    `--no-skips` turns a skip into a failure),
    so a test that skips for a missing credential fails instead of passing quietly
    (`make integ-tests` does not pass `--no-skips`). If `PREV`'s Makefile has no

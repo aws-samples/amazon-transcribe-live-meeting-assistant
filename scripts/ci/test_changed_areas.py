@@ -676,7 +676,11 @@ def github_steps(github_jobs) -> list[dict]:
 
 
 #: The jobs gated as a whole, by the `select` job's outputs: the GitHub-only steps.
-GATED_JOBS = {"desktop-windows": "desktop_windows", "desktop-macos": "desktop_macos"}
+GATED_JOBS = {
+    "desktop-windows": "desktop_windows",
+    "desktop-macos": "desktop_macos",
+    "images-smoke": "images_smoke",
+}
 
 
 #: Steps that run unconditionally: setup, the selection itself, and this suite.
@@ -778,7 +782,7 @@ def test_every_gitlab_step_is_gated_on_a_real_key() -> None:
     assert "scripts/ci/changed_areas.py" in script
     assert "CI_MERGE_REQUEST_DIFF_BASE_SHA" in script and "--all" in script
     used = set(re.findall(r"ci_run ([A-Z_]+)", script))
-    # GitLab has no Windows or macOS runners, so the GitHub-only steps are absent.
+    # GitLab has no Windows, macOS or Docker-capable runners, so the GitHub-only steps are absent.
     assert {key.upper() for key in ca.STEPS.keys() - ca.GITHUB_ONLY_STEPS.keys()} == used, used
     # Every make target and npm command is inside a ci_run block, apart from the
     # always-run CI tooling tests.

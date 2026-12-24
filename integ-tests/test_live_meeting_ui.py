@@ -80,6 +80,10 @@ def test_the_page_sends_nothing_to_appsync(observed) -> None:
     assert observed["appsync_requests"] == [], observed["appsync_requests"]
 
 
+# One of this pair always skips: a run is in one realtime mode (LMA_REALTIME_MODE),
+# and the other mode's case says so. That skip is a deliberate exclusion, not an
+# environment gap, so --no-skips leaves it a skip (conftest._is_deselected_by_marker).
+@pytest.mark.optional_feature
 def test_live_updates_arrive_over_the_realtime_websocket_api(observed) -> None:
     if _mode(observed) == "poll":
         pytest.skip("poll mode: the page holds no realtime WebSocket (checked by the next test)")
@@ -89,6 +93,10 @@ def test_live_updates_arrive_over_the_realtime_websocket_api(observed) -> None:
     assert observed["realtime_frames"] > len(observed["words_shown"]), observed["sockets"]
 
 
+# One of this pair always skips: a run is in one realtime mode (LMA_REALTIME_MODE),
+# and the other mode's case says so. That skip is a deliberate exclusion, not an
+# environment gap, so --no-skips leaves it a skip (conftest._is_deselected_by_marker).
+@pytest.mark.optional_feature
 def test_in_poll_mode_the_page_reads_changes_instead_of_holding_a_websocket(observed) -> None:
     if _mode(observed) != "poll":
         pytest.skip(f"set {ui_browser.REALTIME_MODE_ENV}=poll to run the page in poll mode")

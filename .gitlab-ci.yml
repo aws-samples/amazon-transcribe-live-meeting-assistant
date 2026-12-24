@@ -17,9 +17,11 @@
 #                            holds zap_dast, a weekly or manual OWASP ZAP scan
 #                            of that stack (docs/security-testing.md).
 #
-# What is intentionally NOT here: docker-build-check needs a Docker daemon and
-# is run locally via `make docker-build-check`. See the 'integ-tests' skill and
-# docs/dependency-upgrade-validation-runbook.md.
+# What is intentionally NOT here: anything that needs a Docker daemon on the
+# runner, because these runners are unprivileged and cannot start one. The
+# nightly publish builds its images in CodeBuild (see nightly_publish), and the
+# publish-time image builds are checked on pull requests by the GitHub
+# workflow's images-smoke job (`make images-smoke`).
 
 image: public.ecr.aws/docker/library/python:3.13-bookworm
 
@@ -669,20 +671,30 @@ ai_mr_review:
     fi
 
 # ── 1/3: build this commit and publish its artifacts ───────────────────────
+# The publish runs in AWS CodeBuild, not on this runner, as the IDP repository's
+# integration_tests job hands its publish to CodeBuild. Every build of the
+# publish is a `docker buildx` build (the transcriber and Virtual Participant
+# images, the AI stack's Lambda images and zips, the meeting assistant setup
+# stack's zips and layers), and these runners cannot run Docker: they are
+# unprivileged, so neither a docker-in-docker service nor a dockerd in the job
+# starts (measured December 2026; IDP's privileged `sandbox:amd64` tag does not
+# exist on this instance). So this job uploads the commit to the remote runner's
+# privileged CodeBuild project `lma-remote-runner-deploy` in the stack's account
+# (scripts/ci/gitlab_remote_run.sh, scripts/remote_run.py,
+# scripts/ci/cfn/remote-runner.yml), which runs the whole `lma publish` there
+# with a Docker daemon of its own and its service role's credentials; the job
+# streams the build's log, stops the build if it is itself stopped, and exits
+# with the publish's status. The first night in an account without the runner
+# stack creates it; an existing one is used as it is. See
+# docs/scheduled-integration-tests.md#the-publish-in-codebuild.
 nightly_publish:
   stage: scheduled_integration
   needs: []
-  # Python for the LMA CLI, Node (installed below) for the UI and extension
-  # bundles. Nothing the publish builds depends on this interpreter or the
-  # runner's architecture: every Lambda function and layer is built in the
-  # Lambda Python base image, in CodeBuild (see LMA_IMAGE_BUILDER below).
-  image: public.ecr.aws/docker/library/python:3.12-bookworm
-  # arch:amd64 because the before_script downloads the x86_64 AWS CLI. This
-  # instance has arm64 runners too, and an unpinned job lands on either.
-  tags:
-    - arch:amd64
-    - size:large
+  # Python for the client only: nothing is built on this runner.
+  image: public.ecr.aws/docker/library/python:3.13-bookworm
   # Below the one-hour credential ceiling, deliberately. See the note above.
+  # The build has its own credentials and is not bound by it; the job, which
+  # polls it, is.
   timeout: 55m
   interruptible: false
   # Serialised with the other two against the same stack, so two nights — or a
@@ -696,36 +708,19 @@ nightly_publish:
     NIGHTLY_STAGE: publish
     NIGHTLY_POST_WHEN: on_failure
     # Stops the script before the job timeout, so the failure is still posted.
+    # The client ends the build when the script is stopped.
     RUNNER_SCRIPT_TIMEOUT: 49m
-    # Every build of the publish is a `docker buildx` build: the transcriber and
-    # Virtual Participant images, the AI stack's Lambda images and zips, and the
-    # meeting assistant setup stack's zips and layers. These runners have no
-    # Docker daemon and cannot start one (no `services:` support, no socket), so
-    # the publish runs each build in AWS CodeBuild in the stack's account, eight
-    # at a time for the Lambda builds (lma_sdk/_core/remote_image_builder.py;
-    # docs/deployment-artifacts.md#building-the-images-without-docker). `remote`
-    # rather than `auto`, so a runner that one day gains a daemon still builds
-    # the same way. The role this job assumes needs the CodeBuild, CloudWatch Logs
-    # and IAM permissions that section lists. No `sam build` runs, so nothing here
-    # depends on SAM's build container.
-    LMA_IMAGE_BUILDER: remote
+    # The build's own limit, inside the script's: a build that overruns is
+    # ended by CodeBuild and reported here as timed out.
+    # 40 leaves 9 minutes of the script for the rest: the client's setup (and,
+    # on the first night in an account, creating the runner stack, about 3
+    # minutes), the upload, CodeBuild's queue and the log tail.
+    LMA_NIGHTLY_PUBLISH_BUILD_MINUTES: "40"
 
   before_script:
     - apt-get update -y
-    - apt-get install -y make git curl zip unzip
-    # The AWS CLI, because `cfn package` shells out to it for every nested
-    # stack. boto3 alone is not enough for this job, unlike the other two.
-    - curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o awscliv2.zip
-    - unzip -q awscliv2.zip && ./aws/install && rm -rf awscliv2.zip aws
-    - aws --version
-    # Node from .nvmrc, the same pin code_checks and `make setup-node` use.
-    - NODE_ARCH=$(case "$(uname -m)" in x86_64) echo x64;; aarch64|arm64) echo arm64;; *) echo x64;; esac)
-    - NODE_PIN=$(tr -d '[:space:]' < .nvmrc)
-    - curl -fsSL https://nodejs.org/dist/v$NODE_PIN/node-v$NODE_PIN-linux-$NODE_ARCH.tar.xz | tar -xJ -C /usr/local --strip-components=1
-    - node --version && npm --version
-    # For `sam package` of the AI stack's stamped templates (no `sam build` runs).
-    - pip install --quiet aws-sam-cli
-    - sam --version
+    - apt-get install -y make git
+    # boto3 for the client and for the failure-cause read in the after_script.
     - make setup-python
     - make setup-cli
     - |
@@ -742,13 +737,18 @@ nightly_publish:
     # --force: skip the SHA-based change detection. A nightly that reused a
     # previous build when it thought nothing had changed would be back to
     # testing an older artifact, which is the thing this job exists to stop.
+    # LMA_IMAGE_BUILDER=local: the build has Docker, so every image is built
+    # there rather than in a further CodeBuild build of its own.
     #
     # Captured to publish-output.log as well as the log, so a failure's Slack
     # post can quote why (see .nightly_slack_post). pipefail so the pipe
     # reports the publish's exit status rather than tee's.
     - |
       set -o pipefail
-      .venv/bin/lma publish \
+      scripts/ci/gitlab_remote_run.sh deploy \
+        --timeout-minutes "$LMA_NIGHTLY_PUBLISH_BUILD_MINUTES" \
+        --env LMA_IMAGE_BUILDER=local \
+        -- lma publish \
         --source-dir . \
         --bucket-basename "$LMA_ARTIFACT_BUCKET_BASENAME" \
         --prefix "$LMA_ARTIFACT_PREFIX" \
@@ -900,6 +900,11 @@ nightly_integ_tests:
     # launches a Virtual Participant). Opt-in for a local run; run every night.
     LMA_TEST_PLAYBOOK_DEFAULT: "1"
     LMA_TEST_VP_VIDEO_LAUNCH: "1"
+    # And the live meeting page (test_live_meeting_ui.py: a streamed meeting of
+    # about a minute and one assistant answer, watched in the web UI over the
+    # realtime WebSocket API and in poll mode). Under --no-skips its opt-in skip
+    # would otherwise fail the night.
+    LMA_TEST_LIVE_MEETING_UI: "1"
     # Keeps the meeting events probe's standing control rule on the bus, so a
     # missed event's failure says whether the bus carried it
     # (integ-tests/meeting_events_probe.py, CONTROL_RULE).
