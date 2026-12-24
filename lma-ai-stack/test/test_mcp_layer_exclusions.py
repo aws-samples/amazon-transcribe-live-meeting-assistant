@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -402,25 +403,31 @@ def test_the_excluded_packages_are_the_ones_the_meeting_assistant_s_layers_pin()
             "EnvironmentVariables"
         ]
     }
-    excluded = env["LAYER_EXCLUDED_PACKAGES"].split()
-    assert excluded == EXCLUDED.split()
+    excluded = set(env["LAYER_EXCLUDED_PACKAGES"].split())
+    assert excluded == set(EXCLUDED.split())
     pinned = set()
     for layer in ("strands_layer", "boto3_layer"):
         for line in (MEETING_ASSIST / layer / "requirements.txt").read_text().splitlines():
             line = line.split("#")[0].strip()
             if line:
-                pinned.add(line.split("[")[0].split("=")[0].split(">")[0].split("<")[0].strip())
-    assert {"strands-agents", "boto3"} <= pinned
-    # The other two are boto3's own requirements, installed with it.
-    assert set(excluded) - pinned == {"botocore", "s3transfer"}
+                pinned.add(re.split(r"[\[=<>~!; ]", line, maxsplit=1)[0].lower())
+    # botocore and s3transfer are boto3's own requirements, installed with it.
+    # gql and tavily-python are kept for a server that needs its own version of
+    # them (the build installs neither itself); a package added to either layer
+    # must be added to one of the two lists.
+    kept_for_servers = {"gql", "tavily-python"}
+    assert pinned - excluded == kept_for_servers, pinned - excluded
+    assert excluded - pinned == {"botocore", "s3transfer"}
 
 
-def test_the_base_requirements_do_not_install_them():
-    base = [c for c in _commands() if "requirements.txt" in c and c.startswith("echo")]
-    assert base, "expected the base requirements to be written with echo"
-    text = " ".join(base)
-    for name in EXCLUDED.split():
-        assert f'"{name}' not in text, name
+def test_the_build_installs_no_base_packages_over_the_meeting_assistant_s_layers():
+    """Everything the meeting assistant imports is in its own layers, so the build
+    installs only the servers' packages; the next package a layer pins cannot be
+    overridden by a base install the build adds without this failing."""
+    installs = [c for c in _commands() if "pip install" in c]
+    assert len(installs) == 1, installs
+    assert '"$package"' in installs[0]
+    assert "-r requirements.txt" not in installs[0]
 
 
 def test_a_module_an_installed_package_puts_in_the_layer_is_not_imported_by_the_step(build):
