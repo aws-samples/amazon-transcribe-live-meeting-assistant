@@ -655,10 +655,11 @@ Parameters:
       - "true"
       - "false"
     Description: >-
-      Write API Gateway access logs for the REST and realtime WebSocket APIs.
-      Needs the Region's API Gateway account setting to name a CloudWatch Logs
-      role, which LMA does not own. Their functions log every request and
-      connection either way.
+      Write API Gateway access logs for the REST and realtime WebSocket APIs
+      (off by default). Needs the Region's API Gateway account setting to name
+      a CloudWatch Logs role, which LMA neither creates nor changes; an existing
+      one is used as it is. Their functions log every request and connection,
+      and the authorizer every decision, either way.
 
   EnableDataRetentionOnDelete:
     Type: String
