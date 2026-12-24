@@ -712,7 +712,10 @@ def ensure_builder(runner: Runner) -> None:
 
 #: The image ``soci`` runs in on a host that is not Linux (macOS, Windows): any
 #: Linux userland will do, because the release binary is static.
-SOCI_RUNNER_IMAGE = "public.ecr.aws/docker/library/busybox:stable"
+SOCI_RUNNER_IMAGE = (
+    "public.ecr.aws/docker/library/busybox:stable"
+    "@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662"
+)
 
 
 def _arch(machine: str) -> str:
@@ -868,6 +871,10 @@ def build_images(
                 log(f"[{spec.key}] reusing the image built from the same sources ({digest})")
                 records[spec.key] = _record(spec, store.manifest(digest), bases)
                 continue
+        # Before a local build of a SOCI image, so a host that cannot run soci is
+        # told at once rather than after the build (a remote build adds the index
+        # in CodeBuild and needs nothing here).
+        soci = soci_command(layout_dir / "tools", run) if spec.soci and tar_builder is None else None
         tmp_dir = Path(tempfile.mkdtemp(prefix="lma-image-", dir=layout_dir))
         try:
             tar_path = tmp_dir / "image.tar"
@@ -887,10 +894,9 @@ def build_images(
                 # The remote builder added the index in CodeBuild.
                 manifest = store.import_oci_index_tar(tar_path)
             elif spec.soci:
-                command = soci_command(layout_dir / "tools", run)
                 log(f"[{spec.key}] adding a SOCI index with soci {SOCI_RELEASE}")
                 soci_tar = tmp_dir / "image-soci.tar"
-                soci_convert(command, tar_path, soci_tar, run)
+                soci_convert(soci or soci_command(layout_dir / "tools", run), tar_path, soci_tar, run)
                 tar_path.unlink()
                 manifest = store.import_oci_index_tar(soci_tar)
             else:

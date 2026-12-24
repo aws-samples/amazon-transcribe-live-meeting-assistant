@@ -181,6 +181,11 @@ def test_the_real_soci_release_converts_an_image_this_store_imports(tmp_path):
     run = images._default_runner(lambda _l: None)
     command = images.soci_command(tmp_path / "tools", run)
     images.soci_convert(command, tmp_path / "plain.tar", tmp_path / "soci.tar", run, min_layer_size=0)
+    import os
+    import shutil
+
+    if os.environ.get("LMA_WRITE_SOCI_FIXTURE"):
+        shutil.copy(tmp_path / "soci.tar", Path(__file__).parent / "fixtures" / "soci-0.16.1-index.tar")
     assert images.is_soci_index_tar(tmp_path / "soci.tar")
     store = images.Store(tmp_path / "oci")
     store.init()
@@ -278,3 +283,24 @@ def test_garbage_collection_without_indexes_reads_no_manifest(tmp_path):
 
     assert oci_ecr.garbage_collect(copier, {sha(current)}).deleted == []
     assert "get" not in fake.calls
+
+
+def test_a_tarball_soci_0_16_1_wrote_is_imported_with_the_image_first():
+    """tests/fixtures/soci-0.16.1-index.tar was written by the real soci 0.16.1
+    (``LMA_TEST_REAL_SOCI=1 LMA_WRITE_SOCI_FIXTURE=1``), from a one-layer image, so the
+    format this code relies on is checked offline: one index in index.json, the
+    image first (what Docker on the EC2 launch type picks), then the v2 SOCI index."""
+    fixture = Path(__file__).parent / "fixtures" / "soci-0.16.1-index.tar"
+    assert images.is_soci_index_tar(fixture)
+    store = images.Store(Path(__import__("tempfile").mkdtemp()) / "oci")
+    store.init()
+    manifest = store.import_oci_index_tar(fixture)
+    image, soci_index = manifest.children
+    assert store.complete(manifest.digest)
+    index = json.loads(store.read(manifest.digest))
+    first, second = index["manifests"]
+    assert first["digest"] == image.digest and "artifactType" not in first
+    assert first["annotations"]["com.amazon.soci.index-digest"] == second["digest"]
+    assert second["artifactType"] == images.SOCI_INDEX_ARTIFACT_TYPE
+    assert first["platform"] == second["platform"] == {"architecture": "amd64", "os": "linux"}
+    assert len(soci_index.layers) == 1
