@@ -27,7 +27,8 @@ BUCKET = f"{BUCKET_BASENAME}-{TARGET_REGION}"
 # One stack of each package type that runs a subprocess.
 STACKS = [
     "lma-vpc-stack",  # aws cloudformation package
-    "lma-meetingassist-setup-stack",  # the stack's own publish.sh
+    "lma-meetingassist-setup-stack",  # built zips, then aws cloudformation package
+    "lma-bedrockkb-stack",  # the stack's own publish.sh
     "lma-ai-stack",  # make ui-bundle, then sam package of the stamped templates
     "lma-llm-template-setup-stack",  # aws cloudformation package + source hash
 ]
@@ -41,7 +42,10 @@ def _project(tmp_path: Path) -> Path:
     (project / "lma-vpc-stack").mkdir()
     (project / "lma-vpc-stack" / "template.yaml").write_text("Resources: {}\n")
     (project / "lma-meetingassist-setup-stack").mkdir()
-    (project / "lma-meetingassist-setup-stack" / "publish.sh").write_text("#!/bin/sh\n")
+    # No functions or layers, so nothing is built; the publish still packages it.
+    (project / "lma-meetingassist-setup-stack" / "template.yaml").write_text("Resources: {}\n")
+    (project / "lma-bedrockkb-stack").mkdir()
+    (project / "lma-bedrockkb-stack" / "publish.sh").write_text("#!/bin/sh\n")
     ai = project / "lma-ai-stack" / "deployment"
     ai.mkdir(parents=True)
     # No functions, so nothing is built; the publish still stamps and packages them.
@@ -229,7 +233,6 @@ def _commands(text: str, tool: str) -> list[str]:
 @pytest.mark.parametrize(
     "path",
     [
-        "lma-meetingassist-setup-stack/publish.sh",
         "lma-bedrockkb-stack/publish.sh",
         "lma-bedrockagent-stack/publish.sh",
     ],

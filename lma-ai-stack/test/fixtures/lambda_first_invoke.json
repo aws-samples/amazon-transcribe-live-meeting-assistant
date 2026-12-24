@@ -1,0 +1,2570 @@
+{
+ "measured": "2026-12-24",
+ "stack": "LMA-Stg-WS2a (us-west-2), staging 6e5b1d2b (#1642), default parameters, EnableVoiceEnrollment=true from round 3",
+ "method": "Each round is an in-place update of the stack, through the remote runner's deploy mode, from staging with lambda_tree.py changed only to compile every .py with a different debug path (the importer replaces it with the real path when it loads the .pyc), so every module's bytecode, in every function and layer tree, is bytes no function had run before, as a release that changes the code is. Right after UPDATE_COMPLETE every image function is invoked once with {} (RequestResponse, no retries) and the REPORT line of that request read from its log tail. wall_ms is the client's time for the Invoke call. A function whose own schedule ran first is recorded from that run, with wall_ms as init + duration. Third-party native libraries were the same bytes in every round. create-ws2 is the first invocation after the stack was created (WS2); create-3 the first after the function was created.",
+ "margin_floor_seconds": 5,
+ "functions": {
+  "lma-ai-lambda-resolvers.yaml:AdvanceConsentResolverFunction": {
+   "timeout_s": 30,
+   "architecture": "arm64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1294,
+     "init_ms": 817,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1092,
+     "init_ms": 641,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1273,
+     "init_ms": 763,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1081,
+     "init_ms": 719,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1056,
+     "init_ms": 578,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1294
+  },
+  "lma-ai-lambda-resolvers.yaml:AgendaDeriverFunction": {
+   "timeout_s": 60,
+   "architecture": "x86_64",
+   "memory_mb": 512,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 4552,
+     "init_ms": 4001,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 3793,
+     "init_ms": 3293,
+     "duration_ms": 7,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 3153,
+     "init_ms": 2750,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 3217,
+     "init_ms": 2697,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 3401,
+     "init_ms": 2918,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 4552
+  },
+  "lma-ai-lambda-resolvers.yaml:CallCostResolverFunction": {
+   "timeout_s": 30,
+   "architecture": "x86_64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1219,
+     "init_ms": 737,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1158,
+     "init_ms": 744,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1186,
+     "init_ms": 779,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1169,
+     "init_ms": 768,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1190,
+     "init_ms": 735,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1219
+  },
+  "lma-ai-lambda-resolvers.yaml:ConfigurationRevisionsResolverFunction": {
+   "timeout_s": 30,
+   "architecture": "x86_64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1373,
+     "init_ms": 778,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1175,
+     "init_ms": 805,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1377,
+     "init_ms": 854,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1196,
+     "init_ms": 813,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1328,
+     "init_ms": 878,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1377
+  },
+  "lma-ai-lambda-resolvers.yaml:LiveGuidanceAnalyzerFunction": {
+   "timeout_s": 300,
+   "architecture": "x86_64",
+   "memory_mb": 512,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 4174,
+     "init_ms": 3653,
+     "duration_ms": 7,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 2721,
+     "init_ms": 2329,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 3854,
+     "init_ms": 3289,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 2424,
+     "init_ms": 2079,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 2953,
+     "init_ms": 2547,
+     "duration_ms": 11,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 4174
+  },
+  "lma-ai-lambda-resolvers.yaml:MeetingInvitationParserFunction": {
+   "timeout_s": 60,
+   "architecture": "x86_64",
+   "memory_mb": 512,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 3495,
+     "init_ms": 3031,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 3468,
+     "init_ms": 2962,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 3113,
+     "init_ms": 2558,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 2455,
+     "init_ms": 2063,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 2510,
+     "init_ms": 2119,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 3495
+  },
+  "lma-ai-lambda-resolvers.yaml:MeetingPreparationResolverFunction": {
+   "timeout_s": 30,
+   "architecture": "arm64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1471,
+     "init_ms": 901,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1056,
+     "init_ms": 605,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1202,
+     "init_ms": 674,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1109,
+     "init_ms": 736,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1109,
+     "init_ms": 700,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1471
+  },
+  "lma-ai-lambda-resolvers.yaml:MeetingReopenResolverFunction": {
+   "timeout_s": 30,
+   "architecture": "arm64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1052,
+     "init_ms": 564,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1009,
+     "init_ms": 510,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1002,
+     "init_ms": 549,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 986,
+     "init_ms": 594,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1250,
+     "init_ms": 792,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1250
+  },
+  "lma-ai-lambda-resolvers.yaml:MeetingWhiteboardsFunction": {
+   "timeout_s": 120,
+   "architecture": "x86_64",
+   "memory_mb": 512,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 3090,
+     "init_ms": 2657,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 2973,
+     "init_ms": 2487,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 3249,
+     "init_ms": 2850,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 2440,
+     "init_ms": 2077,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 2745,
+     "init_ms": 2262,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 3249
+  },
+  "lma-ai-lambda-resolvers.yaml:MicrovmVncTokenFunction": {
+   "timeout_s": 15,
+   "architecture": "x86_64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1089,
+     "init_ms": 675,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1228,
+     "init_ms": 816,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1201,
+     "init_ms": 723,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1064,
+     "init_ms": 695,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1066,
+     "init_ms": 595,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1228
+  },
+  "lma-ai-lambda-resolvers.yaml:ParticipantMeetingResolverFunction": {
+   "timeout_s": 30,
+   "architecture": "arm64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1345,
+     "init_ms": 813,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1295,
+     "init_ms": 825,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1224,
+     "init_ms": 834,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1208,
+     "init_ms": 660,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1057,
+     "init_ms": 694,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1345
+  },
+  "lma-ai-lambda-resolvers.yaml:QueryKnowledgeBaseResolverFunction": {
+   "timeout_s": 60,
+   "architecture": "x86_64",
+   "memory_mb": 512,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1137,
+     "init_ms": 657,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1194,
+     "init_ms": 711,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1712,
+     "init_ms": 1223,
+     "duration_ms": 5,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1073,
+     "init_ms": 690,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1105,
+     "init_ms": 702,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1712
+  },
+  "lma-ai-lambda-resolvers.yaml:SpeakerNameResolverFunction": {
+   "timeout_s": 60,
+   "architecture": "x86_64",
+   "memory_mb": 512,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 4189,
+     "init_ms": 3659,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 3661,
+     "init_ms": 3082,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 3661,
+     "init_ms": 3201,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 3275,
+     "init_ms": 2748,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 2981,
+     "init_ms": 2604,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 4189
+  },
+  "lma-ai-lambda-resolvers.yaml:StrandsChatInterfaceFunction": {
+   "timeout_s": 30,
+   "architecture": "x86_64",
+   "memory_mb": 128,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1301,
+     "init_ms": 790,
+     "duration_ms": 12,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1338,
+     "init_ms": 711,
+     "duration_ms": 10,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1221,
+     "init_ms": 739,
+     "duration_ms": 18,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1245,
+     "init_ms": 657,
+     "duration_ms": 10,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1230,
+     "init_ms": 784,
+     "duration_ms": 11,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1338
+  },
+  "lma-ai-lambda-resolvers.yaml:UpdateAsrConfigResolverFunction": {
+   "timeout_s": 30,
+   "architecture": "x86_64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1358,
+     "init_ms": 870,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1308,
+     "init_ms": 754,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1429,
+     "init_ms": 910,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1317,
+     "init_ms": 933,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1077,
+     "init_ms": 679,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1429
+  },
+  "lma-ai-lambda-resolvers.yaml:UpdateChatButtonConfigResolverFunction": {
+   "timeout_s": 30,
+   "architecture": "x86_64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1316,
+     "init_ms": 753,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1314,
+     "init_ms": 817,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1091,
+     "init_ms": 701,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1296,
+     "init_ms": 820,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1157,
+     "init_ms": 678,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1316
+  },
+  "lma-ai-lambda-resolvers.yaml:UpdateLLMPromptTemplateResolverFunction": {
+   "timeout_s": 30,
+   "architecture": "x86_64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1316,
+     "init_ms": 886,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1207,
+     "init_ms": 781,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1263,
+     "init_ms": 792,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1188,
+     "init_ms": 792,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1232,
+     "init_ms": 853,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1316
+  },
+  "lma-ai-lambda-resolvers.yaml:UpdateNovaSonicConfigResolverFunction": {
+   "timeout_s": 30,
+   "architecture": "x86_64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1295,
+     "init_ms": 789,
+     "duration_ms": 6,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1227,
+     "init_ms": 827,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1295,
+     "init_ms": 796,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1148,
+     "init_ms": 704,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1259,
+     "init_ms": 834,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1295
+  },
+  "lma-ai-lambda-resolvers.yaml:VncEdgeTokenFunction": {
+   "timeout_s": 15,
+   "architecture": "x86_64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1129,
+     "init_ms": 659,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 2316,
+     "init_ms": 1747,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1271,
+     "init_ms": 815,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1188,
+     "init_ms": 735,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1207,
+     "init_ms": 770,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 2316
+  },
+  "lma-ai-lambda-resolvers.yaml:VocabularySuggestionsFunction": {
+   "timeout_s": 120,
+   "architecture": "x86_64",
+   "memory_mb": 512,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 4278,
+     "init_ms": 3707,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 2559,
+     "init_ms": 2164,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 2776,
+     "init_ms": 2379,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 3847,
+     "init_ms": 3189,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 3611,
+     "init_ms": 3146,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 4278
+  },
+  "lma-ai-meeting-events.yaml:VpStatusEventPublisherFunction": {
+   "timeout_s": 300,
+   "architecture": "arm64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 970,
+     "init_ms": 478,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 934,
+     "init_ms": 554,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 971,
+     "init_ms": 506,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1118,
+     "init_ms": 688,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 942,
+     "init_ms": 581,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1118
+  },
+  "lma-ai-stack.yaml:AsyncAgentAssistOrchestrator": {
+   "timeout_s": 330,
+   "architecture": "x86_64",
+   "memory_mb": 128,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 4715,
+     "init_ms": 4332,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 4006,
+     "init_ms": 3537,
+     "duration_ms": 38,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 4161,
+     "init_ms": 3828,
+     "duration_ms": 12,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 3794,
+     "init_ms": 3490,
+     "duration_ms": 22,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 3967,
+     "init_ms": 3600,
+     "duration_ms": 6,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 4715
+  },
+  "lma-ai-stack.yaml:AsyncTranscriptSummaryOrchestrator": {
+   "timeout_s": 900,
+   "architecture": "x86_64",
+   "memory_mb": 128,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 6604,
+     "init_ms": 4034,
+     "duration_ms": 2042,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 6077,
+     "init_ms": 3587,
+     "duration_ms": 2113,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 6395,
+     "init_ms": 3704,
+     "duration_ms": 2194,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 5909,
+     "init_ms": 3357,
+     "duration_ms": 2086,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 5731,
+     "init_ms": 3337,
+     "duration_ms": 2031,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 6604
+  },
+  "lma-ai-stack.yaml:BackfillWorkerFunction": {
+   "timeout_s": 900,
+   "architecture": "x86_64",
+   "memory_mb": 512,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1071,
+     "init_ms": 607,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 976,
+     "init_ms": 521,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 935,
+     "init_ms": 510,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1045,
+     "init_ms": 552,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1035,
+     "init_ms": 591,
+     "duration_ms": 6,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1071
+  },
+  "lma-ai-stack.yaml:BedrockSummaryLambda": {
+   "timeout_s": 900,
+   "architecture": "x86_64",
+   "memory_mb": 512,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 4295,
+     "init_ms": 3789,
+     "duration_ms": 9,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 3982,
+     "init_ms": 3497,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 3097,
+     "init_ms": 2658,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 4026,
+     "init_ms": 3520,
+     "duration_ms": 8,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 3188,
+     "init_ms": 2747,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 4295
+  },
+  "lma-ai-stack.yaml:CallEventProcessorFunction": {
+   "timeout_s": 900,
+   "architecture": "arm64",
+   "memory_mb": 3000,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 9597,
+     "init_ms": 8640,
+     "duration_ms": 463,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 6202,
+     "init_ms": 5418,
+     "duration_ms": 374,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 4703,
+     "init_ms": 3746,
+     "duration_ms": 565,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 6385,
+     "init_ms": 5552,
+     "duration_ms": 475,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 8001,
+     "init_ms": 7016,
+     "duration_ms": 510,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "create-ws2",
+     "wall_ms": 11600,
+     "init_ms": null,
+     "duration_ms": null,
+     "init_timed_out": true,
+     "timed_out": false,
+     "note": "first invocation after LMA-Stg-WS2a was created (WS2, 2026-12-24); the initialization ran past 10 s and ran again in the invocation"
+    }
+   ],
+   "slowest_wall_ms": 11600
+  },
+  "lma-ai-stack.yaml:ChatAttachmentSummarizerFunction": {
+   "timeout_s": 240,
+   "architecture": "x86_64",
+   "memory_mb": 512,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1324,
+     "init_ms": 836,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1538,
+     "init_ms": 1005,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1215,
+     "init_ms": 791,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1453,
+     "init_ms": 812,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1212,
+     "init_ms": 787,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1538
+  },
+  "lma-ai-stack.yaml:ChatAttachmentsResolverFunction": {
+   "timeout_s": 30,
+   "architecture": "arm64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1017,
+     "init_ms": 579,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 936,
+     "init_ms": 554,
+     "duration_ms": 10,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 978,
+     "init_ms": 592,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1027,
+     "init_ms": 588,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 906,
+     "init_ms": 537,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1027
+  },
+  "lma-ai-stack.yaml:ConsentEvidenceVerifierFunction": {
+   "timeout_s": 60,
+   "architecture": "arm64",
+   "memory_mb": 512,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1195,
+     "init_ms": 711,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1056,
+     "init_ms": 659,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1181,
+     "init_ms": 693,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1152,
+     "init_ms": 768,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1138,
+     "init_ms": 708,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1195
+  },
+  "lma-ai-stack.yaml:FetchTranscript": {
+   "timeout_s": 60,
+   "architecture": "x86_64",
+   "memory_mb": 128,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1263,
+     "init_ms": 774,
+     "duration_ms": 9,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1535,
+     "init_ms": 1031,
+     "duration_ms": 18,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1335,
+     "init_ms": 811,
+     "duration_ms": 16,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1333,
+     "init_ms": 878,
+     "duration_ms": 12,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1181,
+     "init_ms": 668,
+     "duration_ms": 20,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1535
+  },
+  "lma-ai-stack.yaml:KeyframeTextExtractorFunction": {
+   "timeout_s": 60,
+   "architecture": "x86_64",
+   "memory_mb": 512,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1243,
+     "init_ms": 747,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1272,
+     "init_ms": 820,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1214,
+     "init_ms": 823,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1199,
+     "init_ms": 734,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1274,
+     "init_ms": 861,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1274
+  },
+  "lma-ai-stack.yaml:ListCallsGsiResolverFunction": {
+   "timeout_s": 30,
+   "architecture": "x86_64",
+   "memory_mb": 512,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1055,
+     "init_ms": 641,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1281,
+     "init_ms": 792,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1179,
+     "init_ms": 754,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1036,
+     "init_ms": 649,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1100,
+     "init_ms": 597,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1281
+  },
+  "lma-ai-stack.yaml:MCPApiKeyAuthorizerFunction": {
+   "timeout_s": 10,
+   "architecture": "x86_64",
+   "memory_mb": 128,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1396,
+     "init_ms": 897,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1543,
+     "init_ms": 956,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1143,
+     "init_ms": 748,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1248,
+     "init_ms": 763,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1633,
+     "init_ms": 970,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1633
+  },
+  "lma-ai-stack.yaml:MCPApiKeyManagerFunction": {
+   "timeout_s": 30,
+   "architecture": "x86_64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1155,
+     "init_ms": 671,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1314,
+     "init_ms": 739,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1199,
+     "init_ms": 629,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1119,
+     "init_ms": 656,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1208,
+     "init_ms": 787,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1314
+  },
+  "lma-ai-stack.yaml:MCPServerAnalyticsFunction": {
+   "timeout_s": 900,
+   "architecture": "x86_64",
+   "memory_mb": 1024,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 3658,
+     "init_ms": 3166,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 4060,
+     "init_ms": 3463,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 3706,
+     "init_ms": 3227,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 3435,
+     "init_ms": 3014,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 3495,
+     "init_ms": 3024,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 4060
+  },
+  "lma-ai-stack.yaml:MCPServerManagerFunction": {
+   "timeout_s": 60,
+   "architecture": "x86_64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1340,
+     "init_ms": 856,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1153,
+     "init_ms": 774,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1143,
+     "init_ms": 720,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1307,
+     "init_ms": 802,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1246,
+     "init_ms": 826,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1340
+  },
+  "lma-ai-stack.yaml:MeetingArchiveFunction": {
+   "timeout_s": 900,
+   "architecture": "arm64",
+   "memory_mb": 1024,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1314,
+     "init_ms": 807,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1159,
+     "init_ms": 671,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1134,
+     "init_ms": 733,
+     "duration_ms": 6,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1166,
+     "init_ms": 777,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1311,
+     "init_ms": 803,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1314
+  },
+  "lma-ai-stack.yaml:MeetingConsentResolverFunction": {
+   "timeout_s": 90,
+   "architecture": "arm64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1254,
+     "init_ms": 755,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1309,
+     "init_ms": 783,
+     "duration_ms": 9,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1029,
+     "init_ms": 656,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1101,
+     "init_ms": 691,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1136,
+     "init_ms": 780,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1309
+  },
+  "lma-ai-stack.yaml:MeetingControlsResolverFunction": {
+   "timeout_s": 300,
+   "architecture": "arm64",
+   "memory_mb": 512,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 6694,
+     "init_ms": 6106,
+     "duration_ms": 95,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 5723,
+     "init_ms": 5158,
+     "duration_ms": 97,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 4390,
+     "init_ms": 3855,
+     "duration_ms": 115,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 5049,
+     "init_ms": 4518,
+     "duration_ms": 103,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 5000,
+     "init_ms": 4352,
+     "duration_ms": 90,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 6694
+  },
+  "lma-ai-stack.yaml:OAuthManagerFunction": {
+   "timeout_s": 30,
+   "architecture": "x86_64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 4170,
+     "init_ms": 3627,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 3162,
+     "init_ms": 2717,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 3800,
+     "init_ms": 3317,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 3544,
+     "init_ms": 3051,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 2905,
+     "init_ms": 2474,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 4170
+  },
+  "lma-ai-stack.yaml:SkillsManagerFunction": {
+   "timeout_s": 60,
+   "architecture": "x86_64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1376,
+     "init_ms": 872,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1433,
+     "init_ms": 953,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1387,
+     "init_ms": 830,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1352,
+     "init_ms": 824,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1267,
+     "init_ms": 869,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1433
+  },
+  "lma-ai-stack.yaml:StaleMeetingReaperFunction": {
+   "timeout_s": 300,
+   "architecture": "arm64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-2",
+     "wall_ms": 3532,
+     "init_ms": 2844,
+     "duration_ms": 289,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 4026,
+     "init_ms": 3191,
+     "duration_ms": 339,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-1",
+     "wall_ms": 4164,
+     "init_ms": 3825,
+     "duration_ms": 340,
+     "init_timed_out": false,
+     "timed_out": false,
+     "note": "its own schedule ran first; wall is init + duration"
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 3397,
+     "init_ms": 3081,
+     "duration_ms": 317,
+     "init_timed_out": false,
+     "timed_out": false,
+     "note": "its own schedule ran first; wall is init + duration"
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 3227,
+     "init_ms": 2904,
+     "duration_ms": 323,
+     "init_timed_out": false,
+     "timed_out": false,
+     "note": "its own schedule ran first; wall is init + duration"
+    }
+   ],
+   "slowest_wall_ms": 4164
+  },
+  "lma-ai-stack.yaml:SummaryRegeneratorFunction": {
+   "timeout_s": 900,
+   "architecture": "x86_64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 3931,
+     "init_ms": 3462,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 3393,
+     "init_ms": 2895,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 2913,
+     "init_ms": 2534,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 3816,
+     "init_ms": 3217,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 2858,
+     "init_ms": 2382,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 3931
+  },
+  "lma-ai-stack.yaml:TroubleshootingResolverFunction": {
+   "timeout_s": 360,
+   "architecture": "x86_64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1151,
+     "init_ms": 665,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1162,
+     "init_ms": 691,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1198,
+     "init_ms": 748,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1238,
+     "init_ms": 833,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1251,
+     "init_ms": 707,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1251
+  },
+  "lma-ai-stack.yaml:UploadMeetingFinalizerFunction": {
+   "timeout_s": 300,
+   "architecture": "arm64",
+   "memory_mb": 512,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1231,
+     "init_ms": 749,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1086,
+     "init_ms": 716,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1359,
+     "init_ms": 868,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1168,
+     "init_ms": 718,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1051,
+     "init_ms": 705,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1359
+  },
+  "lma-ai-stack.yaml:UploadMeetingInitiatorFunction": {
+   "timeout_s": 30,
+   "architecture": "arm64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1219,
+     "init_ms": 700,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1078,
+     "init_ms": 596,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1473,
+     "init_ms": 801,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1357,
+     "init_ms": 931,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1265,
+     "init_ms": 775,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1473
+  },
+  "lma-ai-stack.yaml:UploadMeetingProcessorFunction": {
+   "timeout_s": 60,
+   "architecture": "arm64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1223,
+     "init_ms": 788,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1038,
+     "init_ms": 649,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1121,
+     "init_ms": 670,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1150,
+     "init_ms": 696,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1002,
+     "init_ms": 631,
+     "duration_ms": 2,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1223
+  },
+  "lma-ai-stack.yaml:UserManagementFunction": {
+   "timeout_s": 30,
+   "architecture": "x86_64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1286,
+     "init_ms": 769,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1194,
+     "init_ms": 730,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1354,
+     "init_ms": 750,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1249,
+     "init_ms": 769,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1183,
+     "init_ms": 696,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1354
+  },
+  "lma-ai-stack.yaml:VideoKeyframesResolverFunction": {
+   "timeout_s": 30,
+   "architecture": "arm64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1158,
+     "init_ms": 649,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1035,
+     "init_ms": 620,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1059,
+     "init_ms": 549,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1061,
+     "init_ms": 606,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 887,
+     "init_ms": 504,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1158
+  },
+  "lma-ai-stack.yaml:VirtualParticipantManagerFunction": {
+   "timeout_s": 300,
+   "architecture": "x86_64",
+   "memory_mb": 512,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 3763,
+     "init_ms": 2996,
+     "duration_ms": 254,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 4097,
+     "init_ms": 3392,
+     "duration_ms": 210,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 2858,
+     "init_ms": 2277,
+     "duration_ms": 144,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 2865,
+     "init_ms": 2334,
+     "duration_ms": 129,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 2804,
+     "init_ms": 2189,
+     "duration_ms": 136,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 4097
+  },
+  "lma-ai-stack.yaml:VoiceEnrollmentManagerFunction": {
+   "timeout_s": 28,
+   "architecture": "x86_64",
+   "memory_mb": 512,
+   "samples": [
+    {
+     "round": "create-3",
+     "wall_ms": 3037,
+     "init_ms": 2557,
+     "duration_ms": 4,
+     "init_timed_out": false,
+     "timed_out": false,
+     "note": "the function was created in this round (EnableVoiceEnrollment switched on)"
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 2918,
+     "init_ms": 2471,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 2701,
+     "init_ms": 2255,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 3037
+  },
+  "lma-ai-stack.yaml:VoiceEnrollmentRetentionFunction": {
+   "timeout_s": 300,
+   "architecture": "x86_64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "create-3",
+     "wall_ms": 3251,
+     "init_ms": 2575,
+     "duration_ms": 208,
+     "init_timed_out": false,
+     "timed_out": false,
+     "note": "the function was created in this round (EnableVoiceEnrollment switched on)"
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 3111,
+     "init_ms": 2468,
+     "duration_ms": 199,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 2541,
+     "init_ms": 1933,
+     "duration_ms": 204,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 3251
+  },
+  "lma-ai-stack.yaml:VoiceEnrollmentSeedsFunction": {
+   "timeout_s": 10,
+   "architecture": "x86_64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "create-3",
+     "wall_ms": 3227,
+     "init_ms": 2589,
+     "duration_ms": 189,
+     "init_timed_out": false,
+     "timed_out": false,
+     "note": "the function was created in this round (EnableVoiceEnrollment switched on)"
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 2612,
+     "init_ms": 1949,
+     "duration_ms": 222,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 2567,
+     "init_ms": 1988,
+     "duration_ms": 195,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 3227
+  },
+  "lma-ai-stack.yaml:ZoomCredentialsManagerFunction": {
+   "timeout_s": 60,
+   "architecture": "x86_64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "release-1",
+     "wall_ms": 1213,
+     "init_ms": 701,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-2",
+     "wall_ms": 1380,
+     "init_ms": 803,
+     "duration_ms": 5,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-3",
+     "wall_ms": 1192,
+     "init_ms": 715,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-4",
+     "wall_ms": 1174,
+     "init_ms": 677,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    },
+    {
+     "round": "release-5",
+     "wall_ms": 1122,
+     "init_ms": 738,
+     "duration_ms": 3,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 1380
+  }
+ },
+ "init_past_limit_seen": [
+  "lma-ai-stack.yaml:CallEventProcessorFunction"
+ ]
+}

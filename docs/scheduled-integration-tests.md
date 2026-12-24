@@ -151,15 +151,15 @@ AWS_PROFILE=<profile> python integ-tests/meeting_events_probe.py <stack-name> --
 
 These shared runners have no Docker daemon and cannot start one —
 `services:` containers don't come up and `/var/run/docker.sock` doesn't exist.
-No part of the publish needs one: the AI stack's Lambda functions and the
-transcriber and Virtual Participant images are all container builds, and
-`nightly_publish` sets **`LMA_IMAGE_BUILDER=remote`**: the publish builds each
-image in AWS CodeBuild in the stack's account, downloads the result and carries
-on as after a local build (see
+No part of the publish needs one: every build it runs is a container build (the
+transcriber and Virtual Participant images, the AI stack's Lambda images and
+zips, and the meeting assistant setup stack's zips and layers), no `sam build`
+runs, and `nightly_publish` sets **`LMA_IMAGE_BUILDER=remote`**: the publish
+builds each image in AWS CodeBuild in the stack's account, downloads the result
+and carries on as after a local build (see
 [Building the images without Docker](deployment-artifacts.md#building-the-images-without-docker)).
-The job's `SAM_BUILD_IN_CONTAINER=false` and its check that the runner is
-linux/amd64 on python3.12 are left from when SAM built the Lambda bundles on the
-runner; the publish no longer reads the variable.
+Nothing it builds depends on the runner's Python or architecture; the job keeps
+the `arch:amd64` tag because its `before_script` installs the x86_64 AWS CLI.
 
 The role in `AWS_CREDS_TARGET_ROLE` therefore needs, besides what the deploy
 needs, the CodeBuild, CloudWatch Logs and IAM permissions on the builder's own
@@ -167,12 +167,17 @@ project, log group and role that section lists (a role with
 `AdministratorAccess` in a dedicated test account, as recommended under
 [3. An IAM role the pipeline can assume](#3-an-iam-role-the-pipeline-can-assume), has them); the first night creates the
 three, and later nights reuse them. Each night builds every image (the job
-publishes with `--force`): the two service images took about 10 minutes of
-CodeBuild builds when measured outside CI, and the AI stack's 58 Lambda builds
-run eight at a time (three of them took 65 seconds together, measured outside
-CI). Whether the whole job stays inside its 49-minute script limit
-(`RUNNER_SCRIPT_TIMEOUT`) has not been measured; the first nightly after this
-change is the first measurement.
+publishes with `--force`). The same publish, run outside CI with
+`LMA_IMAGE_BUILDER=remote --force` from a checkout with no build cache (December
+2026), took 21.8 minutes: 9.6 minutes for the Virtual Participant image, 8.7 for
+the AI stack (its 58 Lambda builds run eight at a time, then the web UI build and
+the upload of 715 MB of images), 1.7 for the transcriber image, 1.2 for the
+meeting assistant setup stack's four builds and under a minute for the rest. The
+job's `before_script` took about 2 minutes on the runner, so the job is expected
+to need about 24 of its 49-minute script limit (`RUNNER_SCRIPT_TIMEOUT`); a
+runner with a slower connection to S3 than the host it was measured on spends
+longer on the uploads and downloads. The first nightly run is the first
+measurement in CI.
 
 ## How a failure reaches you
 

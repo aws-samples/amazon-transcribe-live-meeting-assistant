@@ -347,16 +347,13 @@ def test_the_meeting_assist_configuration_is_read_only_when_the_table_is_given()
 def test_the_meeting_assist_stack_has_its_own_copy_of_the_configuration_layer() -> None:
     """Its two agents stay zip functions (the meeting assistant is given the MCP
     servers' layer at run time), so they read configuration through a layer of
-    this stack's own, which publish.sh fills from the AI stack's accessor."""
+    this stack's own, which `lma publish` builds from the AI stack's accessor."""
     layer = MEETING_ASSIST["Resources"]["ConfigurationLayer"]
     assert layer["Type"] == "AWS::Lambda::LayerVersion"
     assert layer["Condition"] == "HasConfiguration"
-    assert layer["Properties"]["Content"] == "./configuration_layer"
-    script = (REPO_ROOT / "lma-meetingassist-setup-stack" / "publish.sh").read_text(
-        encoding="utf-8"
-    )
-    assert "lma-ai-stack/source/lambda_layers/configuration_layer" in script
-    assert "./configuration_layer/python" in script
+    content = layer["Properties"]["Content"]
+    assert content == "../lma-ai-stack/source/lambda_layers/configuration_layer"
+    assert (REPO_ROOT / "lma-meetingassist-setup-stack" / content / "lma_config").is_dir()
 
 
 # ── the TypeScript readers ──────────────────────────────────────────────────

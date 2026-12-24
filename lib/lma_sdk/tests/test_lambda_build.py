@@ -343,6 +343,12 @@ class FakeDocker:
                 match = re.match(r"COPY (\S+)/ /src/", line)
                 if match:
                     lambda_tree.main(str(context / match.group(1)), str(tree), "/x")
+            if "COPY --from=function /out/ /python/" in dockerfile:
+                # A layer: its tree goes under python/.
+                placed = Path(scratch) / "placed"
+                (placed / "python").parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(tree), str(placed / "python"))
+                tree = placed
             blob = _layer_blob(tree)
         config = json.dumps({"architecture": "amd64", "os": "linux"}).encode()
         manifest = json.dumps(
@@ -533,3 +539,172 @@ def test_a_layers_dotfiles_keep_their_names_and_a_whiteout_is_refused(tmp_path):
     assert (root / ".gitkeep").is_file() and (root / "pkg" / "__init__.py").is_file()
     with pytest.raises(lambda_build.LambdaBuildError):
         lambda_build._extract(layer(["./.wh.gone"]), root)
+
+
+# ── a plain template's zips and layers (the meeting assistant setup stack) ──
+
+SETUP_TEMPLATE = """\
+Resources:
+  LibraryLayer:
+    Type: AWS::Lambda::LayerVersion
+    Properties:
+      Content: ./library_layer
+      CompatibleRuntimes:
+        - python3.12
+  SharedLayer:
+    Type: AWS::Lambda::LayerVersion
+    Properties:
+      Content: ../shared/accessor
+      CompatibleArchitectures:
+        - arm64
+        - x86_64
+      CompatibleRuntimes:
+        - python3.12
+  FirstFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Handler: first.handler
+      Code: ./src
+  SecondFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Handler: second.handler
+      Code: ./src
+  Inline:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Handler: index.handler
+      Code:
+        ZipFile: "def handler(e, c): pass"
+"""
+
+
+@pytest.fixture
+def setup_stack(tmp_path):
+    root = tmp_path / "repo"
+    stack = root / "setup-stack"
+    (stack / "src").mkdir(parents=True)
+    (stack / "src" / "first.py").write_text("def handler(e, c):\n    return 1\n")
+    (stack / "src" / "second.py").write_text("def handler(e, c):\n    return 2\n")
+    library = stack / "library_layer"
+    library.mkdir()
+    (library / "requirements.txt").write_text("")
+    # What an earlier publish's pip install left there, and what a desktop adds.
+    (library / ".DS_Store").write_text("")
+    (library / "__pycache__").mkdir()
+    (library / "python" / "stale").mkdir(parents=True)
+    (library / "python" / "stale" / "__init__.py").write_text("STALE = 1\n")
+    accessor = root / "shared" / "accessor" / "accessor"
+    accessor.mkdir(parents=True)
+    (accessor.parent / "requirements.txt").write_text("# no third-party packages\n")
+    (accessor / "__init__.py").write_text("VALUE = 1\n")
+    (accessor / "test_accessor.py").write_text("def test_x():\n    pass\n")
+    (stack / "template.yaml").write_text(SETUP_TEMPLATE)
+    return stack
+
+
+def _setup_zips(setup_stack, text=None):
+    if text is not None:
+        (setup_stack / "template.yaml").write_text(text)
+    return lambda_build.discover_template_zips(setup_stack / "template.yaml", "setup-stack")
+
+
+def test_a_layer_is_built_as_an_image_of_its_files_compiled_for_opt_python():
+    text = lambda_build.layer_dockerfile()
+    assert "lambda_tree.py /src /out /opt/python" in text
+    assert text.splitlines()[-2:] == ["FROM scratch", "COPY --from=function /out/ /python/"]
+    assert images.parse_base_images(text) == ["public.ecr.aws/lambda/python:3.12"]
+
+
+def test_a_plain_templates_functions_and_layers_are_one_package_per_directory(setup_stack):
+    found = _setup_zips(setup_stack)
+    assert sorted(found) == ["FirstFunction", "LibraryLayer", "SecondFunction", "SharedLayer"]
+    assert found["FirstFunction"] is found["SecondFunction"]
+    function, library, shared = found["FirstFunction"], found["LibraryLayer"], found["SharedLayer"]
+    assert (function.kind, function.logical_id, function.architecture) == ("zip", "src", "x86_64")
+    assert (library.kind, shared.kind) == ("layer", "layer")
+    assert shared.source == (setup_stack.parent / "shared" / "accessor").resolve()
+    # Only a layer built from its requirements leaves out what pip wrote there before,
+    # even when the source of a layer's modules has a requirements file too.
+    assert "python" in library.skip and shared.skip == ()
+    assert {p.template for p in found.values()} == {"setup-stack"}
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        (("Runtime: python3.12\n      Handler: first", "Runtime: python3.11\n      Handler: first"), "only python3.12"),
+        (("Content: ./library_layer\n      CompatibleRuntimes:\n        - python3.12",
+          "Content: ./library_layer\n      CompatibleRuntimes:\n        - python3.11"), "CompatibleRuntimes"),
+        (("Code: ./src\n  SecondFunction", "Code: ./missing\n  SecondFunction"), "is not a directory"),
+    ],
+)
+def test_a_plain_template_that_cannot_be_built_as_declared_is_refused(setup_stack, change, message):
+    old, new = change
+    assert old in SETUP_TEMPLATE
+    with pytest.raises(lambda_build.LambdaBuildError, match=message):
+        _setup_zips(setup_stack, SETUP_TEMPLATE.replace(old, new, 1))
+
+
+def test_the_layers_and_the_shared_function_zip_are_built_once_each(setup_stack, tmp_path):
+    docker = FakeDocker()
+    found = _setup_zips(setup_stack)
+    packages = list({id(p): p for p in found.values()}.values())
+    builder = lambda_build.Builder(
+        setup_stack,
+        tmp_path / "work",
+        runner=docker,
+        log=lambda _l: None,
+        resolver=lambda _ref: BASE_DIGEST,
+        stack_name="setup-stack",
+    )
+    result = builder.build(packages, tmp_path / "layout")
+    assert len(docker.builds) == 3 and result.images == {}
+    assert sorted(result.zips) == ["setup-stack:accessor", "setup-stack:library_layer", "setup-stack:src"]
+    context = tmp_path / "work" / "contexts" / "zip.setup-stack.library_layer" / "function"
+    assert sorted(p.name for p in context.iterdir()) == ["requirements.txt"]
+    with zipfile.ZipFile(result.zips["setup-stack:accessor"]) as archive:
+        names = archive.namelist()
+    assert "python/accessor/__init__.py" in names
+    assert not any("test_accessor" in n for n in names)
+    with zipfile.ZipFile(result.zips["setup-stack:src"]) as archive:
+        assert {"first.py", "second.py"} <= set(archive.namelist())
+
+
+def test_local_artifacts_replace_only_the_named_resources_code_or_content():
+    text = (
+        "Resources:\n  Layer:\n    Type: AWS::Lambda::LayerVersion\n    Properties:\n"
+        "      Content: ./layer\n  Fn:\n    Type: AWS::Lambda::Function\n    Properties:\n"
+        "      Code: ./src\n  Other:\n    Type: AWS::Lambda::Function\n    Properties:\n"
+        "      Code: ./other\nOutputs: {}\n"
+    )
+    stamped = publish_module._with_local_artifacts(
+        text, "t.yaml", {"Layer": Path("/w/layer-1.zip"), "Fn": Path("/w/src-2.zip")}
+    )
+    assert "Content: /w/layer-1.zip" in stamped and "Code: /w/src-2.zip" in stamped
+    assert "Code: ./other" in stamped
+    with pytest.raises(publish_module.LMAPublishError):
+        publish_module._with_local_artifacts(text, "t.yaml", {"Missing": Path("/w/x.zip")})
+
+
+def test_the_meeting_assistant_setup_stack_is_buildable():
+    stack = REPO_ROOT / "lma-meetingassist-setup-stack"
+    found = lambda_build.discover_template_zips(stack / "template.yaml", stack.name)
+    by_id = {logical_id: package.logical_id for logical_id, package in found.items()}
+    assert by_id == {
+        "Boto3Layer": "boto3_layer",
+        "ConfigurationLayer": "configuration_layer",
+        "StrandsLayer": "strands_layer",
+        "StrandsMeetingAssistFunction": "src",
+        "TroubleshootingAgentFunction": "src",
+        "SetupFunction": "src",
+    }
+    assert found["ConfigurationLayer"].source == (
+        REPO_ROOT / "lma-ai-stack" / "source" / "lambda_layers" / "configuration_layer"
+    )
+    assert found["ConfigurationLayer"].skip == ()
+    definition = next(d for d in publish_module.STACK_DEFINITIONS if d.name == stack.name)
+    assert definition.package_type == publish_module.StackPackageType.LAMBDA_ZIPS

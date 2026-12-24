@@ -298,7 +298,7 @@ Resources:
         - python3.12
 
   # The AI stack's configuration accessor (lma-ai-stack/source/lambda_layers/
-  # configuration_layer), which publish.sh copies into configuration_layer/python.
+  # configuration_layer), built by `lma publish` as this stack's own layer.
   # This stack's two agents stay zip functions, because the meeting assistant
   # is given the MCP servers' layer at run time and a container image function
   # can have no layers; the AI stack's own functions have the accessor built
@@ -310,7 +310,7 @@ Resources:
       # Named, so the AI stack's MCP layer build can be granted it by name.
       LayerName: !Sub "${LMAStackName}-configuration-layer"
       Description: "LMA configuration accessor, for the meeting assistant and the troubleshooting agent"
-      Content: ./configuration_layer
+      Content: ../lma-ai-stack/source/lambda_layers/configuration_layer
       CompatibleArchitectures:
         - arm64
         - x86_64

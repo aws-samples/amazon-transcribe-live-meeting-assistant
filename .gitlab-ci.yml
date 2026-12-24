@@ -672,15 +672,13 @@ ai_mr_review:
 nightly_publish:
   stage: scheduled_integration
   needs: []
-  # Node for the UI and extension bundles, python3.12 because that is the
-  # Lambda runtime and this build has no container to pin it (see below).
+  # Python for the LMA CLI, Node (installed below) for the UI and extension
+  # bundles. Nothing the publish builds depends on this interpreter or the
+  # runner's architecture: every Lambda function and layer is built in the
+  # Lambda Python base image, in CodeBuild (see LMA_IMAGE_BUILDER below).
   image: public.ecr.aws/docker/library/python:3.12-bookworm
-  # ⚠️ arch:amd64 is REQUIRED, not a preference. This instance has arm64
-  # runners too, and an unpinned job lands on either. Building without SAM's
-  # container means the runner's own wheels go into the bundles, so an arm64
-  # runner would produce arm64 wheels for an x86_64 Lambda — a build that
-  # succeeds and deploys and then fails at runtime on import. The script
-  # asserts the architecture as well; the tag is how it gets the right one.
+  # arch:amd64 because the before_script downloads the x86_64 AWS CLI. This
+  # instance has arm64 runners too, and an unpinned job lands on either.
   tags:
     - arch:amd64
     - size:large
@@ -699,46 +697,20 @@ nightly_publish:
     NIGHTLY_POST_WHEN: on_failure
     # Stops the script before the job timeout, so the failure is still posted.
     RUNNER_SCRIPT_TIMEOUT: 49m
-    # ⚠️ Build the Lambda bundles with the runner's own interpreter rather than
-    # in SAM's build container: these runners have no Docker daemon and cannot
-    # start one (no `services:` support, no socket), so `--use-container` fails
-    # before it builds anything. That is sound HERE and nowhere else — the
-    # runner is linux/amd64 on python3.12, which is what Lambda is, so the
-    # wheels it resolves are the wheels Lambda wants. See the flag's comment in
-    # lma-ai-stack/Makefile.
-    SAM_BUILD_IN_CONTAINER: "false"
-    # The transcriber and Virtual Participant container images need Docker with
-    # buildx, which these runners cannot run either, so the publish builds them
-    # in AWS CodeBuild in the stack's account (lma_sdk/_core/remote_image_builder.py;
+    # Every build of the publish is a `docker buildx` build: the transcriber and
+    # Virtual Participant images, the AI stack's Lambda images and zips, and the
+    # meeting assistant setup stack's zips and layers. These runners have no
+    # Docker daemon and cannot start one (no `services:` support, no socket), so
+    # the publish runs each build in AWS CodeBuild in the stack's account, eight
+    # at a time for the Lambda builds (lma_sdk/_core/remote_image_builder.py;
     # docs/deployment-artifacts.md#building-the-images-without-docker). `remote`
     # rather than `auto`, so a runner that one day gains a daemon still builds
     # the same way. The role this job assumes needs the CodeBuild, CloudWatch Logs
-    # and IAM permissions that section lists.
+    # and IAM permissions that section lists. No `sam build` runs, so nothing here
+    # depends on SAM's build container.
     LMA_IMAGE_BUILDER: remote
 
   before_script:
-    # Refuse to build before checking the two things SAM_BUILD_IN_CONTAINER=false
-    # relies on. Both are guaranteed by the image and the arch tag, which is
-    # exactly why they are worth asserting: if either ever stops holding, this
-    # job would otherwise keep succeeding and publish bundles that Lambda
-    # cannot import, and the first sign of it would be a runtime error in a
-    # deployed stack rather than a failed build.
-    - |
-      ARCH=$(uname -m)
-      PY=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')
-      echo "Builder: $ARCH, python $PY (building in container: ${SAM_BUILD_IN_CONTAINER})"
-      if [ "$SAM_BUILD_IN_CONTAINER" = "false" ]; then
-        if [ "$ARCH" != "x86_64" ]; then
-          echo "Refusing to build: an uncontainerised build needs an x86_64 builder, got $ARCH." >&2
-          echo "Add or fix the arch:amd64 tag on this job." >&2
-          exit 1
-        fi
-        if [ "$PY" != "3.12" ]; then
-          echo "Refusing to build: an uncontainerised build needs python3.12 to match the" >&2
-          echo "Lambda runtime, got $PY. Fix this job's image." >&2
-          exit 1
-        fi
-      fi
     - apt-get update -y
     - apt-get install -y make git curl zip unzip
     # The AWS CLI, because `cfn package` shells out to it for every nested
@@ -751,6 +723,7 @@ nightly_publish:
     - NODE_PIN=$(tr -d '[:space:]' < .nvmrc)
     - curl -fsSL https://nodejs.org/dist/v$NODE_PIN/node-v$NODE_PIN-linux-$NODE_ARCH.tar.xz | tar -xJ -C /usr/local --strip-components=1
     - node --version && npm --version
+    # For `sam package` of the AI stack's stamped templates (no `sam build` runs).
     - pip install --quiet aws-sam-cli
     - sam --version
     - make setup-python
