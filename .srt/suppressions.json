@@ -147321,7 +147321,7 @@
   },
   {
     "source": "security-matrix",
-    "path": "lma-ai-stack/deployment/lma-ai-api.yaml",
+    "path": "lma-ai-stack/deployment/lma-ai-realtime.yaml",
     "resourceType": "AWS::ApiGateway::RestApi",
     "resourceName": "RestApi",
     "issue": "API Gateway has 2 method(s) without request validation",

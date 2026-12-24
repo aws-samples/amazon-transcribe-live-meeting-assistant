@@ -68,6 +68,5 @@ def test_the_function_can_list_and_delete_every_version_under_each_prefix(ai, na
 
 def test_the_processor_can_tell_the_function_a_recording_was_stored(ai):
     variables = ai["CallEventProcessorFunction"]["Properties"]["Environment"]["Variables"]
-    assert variables["TRANSCRIPT_DELETION_FUNCTION_ARN"] == {
-        "Fn::GetAtt": "TranscriptDeletionFunction.Arn"
-    }
+    # By function name, not ARN (test_lambda_environment_size.py).
+    assert variables["TRANSCRIPT_DELETION_FUNCTION_ARN"] == {"Ref": "TranscriptDeletionFunction"}
