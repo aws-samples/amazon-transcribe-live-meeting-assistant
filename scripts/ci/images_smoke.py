@@ -27,6 +27,7 @@ one run reports every broken build.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import time
 from pathlib import Path
@@ -44,6 +45,22 @@ LAMBDA_BUILD_TYPES = {
     publish.StackPackageType.AI_STACK,
     publish.StackPackageType.LAMBDA_ZIPS,
 }
+
+
+#: A registry's answer to too many anonymous requests (public.ecr.aws and Docker
+#: Hub both send 429), which says nothing about the build. A stack that fails with
+#: it is built once more after this pause; any other failure is reported at once.
+RATE_LIMIT_PAUSE_SECONDS = 90
+_RATE_LIMITED = re.compile(r"\b429\b|too many requests|toomanyrequests", re.IGNORECASE)
+
+
+def rate_limited(message: str) -> bool:
+    """Whether a build failed because a registry refused it for too many requests."""
+    return bool(_RATE_LIMITED.search(message))
+
+
+def sleep(seconds: float) -> None:
+    time.sleep(seconds)
 
 
 def image_stacks() -> list[publish.StackDefinition]:
@@ -157,13 +174,24 @@ def main(argv: list[str] | None = None) -> int:
     for stack in stacks:
         print(f"##### images-smoke: {stack.name}", flush=True)
         started = time.monotonic()
-        try:
-            count = build_stack(
-                project_dir, stack, no_cache=not args.use_cache, workers=args.workers, log=log
-            )
-            outcome = f"{count} built"
-        except (image_build.ImageBuildError, lambda_build.LambdaBuildError) as error:
-            outcome = f"FAILED: {error}"
+        for attempt in (1, 2):
+            try:
+                count = build_stack(
+                    project_dir, stack, no_cache=not args.use_cache, workers=args.workers, log=log
+                )
+                outcome = f"{count} built"
+                break
+            except (image_build.ImageBuildError, lambda_build.LambdaBuildError) as error:
+                outcome = f"FAILED: {error}"
+                if attempt == 1 and rate_limited(str(error)):
+                    print(
+                        f"##### images-smoke: {stack.name}: a registry refused a request for too "
+                        f"many requests; building it once more in {RATE_LIMIT_PAUSE_SECONDS} s",
+                        flush=True,
+                    )
+                    sleep(RATE_LIMIT_PAUSE_SECONDS)
+                    continue
+                break
         results.append((stack.name, outcome, time.monotonic() - started))
 
     print("##### images-smoke: summary", flush=True)

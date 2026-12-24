@@ -132,3 +132,58 @@ def test_refuses_without_docker(monkeypatch, capsys):
 
 def test_rejects_a_stack_without_images(docker_ok):
     assert images_smoke.main(["--project-dir", str(REPO_ROOT), "--stack", "lma-vpc-stack"]) == 2
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "unexpected status from GET request to https://public.ecr.aws/v2/x/manifests/y: 429 ",
+        "toomanyrequests: You have reached your pull rate limit",
+        "429 Too Many Requests",
+    ],
+)
+def test_recognises_a_registry_rate_limit(message):
+    assert images_smoke.rate_limited(message)
+
+
+@pytest.mark.parametrize("message", ["COPY failed: file not found", "exit code 1429x"])
+def test_other_failures_are_not_rate_limits(message):
+    assert not images_smoke.rate_limited(message)
+
+
+def test_a_rate_limited_stack_is_built_once_more(monkeypatch, docker_ok):
+    calls, pauses = [], []
+
+    def fake_build(project_dir, stack, *, no_cache, workers, log):
+        calls.append(stack.name)
+        if calls.count(stack.name) == 1:
+            raise image_build.ImageBuildError("GET https://public.ecr.aws/...: 429 ")
+        return 1
+
+    monkeypatch.setattr(images_smoke, "build_stack", fake_build)
+    monkeypatch.setattr(images_smoke, "sleep", pauses.append)
+    argv = ["--project-dir", str(REPO_ROOT), "--stack", "lma-websocket-transcriber-stack"]
+    assert images_smoke.main(argv) == 0
+    assert calls == ["lma-websocket-transcriber-stack"] * 2
+    assert pauses == [images_smoke.RATE_LIMIT_PAUSE_SECONDS]
+
+
+def test_a_stack_is_retried_only_once_and_only_for_a_rate_limit(monkeypatch, docker_ok):
+    calls = []
+
+    def always(message):
+        def fake_build(project_dir, stack, *, no_cache, workers, log):
+            calls.append(stack.name)
+            raise image_build.ImageBuildError(message)
+
+        return fake_build
+
+    monkeypatch.setattr(images_smoke, "sleep", lambda _s: None)
+    argv = ["--project-dir", str(REPO_ROOT), "--stack", "lma-websocket-transcriber-stack"]
+    monkeypatch.setattr(images_smoke, "build_stack", always("429 Too Many Requests"))
+    assert images_smoke.main(argv) == 1
+    assert len(calls) == 2
+    calls.clear()
+    monkeypatch.setattr(images_smoke, "build_stack", always("COPY failed"))
+    assert images_smoke.main(argv) == 1
+    assert len(calls) == 1
