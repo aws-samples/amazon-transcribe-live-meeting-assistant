@@ -186,7 +186,8 @@ permission to create that stack once (a role with `AdministratorAccess` in a
 dedicated test account, as recommended under
 [3. An IAM role the pipeline can assume](#3-an-iam-role-the-pipeline-can-assume),
 has it) and afterwards `cloudformation:DescribeStacks` on it, `s3:PutObject` and
-`s3:GetObject` in its staging bucket, `codebuild:StartBuild`, `BatchGetBuilds`
+`s3:GetObject` in its staging bucket and `s3:ListBucket` on it (the client lists
+the run's results under `runs/`), `codebuild:StartBuild`, `BatchGetBuilds`
 and `StopBuild` on `lma-remote-runner-deploy`, and `logs:GetLogEvents` on its
 log group. The deploy and the test shards are unchanged: CloudFormation does the
 deploy's work and the suite needs no Docker, so both run on the runner.

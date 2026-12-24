@@ -106,3 +106,11 @@ coverage-summary.json
 # text is published, or withheld, by the script itself and never by a commit.
 ai-reviews/
 .lma-publish/
+
+# Written into the checkout by the GitLab nightly jobs (.gitlab-ci.yml), and so
+# never part of the tree a nightly hands to the remote runner.
+/publish-output.log
+/deploy-output.log
+/failure-cause.txt
+/slack-payload.json
+/upstream-note.txt

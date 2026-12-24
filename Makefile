@@ -686,9 +686,9 @@ test-coverage-python: ## Coverage for the Python suites only (faster; no npm)
 # reported as an error rather than skipped, because a check that skips quietly
 # reads the same as one that passed.
 DOCKER_BUILD_CHECK_PREFLIGHT = command -v docker >/dev/null 2>&1 \
-	|| { echo -e "$(RED)ERROR: docker CLI not found; docker-build-check needs Docker.$(NC)"; exit 1; }; \
+	|| { echo -e "$(RED)ERROR: docker CLI not found; $@ needs Docker.$(NC)"; exit 1; }; \
 	docker info >/dev/null 2>&1 \
-	|| { echo -e "$(RED)ERROR: Docker daemon not reachable (is it running?); docker-build-check needs it.$(NC)"; exit 1; }
+	|| { echo -e "$(RED)ERROR: Docker daemon not reachable (is it running?); $@ needs it.$(NC)"; exit 1; }
 
 docker-build-check: docker-build-check-transcriber ## Build container images locally from the publish's Dockerfiles (transcriber; use docker-build-check-all for VP too)
 	@echo -e "$(GREEN)✅ Docker build check passed!$(NC)"

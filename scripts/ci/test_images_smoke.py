@@ -35,18 +35,48 @@ def test_covers_every_stack_whose_publish_builds_an_image():
     } <= names
 
 
-def test_container_specs_match_the_publish():
-    specs = images_smoke.container_specs(REPO_ROOT, "lma-virtual-participant-stack")
-    assert [s.key for s in specs] == ["virtual-participant"]
-    (vp,) = specs
-    assert vp.context == REPO_ROOT / "lma-virtual-participant-stack" / "backend"
-    assert vp.platform == "linux/amd64"
+class _Captured(Exception):
+    pass
+
+
+def _publisher_specs(monkeypatch, stack_name: str) -> list:
+    """The specs ``Publisher._publish_container_images`` hands to ``build_images``."""
+    seen: list = []
+
+    def capture(specs, *_a, **_kw):
+        seen.extend(specs)
+        raise _Captured
+
+    monkeypatch.setattr(image_build, "build_images", capture)
+    monkeypatch.setattr(publish.Publisher, "_image_tar_builder", lambda self, bucket: None)
+    stack_def = next(s for s in publish.STACK_DEFINITIONS if s.name == stack_name)
+    with pytest.raises(_Captured):
+        publish.Publisher(client=None)._publish_container_images(  # noqa: SLF001
+            stack_def=stack_def,
+            project_dir=REPO_ROOT,
+            bucket="b",
+            prefix_and_version="p/9",
+            force=False,
+        )
+    return seen
+
+
+def _fields(spec) -> tuple:
+    return (spec.key, spec.context, spec.platform, spec.build_args, spec.stacks, spec.soci)
+
+
+@pytest.mark.parametrize("stack_name", sorted(publish.CONTAINER_IMAGES))
+def test_container_specs_are_the_ones_the_publish_builds(monkeypatch, stack_name):
+    """Compared with what the publisher itself builds, so a change there fails here."""
+    smoke = [_fields(s) for s in images_smoke.container_specs(REPO_ROOT, stack_name)]
+    assert smoke == [_fields(s) for s in _publisher_specs(monkeypatch, stack_name)]
+    assert smoke, stack_name
+
+
+def test_the_vp_image_carries_its_build_info_and_a_soci_index():
+    (vp,) = images_smoke.container_specs(REPO_ROOT, "lma-virtual-participant-stack")
     assert vp.soci is True
     assert vp.build_args["BUILD_SOURCE"] == "publish"
-    assert vp.build_args["GIT_COMMIT"] == publish._calculate_dir_hash(vp.context)  # noqa: SLF001
-    (transcriber,) = images_smoke.container_specs(REPO_ROOT, "lma-websocket-transcriber-stack")
-    assert transcriber.build_args == {}
-    assert transcriber.soci is False
 
 
 def test_finds_the_lambda_packages_the_publish_builds():
