@@ -465,3 +465,51 @@ def test_a_knowledge_base_role_that_changes_is_refused() -> None:
                 {"bedrock-agent": bedrock},
                 _forever,
             )
+
+
+def _deleting_kb_stub(bedrock, polls):
+    stub = Stubber(bedrock)
+    stub.add_response("get_knowledge_base", _kb("ACTIVE"), {"knowledgeBaseId": KB_ID})
+    stub.add_response("list_data_sources", {"dataSourceSummaries": []}, {"knowledgeBaseId": KB_ID})
+    stub.add_response(
+        "delete_knowledge_base",
+        {"knowledgeBaseId": KB_ID, "status": "DELETING"},
+        {"knowledgeBaseId": KB_ID},
+    )
+    for status in polls:
+        if status is None:
+            stub.add_client_error("get_knowledge_base", "ResourceNotFoundException")
+        else:
+            stub.add_response("get_knowledge_base", _kb(status), {"knowledgeBaseId": KB_ID})
+    return stub
+
+
+def test_a_knowledge_base_deletion_is_waited_for_until_it_is_gone() -> None:
+    bedrock = _client("bedrock-agent")
+    with _deleting_kb_stub(bedrock, ["ACTIVE", "DELETING", None]) as stub:
+        index.dispatch(
+            _event("Custom::AwsContextKnowledgeBase", {}, "Delete", KB_ID),
+            {"bedrock-agent": bedrock},
+            _forever,
+            _no_sleep,
+        )
+        stub.assert_no_pending_responses()
+
+
+def test_a_knowledge_base_still_deleting_at_the_deadline_is_accepted() -> None:
+    bedrock = _client("bedrock-agent")
+    with _deleting_kb_stub(bedrock, ["DELETING"]) as stub:
+        index.dispatch(
+            _event("Custom::AwsContextKnowledgeBase", {}, "Delete", KB_ID),
+            {"bedrock-agent": bedrock},
+            lambda: 10_000,
+            _no_sleep,
+        )
+        stub.assert_no_pending_responses()
+
+
+def test_a_knowledge_base_not_yet_deleting_at_the_deadline_fails() -> None:
+    with pytest.raises(index.ProvisionError, match="still ACTIVE"):
+        index.wait_for(
+            lambda: "ACTIVE", (None,), (), lambda: 10_000, "it", _no_sleep, settle_for=("DELETING",)
+        )

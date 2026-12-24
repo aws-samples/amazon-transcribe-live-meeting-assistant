@@ -71,8 +71,13 @@ def wait_for(
     remaining_ms: Callable[[], int],
     what: str,
     sleep: Callable[[float], None] = time.sleep,
+    settle_for: Tuple[str, ...] = (),
 ) -> Optional[str]:
-    """Poll ``describe`` (a status, or None once the resource is gone) until it is in ``done``."""
+    """Poll ``describe`` (a status, or None once the resource is gone) until it is in ``done``.
+
+    When the function's time is nearly spent, a status in ``settle_for`` is
+    accepted as done; any other is a failure.
+    """
     while True:
         status = describe()
         if status in done:
@@ -80,6 +85,9 @@ def wait_for(
         if status in failed:
             raise ProvisionError(f"{what} is {status}")
         if remaining_ms() < RESERVE_MS + POLL_SECONDS * 1000:
+            if status in settle_for:
+                LOGGER.warning("%s is still %s; not waiting longer", what, status)
+                return status
             raise ProvisionError(f"{what} is still {status}")
         sleep(POLL_SECONDS)
 
@@ -327,6 +335,12 @@ def delete_knowledge_base(
     except ClientError as error:
         if _code(error) != "ResourceNotFoundException":
             raise
+    # Waited for until the knowledge base is gone, so that normally its role
+    # (which CloudFormation deletes next) outlives it. When the function's time
+    # is nearly spent and the deletion is still under way, the wait ends and
+    # the stack goes on: the role may then be deleted first, and whether
+    # Bedrock finishes the deletion without it is not known, so the function
+    # logs it and docs/aws-context.md says how to check for a leftover.
     wait_for(
         lambda: _kb_status(bedrock, kb_id),
         (None,),
@@ -334,6 +348,7 @@ def delete_knowledge_base(
         remaining_ms,
         "the knowledge base deletion",
         sleep,
+        settle_for=("DELETING",),
     )
 
 
