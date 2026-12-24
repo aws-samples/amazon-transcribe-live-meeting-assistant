@@ -313,10 +313,17 @@ def test_the_build_fails_when_it_cannot_record_the_layer(run_attach):
 def test_a_stack_run_build_logs_a_failure_and_succeeds(run_attach):
     """The build a stack create or update runs has no ACTION: failing it would fail
     the stack operation, and a rollback would run the same build again."""
-    for flags in ({"fail_read": True}, {"fail_update": True}, {"fail_lookup": True}):
+    for flags in (
+        {"fail_read": True},
+        {"fail_update": True},
+        {"fail_wait": True},
+        {"fail_record": True},
+        {"fail_lookup": True},
+    ):
         code, calls = run_attach(_configuration(BOTO3, STRANDS, CONFIG), [PYPI_SERVER], **flags)
         assert code == 0, flags
-        assert _recorded(calls) == [], flags
+        if "fail_record" not in flags:  # otherwise the write was tried and refused
+            assert _recorded(calls) == [], flags
 
 
 def test_a_function_not_created_yet_is_left_alone(run_attach):

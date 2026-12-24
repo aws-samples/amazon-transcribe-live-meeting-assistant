@@ -66,6 +66,7 @@ class _FakeWaiter:
         self.calls = calls
 
     def wait(self, **kwargs):
+        assert kwargs["WaiterConfig"] == setup_fn.LAYER_WAIT
         self.calls.append(("wait", kwargs["FunctionName"]))
 
 

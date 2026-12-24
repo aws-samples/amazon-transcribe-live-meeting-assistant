@@ -17,6 +17,9 @@ aws_partition = 'aws'
 #: while another change to the function is applying.
 LAYER_UPDATE_ATTEMPTS = 6
 LAYER_UPDATE_RETRY_SECONDS = 5
+#: Each wait for the function to apply a change: at most two minutes, so every
+#: wait and retry together stay inside the function's 900-second timeout.
+LAYER_WAIT = {"Delay": 5, "MaxAttempts": 24}
 
 cf = boto3.client('cloudformation')
 lam = boto3.client('lambda')
@@ -115,7 +118,7 @@ def ensureMeetingAssistLayers(props):
     name = props.get("StrandsMeetingAssistFunction")
     if not expected or not name:
         return
-    lam.get_waiter("function_updated_v2").wait(FunctionName=name)
+    lam.get_waiter("function_updated_v2").wait(FunctionName=name, WaiterConfig=LAYER_WAIT)
     current = [layer["Arn"] for layer in lam.get_function_configuration(FunctionName=name).get("Layers", [])]
     if current == expected:
         print(f"{name} has the layers its template lists")
@@ -132,8 +135,8 @@ def ensureMeetingAssistLayers(props):
                 raise
             print(f"{name} is applying another change; trying again")
             time.sleep(LAYER_UPDATE_RETRY_SECONDS)
-            lam.get_waiter("function_updated_v2").wait(FunctionName=name)
-    lam.get_waiter("function_updated_v2").wait(FunctionName=name)
+            lam.get_waiter("function_updated_v2").wait(FunctionName=name, WaiterConfig=LAYER_WAIT)
+    lam.get_waiter("function_updated_v2").wait(FunctionName=name, WaiterConfig=LAYER_WAIT)
 
 
 def handler(event, context):

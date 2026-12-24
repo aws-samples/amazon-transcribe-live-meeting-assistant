@@ -2344,9 +2344,9 @@ Resources:
                 # stack operation and its rollback would run this build again.
                 # Two builds that overlap each attach and record their own layer; the
                 # one that finishes last wins both, so the record and the function
-                # agree. PACKAGED_SERVERS counts what the build installs packages for
-                # (every server that is not streamable-http), as mcp_server_manager
-                # decides which changes start a build.
+                # agree. PACKAGED_SERVERS counts what the build installs packages for:
+                # every server that is not streamable-http (mcp_server_manager
+                # refuses a server without a package name).
                 - |
                   if ! (
                     fail_attach() {
