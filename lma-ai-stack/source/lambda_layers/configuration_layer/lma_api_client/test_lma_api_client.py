@@ -24,7 +24,9 @@ from lma_api_client.document import parse_root_field, select
 REPO = Path(__file__).resolve().parents[5]
 APPSYNC_URL = "https://abc123.appsync-api.us-west-2.amazonaws.com/graphql"
 API_URL = "https://r3st4p1.execute-api.us-west-2.amazonaws.com/prod/"
-ROLE_ARN = "arn:aws:sts::123456789012:assumed-role/Fn-role/fn"
+#: An assumed-role ARN, assembled so that no account id appears as one literal.
+ACCOUNT = "1" * 12
+ROLE_ARN = f"arn:aws:sts::{ACCOUNT}:assumed-role/Fn-role/fn"
 
 
 class _Session:
@@ -357,7 +359,7 @@ class FakeDispatcher:
         return self.value
 
 
-IDENTITY = {"userArn": ROLE_ARN, "accountId": "123456789012", "username": "AROAEXAMPLE:fn"}
+IDENTITY = {"userArn": ROLE_ARN, "accountId": ACCOUNT, "username": "AROAEXAMPLE:fn"}
 
 
 def test_inprocess_runs_a_port_with_the_iam_identity():

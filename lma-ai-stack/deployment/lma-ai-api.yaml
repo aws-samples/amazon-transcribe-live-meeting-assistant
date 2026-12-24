@@ -121,6 +121,41 @@ Parameters:
     Description: >-
       Comma-separated IPv4 CIDR ranges allowed to call the REST API. 0.0.0.0/0
       associates no web ACL.
+  # The roles of the AI stack's functions that call the API with their own
+  # credentials, each given execute-api:Invoke on the IAM route for the fields
+  # it is given appsync:GraphQL on (IamCallerPolicies below). Empty: the
+  # function is not deployed.
+  AsyncAgentAssistOrchestratorRoleName:
+    Type: String
+    Description: The IAM role of the asynchronous agent assist orchestrator.
+  CallEventProcessorRoleName:
+    Type: String
+    Description: The IAM role of the call event processor.
+  MeetingControlsResolverRoleName:
+    Type: String
+    Description: The IAM role of the meeting controls resolver.
+  SummaryRegeneratorRoleName:
+    Type: String
+    Description: The IAM role of the summary regenerator.
+  MCPServerAnalyticsRoleName:
+    Type: String
+    Default: ""
+    Description: The IAM role of the MCP server (its tools check the caller's access first); empty when it is not deployed.
+  SpeakerNameResolverRoleName:
+    Type: String
+    Description: The IAM role of the speaker name resolver.
+  AgendaDeriverRoleName:
+    Type: String
+    Description: The IAM role of the agenda deriver.
+  LiveGuidanceAnalyzerRoleName:
+    Type: String
+    Description: The IAM role of the live guidance analyzer.
+  MeetingWhiteboardsRoleName:
+    Type: String
+    Description: The IAM role of the meeting whiteboards function.
+  AdvanceConsentResolverRoleName:
+    Type: String
+    Description: The IAM role of the advance consent resolver.
   # The resolver Lambdas the dispatcher invokes: one parameter per function the
   # route table (lma_api/specs/api_routes.json) names, written into the field
   # function map and the dispatcher's invoke grant below.
@@ -255,6 +290,7 @@ Conditions:
   ShouldAssociateWebAcl: !Not [!Equals [!Ref WAFAllowedIPv4Ranges, "0.0.0.0/0"]]
   HasMCPApiKeyManagerFunction: !Not [!Equals [!Ref MCPApiKeyManagerFunctionArn, ""]]
   HasVoiceEnrollmentManagerFunction: !Not [!Equals [!Ref VoiceEnrollmentManagerFunctionArn, ""]]
+  HasMCPServerAnalyticsRole: !Not [!Equals [!Ref MCPServerAnalyticsRoleName, ""]]
 
 Globals:
   Function:
@@ -929,6 +965,230 @@ Resources:
     Properties:
       ResourceArn: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}::/restapis/${RestApi}/stages/${RestApiStage}"
       WebACLArn: !GetAtt ApiWebAcl.Arn
+
+  # ── IAM callers ─────────────────────────────────────────────────────────────
+  # One managed policy per backend role of the AI stack (and its resolvers
+  # stack) that calls the API: execute-api:Invoke on POST /iam/op/<field> of
+  # this API's prod stage for each field the role is given appsync:GraphQL on,
+  # and the same refusals. AppSync's Query/* and Mutation/* together are
+  # /iam/op/*; Query/* alone is each Query field the API admits IAM callers to
+  # (the REST path has no type). Managed policies, not inline ones, so that
+  # the field lists do not count against a role's inline policy size.
+  # lma-ai-stack/test/test_api_iam_grants.py holds each to its AppSync grant.
+  AsyncAgentAssistOrchestratorApiCallerPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: !Sub "${AIStackName} LMA API calls of the asynchronous agent assist orchestrator"
+      Roles:
+        - !Ref AsyncAgentAssistOrchestratorRoleName
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: execute-api:Invoke
+            Resource:
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/*"
+          - Effect: Deny
+            Action: execute-api:Invoke
+            Resource:
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/importMCPServerLibrary"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/rejoinVirtualParticipant"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/reopenMeeting"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/createSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/deleteSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/importSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/importSkillLibrary"
+  CallEventProcessorApiCallerPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: !Sub "${AIStackName} LMA API calls of the call event processor"
+      Roles:
+        - !Ref CallEventProcessorRoleName
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: execute-api:Invoke
+            Resource:
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/*"
+          - Effect: Deny
+            Action: execute-api:Invoke
+            Resource:
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/importMCPServerLibrary"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/rejoinVirtualParticipant"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/reopenMeeting"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/createSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/deleteSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/importSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/importSkillLibrary"
+  MeetingControlsResolverApiCallerPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: !Sub "${AIStackName} LMA API calls of the meeting controls resolver"
+      Roles:
+        - !Ref MeetingControlsResolverRoleName
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: execute-api:Invoke
+            Resource:
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/*"
+          - Effect: Deny
+            Action: execute-api:Invoke
+            Resource:
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/importMCPServerLibrary"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/rejoinVirtualParticipant"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/reopenMeeting"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/createSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/deleteSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/importSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/importSkillLibrary"
+  SummaryRegeneratorApiCallerPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: !Sub "${AIStackName} LMA API calls of the summary regenerator"
+      Roles:
+        - !Ref SummaryRegeneratorRoleName
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: execute-api:Invoke
+            Resource:
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallSummaryText"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/publishMeetingNotification"
+  MCPServerAnalyticsApiCallerPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Condition: HasMCPServerAnalyticsRole
+    Properties:
+      Description: !Sub "${AIStackName} LMA API calls of the MCP server"
+      Roles:
+        - !Ref MCPServerAnalyticsRoleName
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: execute-api:Invoke
+            Resource:
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/createVirtualParticipant"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/publishMeetingNotification"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallAgenda"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateScheduledVirtualParticipant"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/endVirtualParticipant"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallMeetingContext"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallChecklist"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallChecklistItem"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallLabels"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallAudience"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallSummaryProfile"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallGuidance"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/requestMeetingDigest"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/createMeetingWhiteboard"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateMeetingWhiteboard"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/exportMCPServerLibrary"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/exportSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/exportSkillLibrary"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getAsrConfig"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getAssistantAttachment"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getCall"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getCallCost"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getCallCount"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getChatAttachments"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getChatButtonConfig"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getMeetingArchive"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getMeetingConsent"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getMeetingConsentDefaults"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getMeetingWhiteboard"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getNovaSonicConfig"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getTranscriptSegments"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getTranscriptSegmentsWithSentiment"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getVideoKeyframes"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getVirtualParticipant"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getVirtualParticipantVideoRecording"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/listCallsDateRange"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/listMeetingNotifications"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/listMeetingWhiteboardVersions"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/listMeetingWhiteboards"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/listSkills"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/listSummaryProfiles"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/listVirtualParticipants"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/meetingPlaybookOptions"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/parseMeetingInvitation"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/queryKnowledgeBase"
+  SpeakerNameResolverApiCallerPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: !Sub "${AIStackName} LMA API calls of the speaker name resolver"
+      Roles:
+        - !Ref SpeakerNameResolverRoleName
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: execute-api:Invoke
+            Resource:
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateSpeakerIdentities"
+  AgendaDeriverApiCallerPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: !Sub "${AIStackName} LMA API calls of the agenda deriver"
+      Roles:
+        - !Ref AgendaDeriverRoleName
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: execute-api:Invoke
+            Resource:
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallAgenda"
+  LiveGuidanceAnalyzerApiCallerPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: !Sub "${AIStackName} LMA API calls of the live guidance analyzer"
+      Roles:
+        - !Ref LiveGuidanceAnalyzerRoleName
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: execute-api:Invoke
+            Resource:
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallChecklistItem"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/publishMeetingNotification"
+  MeetingWhiteboardsApiCallerPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: !Sub "${AIStackName} LMA API calls of the meeting whiteboards function"
+      Roles:
+        - !Ref MeetingWhiteboardsRoleName
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: execute-api:Invoke
+            Resource:
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/createMeetingWhiteboard"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateMeetingWhiteboard"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/deleteMeetingWhiteboard"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/applyMeetingPlaybook"
+  AdvanceConsentResolverApiCallerPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: !Sub "${AIStackName} LMA API calls of the advance consent resolver"
+      Roles:
+        - !Ref AdvanceConsentResolverRoleName
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: execute-api:Invoke
+            Resource:
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/publishMeetingNotification"
 
 Outputs:
   ApiBaseUrl:

@@ -7184,6 +7184,17 @@ Resources:
         VirtualParticipantTable: !Ref VirtualParticipantTable
         VirtualParticipantTableArn: !GetAtt VirtualParticipantTable.Arn
         WAFAllowedIPv4Ranges: !Ref WAFAllowedIPv4Ranges
+        # The roles that call the API with their own credentials (IAM route).
+        AsyncAgentAssistOrchestratorRoleName: !Ref AsyncAgentAssistOrchestratorExecutionRole
+        CallEventProcessorRoleName: !Ref CallEventProcessorFunctionRole
+        MeetingControlsResolverRoleName: !Ref MeetingControlsResolverFunctionExecutionRole
+        SummaryRegeneratorRoleName: !Ref SummaryRegeneratorFunctionExecutionRole
+        MCPServerAnalyticsRoleName: !If [ShouldEnableMCPServer, !Ref MCPServerAnalyticsFunctionRole, ""]
+        SpeakerNameResolverRoleName: !GetAtt LambdaResolversStack.Outputs.SpeakerNameResolverRoleName
+        AgendaDeriverRoleName: !GetAtt LambdaResolversStack.Outputs.AgendaDeriverRoleName
+        LiveGuidanceAnalyzerRoleName: !GetAtt LambdaResolversStack.Outputs.LiveGuidanceAnalyzerRoleName
+        MeetingWhiteboardsRoleName: !GetAtt LambdaResolversStack.Outputs.MeetingWhiteboardsRoleName
+        AdvanceConsentResolverRoleName: !GetAtt LambdaResolversStack.Outputs.AdvanceConsentResolverRoleName
         # The resolver Lambdas, one per function api_routes.json names.
         AdvanceConsentResolverFunctionArn: !GetAtt LambdaResolversStack.Outputs.AdvanceConsentResolverFunctionArn
         AgendaDeriverFunctionArn: !GetAtt LambdaResolversStack.Outputs.AgendaDeriverFunctionArn

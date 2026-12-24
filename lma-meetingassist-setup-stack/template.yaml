@@ -189,6 +189,14 @@ Parameters:
       troubleshooting agent's GraphQL access, and the troubleshooting agent's
       read of the API's service-managed log group, to this deployment's API.
 
+  LMARestApiId:
+    Type: String
+    Default: ""
+    Description: >-
+      (Optional) The ID of the LMA REST API, whose IAM route the meeting
+      assistant and the troubleshooting agent may call for the same fields as
+      on the GraphQL API.
+
   EventSourcingTableName:
     Type: String
     Default: ""
@@ -272,6 +280,7 @@ Conditions:
   # is omitted rather than widened, so the agent simply does not see AppSync's
   # own log group.
   HasAppSyncApiId: !Not [!Equals [!Ref AppSyncApiId, ""]]
+  HasLMARestApi: !Not [!Equals [!Ref LMARestApiId, ""]]
   # Metering for the meeting cost estimate is written only when the meeting
   # table is named; a standalone deployment of this template meters nothing.
   HasEventSourcingTable: !Not [!Equals [!Ref EventSourcingTableName, ""]]
@@ -529,6 +538,25 @@ Resources:
                   - !Sub
                     - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Mutation/fields/updateMeetingWhiteboard"
                     - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
+              # The same fields on the LMA REST API's IAM route.
+              - !If
+                - HasLMARestApi
+                - Effect: Allow
+                  Action: execute-api:Invoke
+                  Resource:
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/addChatToken"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/toggleVNCPreview"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/executeMCPCommand"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/publishMCPResult"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/getMCPCommand"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/getVideoKeyframes"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/getChatAttachments"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/getAssistantAttachment"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/listMeetingWhiteboards"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/getMeetingWhiteboard"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/createMeetingWhiteboard"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/updateMeetingWhiteboard"
+                - !Ref AWS::NoValue
               - Effect: Allow
                 Action:
                   - "appsync:EventPublish"
@@ -911,6 +939,19 @@ Resources:
                   Action: "appsync:GraphQL"
                   Resource:
                     - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/addChatToken"
+          - !Ref AWS::NoValue
+        # The same narration on the LMA REST API's IAM route: addChatToken and
+        # nothing else, given only with the API's id.
+        - !If
+          - HasLMARestApi
+          - PolicyName: LMARestApiPolicy
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action: execute-api:Invoke
+                  Resource:
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/addChatToken"
           - !Ref AWS::NoValue
         # Reading the CMK-encrypted tables and log groups. Scoped to reads made
         # through those two services, so the key is not usable for anything

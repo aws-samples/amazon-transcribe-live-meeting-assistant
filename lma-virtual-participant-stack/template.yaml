@@ -103,6 +103,13 @@ Parameters:
     Type: String
     Description: AppSync Event API WebSocket URL for MCP command delivery
 
+  LMARestApiId:
+    Type: String
+    Default: ""
+    Description: >-
+      (Optional) The ID of the LMA REST API, whose IAM route the Virtual
+      Participant may call as it calls the GraphQL API.
+
   CloudFrontDomainName:
     Type: String
     Description: CloudFront domain name for VNC WebSocket URL construction
@@ -665,6 +672,7 @@ Parameters:
 
 
 Conditions:
+  HasLMARestApi: !Not [!Equals [!Ref LMARestApiId, ""]]
   # Nova Sonic reached outside the stack's own region: the task role needs the
   # model ARN in that region too, or the client is pointed somewhere IAM denies.
   HasCustomNovaSonicRegion: !Not [!Equals [!Ref AmazonNovaSonicRegion, ""]]
@@ -1133,6 +1141,29 @@ Resources:
                   - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Mutation/fields/deleteSkill"
                   - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Mutation/fields/importSkill"
                   - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Mutation/fields/importSkillLibrary"
+        # The same, on the LMA REST API's IAM route: every field, less the same
+        # administrator mutations.
+        - !If
+          - HasLMARestApi
+          - PolicyName: LMARestApiPolicy
+            PolicyDocument:
+              Version: 2012-10-17
+              Statement:
+                - Effect: Allow
+                  Action: execute-api:Invoke
+                  Resource: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/*"
+                - Effect: Deny
+                  Action: execute-api:Invoke
+                  Resource:
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/importMCPServerLibrary"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/rejoinVirtualParticipant"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/reopenMeeting"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/createSkill"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/updateSkill"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/deleteSkill"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/importSkill"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/importSkillLibrary"
+          - !Ref AWS::NoValue
         - PolicyName: VirtualParticipantTablePolicy
           PolicyDocument:
             Version: 2012-10-17

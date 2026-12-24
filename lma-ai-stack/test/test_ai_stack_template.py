@@ -139,8 +139,18 @@ def _walk(node, path: str = ""):
 
 
 def test_every_ref_resolves_to_something_declared(template: dict, resources: dict):
-    """A mistyped `!Ref` is accepted by cfn-lint's default rules and fails at deploy."""
-    known = set(resources) | set(template.get("Parameters", {})) | PSEUDO_PARAMETERS
+    """A mistyped `!Ref` is accepted by cfn-lint's default rules and fails at deploy.
+
+    The role SAM creates for a function that names none (``<Function>Role``) is
+    declared by the transform, so it counts as declared.
+    """
+    sam_roles = {
+        f"{name}Role"
+        for name, resource in resources.items()
+        if resource.get("Type") == "AWS::Serverless::Function"
+        and "Role" not in (resource.get("Properties") or {})
+    }
+    known = set(resources) | set(template.get("Parameters", {})) | PSEUDO_PARAMETERS | sam_roles
     unresolved = [
         f"{target} (at {path})"
         for kind, target, path in _walk(

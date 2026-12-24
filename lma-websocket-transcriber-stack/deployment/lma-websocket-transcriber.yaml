@@ -300,6 +300,13 @@ Parameters:
       (Optional) The ID of the same GraphQL API, which scopes the task role's
       access to the meeting consent mutations.
 
+  LMARestApiId:
+    Type: String
+    Default: ""
+    Description: >-
+      (Optional) The ID of the LMA REST API, whose IAM route the task role may
+      call for the same reads and consent mutations.
+
   AsrDiarizationAvailable:
     Type: String
     Default: "false"
@@ -531,6 +538,7 @@ Conditions:
   HasAsrConfigTable: !Not [!Equals [!Ref AsrConfigTableName, ""]]
   HasEventSourcingTable: !Not [!Equals [!Ref EventSourcingTableName, ""]]
   HasConfigurationTable: !Not [!Equals [!Ref ConfigurationTableName, ""]]
+  HasLMARestApi: !Not [!Equals [!Ref LMARestApiId, ""]]
   HasConsentApi: !And
     - !Not [!Equals [!Ref AppSyncGraphQLUrl, ""]]
     - !Not [!Equals [!Ref AppSyncApiId, ""]]
@@ -1299,6 +1307,21 @@ Resources:
                 - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/attestMeetingConsent"
                 - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/addMeetingConsentEvidence"
                 - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/verifyMeetingConsentEvidence"
+            - !Ref AWS::NoValue
+          # The same fields on the LMA REST API's IAM route.
+          - !If
+            - HasLMARestApi
+            - Action: execute-api:Invoke
+              Effect: Allow
+              Resource:
+                - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/getCall"
+                - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/getMeetingConsentDefaults"
+                - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/startMeetingConsent"
+                - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/recordMeetingConsentNotice"
+                - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/recordMeetingConsentEvent"
+                - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/attestMeetingConsent"
+                - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/addMeetingConsentEvidence"
+                - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/verifyMeetingConsentEvidence"
             - !Ref AWS::NoValue
           # Metering records for the meeting cost estimate (mtr#), and the row
           # that holds a new meeting's file name, claimed at START (sn#):
