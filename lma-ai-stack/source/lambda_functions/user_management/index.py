@@ -677,6 +677,10 @@ def _end_sessions(username):
         _count_revocation_failure()
         return False
     if publisher is None:
+        logger.warning(
+            "No realtime table is configured: a changed or deleted user's sessions end "
+            "at their tokens' expiry"
+        )
         return False
     for attempt in range(2):
         try:

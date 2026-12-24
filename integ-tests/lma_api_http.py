@@ -256,6 +256,10 @@ def _root(document: str, variables: dict | None):
     return parse_root_field(document, variables or {})
 
 
+#: The errorTypes of the stack's gateway responses refusing a request.
+GATEWAY_REFUSALS = ("UnauthorizedException", "MissingAuthenticationTokenException")
+
+
 def appsync_shaped(status: int, body: Any, root) -> tuple[int, dict]:
     """A REST answer as AppSync would have given it (see the module docstring)."""
     from lma_sdk._core.graphql_document import select  # pylint: disable=import-outside-toplevel
@@ -267,7 +271,7 @@ def appsync_shaped(status: int, body: Any, root) -> tuple[int, dict]:
         status in (401, 403)
         and isinstance(errors, list)
         and bool(errors)
-        and all(isinstance(e, dict) and e.get("errorType") == "UnauthorizedException" for e in errors)
+        and all(isinstance(e, dict) and e.get("errorType") in GATEWAY_REFUSALS for e in errors)
     )
     if isinstance(errors, list) and errors and not refused_request:
         # The API's own error body: a field's error, which AppSync answered with 200.

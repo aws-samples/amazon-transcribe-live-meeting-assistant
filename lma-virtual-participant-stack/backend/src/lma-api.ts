@@ -562,6 +562,8 @@ const errorsOf = (status: number, text: string, what: string): LmaApiError[] => 
  * whose every error is `UnauthorizedException`, as AppSync worded them; those
  * are not a field's error and keep their status.
  */
+const GATEWAY_REFUSALS: ReadonlySet<string> = new Set(['UnauthorizedException', 'MissingAuthenticationTokenException']);
+
 const apiErrorBody = (text: string, status?: number): boolean => {
     try {
         const body = JSON.parse(text) as Record<string, unknown>;
@@ -570,7 +572,7 @@ const apiErrorBody = (text: string, status?: number): boolean => {
         }
         const refusedRequest =
             (status === 401 || status === 403) &&
-            (body['errors'] as Array<Record<string, unknown>>).every((error) => error?.['errorType'] === 'UnauthorizedException');
+            (body['errors'] as Array<Record<string, unknown>>).every((error) => GATEWAY_REFUSALS.has(String(error?.['errorType'])));
         return !refusedRequest;
     } catch {
         return false;

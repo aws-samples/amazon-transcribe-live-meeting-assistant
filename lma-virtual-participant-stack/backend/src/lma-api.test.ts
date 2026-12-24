@@ -176,6 +176,12 @@ test('rest errors are answered in AppSync shape', async () => {
     assert.equal(answer.data, null);
     assert.equal(answer.errors?.[0].errorType, 'UnauthorizedException');
     assert.equal(answer.httpStatus, 403);
+
+    // The IAM route without a signature, or a path the API has no route for.
+    const missing = recorder([403, { errors: [{ message: 'Missing Authentication Token', errorType: 'MissingAuthenticationTokenException' }] }]);
+    call = createLmaApiCaller({ region: 'us-east-1', transport: 'rest', apiUrl: API_URL, credentials, fetchImpl: missing.fetchImpl });
+    answer = await call('query { getCall(CallId: "c") { CallId } }', {});
+    assert.equal(answer.httpStatus, 403);
 });
 
 test('rest refuses subscriptions and multi-field documents before sending', async () => {

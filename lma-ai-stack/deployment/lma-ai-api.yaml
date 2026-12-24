@@ -807,8 +807,12 @@ Resources:
         gatewayresponse.header.Cache-Control: "'no-store'"
         gatewayresponse.header.X-Content-Type-Options: "'nosniff'"
         gatewayresponse.header.Strict-Transport-Security: "'max-age=63072000; includeSubDomains'"
+      # API Gateway's own words: it answers this for the IAM route without a
+      # signature and for a path or method the API has no route for. Its own
+      # errorType keeps it apart from a refused token, after which the web UI
+      # renews the token and may sign the user out.
       ResponseTemplates:
-        application/json: '{"errors":[{"message":"You are not authorized to make this call.","errorType":"UnauthorizedException"}]}'
+        application/json: '{"errors":[{"message":"Missing Authentication Token","errorType":"MissingAuthenticationTokenException"}]}'
 
   Default4xxResponse:
     Type: AWS::ApiGateway::GatewayResponse
@@ -841,7 +845,7 @@ Resources:
   # captures (lma-ai-stack/test/test_api_gateway_deployments.py checks and
   # names it). One per endpoint visibility, so that switching
   # ApiEndpointVisibility creates the deployment that applies the new policy.
-  RestApiDeploymentRegional666c6cfc:
+  RestApiDeploymentRegional94af7570:
     Type: AWS::ApiGateway::Deployment
     Condition: IsRegionalApi
     DependsOn:
@@ -852,7 +856,7 @@ Resources:
       RestApiId: !Ref RestApiId
       Description: LMA API routes (REGIONAL)
 
-  RestApiDeploymentPrivate54c5e9ae:
+  RestApiDeploymentPrivate5d3290e3:
     Type: AWS::ApiGateway::Deployment
     Condition: IsPrivateApi
     DependsOn:
@@ -882,8 +886,8 @@ Resources:
       RestApiId: !Ref RestApiId
       DeploymentId: !If
         - IsPrivateApi
-        - !Ref RestApiDeploymentPrivate54c5e9ae
-        - !Ref RestApiDeploymentRegional666c6cfc
+        - !Ref RestApiDeploymentPrivate5d3290e3
+        - !Ref RestApiDeploymentRegional94af7570
       StageName: prod
       Description: LMA API
       TracingEnabled: false
