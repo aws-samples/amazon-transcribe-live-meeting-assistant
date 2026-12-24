@@ -773,6 +773,39 @@ def test_a_transducer_pinned_file_by_file_keeps_its_encoder_weights_file_name(
     assert (dest / "encoder.weights").read_bytes() == b"weights"
 
 
+def test_a_transducer_pinned_file_by_file_places_its_bpe_vocabulary(tmp_path: Path) -> None:
+    """bpe.vocab lands where the offline engine looks for it (asr_server.offline_recognizer)."""
+    env = files_env(warm=False)
+    env["ASR_MODEL_BPE_VOCAB_FILE"] = "bpe.vocab"
+    env["ASR_MODEL_BPE_VOCAB_URL"] = "https://example.invalid/rev/bpe.vocab"
+    env["ASR_MODEL_BPE_VOCAB_SHA256"] = hashlib.sha256(b"vocab").hexdigest()
+    env_path = write_env(tmp_path / "model.env", env)
+    dest = tmp_path / "opt-models"
+    payloads = {"bpe.vocab": b"vocab"}
+
+    def fake_download(url: str, target: Path) -> str:
+        name = url.rsplit("/", 1)[-1]
+        if name in payloads:
+            target.write_bytes(payloads[name])
+            return hashlib.sha256(payloads[name]).hexdigest()
+        return serve_files(url, target)
+
+    with mock.patch.object(fetch_model, "download", side_effect=fake_download):
+        assert fetch_model.run(["--env-file", str(env_path), "--dest", str(dest)]) == 0
+
+    assert (dest / "bpe.vocab").read_bytes() == b"vocab"
+
+
+def test_a_transducer_without_a_bpe_vocabulary_entry_fetches_none(tmp_path: Path) -> None:
+    env = files_env(warm=False)
+    env["ASR_MODEL_BPE_VOCAB_FILE"] = ""
+    env_path = write_env(tmp_path / "model.env", env)
+    dest = tmp_path / "opt-models"
+    with mock.patch.object(fetch_model, "download", side_effect=serve_files):
+        assert fetch_model.run(["--env-file", str(env_path), "--dest", str(dest)]) == 0
+    assert not (dest / "bpe.vocab").exists()
+
+
 def test_a_transducer_with_an_empty_encoder_weights_entry_fetches_no_weights_file(
     tmp_path: Path,
 ) -> None:

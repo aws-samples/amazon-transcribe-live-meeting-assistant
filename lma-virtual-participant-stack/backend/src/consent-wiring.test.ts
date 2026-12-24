@@ -23,6 +23,7 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { CONSENT_LISTENING_HOTWORDS } from './consent-listener.js';
 import { DEFAULT_CONSENT_SETTINGS, effectiveConsentSettings } from './meeting-consent.js';
 
 const source = (name: string): string =>
@@ -73,6 +74,15 @@ test('while capture is withheld the runtime listens for spoken replies with the 
     assert.match(listen, /if \(on\) consentListener\.start\(\);/);
     assert.match(listen, /else void consentListener\.stop\(\);/);
     assert.match(runtime, /engines: transcriptionService\.consentListenerEngines\(\)/);
+});
+
+test('only the MicroVM session listening for spoken replies is biased towards "LMA"', () => {
+    const scribe = source('scribe.ts');
+    const listener = scribe.slice(scribe.indexOf('private async openListenerMicrovm('), scribe.indexOf('private openListenerTranscribe('));
+    assert.match(listener, /hotwords: CONSENT_LISTENING_HOTWORDS,/);
+    // No other session the VP opens passes hotwords.
+    assert.equal(scribe.split('hotwords:').length - 1, 1);
+    assert.deepEqual(CONSENT_LISTENING_HOTWORDS, ['LMA']);
 });
 
 test('Google Meet reads consent replies under the chat sender, as Zoom and Chime do', () => {

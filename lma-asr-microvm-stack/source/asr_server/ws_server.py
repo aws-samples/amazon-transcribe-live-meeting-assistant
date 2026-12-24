@@ -613,6 +613,9 @@ class AsrSession:
                     turn_cut_interval_ms=config.turn_cut_interval_ms,
                     max_open_segment_ms=config.max_open_segment_ms,
                     partial_speakers=config.partial_speakers,
+                    # Words to bias the final decode towards; dropped already by
+                    # _effective_config when the engine cannot use them.
+                    hotwords=tuple(config.hotwords),
                     # Voices a person consented to enroll, so their speech is
                     # labelled with their name from the first word rather than
                     # spk_0 until something names it.
@@ -782,6 +785,15 @@ class AsrSession:
         diarization on a non-diarizing build is therefore a documented no-op, not
         an error: transcription still works, just without speaker labels.
         """
+        if config.hotwords and not self._engine.supports_hotwords:
+            # As with diarize below: a bundle without hotword support transcribes
+            # the session unbiased, and the echo says so.
+            _LOG.info(
+                "session %s asked for %d hotword(s); this bundle does not support them",
+                self._session_id,
+                len(config.hotwords),
+            )
+            config = config.model_copy(update={"hotwords": []})
         if config.diarize and not isinstance(self._engine, DiarizingEngine | SortformerEngine):
             _LOG.warning(
                 "session %s requested diarize=true but this server has no speaker "

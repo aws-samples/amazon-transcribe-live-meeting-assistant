@@ -102,6 +102,23 @@ _EDGES_ENV = "ASR_VAD_EDGES"
 _RESCUE_SILENT_DB = -120.0
 _VAD_MODEL_FILENAME = "silero_vad.onnx"
 
+# The model's sentencepiece vocabulary, which turns a hotword into the model's own
+# tokens. A transducer bundle that ships one is decoded with modified beam search,
+# so a session can bias its final text towards a few words (SessionConfig.hotwords);
+# without one the engine decodes greedily and ignores hotwords, as before.
+_BPE_VOCAB_ENV = "ASR_MODEL_BPE_VOCAB"
+_BPE_VOCAB_FILENAME = "bpe.vocab"
+# ``0`` turns hotword support off even when the vocabulary is present, which puts
+# the engine back on greedy decoding.
+_HOTWORDS_ENV = "ASR_HOTWORDS"
+_HOTWORDS_SCORE_ENV = "ASR_HOTWORDS_SCORE"
+# Measured on issue #1096's synthetic set with Parakeet TDT 0.6B v3: 1.0 to 2.0 found
+# every spoken "LMA" at clean and 10 dB SNR with no false "LMA" on the controls,
+# while 3.0 began rewriting ordinary words ("Alma said..." became "LMA said...").
+DEFAULT_HOTWORDS_SCORE = 1.5
+# sherpa-onnx's default beam for modified beam search.
+DEFAULT_MAX_ACTIVE_PATHS = 4
+
 # A second offline model kind, Qwen3-ASR: convolution frontend + encoder + LLM decoder
 # + tokenizer directory, no joiner or tokens file. Selected by ``ASR_MODEL_KIND``.
 _MODEL_KIND_ENV = "ASR_MODEL_KIND"
@@ -607,6 +624,26 @@ class OfflineModelConfig:
     max_new_tokens: int = 1024
     rescue: RescueConfig | None = field(default_factory=RescueConfig)
     edges: EdgeConfig | None = field(default_factory=EdgeConfig)
+    # The transducer's sentencepiece vocabulary; set only when hotwords are
+    # supported, which switches decoding to modified beam search.
+    bpe_vocab: Path | None = None
+    max_active_paths: int = DEFAULT_MAX_ACTIVE_PATHS
+    hotwords_score: float = DEFAULT_HOTWORDS_SCORE
+
+    @property
+    def supports_hotwords(self) -> bool:
+        """A transducer with its sentencepiece vocabulary can bias a session's decode."""
+        return self.model_kind == MODEL_KIND_TRANSDUCER and self.bpe_vocab is not None
+
+    @property
+    def effective_decoding_method(self) -> str:
+        """Modified beam search when hotwords are supported; otherwise as configured.
+
+        Hotwords have no effect on greedy search, so a model that supports them is
+        always decoded with beam search. A session that asks for no hotwords gets
+        an unbiased beam search over the same model.
+        """
+        return "modified_beam_search" if self.supports_hotwords else self.decoding_method
 
 
 def build_offline_model_config(
@@ -676,6 +713,20 @@ def build_offline_model_config(
     if num_threads is None:
         num_threads = int(os.environ.get("ASR_NUM_THREADS", "1"))
 
+    bpe_vocab: Path | None = None
+    if kind == MODEL_KIND_TRANSDUCER and os.environ.get(_HOTWORDS_ENV, "1") != "0":
+        bpe_env = os.environ.get(_BPE_VOCAB_ENV)
+        candidate = Path(bpe_env) if bpe_env else root / _BPE_VOCAB_FILENAME
+        # Optional: a bundle without the vocabulary decodes greedily, as it always has.
+        bpe_vocab = candidate if candidate.is_file() else None
+    hotwords_score = DEFAULT_HOTWORDS_SCORE
+    if bpe_vocab is not None:
+        try:
+            hotwords_score = float(os.environ.get(_HOTWORDS_SCORE_ENV, str(DEFAULT_HOTWORDS_SCORE)))
+        except ValueError:
+            # A bad value must not stop the engine from starting.
+            hotwords_score = DEFAULT_HOTWORDS_SCORE
+
     vad_config = SileroVadConfig(
         model=vad_path,
         sample_rate=sample_rate,
@@ -704,6 +755,8 @@ def build_offline_model_config(
         ),
         rescue=None if os.environ.get(_RESCUE_ENV, "1") == "0" else RescueConfig(),
         edges=None if os.environ.get(_EDGES_ENV, "1") == "0" else EdgeConfig(),
+        bpe_vocab=bpe_vocab,
+        hotwords_score=hotwords_score,
     )
 
 
@@ -748,9 +801,12 @@ class _SherpaOfflineBackend(OfflineDecoderBackend):
     (warmup / ``/run``) owns its recognizer and passes ``lock=None``.
     """
 
-    def __init__(self, recognizer: Any, *, lock: Any = None) -> None:
+    def __init__(self, recognizer: Any, *, lock: Any = None, hotwords: str = "") -> None:
         self._rec = recognizer
         self._lock = lock if lock is not None else contextlib.nullcontext()
+        # sherpa-onnx's per-stream hotword list: words separated by "/". Empty for
+        # an unbiased decode.
+        self._hotwords = hotwords
         # How long the last decode waited for another session's decode to finish;
         # reported on the timing line so a wait is not mistaken for a slow decode.
         self.last_lock_wait_s = 0.0
@@ -759,7 +815,10 @@ class _SherpaOfflineBackend(OfflineDecoderBackend):
         np = _load_numpy()
         # Each utterance decodes on a fresh stream (offline transducers are
         # stateless across utterances). # verify sherpa OfflineRecognizer API.
-        stream = self._rec.create_stream()
+        if self._hotwords:
+            stream = self._rec.create_stream(self._hotwords)
+        else:
+            stream = self._rec.create_stream()
         stream.accept_waveform(sample_rate, np.asarray(samples, dtype=np.float32))
         waiting = time.perf_counter()
         with self._lock:
@@ -850,6 +909,16 @@ def _build_offline_recognizer(config: OfflineModelConfig) -> Any:
             decoding_method=config.decoding_method,
             provider=config.provider,
         )
+    hotword_options: dict[str, Any] = {}
+    if config.supports_hotwords:
+        # No hotwords file: the recognizer is unbiased unless a session passes its
+        # own words to create_stream, so only that session's decode is biased.
+        hotword_options = {
+            "max_active_paths": config.max_active_paths,
+            "modeling_unit": "bpe",
+            "bpe_vocab": str(config.bpe_vocab),
+            "hotwords_score": config.hotwords_score,
+        }
     return sherpa.OfflineRecognizer.from_transducer(
         tokens=str(config.tokens),
         encoder=str(config.encoder),
@@ -858,9 +927,10 @@ def _build_offline_recognizer(config: OfflineModelConfig) -> Any:
         num_threads=config.num_threads,
         sample_rate=config.sample_rate,
         feature_dim=config.feature_dim,
-        decoding_method=config.decoding_method,
+        decoding_method=config.effective_decoding_method,
         model_type=config.model_type,
         provider=config.provider,
+        **hotword_options,
     )
 
 
@@ -940,7 +1010,12 @@ class SherpaOfflineEngine(RecognizerEngine):
             long_speech_ms=self._config.vad.long_speech_ms,
             long_speech_silence_ms=self._config.vad.long_speech_silence_ms,
         )
-        backend = _SherpaOfflineBackend(self._offline_recognizer, lock=self._lock)
+        hotwords = ""
+        if config is not None and config.hotwords and self.supports_hotwords:
+            hotwords = "/".join(config.hotwords)
+        backend = _SherpaOfflineBackend(
+            self._offline_recognizer, lock=self._lock, hotwords=hotwords
+        )
         return SherpaOfflineRecognizer(
             vad_gate,
             backend,
@@ -950,6 +1025,10 @@ class SherpaOfflineEngine(RecognizerEngine):
             rescue=self._config.rescue,
             edges=self._config.edges,
         )
+
+    @property
+    def supports_hotwords(self) -> bool:
+        return self._config.supports_hotwords
 
     def warm_up(self, pcm: bytes) -> int:
         """Decode ``pcm`` as one utterance on the shared model, without the VAD.

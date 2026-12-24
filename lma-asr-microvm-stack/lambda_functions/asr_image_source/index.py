@@ -72,7 +72,9 @@ MODEL_KIND_FILE_KEYS = {
     "qwen3_asr": ("conv_frontend", "encoder", "decoder", "tokenizer"),
     "cohere_transcribe": ("encoder", "encoder_data", "decoder", "tokens"),
 }
-OPTIONAL_FILE_KEYS = {"transducer": ("encoder_data",)}
+# A transducer's encoder external-data file, and its sentencepiece vocabulary
+# (bpe.vocab), which turns on hotword support in the offline engine.
+OPTIONAL_FILE_KEYS = {"transducer": ("encoder_data", "bpe_vocab")}
 OFFLINE_ONLY_KINDS = ("qwen3_asr", "cohere_transcribe")
 # A model whose "archive" is "files" is pinned file by file: each entry of its
 # "files" mapping is {"path", "url", "sha256"}, as a diarizer's files are, instead of
@@ -437,6 +439,7 @@ def render_model_env(selection: dict) -> str:
         f"ASR_MODEL_CONV_FRONTEND_FILE={_file_name(files.get('conv_frontend'))}",
         f"ASR_MODEL_TOKENIZER_FILE={_file_name(files.get('tokenizer'))}",
         f"ASR_MODEL_ENCODER_DATA_FILE={_file_name(files.get('encoder_data'))}",
+        f"ASR_MODEL_BPE_VOCAB_FILE={_file_name(files.get('bpe_vocab'))}",
         *_file_source_lines("ASR_MODEL_", model),
         f"ASR_MODEL_LANGUAGE={model.get('decodeLanguage', '')}",
         # The languages the bundle transcribes (the AsrModelLanguages output). The

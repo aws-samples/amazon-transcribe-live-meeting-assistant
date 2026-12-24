@@ -190,6 +190,12 @@ class SessionConfig:
     # word. Per-session for the obvious reason: who is in the meeting is a
     # property of the meeting, not of the image.
     enrolled_voices: tuple[EnrolledVoiceSeed, ...] = ()
+    # Words this session's final decode is biased towards (asr_protocol
+    # Config.hotwords). Per-session, so only the session that asks for them, such
+    # as a Virtual Participant listening for replies addressed to "LMA", is biased;
+    # every other session on the same engine decodes unbiased (with beam search on
+    # an engine that supports hotwords, see offline_recognizer).
+    hotwords: tuple[str, ...] = ()
 
 
 class SessionConfigError(ValueError):
@@ -346,6 +352,16 @@ class RecognizerEngine(ABC):
         """
         del pcm
         return 0
+
+    @property
+    def supports_hotwords(self) -> bool:
+        """Whether :attr:`SessionConfig.hotwords` biases this engine's final text.
+
+        False unless an engine says otherwise: a session that asks for hotwords on
+        an engine that cannot use them is transcribed without them, and the server's
+        ``ready`` echo reports none.
+        """
+        return False
 
 
 class DecoderBackend(Protocol):

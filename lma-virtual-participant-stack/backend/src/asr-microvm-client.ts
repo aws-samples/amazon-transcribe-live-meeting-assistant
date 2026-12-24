@@ -118,7 +118,7 @@ interface AsrServerMessage {
     message?: string;
     audio_seconds?: number;
     segments?: number;
-    effective_config?: { diarize?: boolean };
+    effective_config?: { diarize?: boolean; hotwords?: string[] };
 }
 
 export const isMicrovmAsrConfigured = (): boolean =>
@@ -421,6 +421,13 @@ export interface MicrovmAsrSessionOptions {
      * when each row arrives.
      */
     meetingLanguageCode?: () => string;
+    /**
+     * Words to bias this session's final text towards (the engine's hotwords),
+     * such as "LMA" while listening for spoken consent replies. Empty or absent
+     * for an unbiased session, which is every transcription session. An image
+     * that cannot use them transcribes the session unbiased.
+     */
+    hotwords?: readonly string[];
 }
 
 /** The VP's single ASR session: a WebSocket to the MicroVM plus message-to-row mapping. */
@@ -664,6 +671,7 @@ export class MicrovmAsrSession {
                 max_speakers: 0,
                 // Nothing else: the threshold, utterance floor and turn-cut
                 // behaviour are the bundle's operating point baked into the image.
+                ...(this.options.hotwords?.length ? { hotwords: [...this.options.hotwords] } : {}),
             };
             this.sentBytes = 0;
             this.timeOffsetSeconds += this.unsentDroppedBytes / BYTES_PER_SECOND;
@@ -771,8 +779,12 @@ export class MicrovmAsrSession {
                         '[ASR] per-voice labels were requested but this ASR image has no speaker model baked in; rows carry the roster name only',
                     );
                 }
+                if (this.options.hotwords?.length && !message.effective_config?.hotwords?.length) {
+                    log.info(`${this.logPrefix} this ASR image does not bias towards hotwords; the session is unbiased`);
+                }
                 log.info(
-                    `${this.logPrefix} session ready (generation ${this.generation}, diarize=${this.diarizeEffective}, timeOffset=${this.timeOffsetSeconds.toFixed(2)}s)`,
+                    `${this.logPrefix} session ready (generation ${this.generation}, diarize=${this.diarizeEffective}, ` +
+                        `hotwords=${message.effective_config?.hotwords?.length ?? 0}, timeOffset=${this.timeOffsetSeconds.toFixed(2)}s)`,
                 );
                 this.settleReady(true);
                 break;

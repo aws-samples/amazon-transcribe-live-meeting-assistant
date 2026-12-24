@@ -1347,6 +1347,10 @@ class DiarizingEngine(RecognizerEngine):
         return self._inner
 
     @property
+    def supports_hotwords(self) -> bool:
+        return self._inner.supports_hotwords
+
+    @property
     def embedder(self) -> SpeakerEmbedder:
         """The shared speaker embedder, for calibration (``embed`` mode).
 
