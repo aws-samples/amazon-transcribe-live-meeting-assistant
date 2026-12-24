@@ -997,6 +997,7 @@ def send_steps(count: int, **env: str) -> Any:
     with mock.patch.multiple(
         agent_function,
         APPSYNC_GRAPHQL_URL=environ["APPSYNC_GRAPHQL_URL"],
+        LMA_API_CONFIGURED=True,
         _APPSYNC_CLIENT=None,
         _PARSED_MUTATION=None,
     ), mock.patch.object(
@@ -1045,6 +1046,7 @@ def test_the_cached_client_is_not_rebuilt_once_set() -> None:
     with mock.patch.multiple(
         agent_function,
         APPSYNC_GRAPHQL_URL="https://example.invalid/graphql",
+        LMA_API_CONFIGURED=True,
         _APPSYNC_CLIENT=sentinel,
         _PARSED_MUTATION="mutation",
     ):
@@ -1070,7 +1072,7 @@ def test_nothing_is_published_without_somewhere_to_publish_it(
     user it names, so a caller that leaves out either cannot be subscribed
     and the mutation would persist nothing."""
     client = mock.MagicMock()
-    with mock.patch.multiple(agent_function, APPSYNC_GRAPHQL_URL=url), mock.patch.object(
+    with mock.patch.multiple(agent_function, APPSYNC_GRAPHQL_URL=url, LMA_API_CONFIGURED=bool(url)), mock.patch.object(
         agent_function, "_appsync_publisher", return_value=(client, "mutation")
     ):
         agent_function.send_thinking_step(call_id, message_id, {"type": "tool_use"}, 0, requester)
@@ -1084,7 +1086,7 @@ def test_a_publishing_failure_does_not_end_the_diagnosis() -> None:
     client.execute.side_effect = RuntimeError("appsync unreachable")
 
     with mock.patch.multiple(
-        agent_function, APPSYNC_GRAPHQL_URL="https://example.invalid/graphql"
+        agent_function, APPSYNC_GRAPHQL_URL="https://example.invalid/graphql", LMA_API_CONFIGURED=True
     ), mock.patch.object(
         agent_function, "_appsync_publisher", return_value=(client, "mutation")
     ):

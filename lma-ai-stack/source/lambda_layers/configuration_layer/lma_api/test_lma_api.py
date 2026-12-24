@@ -346,7 +346,7 @@ def test_other_twelve_digit_numbers_are_kept() -> None:
         ("DynamoDB:ConditionalCheckFailedException", 409),
         ("Timeout", 504),
         ("SomethingElse", 500),
-        (None, 500),
+        (None, 400),
     ],
 )
 def test_the_status_follows_the_error_type(error_type, status) -> None:
@@ -809,3 +809,9 @@ def test_changes_since_needs_a_meeting_or_the_list_scope() -> None:
 def test_changes_since_without_the_realtime_table_is_not_served() -> None:
     answer = _dispatcher().handle(rest_event("changesSince", {"Scope": "list"}))
     assert answer["statusCode"] == 404, answer
+
+
+def test_an_untyped_template_error_is_a_refused_request_not_a_server_failure() -> None:
+    assert errors.ApiError("The meeting has already ended").status == 400
+    assert errors.status_for(None) == 400
+    assert errors.internal().status == 500

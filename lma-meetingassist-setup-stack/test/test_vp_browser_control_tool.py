@@ -31,7 +31,7 @@ CALL = "Design review - 2026-12-24"
 @pytest.fixture
 def queue(monkeypatch):
     strands_stand_in.install(monkeypatch)
-    monkeypatch.setattr(handler_module, "APPSYNC_GRAPHQL_URL", "")  # no thinking steps
+    monkeypatch.setattr(handler_module, "LMA_API_CONFIGURED", False)  # no thinking steps
     monkeypatch.setattr(handler_module, "VP_COMMAND_TABLE", "realtime-table")
     store = MemoryStore()
     monkeypatch.setattr(

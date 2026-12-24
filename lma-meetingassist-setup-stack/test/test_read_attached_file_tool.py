@@ -124,7 +124,7 @@ def tool(monkeypatch):
     gql = types.ModuleType("gql")
     gql.gql = lambda document: document
     monkeypatch.setitem(sys.modules, "gql", gql)
-    monkeypatch.setattr(handler_module, "APPSYNC_GRAPHQL_URL", "https://appsync.example.com/graphql")
+    monkeypatch.setattr(handler_module, "LMA_API_CONFIGURED", True)
     monkeypatch.setattr(handler_module, "send_thinking_step_to_appsync", lambda *_a, **_kw: None)
     downloads: List[Tuple[str, int]] = []
     bodies: Dict[str, Any] = {}
@@ -243,5 +243,5 @@ def test_the_tool_is_offered_only_where_the_question_names_files_for_its_asker()
     # the meeting), and not without the person asking.
     assert (
         "conversation_attachments.from_event(event)\n"
-        "            if APPSYNC_GRAPHQL_URL and requester and not request_scope.tool_scope"
+        "            if LMA_API_CONFIGURED and requester and not request_scope.tool_scope"
     ) in text

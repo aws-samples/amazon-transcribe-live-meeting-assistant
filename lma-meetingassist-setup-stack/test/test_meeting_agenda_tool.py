@@ -152,7 +152,7 @@ def _agenda_tool(monkeypatch, table):
             return table
 
     monkeypatch.setattr(handler_module, "dynamodb", FakeResource)
-    monkeypatch.setattr(handler_module, "APPSYNC_GRAPHQL_URL", "")
+    monkeypatch.setattr(handler_module, "LMA_API_CONFIGURED", False)
     return handler_module.create_meeting_agenda_tool(call_id="call-1", dynamodb_table_name="events")
 
 

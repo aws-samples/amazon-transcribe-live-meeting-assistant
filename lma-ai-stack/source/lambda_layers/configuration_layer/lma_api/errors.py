@@ -70,8 +70,12 @@ def redact(message: object) -> str:
 
 
 def status_for(error_type: str | None) -> int:
+    # An error without a type is one a resolver's template raised itself
+    # ($util.error(message)), such as a condition the request did not meet:
+    # AppSync answered it as a field error, not as a server failure, so it is
+    # a refused request here too. The API's own failures say 500 explicitly.
     if not error_type:
-        return 500
+        return 400
     if error_type in FORBIDDEN_TYPES or error_type.startswith("Unauthorized"):
         return 403
     if error_type in BAD_REQUEST_TYPES or error_type.startswith("BadRequest"):
@@ -89,8 +93,9 @@ class ApiError(Exception):
     """An error the API answers with.
 
     ``error_type`` may be None, as for ``$util.error(message)`` in a template,
-    which AppSync reports without a type; such an error is answered with 500
-    unless ``status`` says otherwise.
+    which AppSync reports without a type; such an error is answered with 400
+    (a refused request, as AppSync reported it among the field's errors) unless
+    ``status`` says otherwise.
     """
 
     def __init__(

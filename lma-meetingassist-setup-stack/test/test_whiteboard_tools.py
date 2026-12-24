@@ -383,7 +383,7 @@ def test_the_handlers_tool_bodies_report_a_refusal_to_the_agent(monkeypatch) -> 
     import strands_stand_in
 
     strands_stand_in.install(monkeypatch)
-    monkeypatch.setattr(handler_module, "APPSYNC_GRAPHQL_URL", "")
+    monkeypatch.setattr(handler_module, "LMA_API_CONFIGURED", False)
     resolver = FakeResolver([decisions_board()], max_boards=1)
     made = tools_for(resolver)
     monkeypatch.setattr(handler_module.meeting_whiteboard_tools, "Whiteboards", lambda *_a: made)

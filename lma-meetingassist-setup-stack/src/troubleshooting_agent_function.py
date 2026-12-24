@@ -95,6 +95,10 @@ LMA_STACK_NAME = os.environ.get("LMA_STACK_NAME", "")
 VP_TABLE_NAME = os.environ.get("VIRTUAL_PARTICIPANT_TABLE_NAME", "")
 PROMPT_TABLE_NAME = os.environ.get("LLM_PROMPT_TEMPLATE_TABLE_NAME", "")
 APPSYNC_GRAPHQL_URL = os.environ.get("APPSYNC_GRAPHQL_URL", "")
+# Whether this function can call the LMA API: the REST API (LMA_API_URL, with
+# LMA_API_TRANSPORT) or, on a stack that predates it, AppSync. Every feature that
+# writes through the API (streamed answers, thinking steps, tools) checks this.
+LMA_API_CONFIGURED = bool(APPSYNC_GRAPHQL_URL or os.environ.get('LMA_API_URL'))
 #: This deployment's AppSync API id. Names the service-managed log
 #: group /aws/appsync/apis/<apiId>, and is the same value the IAM grant
 #: for that group is scoped to.
@@ -437,7 +441,7 @@ def send_thinking_step(
     without any UI change. onAddChatToken delivers a step only to the
     signed-in user named as its Requester, so without one nothing is published.
     """
-    if not (APPSYNC_GRAPHQL_URL and call_id and message_id and requester):
+    if not (LMA_API_CONFIGURED and call_id and message_id and requester):
         return
     try:
         client, mutation = _appsync_publisher()

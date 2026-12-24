@@ -120,6 +120,10 @@ bedrock_agent_runtime = boto3.client('bedrock-agent-runtime')
 
 # Get AppSync endpoint from environment
 APPSYNC_GRAPHQL_URL = os.environ.get('APPSYNC_GRAPHQL_URL', '')
+# Whether this function can call the LMA API: the REST API (LMA_API_URL, with
+# LMA_API_TRANSPORT) or, on a stack that predates it, AppSync. Every feature that
+# writes through the API (streamed answers, thinking steps, tools) checks this.
+LMA_API_CONFIGURED = bool(APPSYNC_GRAPHQL_URL or os.environ.get('LMA_API_URL'))
 # The realtime table, where the browser control tool queues commands for the
 # meeting's Virtual Participant (lma_realtime.vp_commands).
 VP_COMMAND_TABLE = os.environ.get('REALTIME_TABLE', '')
@@ -589,8 +593,8 @@ class ThinkingStepHookProvider:
         try:
             logger.info(f"🔧 Hook: on_before_tool_call FIRED!")
             
-            if not APPSYNC_GRAPHQL_URL:
-                logger.warning("   APPSYNC_GRAPHQL_URL not configured, skipping thinking step")
+            if not LMA_API_CONFIGURED:
+                logger.warning("   The LMA API is not configured, skipping thinking step")
                 return
             
             # Get tool name - MCPAgentTool uses tool_name property, regular tools use name
@@ -631,8 +635,8 @@ class ThinkingStepHookProvider:
         try:
             logger.info(f"✅ Hook: on_after_tool_call FIRED!")
             
-            if not APPSYNC_GRAPHQL_URL:
-                logger.warning("   APPSYNC_GRAPHQL_URL not configured, skipping thinking step")
+            if not LMA_API_CONFIGURED:
+                logger.warning("   The LMA API is not configured, skipping thinking step")
                 return
             
             # Get tool name - MCPAgentTool uses tool_name property, regular tools use name
@@ -814,7 +818,7 @@ def create_document_search_tool(kb_id: str, kb_region: str, kb_account_id: str, 
         
         try:
             # Send tool use thinking step
-            if call_id and message_id and APPSYNC_GRAPHQL_URL:
+            if call_id and message_id and LMA_API_CONFIGURED:
                 from datetime import datetime
                 thinking_step = {
                     'type': 'tool_use',
@@ -851,7 +855,7 @@ def create_document_search_tool(kb_id: str, kb_region: str, kb_account_id: str, 
                 result = with_cited_sources(result, response)
             
             # Send tool result thinking step
-            if call_id and message_id and APPSYNC_GRAPHQL_URL:
+            if call_id and message_id and LMA_API_CONFIGURED:
                 from datetime import datetime
                 thinking_step = {
                     'type': 'tool_result',
@@ -899,7 +903,7 @@ def create_web_search_tool(call_id: str, message_id: Optional[str] = None):
     # Capture call_id and message_id in closure for thinking steps
     _call_id = call_id
     _message_id = message_id
-    publish_steps = bool(THINKING_WRAPPER_AVAILABLE and APPSYNC_GRAPHQL_URL and message_id)
+    publish_steps = bool(THINKING_WRAPPER_AVAILABLE and LMA_API_CONFIGURED and message_id)
 
     @tool
     def web_search(query: str) -> str:
@@ -1024,7 +1028,7 @@ def create_recent_meetings_tool(dynamodb_table_name: str, user_email: str, call_
         
         try:
             # Send tool use thinking step
-            if call_id and message_id and APPSYNC_GRAPHQL_URL:
+            if call_id and message_id and LMA_API_CONFIGURED:
                 from datetime import datetime
                 thinking_step = {
                     'type': 'tool_use',
@@ -1101,7 +1105,7 @@ def create_recent_meetings_tool(dynamodb_table_name: str, user_email: str, call_
                 logger.info(f"Recent meetings returned {len(meetings)} meetings")
             
             # Send tool result thinking step
-            if call_id and message_id and APPSYNC_GRAPHQL_URL:
+            if call_id and message_id and LMA_API_CONFIGURED:
                 from datetime import datetime
                 thinking_step = {
                     'type': 'tool_result',
@@ -1119,7 +1123,7 @@ def create_recent_meetings_tool(dynamodb_table_name: str, user_email: str, call_
             error_msg = f"Error retrieving recent meetings: {str(e)}"
             
             # Send error thinking step
-            if call_id and message_id and APPSYNC_GRAPHQL_URL:
+            if call_id and message_id and LMA_API_CONFIGURED:
                 from datetime import datetime
                 thinking_step = {
                     'type': 'tool_result',
@@ -1191,7 +1195,7 @@ def create_meeting_history_tool(transcript_kb_id: str, kb_region: str, kb_accoun
         
         try:
             # Send tool use thinking step
-            if call_id and message_id and APPSYNC_GRAPHQL_URL:
+            if call_id and message_id and LMA_API_CONFIGURED:
                 from datetime import datetime
                 thinking_step = {
                     'type': 'tool_use',
@@ -1258,7 +1262,7 @@ def create_meeting_history_tool(transcript_kb_id: str, kb_region: str, kb_accoun
                 logger.debug(f"   Query: {query}")
             
             # Send tool result thinking step
-            if call_id and message_id and APPSYNC_GRAPHQL_URL:
+            if call_id and message_id and LMA_API_CONFIGURED:
                 from datetime import datetime
                 thinking_step = {
                     'type': 'tool_result',
@@ -1291,7 +1295,7 @@ def create_meeting_history_tool(transcript_kb_id: str, kb_region: str, kb_accoun
             )
 
             # Send error thinking step
-            if call_id and message_id and APPSYNC_GRAPHQL_URL:
+            if call_id and message_id and LMA_API_CONFIGURED:
                 from datetime import datetime
                 thinking_step = {
                     'type': 'tool_result',
@@ -1355,7 +1359,7 @@ def create_current_meeting_transcript_tool(
         
         try:
             # Send tool use thinking step
-            if call_id and message_id and APPSYNC_GRAPHQL_URL:
+            if call_id and message_id and LMA_API_CONFIGURED:
                 from datetime import datetime
                 thinking_step = {
                     'type': 'tool_use',
@@ -1395,7 +1399,7 @@ def create_current_meeting_transcript_tool(
                 result = '\n'.join(recent_lines)
             
             # Send tool result thinking step
-            if call_id and message_id and APPSYNC_GRAPHQL_URL:
+            if call_id and message_id and LMA_API_CONFIGURED:
                 from datetime import datetime
                 thinking_step = {
                     'type': 'tool_result',
@@ -1413,7 +1417,7 @@ def create_current_meeting_transcript_tool(
             error_msg = f"Error retrieving current meeting transcript: {str(e)}"
             
             # Send error thinking step
-            if call_id and message_id and APPSYNC_GRAPHQL_URL:
+            if call_id and message_id and LMA_API_CONFIGURED:
                 from datetime import datetime
                 thinking_step = {
                     'type': 'tool_result',
@@ -1466,7 +1470,7 @@ def create_vnc_preview_control_tool(call_id: str, appsync_url: str, message_id: 
         
         try:
             # Send tool use thinking step
-            if call_id and message_id and APPSYNC_GRAPHQL_URL:
+            if call_id and message_id and LMA_API_CONFIGURED:
                 from datetime import datetime
                 thinking_step = {
                     'type': 'tool_use',
@@ -1510,7 +1514,7 @@ def create_vnc_preview_control_tool(call_id: str, appsync_url: str, message_id: 
                 success_msg = f"✓ VNC live preview {action_past} successfully. The user can now {'see' if action == 'open' else 'no longer see'} the Virtual Participant's browser screen on the meeting page."
                 
                 # Send tool result thinking step
-                if call_id and message_id and APPSYNC_GRAPHQL_URL:
+                if call_id and message_id and LMA_API_CONFIGURED:
                     from datetime import datetime
                     thinking_step = {
                         'type': 'tool_result',
@@ -1526,7 +1530,7 @@ def create_vnc_preview_control_tool(call_id: str, appsync_url: str, message_id: 
                 error_msg = f"Failed to {action} VNC preview. Please try again."
                 
                 # Send error thinking step
-                if call_id and message_id and APPSYNC_GRAPHQL_URL:
+                if call_id and message_id and LMA_API_CONFIGURED:
                     from datetime import datetime
                     thinking_step = {
                         'type': 'tool_result',
@@ -1544,7 +1548,7 @@ def create_vnc_preview_control_tool(call_id: str, appsync_url: str, message_id: 
             error_msg = f"Error controlling VNC preview: {str(e)}"
             
             # Send error thinking step
-            if call_id and message_id and APPSYNC_GRAPHQL_URL:
+            if call_id and message_id and LMA_API_CONFIGURED:
                 from datetime import datetime
                 thinking_step = {
                     'type': 'tool_result',
@@ -1592,7 +1596,7 @@ def create_vp_browser_control_tool(call_id: str, message_id: str = None):
     from datetime import datetime
 
     def _thinking(step_type: str, sequence: int, **fields) -> None:
-        if call_id and message_id and APPSYNC_GRAPHQL_URL:
+        if call_id and message_id and LMA_API_CONFIGURED:
             send_thinking_step_to_appsync(
                 call_id,
                 message_id,
@@ -1735,8 +1739,8 @@ def send_chat_token_to_appsync(call_id: str, message_id: str, token: str, is_com
     is for nobody publishes nothing.
     """
     try:
-        if not APPSYNC_GRAPHQL_URL:
-            logger.warning("APPSYNC_GRAPHQL_URL not configured, skipping token streaming")
+        if not LMA_API_CONFIGURED:
+            logger.warning("The LMA API is not configured, skipping token streaming")
             return
         requester = answer_requester(message_id)
         if not requester:
@@ -1779,8 +1783,8 @@ def send_thinking_step_to_appsync(call_id: str, message_id: str, thinking_step: 
         sequence: Sequence number for ordering
     """
     try:
-        if not APPSYNC_GRAPHQL_URL:
-            logger.warning("APPSYNC_GRAPHQL_URL not configured, skipping thinking step streaming")
+        if not LMA_API_CONFIGURED:
+            logger.warning("The LMA API is not configured, skipping thinking step streaming")
             return
         # Published for the person the answer is for, as its tokens are; see
         # send_chat_token_to_appsync.
@@ -1854,7 +1858,7 @@ def create_meeting_agenda_tool(call_id: str, dynamodb_table_name: str, message_i
             The agenda items, numbered, with where the agenda came from; or a note
             that the meeting has no agenda.
         """
-        if call_id and message_id and APPSYNC_GRAPHQL_URL:
+        if call_id and message_id and LMA_API_CONFIGURED:
             send_thinking_step_to_appsync(call_id, message_id, {
                 'type': 'tool_use',
                 'tool_name': 'get_meeting_agenda',
@@ -1870,7 +1874,7 @@ def create_meeting_agenda_tool(call_id: str, dynamodb_table_name: str, message_i
             result = "The meeting agenda could not be read just now."
             success = False
         logger.info(f"Meeting agenda tool for {call_id}: {len(result)} characters")
-        if call_id and message_id and APPSYNC_GRAPHQL_URL:
+        if call_id and message_id and LMA_API_CONFIGURED:
             send_thinking_step_to_appsync(call_id, message_id, {
                 'type': 'tool_result',
                 'tool_name': 'get_meeting_agenda',
@@ -1886,7 +1890,7 @@ def create_meeting_agenda_tool(call_id: str, dynamodb_table_name: str, message_i
 def _meeting_preparation_tool(call_id: str, dynamodb_table_name: str, message_id: str,
                               tool_name: str, describe, unreadable: str):
     """Run one of the two meeting preparation tools, with its thinking steps."""
-    if call_id and message_id and APPSYNC_GRAPHQL_URL:
+    if call_id and message_id and LMA_API_CONFIGURED:
         send_thinking_step_to_appsync(call_id, message_id, {
             'type': 'tool_use',
             'tool_name': tool_name,
@@ -1903,7 +1907,7 @@ def _meeting_preparation_tool(call_id: str, dynamodb_table_name: str, message_id
         success = False
     # Sizes only: the context can hold the owner's preparation notes.
     logger.info(f"{tool_name} for {call_id}: {len(result)} characters")
-    if call_id and message_id and APPSYNC_GRAPHQL_URL:
+    if call_id and message_id and LMA_API_CONFIGURED:
         send_thinking_step_to_appsync(call_id, message_id, {
             'type': 'tool_result',
             'tool_name': tool_name,
@@ -1991,7 +1995,7 @@ def create_whiteboard_tools(call_id: str, user_email: str, message_id: str = Non
     boards = meeting_whiteboard_tools.Whiteboards(run_query, call_id, user_email)
 
     def step(name: str, tool_input: Dict[str, Any], run) -> str:
-        if call_id and message_id and APPSYNC_GRAPHQL_URL:
+        if call_id and message_id and LMA_API_CONFIGURED:
             send_thinking_step_to_appsync(call_id, message_id, {
                 'type': 'tool_use',
                 'tool_name': name,
@@ -2020,7 +2024,7 @@ def create_whiteboard_tools(call_id: str, user_email: str, message_id: str = Non
             result = "The meeting's whiteboards could not be read or changed just now."
             success = False
         logger.info(f"{name} for {call_id}: success={success}, {len(result)} characters")
-        if call_id and message_id and APPSYNC_GRAPHQL_URL:
+        if call_id and message_id and LMA_API_CONFIGURED:
             send_thinking_step_to_appsync(call_id, message_id, {
                 'type': 'tool_result',
                 'tool_name': name,
@@ -2155,7 +2159,7 @@ def create_chat_attachments_tool(call_id: str, message_id: str = None):
         Returns:
             One line per attachment, in the order shared.
         """
-        if call_id and message_id and APPSYNC_GRAPHQL_URL:
+        if call_id and message_id and LMA_API_CONFIGURED:
             send_thinking_step_to_appsync(call_id, message_id, {
                 'type': 'tool_use',
                 'tool_name': 'get_chat_attachments',
@@ -2171,7 +2175,7 @@ def create_chat_attachments_tool(call_id: str, message_id: str = None):
             logger.error(f"Error reading the meeting's chat attachments: {str(e)}")
             result = {'status': 'error', 'content': [{'text': "The meeting's chat attachments could not be read just now."}]}
             success = False
-        if call_id and message_id and APPSYNC_GRAPHQL_URL:
+        if call_id and message_id and LMA_API_CONFIGURED:
             summary = result['content'][0].get('text', '') if result.get('content') else ''
             send_thinking_step_to_appsync(call_id, message_id, {
                 'type': 'tool_result',
@@ -2313,7 +2317,7 @@ def create_read_chat_attachment_tool(call_id: str, model_id: str, message_id: st
         Returns:
             The attachment's content, or why it cannot be read, with its title and summary.
         """
-        if call_id and message_id and APPSYNC_GRAPHQL_URL:
+        if call_id and message_id and LMA_API_CONFIGURED:
             send_thinking_step_to_appsync(call_id, message_id, {
                 'type': 'tool_use',
                 'tool_name': 'read_chat_attachment',
@@ -2334,7 +2338,7 @@ def create_read_chat_attachment_tool(call_id: str, model_id: str, message_id: st
             success = False
         # The id and the outcome only: never the content.
         logger.info(f"Read chat attachment tool for {call_id}: {outcome}")
-        if call_id and message_id and APPSYNC_GRAPHQL_URL:
+        if call_id and message_id and LMA_API_CONFIGURED:
             summary = result['content'][0].get('text', '') if result.get('content') else ''
             send_thinking_step_to_appsync(call_id, message_id, {
                 'type': 'tool_result',
@@ -2424,7 +2428,7 @@ def create_read_attached_file_tool(
         Returns:
             The file's content, or why it cannot be read.
         """
-        if call_id and message_id and APPSYNC_GRAPHQL_URL:
+        if call_id and message_id and LMA_API_CONFIGURED:
             send_thinking_step_to_appsync(call_id, message_id, {
                 'type': 'tool_use',
                 'tool_name': 'read_attached_file',
@@ -2445,7 +2449,7 @@ def create_read_attached_file_tool(
             success = False
         # The outcome only: never the file's name or content.
         logger.info(f"Read attached file tool for {call_id}: {outcome}")
-        if call_id and message_id and APPSYNC_GRAPHQL_URL:
+        if call_id and message_id and LMA_API_CONFIGURED:
             summary = result['content'][0].get('text', '') if result.get('content') else ''
             send_thinking_step_to_appsync(call_id, message_id, {
                 'type': 'tool_result',
@@ -2504,7 +2508,7 @@ def create_meeting_frames_tool(call_id: str, dynamodb_table_name: str, model_id:
         Returns:
             Each frame's times, title, text and transcript, with pictures where needed.
         """
-        if call_id and message_id and APPSYNC_GRAPHQL_URL:
+        if call_id and message_id and LMA_API_CONFIGURED:
             send_thinking_step_to_appsync(call_id, message_id, {
                 'type': 'tool_use',
                 'tool_name': 'get_meeting_frames',
@@ -2565,7 +2569,7 @@ def create_meeting_frames_tool(call_id: str, dynamodb_table_name: str, model_id:
                 source='strands-meeting-assist',
             )
         logger.info(f"Meeting frames tool for {call_id}: {len(result.get('content', []))} blocks, {sent} image(s)")
-        if call_id and message_id and APPSYNC_GRAPHQL_URL:
+        if call_id and message_id and LMA_API_CONFIGURED:
             summary = result['content'][0].get('text', '') if result.get('content') else ''
             send_thinking_step_to_appsync(call_id, message_id, {
                 'type': 'tool_result',
@@ -3846,7 +3850,7 @@ def handler(event, context):
                 if from_cache:
                     logger.info(f"Using {len(mcp_clients)} cached MCP clients (warm start)")
                     # Fire-and-forget status update - don't block the main path
-                    if APPSYNC_GRAPHQL_URL and mcp_clients:
+                    if LMA_API_CONFIGURED and mcp_clients:
                         send_thinking_step_async(call_id, message_id, {
                             'type': 'status',
                             'content': f'Using {len(mcp_clients)} cached MCP servers',
@@ -3856,7 +3860,7 @@ def handler(event, context):
                     logger.info(f"Loaded {len(mcp_clients)} MCP clients from installed MCP servers (fresh)")
                     logger.info("Using Strands Managed Integration (experimental) - MCP clients will manage their own lifecycle")
                     # Fire-and-forget status update
-                    if APPSYNC_GRAPHQL_URL:
+                    if LMA_API_CONFIGURED:
                         send_thinking_step_async(call_id, message_id, {
                             'type': 'status',
                             'content': f'Loaded {len(mcp_clients)} MCP servers',
@@ -3865,7 +3869,7 @@ def handler(event, context):
             except Exception as e:
                 logger.warning(f"Failed to load MCP servers: {e}")
                 # Fire-and-forget error status
-                if APPSYNC_GRAPHQL_URL:
+                if LMA_API_CONFIGURED:
                     send_thinking_step_async(call_id, message_id, {
                         'type': 'status',
                         'content': f'Failed to load MCP servers: {str(e)}',
@@ -4005,7 +4009,7 @@ def handler(event, context):
         # can be shown inline only in the meeting page's chat panel, the one
         # caller that sends a MessageId (the wake phrase sends a SegmentId,
         # and its answer is a transcript segment, which shows no frames).
-        if APPSYNC_GRAPHQL_URL and dynamodb_table_name:
+        if LMA_API_CONFIGURED and dynamodb_table_name:
             tools.append(create_meeting_frames_tool(
                 call_id=call_id,
                 dynamodb_table_name=dynamodb_table_name,
@@ -4026,7 +4030,7 @@ def handler(event, context):
         # titles and summaries, and the tool that reads one's content. In
         # every scope, as the frames: they were shared with everyone in the
         # meeting.
-        if APPSYNC_GRAPHQL_URL:
+        if LMA_API_CONFIGURED:
             tools.append(create_chat_attachments_tool(call_id=call_id, message_id=message_id))
             tools.append(create_read_chat_attachment_tool(
                 call_id=call_id, model_id=model_id, message_id=message_id
@@ -4039,7 +4043,7 @@ def handler(event, context):
         # person alone. See conversation_attachments.
         attached_files = (
             conversation_attachments.from_event(event)
-            if APPSYNC_GRAPHQL_URL and requester and not request_scope.tool_scope
+            if LMA_API_CONFIGURED and requester and not request_scope.tool_scope
             else None
         )
         if attached_files:
@@ -4054,7 +4058,7 @@ def handler(event, context):
         # them. A request made in the meeting reaches everyone there, and a
         # Participant's page shows no whiteboards, so neither is offered them,
         # whatever the Participant use settings say.
-        whiteboard_tools_offered = bool(APPSYNC_GRAPHQL_URL and call_id) and (
+        whiteboard_tools_offered = bool(LMA_API_CONFIGURED and call_id) and (
             meeting_whiteboard_tools.offered(request_scope.tool_scope, user_email)
         )
         if whiteboard_tools_offered:
@@ -4064,7 +4068,7 @@ def handler(event, context):
             logger.info("Meeting whiteboard tools enabled")
 
         # Add VNC preview control tool (available to all users)
-        if APPSYNC_GRAPHQL_URL and request_scope.allows(TOOL_GROUP_VP_CONTROLS):
+        if LMA_API_CONFIGURED and request_scope.allows(TOOL_GROUP_VP_CONTROLS):
             offered_groups.add(TOOL_GROUP_VP_CONTROLS)
             tools.append(create_vnc_preview_control_tool(
                 call_id=call_id,
@@ -4218,7 +4222,7 @@ def handler(event, context):
             logger.info(f"Hook provider registered: {thinking_hook}")
             
             # Fire-and-forget status update - don't block before Bedrock call
-            if APPSYNC_GRAPHQL_URL:
+            if LMA_API_CONFIGURED:
                 send_thinking_step_async(call_id, message_id, {
                     'type': 'status',
                     'content': f'Agent ready with {len(tools)} tools',
@@ -4252,7 +4256,7 @@ def handler(event, context):
             # -- it waits for the whole response payload and speaks the single
             # string this returns -- so it takes the non-streaming path and the
             # answer reaches it unchanged.
-            if ENABLE_STREAMING and APPSYNC_GRAPHQL_URL and subscriber_id:
+            if ENABLE_STREAMING and LMA_API_CONFIGURED and subscriber_id:
                 logger.info("Streaming mode enabled - sending tokens to AppSync")
 
                 # Import asyncio for async streaming
@@ -4387,7 +4391,7 @@ def handler(event, context):
                 # Non-streaming mode (current behavior). Also the path taken when
                 # streaming is configured but the caller named no requester or
                 # supplied no MessageId, so no subscription for these tokens can exist.
-                if ENABLE_STREAMING and APPSYNC_GRAPHQL_URL and not subscriber_id:
+                if ENABLE_STREAMING and LMA_API_CONFIGURED and not subscriber_id:
                     logger.info(
                         "The caller named no requester and MessageId, so no subscriber can be "
                         "listening for this answer's tokens; answering without publishing a token stream"
