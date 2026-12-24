@@ -56,7 +56,9 @@ class PublishOperations:
                 for e in errors:
                     print(f"Missing: {e}")
         """
-        return check_prerequisites()
+        from lma_sdk._core import remote_image_builder
+
+        return check_prerequisites(remote_image_builder.resolve_mode())
 
     def publish(
         self,
@@ -92,8 +94,9 @@ class PublishOperations:
                 bundle; use at your own risk.
             progress_callback: Optional callback(stack_name, message).
             image_builder: Where the container images are built: ``auto`` (local
-                Docker with buildx when it works, else AWS CodeBuild in the
-                publishing account), ``local`` or ``remote``. Default:
+                Docker with buildx; AWS CodeBuild in the publishing account only
+                on a host where Docker is not installed; an installed Docker that
+                cannot build is an error), ``local`` or ``remote``. Default:
                 ``LMA_IMAGE_BUILDER``, then ``auto``.
 
         Returns:

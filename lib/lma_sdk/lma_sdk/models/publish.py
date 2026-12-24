@@ -67,8 +67,10 @@ class PublishConfig(BaseModel):
     # excluded from the build zip (the lma-ai-stack Makefile uses `git ls-files`
     # to assemble the source bundle).
     allow_untracked: bool = False
-    # Where the container images are built: "auto" (local Docker with buildx when
-    # it works, else AWS CodeBuild in the publishing account), "local" or "remote".
+    # Where the container images are built: "auto" (local Docker with buildx; AWS
+    # CodeBuild in the publishing account only on a host where Docker is not
+    # installed; an installed Docker that cannot build is an error), "local" or
+    # "remote".
     # None reads LMA_IMAGE_BUILDER, then "auto".
     image_builder: str | None = None
 

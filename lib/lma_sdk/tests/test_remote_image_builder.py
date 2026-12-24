@@ -547,4 +547,36 @@ def test_docker_is_a_prerequisite_only_for_a_local_image_build(monkeypatch):
         publish, "_check_docker_running", lambda: "Docker is not running."
     )
     errors = publish.check_prerequisites("auto")
-    assert errors.count("Docker is not running.") == 1
+    assert sum(e.startswith("Docker is not running.") for e in errors) == 1
+
+
+def test_a_permissions_boundary_is_set_on_the_role_it_creates(tmp_path):
+    boundary = f"arn:aws:iam::{ACCOUNT}:policy/required-boundary"
+    created = {}
+
+    class BoundaryIam(FakeIam):
+        def create_role(self, RoleName, **kwargs):
+            created.update(kwargs)
+            return super().create_role(RoleName, **kwargs)
+
+    builder, *_ = _builder(
+        iam=BoundaryIam(), environ={remote.BOUNDARY_VARIABLE: boundary}
+    )
+    builder.ensure()
+    assert created["PermissionsBoundary"] == boundary
+    with pytest.raises(remote.RemoteBuildError):
+        _builder(environ={remote.BOUNDARY_VARIABLE: "not-an-arn"})
+
+
+def test_a_missing_docker_for_sam_says_why_it_is_still_needed(monkeypatch):
+    from lma_sdk._core import publish
+
+    monkeypatch.setenv("SAM_BUILD_IN_CONTAINER", "true")
+    monkeypatch.setattr(
+        publish, "_check_docker_running", lambda: "'docker' is not installed."
+    )
+    for check in ("_check_sam_version", "_check_node_version"):
+        monkeypatch.setattr(publish, check, lambda: None)
+    monkeypatch.setattr(publish, "_check_command", lambda *_a: None)
+    (error,) = publish.check_prerequisites("remote")
+    assert "SAM_BUILD_IN_CONTAINER=false" in error

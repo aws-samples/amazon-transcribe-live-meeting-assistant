@@ -5,8 +5,9 @@
 """Build a publish-time container image in AWS CodeBuild, for a host with no Docker.
 
 ``lma publish`` builds the websocket transcriber and Virtual Participant images with
-``docker buildx`` (``images.py``). A publishing host that cannot run Docker, such as a
-CI runner with no daemon, builds them here instead: in AWS CodeBuild, in the account
+``docker buildx`` (``images.py``). A publishing host with no Docker installed (under
+``auto``), or any host under ``remote``, such as a CI runner with no daemon, builds
+them here instead: in AWS CodeBuild, in the account
 and Region it publishes to. The result is the same OCI tarball a local build writes,
 built by the same ``docker buildx build`` command on ``linux/amd64``, and
 ``images.Store`` imports it as it would a local one, so the image list, the template
@@ -70,6 +71,10 @@ from . import images as image_build
 DEFAULT_NAME = "lma-publish-images"
 NAME_VARIABLE = "LMA_REMOTE_IMAGE_BUILDER_NAME"
 ROLE_VARIABLE = "LMA_REMOTE_IMAGE_BUILDER_ROLE_ARN"
+#: An IAM managed policy set as the builder role's permissions boundary, for accounts
+#: that require one on every role.
+BOUNDARY_VARIABLE = "LMA_REMOTE_IMAGE_BUILDER_PERMISSIONS_BOUNDARY_ARN"
+_POLICY_ARN = re.compile(r"^arn:aws[a-z-]*:iam::(\d{12}|aws):policy/[\w+=,.@/-]+$")
 COMPUTE_VARIABLE = "LMA_REMOTE_IMAGE_BUILDER_COMPUTE_TYPE"
 #: How ``lma publish`` chooses where an image is built: ``auto``, ``local`` or ``remote``.
 MODE_VARIABLE = "LMA_IMAGE_BUILDER"
@@ -338,6 +343,12 @@ class CodeBuildImageBuilder:
                 f"{ROLE_VARIABLE} {managed!r} is not an IAM role ARN"
             )
         self.managed_role_arn = managed or None
+        boundary = (environ.get(BOUNDARY_VARIABLE) or "").strip()
+        if boundary and not _POLICY_ARN.match(boundary):
+            raise RemoteBuildError(
+                f"{BOUNDARY_VARIABLE} {boundary!r} is not an IAM managed policy ARN"
+            )
+        self.permissions_boundary = boundary or None
         self._session = session
         self._clients = dict(clients or {})
         self.log = log
@@ -557,6 +568,11 @@ class CodeBuildImageBuilder:
                     ),
                     MaxSessionDuration=3600,
                     Tags=[{"Key": k, "Value": v} for k, v in self._tags().items()],
+                    **(
+                        {"PermissionsBoundary": self.permissions_boundary}
+                        if self.permissions_boundary
+                        else {}
+                    ),
                 )["Role"]
                 self.log(f"  remote image builder: created IAM role {self.role_name}")
             except ClientError as error:

@@ -325,6 +325,7 @@ def check_prerequisites(image_builder: str = "auto") -> list[str]:
         if _check_docker_running not in checks:
             checks.append(_check_docker_running)
         checks.append(image_build.check_buildx)
+    sam_needs_docker = _check_docker_running in checks
     for check in checks + [
         _check_sam_version,
         lambda: _check_command("zip", "Install zip."),
@@ -341,6 +342,12 @@ def check_prerequisites(image_builder: str = "auto") -> list[str]:
     ]:
         err = check()
         if err:
+            if check is _check_docker_running and sam_needs_docker and image_builder != "local":
+                err += (
+                    " SAM builds the Lambda bundles in a container, so Docker is needed "
+                    "even when the images are built in AWS CodeBuild, unless "
+                    "SAM_BUILD_IN_CONTAINER=false is set on an x86_64 Python 3.12 host."
+                )
             errors.append(err)
     return errors
 

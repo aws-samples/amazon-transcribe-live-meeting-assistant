@@ -565,7 +565,9 @@ def write_context_tarball(spec: ImageSpec, path: Path) -> str:
     """Write ``spec``'s build context as a deterministic ``.tar.gz``; its SHA-256.
 
     The files are the ones :func:`cache_key` hashes (directories in
-    :data:`CACHE_SKIP_DIRS` are left out), under ``context/``, with the Dockerfile
+    :data:`CACHE_SKIP_DIRS` are left out, at every depth; a local build sends them
+    when a context has no ``.dockerignore``, which today only matters for files
+    the Dockerfiles regenerate, such as ``node_modules`` and ``dist``), under ``context/``, with the Dockerfile
     as ``Dockerfile`` beside it. Owners and times are fixed; modes keep only the
     executable bit.
     """
