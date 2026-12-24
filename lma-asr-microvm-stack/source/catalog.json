@@ -432,6 +432,11 @@
           "path": "tokens.txt",
           "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3/resolve/1a468a35cbba69418f126de829e75261dea4a4e4/tokens.txt",
           "sha256": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"
+        },
+        "bpe_vocab": {
+          "path": "bpe.vocab",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3/resolve/efc50ef64e15cfa5dbe63839e997725971181cc7/bpe.vocab",
+          "sha256": "41d5e71b3591642eff088151efd7acd4e750124cc0054c8ba9fa3245187a4804"
         }
       },
       "sampleRate": 16000,

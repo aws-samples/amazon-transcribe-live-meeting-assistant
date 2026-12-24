@@ -934,6 +934,15 @@ are not.
 The chat is unaffected by all of this: there `LMA` is typed, and only `LMA`
 addresses a reply, and only the phrases typed are read.
 
+**A hotword for `LMA` while consent is awaited (MicroVM engine).** On the ASR
+MicroVM engine, the listening session that runs while consent is awaited (below)
+asks the engine to bias its final text towards `LMA` (a hotword; see
+[Hotwords](microvm-asr.md#hotwords)). Only that session is biased: the
+meeting's transcription, including the results a spoken objection is read from
+while capture runs, is not biased, although on a bundle that supports hotwords it is now decoded with beam search rather than greedy search (see [Hotwords](microvm-asr.md#hotwords)). On synthetic speech with the default bundle this took
+`LMA` from 35 (with the greedy decoding used before) to 40 of 40 replies recognised at 10 dB SNR, with no `LMA` written for
+sentences without it. A bundle without hotword support listens unbiased.
+
 A reply said aloud can still be missed when the engine mis-hears it in another
 way, which is why every notice also gives the form to type in the chat. Only
 final results are read, never the engine's partial results.

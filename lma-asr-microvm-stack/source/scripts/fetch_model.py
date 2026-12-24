@@ -34,6 +34,9 @@ CANONICAL_NAMES = {
     "ASR_MODEL_DECODER_FILE": "decoder.onnx",
     "ASR_MODEL_JOINER_FILE": "joiner.onnx",
     "ASR_MODEL_TOKENS_FILE": "tokens.txt",
+    # The sentencepiece vocabulary that turns on hotword support
+    # (asr_server.offline_recognizer); optional.
+    "ASR_MODEL_BPE_VOCAB_FILE": "bpe.vocab",
 }
 # Qwen3-ASR ships a convolution frontend, encoder, LLM decoder and a tokenizer directory.
 QWEN3_CANONICAL_NAMES = {
@@ -50,7 +53,9 @@ COHERE_CANONICAL_NAMES = {
     "ASR_MODEL_DECODER_FILE": "decoder.onnx",
     "ASR_MODEL_TOKENS_FILE": "tokens.txt",
 }
-OPTIONAL_FILES = {"transducer": frozenset({"ASR_MODEL_ENCODER_DATA_FILE"})}
+OPTIONAL_FILES = {
+    "transducer": frozenset({"ASR_MODEL_ENCODER_DATA_FILE", "ASR_MODEL_BPE_VOCAB_FILE"})
+}
 KIND_FILES = {
     "transducer": CANONICAL_NAMES,
     "qwen3_asr": QWEN3_CANONICAL_NAMES,

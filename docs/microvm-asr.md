@@ -604,6 +604,43 @@ and its streamed labels agree with the full-precision offline reference on more 
 speech frames. The two live-preview variants ran live on 2026-09-28 and 2026-09-30 with
 two sessions and kept up; the plain bundle has not run live.
 
+### Hotwords
+
+A session can ask for its final text to be biased towards a few words
+(`hotwords` in its config, at most 8 words or short phrases of letters, digits, spaces,
+apostrophes and hyphens). The Virtual Participant asks for `LMA` on the session that
+listens for spoken consent replies while consent is awaited, and for nothing on every
+other session, so ordinary transcription is not biased (see
+[Spoken replies](meeting-consent.md#spoken-replies)). Only a bundle whose final model
+is a transducer shipped with its sentencepiece vocabulary (`bpe.vocab`) supports them;
+today that is Parakeet TDT 0.6B v3 (`parakeet-tdt-0.6b-v3`), the default bundle's final
+model, whose `bpe.vocab` is pinned at the upstream revision that added it (its 8,192
+pieces match the pinned `tokens.txt`). On any other bundle a session's hotwords are
+dropped and its `ready` echo reports none. The streaming preview of a two-pass bundle is
+never biased, so a live row can still show a mis-hearing until its final replaces it.
+
+A model that supports hotwords is decoded with modified beam search (4 active paths)
+instead of greedy search, for every session, because sherpa-onnx fixes the decoding
+method per recognizer and a second recognizer would hold a second copy of the weights
+in memory and in the snapshot. A session without hotwords gets an unbiased beam search.
+The bias strength is 1.5 (`ASR_HOTWORDS_SCORE` in the image's environment); set
+`ASR_HOTWORDS=0` to go back to greedy decoding with no hotword support. Measured on
+2026-12-24 through the runtime's engine code on 64 synthetic clips (eight Amazon Polly
+voices, five replies addressed to `LMA` and three sentences without it, clean, then
+narrow-band with noise at 10 dB and 0 dB SNR), one thread on an x86 host:
+
+| Decoding | `LMA` found (of 40), clean / 10 dB / 0 dB | `LMA` in the 24 other sentences | Word error rate excluding `LMA`, clean / 10 dB / 0 dB | CPU per second of audio |
+|---|---|---|---|---|
+| Greedy (before) | 39 / 35 / 22 | 0 | 3.6% / 14.9% / 35.4% | 0.196 s |
+| Beam search, no hotwords | 39 / 34 / 19 | 0 | 3.6% / 13.4% / 35.4% | 0.232 s |
+| Beam search, hotword `LMA` | 40 / 40 / 30 | 0 | 3.3% / 11.0% / 29.8% | 0.232 s |
+
+So beam search costs about 18% more decode CPU per final than greedy search, on every
+session, about 80 ms on a 2.2 s utterance; the hotword itself adds nothing measurable.
+At a bias of 3.0 the issue's own measurement saw ordinary words rewritten (*"Alma
+said..."* became *"LMA said..."*). These are synthetic clips, not meeting audio, and
+the timings were taken on x86, not on the MicroVM's ARM CPU.
+
 ## Choosing the engine
 
 The engine is a **deployment** setting, chosen separately for the two kinds of
