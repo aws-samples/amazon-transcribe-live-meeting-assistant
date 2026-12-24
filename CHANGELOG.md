@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`lma deploy --wait` runs a deployment again when it failed only because a MicroVM image build did not stabilize.** A new stack's create, or an update, that rolls back because the ASR MicroVM image reported "MicroVM terminated before it started" or did not stabilize, with no other root cause, is run once more: the new stack is deleted and created again, and an update is run again after its rollback. `--microvm-image-retries` sets how many times (0 to 3, default 1), and `--no-rollback` turns it off. Deployments from the CloudFormation console still need the retry described in [Troubleshooting](docs/troubleshooting.md#update-rolls-back-with-microvm-terminated-before-it-started). (#1119)
+
 ### Changed
 
 - **The web UI's S3 bucket is read only by the stack's own CloudFront distribution, through origin access control.** The bucket policy names the web UI distribution itself rather than any distribution in the account, and the origin access identity that 0.4.1 and earlier releases used, with its grant, is removed; the WebSocket transcriber stack's unused origin access identity is removed too. Nothing changes for a stack updated from 0.4.2. On a stack updated straight from 0.4.1 or earlier, the web UI can answer with an error for a few minutes while the distribution moves to origin access control; update to 0.4.2 first to avoid that. (#1420)
