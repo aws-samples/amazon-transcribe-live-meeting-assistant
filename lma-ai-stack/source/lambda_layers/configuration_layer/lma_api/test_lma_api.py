@@ -99,6 +99,29 @@ def test_the_identitys_groups_carry_the_verified_role_and_no_other() -> None:
     assert request.identity["claims"]["cognito:groups"] == ["User", "Beta"]
 
 
+def test_a_token_past_its_expiry_is_refused_even_when_the_gateway_reused_its_authorization() -> (
+    None
+):
+    event = rest_event("getCall", {"CallId": "c1"})
+    exp = int(event["requestContext"]["authorizer"]["exp"])
+    with pytest.raises(errors.ApiError) as raised:
+        identity.normalize(event, clock=lambda: exp + identity.EXPIRY_LEEWAY_SECONDS + 1)
+    assert raised.value.status == 401
+    assert raised.value.body() == {
+        "errors": [{"message": "Token has expired.", "errorType": "UnauthorizedException"}]
+    }
+    # Within the allowance it is still served.
+    assert identity.normalize(event, clock=lambda: exp + 1).identity["claims"]["exp"] == exp
+
+
+def test_a_user_pool_request_without_a_verified_expiry_is_refused() -> None:
+    event = rest_event("getCall", {"CallId": "c1"})
+    del event["requestContext"]["authorizer"]["exp"]
+    with pytest.raises(errors.ApiError) as raised:
+        identity.normalize(event)
+    assert raised.value.status == 401
+
+
 def test_an_iam_caller_has_the_identity_appsync_gave_it() -> None:
     request = identity.normalize(iam_event("getCall", {"CallId": "c1"}))
     assert request.identity["userArn"].endswith(":assumed-role/LambdaRole/session")
