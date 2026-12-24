@@ -245,8 +245,12 @@ Update the stack with `EnableAwsContext=false`. The nested stack is deleted
 with everything in it: the Agent Context and the graph built from LMA's
 summaries, the connection, the knowledge base and its documents, the identity
 provider and the roles. Deleting the knowledge base takes several minutes
-(about 13 on one stack); in the rare case that it is still under way when the
-provisioner's time runs out, the update completes and the deletion finishes in
-the background, so wait for it before turning the integration on again. Turning
+(about 13 on one stack, against the provisioner's 15-minute limit). If it is
+still under way when the provisioner's time runs out, the stack update goes on
+without waiting, and the provisioner's log says the knowledge base deletion is
+"still DELETING; not waiting longer". In that case check for the knowledge base
+named `<stack name>-meetings-context` (`aws bedrock-agent list-knowledge-bases`),
+wait until it is gone before turning the integration on again, and delete it
+yourself if it is left in `DELETE_UNSUCCESSFUL`. Turning
 it on again starts empty; summaries are published again as their meetings'
 records change.

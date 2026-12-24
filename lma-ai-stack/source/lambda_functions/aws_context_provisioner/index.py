@@ -335,10 +335,12 @@ def delete_knowledge_base(
     except ClientError as error:
         if _code(error) != "ResourceNotFoundException":
             raise
-    # Waited for until the knowledge base is gone, so that its role (which
-    # CloudFormation deletes next) outlives it. A deletion still under way
-    # when the function's time is nearly spent is accepted rather than failed:
-    # it is irreversible, and failing would leave the stack DELETE_FAILED.
+    # Waited for until the knowledge base is gone, so that normally its role
+    # (which CloudFormation deletes next) outlives it. When the function's time
+    # is nearly spent and the deletion is still under way, the wait ends and
+    # the stack goes on: the role may then be deleted first, and whether
+    # Bedrock finishes the deletion without it is not known, so the function
+    # logs it and docs/aws-context.md says how to check for a leftover.
     wait_for(
         lambda: _kb_status(bedrock, kb_id),
         (None,),
