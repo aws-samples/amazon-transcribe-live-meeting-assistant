@@ -2255,35 +2255,35 @@ Resources:
       # Servers page shows. It also checks what the function's own copies
       # of those packages require of a package this layer holds (mcp,
       # pydantic and others), and reports a conflict on the servers that
-      # use that package, or on all of them. The versions are read from the function's
-      # other layers themselves (their dist-info directories), so they are
+      # use that package, or on all of them. The versions are read from the
+      # function's other layers themselves (their dist-info directories), so they are
       # the ones the function imports. The script runs isolated (-I), so
       # no module an installed package put in this directory is imported
       # in place of the standard library's. A failure to remove the packages
       # fails a build an install, update or uninstall started; a failure
       # to check the requirements only logs a WARNING.
       #
-      # (Step 3's script) Remove the excluded distributions: every file their RECORD lists inside
+      # (Step 3's script, removed) Remove the excluded distributions: every file their RECORD lists inside
       # this layer, their dist-info, and a top-level directory left with no
       # module in it (only stale bytecode).
       #
-      # (Step 3's script) A version this cannot parse is not judged (no warning).
+      # (Step 3's script, meets) A version this cannot parse is not judged (no warning).
       #
-      # (Step 3's script) The versions the function's other layers provide, and what those
+      # (Step 3's script, provided) The versions the function's other layers provide, and what those
       # copies of the packages left out require; a later layer's copy is
       # the one imported.
       #
-      # (Step 3's script) The other direction: what the meeting assistant's own copies of
+      # (Step 3's script, layer_unmet) The other direction: what the meeting assistant's own copies of
       # those packages require of a package this layer holds, whose copy
       # here is the one imported (mcp, pydantic and others).
       #
-      # (Step 3's script) The distribution name of a pypi specifier. An npm-form one
+      # (Step 3's script, the top = line) The distribution name of a pypi specifier. An npm-form one
       # (@scope/name@1.0) matches none and is logged as not checked.
       #
-      # (Step 3's script) Every requirement reachable from the server's package through
+      # (Step 3's script, seen) Every requirement reachable from the server's package through
       # the distributions this layer keeps, with the extras asked for.
       #
-      # (Step 3's script) A package the meeting assistant's copies need another version of
+      # (Step 3's script, users) A package the meeting assistant's copies need another version of
       # is reported on the servers whose requirements reach it, or on
       # every server when none does (the walk could not reach it, for
       # example from a server whose package is not a distribution here).
@@ -2311,7 +2311,8 @@ Resources:
       # during a stack update), the record still names this build's, so
       # the next stack update attaches it. Only a change between the read
       # and the write, or an overlapping build that sees other servers,
-      # can still leave the two different. PACKAGED_SERVERS counts what the build installs packages for:
+      # can still leave the two different.
+      # PACKAGED_SERVERS counts what the build installs packages for:
       # every server that is not streamable-http (mcp_server_manager
       # refuses a server without a package name).
       #
@@ -2619,7 +2620,7 @@ Resources:
                   fi
                 - |
                   if [ -f /tmp/build-warnings.json ] && [ "$(jq '.warnings != null' /tmp/build-warnings.json)" = "true" ]; then
-                    jq -r '.Items[] | select(.PackageType.S != "streamable-http") | .ServerId.S // empty' /tmp/servers.json > /tmp/packaged-servers.txt;
+                    jq -r '.Items[] | select(.PackageType.S != "streamable-http" and (.NpmPackage.S // "") != "") | .ServerId.S // empty' /tmp/servers.json > /tmp/packaged-servers.txt;
                     while IFS= read -r WARNED_SERVER; do
                       KEY=$(jq -cn --arg account "$AWS_ACCOUNT_ID" --arg server "$WARNED_SERVER" '{AccountId: {S: $account}, ServerId: {S: $server}}');
                       if jq -e --arg server "$WARNED_SERVER" '.warnings | has($server)' /tmp/build-warnings.json > /dev/null; then
