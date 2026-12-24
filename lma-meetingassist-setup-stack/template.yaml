@@ -1053,8 +1053,8 @@ Resources:
                   - lambda:UpdateFunctionConfiguration
                 Effect: Allow
                 Resource:
-                  - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${LMAStackName}*"
-                  - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:STRANDS-${LMAStackName}*"
+                  - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${LMAStackName}*"
+                  - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:STRANDS-${LMAStackName}*"
               # Setting the meeting assistant's layers (ensureMeetingAssistLayers)
               # needs lambda:GetLayerVersion on each: this stack's boto3, Strands
               # and configuration layers, and the MCP
