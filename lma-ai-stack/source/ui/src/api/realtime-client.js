@@ -109,6 +109,7 @@ export const createRealtimeClient = ({
   storage = globalThis.localStorage,
   clientKind = 'ui',
   logger = defaultLogger,
+  endSession = () => {},
 } = {}) => {
   const subs = new Map();
   const scopes = new Map();
@@ -120,9 +121,25 @@ export const createRealtimeClient = ({
   let idleTimer = null;
   let autoPoll = false;
   let closed = false;
+  // Set when an open connection was closed by the other end or asked to
+  // authenticate again: the next refused connection may be the token's fault.
+  let suspect = false;
   const forcedPoll = mode === 'poll' || storedMode(storage) === 'poll';
 
   const polling = () => forcedPoll || autoPoll;
+
+  const isSessionEnded = (error) =>
+    Array.isArray(error?.errors) && error.errors.some((e) => e?.errorType === 'SessionEnded');
+
+  let close;
+
+  /** The API no longer accepts the user: stop, and let the page sign out. */
+  const stopForSessionEnd = (reason) => {
+    if (closed) return;
+    logger.warn(`realtime stopped: ${reason}`);
+    endSession(reason);
+    close();
+  };
 
   // ── delivery ────────────────────────────────────────────────────────────
 
@@ -192,7 +209,8 @@ export const createRealtimeClient = ({
     try {
       await readChanges(sub.args.CallId, since, [sub.field], (item) => applyChange(sub, item));
     } catch (error) {
-      logger.warn(`catching up ${sub.field} failed`, error);
+      if (isSessionEnded(error)) stopForSessionEnd('the session ended');
+      else logger.warn(`catching up ${sub.field} failed`, error);
     }
   };
 
@@ -254,6 +272,7 @@ export const createRealtimeClient = ({
     /* eslint-disable no-param-reassign */
     conn.open = true;
     failures = 0;
+    suspect = false;
     if (autoPoll) {
       // The WebSocket works again: leave polling.
       stopPolling();
@@ -313,6 +332,7 @@ export const createRealtimeClient = ({
         if (conn === current) {
           current = null;
           shut(conn);
+          suspect = false;
           openConnection({ forceRefresh: true });
         } else {
           shut(conn);
@@ -320,6 +340,22 @@ export const createRealtimeClient = ({
         break;
       default:
         break;
+    }
+  };
+
+  const afterFailedConnect = () => {
+    if (closed) return;
+    failures += 1;
+    if (autoPoll) {
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        if (autoPoll && !current) openConnection();
+      }, WEBSOCKET_RETRY_MS);
+    } else if (failures >= FAILURES_BEFORE_POLLING) {
+      logger.warn(`the realtime WebSocket did not open ${failures} times in a row; polling instead`);
+      startAutoPolling();
+    } else {
+      scheduleReconnect();
     }
   };
 
@@ -344,29 +380,44 @@ export const createRealtimeClient = ({
     current = null;
     if (closed) return;
     if (conn.open) {
+      // Closed by the other end (a revocation or role change closes the
+      // user's connections): if the next attempt is refused, the token is
+      // fetched again before it counts as a failure.
+      suspect = true;
       scheduleReconnect();
       return;
     }
-    failures += 1;
-    if (autoPoll) {
-      retryTimer = setTimeout(() => {
-        retryTimer = null;
-        if (autoPoll && !current) openConnection();
-      }, WEBSOCKET_RETRY_MS);
-    } else if (failures >= FAILURES_BEFORE_POLLING) {
-      logger.warn(`the realtime WebSocket did not open ${failures} times in a row; polling instead`);
-      startAutoPolling();
-    } else {
-      scheduleReconnect();
+    if (conn.forced) {
+      // Refused even with a refreshed token: ask the REST API whether it still
+      // accepts the user. If it does not, the session is ended there; if it
+      // does, the WebSocket itself is failing.
+      Promise.resolve()
+        .then(() => fetchChanges({ Scope: 'list', Since: null, Fields: [] }))
+        .then(
+          () => afterFailedConnect(),
+          (error) => (isSessionEnded(error) ? stopForSessionEnd('the session ended') : afterFailedConnect()),
+        );
+      return;
     }
+    if (suspect) {
+      // Refused right after the server closed an open connection: once, with
+      // a refreshed token, without counting it as a failure.
+      suspect = false;
+      openConnection({ forceRefresh: true });
+      return;
+    }
+    afterFailedConnect();
   };
 
   openConnection = ({ replaces = null, forceRefresh = false } = {}) => {
-    const conn = { ws: null, open: false, intentional: false, replaces, exp: null };
+    const conn = { ws: null, open: false, intentional: false, replaces, exp: null, forced: false };
     if (!replaces) current = conn;
     const refresh = forceRefresh || (replaces?.exp ? replaces.exp * 1000 - clock() < TOKEN_MARGIN_MS + 60000 : false);
     Promise.resolve()
-      .then(() => getToken({ forceRefresh: refresh }))
+      .then(() => {
+        conn.forced = refresh;
+        return getToken({ forceRefresh: refresh });
+      })
       .then(({ token, exp }) => {
         if (closed || conn.intentional) return;
         conn.exp = exp || null;
@@ -390,6 +441,11 @@ export const createRealtimeClient = ({
         ws.onerror = () => {};
       })
       .catch((error) => {
+        if (error?.name === 'NoSignedInUser') {
+          // No token can be had any more (the account was deleted or disabled).
+          stopForSessionEnd('no signed-in user');
+          return;
+        }
         logger.warn('could not open the realtime WebSocket', error);
         onClose(conn);
       });
@@ -427,7 +483,8 @@ export const createRealtimeClient = ({
         subsOf(scope).forEach((sub) => applyChange(sub, item)),
       );
     } catch (error) {
-      logger.warn(`polling ${scope.key} failed`, error);
+      if (isSessionEnded(error)) stopForSessionEnd('the session ended');
+      else logger.warn(`polling ${scope.key} failed`, error);
     } finally {
       scope.busy = false;
     }
@@ -525,7 +582,7 @@ export const createRealtimeClient = ({
     };
   };
 
-  const close = () => {
+  close = () => {
     closed = true;
     clearTimeout(reconnectTimer);
     clearTimeout(retryTimer);

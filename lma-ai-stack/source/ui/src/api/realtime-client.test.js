@@ -425,4 +425,91 @@ describe('realtime-client', () => {
     expect(first.mock.calls.map(([i]) => i.CallId)).toEqual(['a', 'b']);
     expect(later.mock.calls.map(([i]) => i.CallId)).toEqual(['b']);
   });
+
+  describe('after the server closes an open connection', () => {
+    const closeByServer = async (client, next = vi.fn()) => {
+      client.subscribe('onUpdateCall', { CallId: 'c-1' }, { next });
+      await flush();
+      socket().open();
+      socket().frame({ type: 'ack', id: 's1', cursor: 'a0' });
+      socket().drop(); // a role change closed the user's connections
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(getToken).toHaveBeenLastCalledWith({ forceRefresh: false });
+      socket().fail(); // $connect refused: the cached token is no longer accepted
+      await flush();
+    };
+
+    it('reconnects once with a refreshed token, without counting the refusal, and subscribes again', async () => {
+      const endSession = vi.fn();
+      const client = make({ endSession });
+      await closeByServer(client);
+      expect(getToken).toHaveBeenLastCalledWith({ forceRefresh: true });
+      expect(client.state().failures).toBe(0);
+      socket().open();
+      expect(socket().subscribes()).toEqual([
+        { action: 'subscribe', id: 's1', field: 'onUpdateCall', args: { CallId: 'c-1' } },
+      ]);
+      socket().frame({ type: 'ack', id: 's1', cursor: 'a5' });
+      await flush();
+      expect(fetchChanges).toHaveBeenLastCalledWith({ CallId: 'c-1', Since: 'a0', Fields: ['onUpdateCall'] });
+      expect(client.state().mode).toBe('websocket');
+      expect(endSession).not.toHaveBeenCalled();
+    });
+
+    it('ends the session, without polling, when no refreshed token can be had', async () => {
+      const endSession = vi.fn();
+      const client = make({ endSession });
+      client.subscribe('onUpdateCall', { CallId: 'c-1' }, {});
+      await flush();
+      socket().open();
+      socket().drop();
+      await vi.advanceTimersByTimeAsync(2000);
+      const noUser = Object.assign(new Error('No signed-in user'), { name: 'NoSignedInUser' });
+      getToken.mockRejectedValueOnce(noUser);
+      socket().fail();
+      await flush();
+      expect(endSession).toHaveBeenCalledTimes(1);
+      expect(client.state().subscriptions).toBe(0);
+      await vi.advanceTimersByTimeAsync(WEBSOCKET_RETRY_MS * 2);
+      expect(fetchChanges).not.toHaveBeenCalled();
+      // No third connection: the refresh failed before one was opened.
+      expect(FakeSocket.instances).toHaveLength(2);
+    });
+
+    it('ends the session, without polling, when the API refuses the refreshed token too', async () => {
+      const endSession = vi.fn();
+      fetchChanges.mockRejectedValue({ errors: [{ message: 'Signed out', errorType: 'SessionEnded' }] });
+      const client = make({ endSession });
+      await closeByServer(client);
+      socket().fail(); // refused with the refreshed token as well
+      await flush();
+      expect(fetchChanges).toHaveBeenCalledWith({ Scope: 'list', Since: null, Fields: [] });
+      expect(endSession).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(WEBSOCKET_RETRY_MS * 2);
+      expect(client.state().mode).toBe('websocket');
+      expect(FakeSocket.instances).toHaveLength(3);
+    });
+
+    it('counts a refused refreshed connection as a failure when the REST API still accepts the user', async () => {
+      const endSession = vi.fn();
+      const client = make({ endSession });
+      await closeByServer(client);
+      socket().fail();
+      await flush();
+      expect(endSession).not.toHaveBeenCalled();
+      expect(client.state().failures).toBe(1);
+    });
+  });
+
+  it('stops polling, and ends the session, when a poll finds the session ended', async () => {
+    const endSession = vi.fn();
+    const client = make({ mode: 'poll', endSession });
+    fetchChanges.mockRejectedValue({ errors: [{ message: 'Signed out', errorType: 'SessionEnded' }] });
+    client.subscribe('onCreateCall', {}, {});
+    await flush();
+    expect(endSession).toHaveBeenCalledTimes(1);
+    const calls = fetchChanges.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(LIST_POLL_MS * 3);
+    expect(fetchChanges.mock.calls.length).toBe(calls);
+  });
 });

@@ -10,12 +10,14 @@ vi.mock('./realtime-client', () => ({
   createRealtimeClient: () => ({ subscribe: subscribeSpy, close: vi.fn() }),
 }));
 vi.mock('./auth-session', () => ({
+  NO_SIGNED_IN_USER: 'NoSignedInUser',
   getIdToken: vi.fn(async () => ({ token: 'id-token-1', exp: 9999999999 })),
 }));
 
 const { setRuntimeConfig } = await import('../runtime-env');
 const { callField, generateClient, graphql, resetRealtimeClient } = await import('./rest-client');
 const { getIdToken } = await import('./auth-session');
+const { setSessionEndedHandler } = await import('./session-ended');
 
 const answer = (status, body, { raw = false } = {}) => ({
   ok: status >= 200 && status < 300,
@@ -142,5 +144,78 @@ describe('rest-client', () => {
     const failure = await callField('getCall', {}).catch((e) => e);
     expect(failure.errors[0].errorType).toBe('ConfigurationError');
     vi.unstubAllEnvs();
+  });
+
+  describe('a request API Gateway refuses for its token', () => {
+    const refused = () =>
+      answer(401, {
+        errors: [{ message: 'You are not authorized to make this call.', errorType: 'UnauthorizedException' }],
+      });
+    const query = { query: 'query { listUsers { users { username } } }' };
+    let ended;
+
+    beforeEach(() => {
+      ended = vi.fn();
+      setSessionEndedHandler(ended);
+      getIdToken.mockImplementation(async ({ forceRefresh } = {}) => ({
+        token: forceRefresh ? 'id-token-2' : 'id-token-1',
+        exp: 9999999999,
+      }));
+    });
+
+    afterEach(() => setSessionEndedHandler(null));
+
+    it('is sent once more with a refreshed token', async () => {
+      fetchMock.mockResolvedValueOnce(refused()).mockResolvedValueOnce(answer(200, { users: [] }));
+      expect(await graphql(query)).toEqual({ data: { listUsers: { users: [] } } });
+      expect(fetchMock.mock.calls.map(([, init]) => init.headers.Authorization)).toEqual(['id-token-1', 'id-token-2']);
+      expect(getIdToken).toHaveBeenLastCalledWith({ forceRefresh: true });
+      expect(ended).not.toHaveBeenCalled();
+    });
+
+    it('ends the session when the refreshed token is refused too, and retries no more', async () => {
+      fetchMock.mockResolvedValue(refused());
+      const failure = await graphql(query).catch((e) => e);
+      expect(failure.errors[0].errorType).toBe('SessionEnded');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(ended).toHaveBeenCalledTimes(1);
+      const later = await graphql(query).catch((e) => e);
+      expect(later.errors[0].errorType).toBe('SessionEnded');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('ends the session when no refreshed token can be had', async () => {
+      fetchMock.mockResolvedValue(refused());
+      getIdToken.mockImplementation(async ({ forceRefresh } = {}) => {
+        if (forceRefresh) throw Object.assign(new Error('No signed-in user'), { name: 'NoSignedInUser' });
+        return { token: 'id-token-1', exp: 1 };
+      });
+      const failure = await graphql(query).catch((e) => e);
+      expect(failure.errors[0].errorType).toBe('SessionEnded');
+      expect(ended).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not end the session when the refresh fails for the network', async () => {
+      fetchMock.mockResolvedValue(refused());
+      getIdToken.mockImplementation(async ({ forceRefresh } = {}) => {
+        if (forceRefresh) throw new TypeError('Failed to fetch');
+        return { token: 'id-token-1', exp: 1 };
+      });
+      const failure = await graphql(query).catch((e) => e);
+      expect(failure.errors[0].errorType).toBe('NetworkError');
+      expect(ended).not.toHaveBeenCalled();
+    });
+
+    it("is not confused with a field the API refuses this user, which keeps the API's words", async () => {
+      fetchMock.mockResolvedValue(
+        answer(403, {
+          errors: [{ message: 'Not Authorized to access getCall on type Query', errorType: 'Unauthorized' }],
+        }),
+      );
+      const failure = await graphql({ query: 'query { getCall(CallId: "c") { CallId } }' }).catch((e) => e);
+      expect(failure.errors[0].errorType).toBe('Unauthorized');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(ended).not.toHaveBeenCalled();
+    });
   });
 });

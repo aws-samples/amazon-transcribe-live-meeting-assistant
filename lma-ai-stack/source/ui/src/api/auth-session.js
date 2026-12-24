@@ -20,6 +20,11 @@
 
 import { fetchAuthSession } from 'aws-amplify/auth';
 
+/** The name of the error getIdToken throws when there is no signed-in user. */
+export const NO_SIGNED_IN_USER = 'NoSignedInUser';
+
+// A forced refresh is never answered by a pending normal read: the caller asks
+// for one because the token it has was refused.
 const inFlight = { normal: null, forced: null };
 
 export const fetchSharedAuthSession = (options = {}) => {
@@ -61,7 +66,11 @@ export const getIdToken = async ({ forceRefresh = false } = {}) => {
   const session = await fetchSharedAuthSession(forceRefresh ? { forceRefresh: true } : {});
   const idToken = session?.tokens?.idToken;
   const token = idToken ? idToken.toString() : '';
-  if (!token) throw new Error('No signed-in user: the API needs a Cognito ID token');
+  if (!token) {
+    const error = new Error('No signed-in user: the API needs a Cognito ID token');
+    error.name = NO_SIGNED_IN_USER;
+    throw error;
+  }
   const exp = typeof idToken?.payload?.exp === 'number' ? idToken.payload.exp : tokenExpiry(token);
   return { token, exp };
 };

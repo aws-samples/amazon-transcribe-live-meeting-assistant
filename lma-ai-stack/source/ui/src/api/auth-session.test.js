@@ -40,9 +40,26 @@ describe('auth-session', () => {
     expect(fetchAuthSession).toHaveBeenCalledWith({ forceRefresh: true });
   });
 
+  it('never answers a forced refresh with a pending normal read', async () => {
+    let resolveNormal;
+    fetchAuthSession.mockImplementation((options) =>
+      options?.forceRefresh
+        ? Promise.resolve({ tokens: { idToken: { toString: () => jwt({ exp: 2 }) } } })
+        : new Promise((r) => {
+            resolveNormal = r;
+          }),
+    );
+    const normal = getIdToken();
+    const forced = await getIdToken({ forceRefresh: true });
+    expect(forced.exp).toBe(2);
+    expect(fetchAuthSession.mock.calls).toEqual([[{}], [{ forceRefresh: true }]]);
+    resolveNormal({ tokens: { idToken: { toString: () => jwt({ exp: 1 }) } } });
+    expect((await normal).exp).toBe(1);
+  });
+
   it('refuses without a signed-in user', async () => {
     fetchAuthSession.mockResolvedValue({ tokens: undefined });
-    await expect(getIdToken()).rejects.toThrow(/signed-in/);
+    await expect(getIdToken()).rejects.toMatchObject({ name: 'NoSignedInUser' });
   });
 
   it('reads the expiry of a token, or null', () => {

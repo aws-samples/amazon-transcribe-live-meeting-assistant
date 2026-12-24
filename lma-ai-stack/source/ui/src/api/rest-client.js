@@ -33,9 +33,10 @@
  */
 
 import { getApiBaseUrl, getRealtimeMode, getRealtimeUrl } from '../aws-exports';
-import { getIdToken } from './auth-session';
+import { getIdToken, NO_SIGNED_IN_USER } from './auth-session';
 import { parseRootField, select } from './graphql-document';
 import { createRealtimeClient } from './realtime-client';
+import { endSession, SESSION_ENDED, sessionEnded } from './session-ended';
 import { stubRefetch } from './stub-refetch';
 
 /** The error object the client throws, in Amplify's shape. */
@@ -49,8 +50,27 @@ const asErrors = (body) => {
 };
 
 /**
+ * Whether API Gateway refused the request for its token (its own 401/403,
+ * whose body names UnauthorizedException, or one with no errors body), as
+ * opposed to a field the dispatcher refused for this user (errorType
+ * Unauthorized), which a new token would not change.
+ */
+export const isSessionRefusal = (status, errors) =>
+  (status === 401 || status === 403) && (!errors || errors.every((e) => e?.errorType === 'UnauthorizedException'));
+
+const sessionEndedFailure = (field, message) =>
+  apiFailure(field, [{ message: `Signed out: ${message}`, errorType: SESSION_ENDED }]);
+
+/**
  * Posts one field to the REST API and returns its value (not reduced). Throws
  * the Amplify-shaped failure. `fetchImpl` and `tokenSource` are for tests.
+ *
+ * A request API Gateway refuses for its token is sent once more with a
+ * refreshed token (a role change or a revocation makes the old one useless
+ * before it expires). When no refreshed token can be had because there is no
+ * signed-in user any more, or the API refuses the refreshed one too, the
+ * session is ended (`session-ended.js`: sign out, back to the sign-in page)
+ * and the request fails with errorType SessionEnded.
  */
 export const callField = async (field, args = {}, { fetchImpl = globalThis.fetch, tokenSource = getIdToken } = {}) => {
   const base = getApiBaseUrl();
@@ -59,35 +79,60 @@ export const callField = async (field, args = {}, { fetchImpl = globalThis.fetch
       { message: 'The LMA API URL is not configured (VITE_LMA_API_URL)', errorType: 'ConfigurationError' },
     ]);
   }
+  if (sessionEnded()) throw sessionEndedFailure(field, 'the session has ended');
   let token;
   try {
     ({ token } = await tokenSource());
   } catch (error) {
     throw apiFailure(field, [{ message: error?.message || 'Not signed in', errorType: 'UnauthorizedException' }]);
   }
-  let response;
-  try {
-    response = await fetchImpl(`${base}/op/${encodeURIComponent(field)}`, {
-      method: 'POST',
-      headers: { Authorization: token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ arguments: args }),
-    });
-  } catch (error) {
-    throw apiFailure(field, [{ message: error?.message || 'Network error', errorType: 'NetworkError' }]);
-  }
-  const text = await response.text();
-  let body = null;
-  let parsed = false;
-  if (text) {
+
+  const send = async (bearer) => {
+    let response;
     try {
-      body = JSON.parse(text);
-      parsed = true;
-    } catch {
-      body = text;
+      response = await fetchImpl(`${base}/op/${encodeURIComponent(field)}`, {
+        method: 'POST',
+        headers: { Authorization: bearer, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ arguments: args }),
+      });
+    } catch (error) {
+      throw apiFailure(field, [{ message: error?.message || 'Network error', errorType: 'NetworkError' }]);
+    }
+    const text = await response.text();
+    let body = null;
+    let parsed = false;
+    if (text) {
+      try {
+        body = JSON.parse(text);
+        parsed = true;
+      } catch {
+        body = text;
+      }
+    }
+    return { response, body, parsed, errors: parsed ? asErrors(body) : null };
+  };
+
+  let answer = await send(token);
+  if (!answer.response.ok && isSessionRefusal(answer.response.status, answer.errors)) {
+    let refreshed;
+    try {
+      ({ token: refreshed } = await tokenSource({ forceRefresh: true }));
+    } catch (error) {
+      if (error?.name === NO_SIGNED_IN_USER) {
+        endSession('no refreshed token could be had');
+        throw sessionEndedFailure(field, error.message);
+      }
+      throw apiFailure(field, [{ message: error?.message || 'Network error', errorType: 'NetworkError' }]);
+    }
+    answer = await send(refreshed);
+    if (!answer.response.ok && isSessionRefusal(answer.response.status, answer.errors)) {
+      endSession('the API refused a refreshed token');
+      throw sessionEndedFailure(field, 'the API refused the session');
     }
   }
+
+  const { response, body, parsed, errors } = answer;
   if (!response.ok) {
-    const errors = parsed ? asErrors(body) : null;
     if (errors) throw apiFailure(field, errors);
     const message =
       parsed && body && typeof body === 'object' && typeof body.message === 'string'
@@ -109,6 +154,7 @@ export const realtimeClient = () => {
       getToken: getIdToken,
       fetchChanges: (args) => callField('changesSince', args),
       refetch: (field, ref) => stubRefetch(callField, field, ref),
+      endSession,
     });
   }
   return sharedRealtime;
