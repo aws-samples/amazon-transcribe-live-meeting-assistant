@@ -19,7 +19,7 @@ import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import { details, exitMessagesFor } from './details.js';
 import { ConfigurationStore, declareSection } from './configuration-store.js';
 import { createConsentApi, signedGraphqlSender } from './consent-api.js';
-import { lmaApiUrl } from './lma-api.js';
+import { lmaApiTarget } from './lma-api.js';
 import { captureMeetingPanels, EvidenceFocus, EvidencePanels, EvidenceShot } from './consent-evidence.js';
 import { MeetingConsentFlow, VpConsentChoice } from './meeting-consent.js';
 import { rosterLagSeconds, transcriptionService } from './scribe.js';
@@ -47,8 +47,8 @@ export const MEETING_CONSENT = declareSection({
         'objection phrases, whether a meeting may use another choice, and whether a Virtual Participant leaves after an objection.',
 });
 
-/** The LMA API's URL on the configured transport (lma-api.ts), or '' without one. */
-const apiUrl = (): string => lmaApiUrl();
+/** Where the LMA API requests go on the configured transport (lma-api.ts), or '' without one. */
+const apiUrl = (): string => lmaApiTarget();
 
 /** How long one read of this VP's consent choice may take before joining. */
 const VP_CHOICE_READ_TIMEOUT_MS = 5_000;

@@ -145,3 +145,30 @@ def test_a_backend_function_reads_its_caller_from_its_configuration(monkeypatch)
     monkeypatch.setenv(backend.FIELDS_ENV, "getCall")
     caller = backend.caller_from_environment()
     assert caller is not None and caller.allowed == frozenset({"getCall"})
+
+
+def test_a_backend_server_error_is_counted_per_caller(index, monkeypatch) -> None:
+    lines: list = []
+    monkeypatch.setenv("METRIC_NAMESPACE", "LMA-Test")
+    index._server_error_metric("transcriber", sink=lines.append)
+    (record,) = [json.loads(line) for line in lines]
+    assert record[index.SERVER_ERROR_METRIC] == 1 and record["Caller"] == "transcriber"
+    (directive,) = record["_aws"]["CloudWatchMetrics"]
+    assert directive["Namespace"] == "LMA-Test" and directive["Dimensions"] == [[], ["Caller"]]
+    monkeypatch.delenv("METRIC_NAMESPACE")
+    index._server_error_metric("transcriber", sink=lines.append)
+    assert len(lines) == 1
+
+
+def test_a_backend_request_that_fails_is_counted(index, monkeypatch, capsys) -> None:
+    monkeypatch.setenv("METRIC_NAMESPACE", "LMA-Test")
+    monkeypatch.setattr(
+        index.DISPATCHER, "handle_backend", lambda event, caller: {"statusCode": 500, "body": "{}"}
+    )
+    index.backend_handler({"field": "getCall", "arguments": {}}, None)
+    assert index.SERVER_ERROR_METRIC in capsys.readouterr().out
+    monkeypatch.setattr(
+        index.DISPATCHER, "handle_backend", lambda event, caller: {"statusCode": 403, "body": "{}"}
+    )
+    index.backend_handler({"field": "getCall", "arguments": {}}, None)
+    assert index.SERVER_ERROR_METRIC not in capsys.readouterr().out

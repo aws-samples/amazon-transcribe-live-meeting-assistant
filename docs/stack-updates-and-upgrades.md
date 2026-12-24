@@ -184,6 +184,12 @@ API.
   `ApiAllowedIPv4Ranges` to anything other than `0.0.0.0/0`, those settings
   decide where the web UI and the capture clients work. See
   [Private endpoints and AWS WAF](api-and-realtime.md#private-endpoints-and-aws-waf).
+- **With `UseExistingVPC`, check that the private subnets reach the AWS Lambda
+  API**, through a NAT gateway or a `lambda` interface VPC endpoint whose policy
+  allows the invocations. The WebSocket transcriber and the Virtual Participant
+  reach the LMA API by invoking their backend API functions. LMA's own VPC has
+  NAT gateways. See
+  [Backends that run inside the VPC](api-and-realtime.md#backends-that-run-inside-the-vpc).
 
 **After you upgrade**
 
@@ -220,8 +226,10 @@ API.
 
    Entries in it expire under the retention it already had if you leave it.
 
-The update also replaces the `appsync-5xx-errors` alarm with `api-5xx-errors`,
-and the dashboard's GraphQL API widget with REST API and WebSocket API widgets.
+The update also replaces the `appsync-5xx-errors` alarm with `api-5xx-errors`
+and `backend-api-server-errors` (the transcriber's and the Virtual Participant's
+requests), and the dashboard's GraphQL API widget with REST API and WebSocket
+API widgets.
 The `AppSyncGraphQLUrl`, `AppSyncApiId` and `AppSyncEventApi*` outputs are
 removed; read `ApiBaseUrl` and `RealtimeUrl`.
 

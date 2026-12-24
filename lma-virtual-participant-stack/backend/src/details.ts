@@ -10,7 +10,7 @@ import { addressingVpHandle } from './vp-handle.js';
 import { normalizeMeetingPassword } from './meeting-password.js';
 import { parseZoomJoinLink, parseZoomPersonalLink, resolveZoomMeeting, type ZoomPersonalLink } from './zoom-join-link.js';
 import { registerSecretValue } from './logger.js';
-import { lmaApiUrl } from './lma-api.js';
+import { lmaApiTarget } from './lma-api.js';
 
 export interface MeetingInvite {
   meetingId: string;
@@ -263,7 +263,7 @@ class DetailsManager {
       callDataStreamName: process.env.CALL_DATA_STREAM_NAME || '',
       recordingsBucketName: process.env.RECORDINGS_BUCKET_NAME || '',
       recordingsKeyPrefix: process.env.RECORDINGS_KEY_PREFIX || 'lma-audio-recordings/',
-      apiUrl: lmaApiUrl(),
+      apiUrl: lmaApiTarget(),
       vpTaskRegistryTableName: process.env.VP_TASK_REGISTRY_TABLE_NAME || '',
       domSelectorCacheTableName: process.env.DOM_SELECTOR_CACHE_TABLE_NAME || '',
       bedrockDomResolverModelId: process.env.BEDROCK_DOM_RESOLVER_MODEL_ID || '',

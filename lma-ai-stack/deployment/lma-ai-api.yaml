@@ -21,8 +21,7 @@
 # REGIONAL API. Each instead invokes a backend function of its own
 # (<Caller>BackendApiFunction, lma_api/backend.py) with lambda:InvokeFunction;
 # the function runs the dispatcher's code as that caller, with the fields the
-# caller may call listed in its configuration (the fields its role was
-# granted on the IAM route before; the roles hold no IAM route grant now).
+# caller may call listed in its configuration.
 #
 # Every other method and path is refused by API Gateway. The dispatcher then
 # applies each field's roles (lma_api/specs/api_rbac_manifest.json, from the
@@ -659,9 +658,8 @@ Resources:
   # function's configuration names its caller: LMA_BACKEND_IDENTITY_ARN is the
   # IAM identity its requests carry (an assumed-role ARN, as the resolvers'
   # backend check reads), and LMA_BACKEND_FIELDS / LMA_BACKEND_DENIED_FIELDS the
-  # fields the caller may call, which are the fields its role was granted on
-  # the IAM route before (lma-ai-stack/test/test_backend_api_functions.py pins
-  # them).
+  # fields the caller may call (lma-ai-stack/test/test_backend_api_functions.py
+  # pins them).
   # Same code, role and settings as ApiDispatcherFunction otherwise.
 
   TranscriberBackendApiFunctionLogGroup:

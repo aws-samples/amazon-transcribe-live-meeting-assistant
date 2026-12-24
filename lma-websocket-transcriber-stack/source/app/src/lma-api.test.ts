@@ -16,7 +16,7 @@ import test from 'node:test';
 import {
     createLmaApiCaller,
     DocumentError,
-    lmaApiUrl,
+    lmaApiTarget,
     parseRootField,
     selectFields,
     transportName,
@@ -144,12 +144,12 @@ test('the transport defaults to rest, may be lambda, and refuses every other nam
         assert.equal(transportName(), 'rest');
         assert.equal(transportName(' REST '), 'rest');
         assert.equal(transportName('Lambda'), 'lambda');
-        assert.equal(lmaApiUrl({ transport: 'lambda', functionName: FUNCTION_ARN, apiUrl: API_URL }), FUNCTION_ARN);
+        assert.equal(lmaApiTarget({ transport: 'lambda', functionName: FUNCTION_ARN, apiUrl: API_URL }), FUNCTION_ARN);
         assert.throws(() => transportName('inprocess'));
         assert.throws(() => transportName('appsync'), /REST API only/);
         process.env['LMA_API_TRANSPORT'] = 'rest';
         assert.equal(transportName(), 'rest');
-        assert.equal(lmaApiUrl({ apiUrl: API_URL }), API_URL);
+        assert.equal(lmaApiTarget({ apiUrl: API_URL }), API_URL);
     } finally {
         if (saved === undefined) {
             delete process.env['LMA_API_TRANSPORT'];

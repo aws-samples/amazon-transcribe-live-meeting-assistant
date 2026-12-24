@@ -118,11 +118,45 @@ def handler(event: dict, context: Any) -> dict:
 #: a backend function whose configuration is unusable: every request refused).
 BACKEND_CALLER = caller_from_environment()
 
+#: The backend functions' server errors (the catalogue's BACKEND_API_SERVER_ERRORS),
+#: which API Gateway's 5XXError does not count since these requests bypass it.
+SERVER_ERROR_METRIC = "BackendApiServerErrors"
+
+
+def _server_error_metric(caller: str, sink=print) -> None:
+    """One embedded-metric record of SERVER_ERROR_METRIC: the total (no dimension)
+    and the count per caller (``Caller``, one per backend function), in
+    METRIC_NAMESPACE; nothing when it is unset."""
+    namespace = os.environ.get("METRIC_NAMESPACE", "").strip()
+    if not namespace:
+        return
+    sink(
+        json.dumps(
+            {
+                "_aws": {
+                    "Timestamp": int(time.time() * 1000),
+                    "CloudWatchMetrics": [
+                        {
+                            "Namespace": namespace,
+                            "Dimensions": [[], ["Caller"]],
+                            "Metrics": [{"Name": SERVER_ERROR_METRIC, "Unit": "Count"}],
+                        }
+                    ],
+                },
+                "Caller": caller or "unconfigured",
+                SERVER_ERROR_METRIC: 1,
+            }
+        )
+    )
+
 
 def backend_handler(event: dict, context: Any) -> dict:
     started = time.monotonic()
     answer = DISPATCHER.handle_backend(event, BACKEND_CALLER)
     field = event.get("field") if isinstance(event, dict) else None
+    status = answer.get("statusCode")
+    if isinstance(status, int) and status >= 500:
+        _server_error_metric(BACKEND_CALLER.name if BACKEND_CALLER else "")
     LOGGER.info(
         json.dumps(
             {
@@ -131,7 +165,7 @@ def backend_handler(event: dict, context: Any) -> dict:
                 "field": field if isinstance(field, str) else None,
                 "auth": "backend",
                 "caller": BACKEND_CALLER.name if BACKEND_CALLER else "",
-                "status": answer.get("statusCode"),
+                "status": status,
                 "ms": round((time.monotonic() - started) * 1000),
             }
         )

@@ -13,7 +13,7 @@
 import WebSocket from 'ws';
 import { LambdaClient, InvokeCommand } from '@aws-sdk/client-lambda';
 import { defaultProvider } from '@aws-sdk/credential-provider-node';
-import { createLmaApiCaller, lmaApiUrl, type LmaApiCaller } from './lma-api.js';
+import { createLmaApiCaller, lmaApiTarget, type LmaApiCaller } from './lma-api.js';
 import { meterAsrMicrovm } from './metering.js';
 import { createLogger } from './logger.js';
 import {
@@ -210,7 +210,7 @@ export async function fetchAsrRuntimeSwitches(
     call: LmaApiCaller | undefined = undefined,
 ): Promise<AsrRuntimeSwitches> {
     try {
-        if (!(endpoint ?? lmaApiUrl())) {
+        if (!(endpoint ?? lmaApiTarget())) {
             return { ...DEFAULT_SWITCHES };
         }
         const send = call ?? createLmaApiCaller({ region: AWS_REGION });

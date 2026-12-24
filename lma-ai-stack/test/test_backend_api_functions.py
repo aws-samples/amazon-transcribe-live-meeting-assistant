@@ -9,9 +9,10 @@ reach the LMA API by invoking a function of their own
 instead of the REST API. Each function serves one caller, named by its
 configuration, and the fields that caller may call are listed there too.
 
-``fixtures/backend_api_functions.json`` pins each function's fields, which are
-the fields its caller's role was granted on the REST API's IAM route before, so
-widening one is a reviewed change to the fixture. This test also holds each
+``fixtures/backend_api_functions.json`` pins each function's fields (the
+transcriber's START read and consent fields; every IAM field less the
+administrator mutations for the Virtual Participant), so widening one is a
+reviewed change to the fixture. This test also holds each
 caller's role to invoking its own function only, and no other role in the
 templates to invoking them at all. No AWS: the templates are read as data.
 

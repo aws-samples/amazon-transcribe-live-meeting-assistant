@@ -97,6 +97,9 @@ class Component(str, Enum):
     #: The Lambda authorizer of the LMA REST API and realtime WebSocket API
     #: (``api_authorizer``).
     API_AUTHORIZER = "api-authorizer"
+    #: The backend API functions the WebSocket transcriber and the Virtual
+    #: Participant invoke (``api_dispatcher``'s ``backend_handler``).
+    BACKEND_API = "backend-api"
 
 
 @dataclass(frozen=True)
@@ -182,6 +185,14 @@ REALTIME_PUBLISH_FAILURES = "RealtimePublishFailures"
 # ``api_authorizer``, which cannot import this module; a gate asserts they agree.
 
 API_AUTHORIZER_DENIALS = "ApiAuthorizerDenials"
+
+# Server errors (HTTP 5xx answers) of the backend API functions, as a total and
+# per caller (the Caller dimension: transcriber or virtual-participant). These
+# requests do not pass through API Gateway, so its 5XXError metric does not
+# count them. The name is spelled out again in ``api_dispatcher``, which cannot
+# import this module; a gate asserts they agree.
+
+BACKEND_API_SERVER_ERRORS = "BackendApiServerErrors"
 
 
 CATALOGUE: tuple[MetricDefinition, ...] = (
@@ -372,6 +383,17 @@ CATALOGUE: tuple[MetricDefinition, ...] = (
             "subscribers, or subscriptions not closed after a sharing change. The "
             "write succeeded and the result is in the 24-hour realtime journal, "
             "which a reconnecting or polling client reads. Alarmed."
+        ),
+    ),
+    MetricDefinition(
+        name=BACKEND_API_SERVER_ERRORS,
+        unit="Count",
+        component=Component.BACKEND_API,
+        records_swallowed_failure=False,
+        meaning=(
+            "Requests of the WebSocket transcriber or the Virtual Participant to "
+            "their backend API function answered with a server error (5xx), per "
+            "caller. These do not reach API Gateway's 5XXError metric. Alarmed."
         ),
     ),
     MetricDefinition(

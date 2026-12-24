@@ -105,7 +105,7 @@ export const transportName = (value?: string): LmaApiTransport => {
  * ARN (`lambda`) or the REST API's base URL (`rest`); '' when it is not
  * configured, which callers read as "no LMA API".
  */
-export const lmaApiUrl = (options: { transport?: string; apiUrl?: string; functionName?: string } = {}): string => {
+export const lmaApiTarget = (options: { transport?: string; apiUrl?: string; functionName?: string } = {}): string => {
     if (transportName(options.transport) === 'lambda') {
         return options.functionName ?? process.env[API_FUNCTION_ENV] ?? '';
     }
@@ -609,7 +609,7 @@ export const createLmaApiCaller = (options: LmaApiCallerOptions): LmaApiCaller =
     if (transportName(options.transport) === 'lambda') {
         return createLambdaCaller(options);
     }
-    const target = lmaApiUrl({ transport: options.transport, apiUrl: options.apiUrl });
+    const target = lmaApiTarget({ transport: options.transport, apiUrl: options.apiUrl });
     if (!target.startsWith('https://')) {
         throw new Error(`${API_URL_ENV} is not set to the LMA API`);
     }
@@ -698,7 +698,7 @@ const answerOf = (root: RootField, status: number, text: string): LmaApiResponse
  * transports. A timeout or a network failure throws, as `fetch` does.
  */
 const createLambdaCaller = (options: LmaApiCallerOptions): LmaApiCaller => {
-    const functionName = lmaApiUrl({ transport: 'lambda', functionName: options.functionName });
+    const functionName = lmaApiTarget({ transport: 'lambda', functionName: options.functionName });
     const arn = FUNCTION_ARN.exec(functionName);
     if (!arn) {
         throw new Error(`${API_FUNCTION_ENV} is not set to the LMA API function's ARN`);
