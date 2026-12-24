@@ -17,7 +17,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import UserManagementPage from './UserManagementPage';
 
 const { graphqlMock } = vi.hoisted(() => ({ graphqlMock: vi.fn() }));
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: graphqlMock }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql: graphqlMock }) }));
 
 const USERS = [
   {
@@ -54,8 +54,11 @@ beforeEach(() => {
     if (query.includes('query ListUsers')) {
       return Promise.resolve({ data: { listUsers: { users: USERS, lastSignInAvailable: true } } });
     }
-    if (query.includes('query ListInvitableMeetings')) {
-      return Promise.resolve({ data: { listVirtualParticipants: [], listCallsDateRange: { Calls: [] } } });
+    if (query.includes('query ListInvitableVirtualParticipants')) {
+      return Promise.resolve({ data: { listVirtualParticipants: [] } });
+    }
+    if (query.includes('query ListInvitableCalls')) {
+      return Promise.resolve({ data: { listCallsDateRange: { Calls: [] } } });
     }
     return Promise.resolve({ data: {} });
   });
@@ -185,8 +188,11 @@ describe('User Management: confirming names after a refresh', () => {
       if (query.includes('query ListUsers')) {
         return Promise.resolve({ data: { listUsers: { users: listed, lastSignInAvailable: true } } });
       }
-      if (query.includes('query ListInvitableMeetings')) {
-        return Promise.resolve({ data: { listVirtualParticipants: [], listCallsDateRange: { Calls: [] } } });
+      if (query.includes('query ListInvitableVirtualParticipants')) {
+        return Promise.resolve({ data: { listVirtualParticipants: [] } });
+      }
+      if (query.includes('query ListInvitableCalls')) {
+        return Promise.resolve({ data: { listCallsDateRange: { Calls: [] } } });
       }
       return Promise.resolve({ data: {} });
     });

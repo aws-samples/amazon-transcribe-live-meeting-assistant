@@ -20,7 +20,7 @@
  * LINKS_REUSE_MS, so a page that reads the links once serves the player's
  * first request and the requests for each recording in turn.
  */
-import { generateClient } from 'aws-amplify/api';
+import { generateClient } from '../../api/client-shim';
 
 import getMeetingRecordingLinks from '../../graphql/queries/getMeetingRecordingLinks';
 

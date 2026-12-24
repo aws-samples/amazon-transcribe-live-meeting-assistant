@@ -11,9 +11,9 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
-import { generateClient } from 'aws-amplify/api';
 import { ConsoleLogger } from 'aws-amplify/utils';
 import { Alert, Box, Button, Header, Link, StatusIndicator, Table } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 
 import { listParticipantMeetings } from '../../graphql/queries/participantMeetings';
 import { SHARED_MEETINGS_PATH } from '../../routes/constants';

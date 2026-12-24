@@ -4,7 +4,6 @@
  * See the LICENSE file in the project root for full license information.
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
-import { generateClient } from 'aws-amplify/api';
 import React, { useEffect, useState, useCallback } from 'react';
 import PropTypes from 'prop-types';
 import {
@@ -22,6 +21,7 @@ import {
   Spinner,
   StatusIndicator,
 } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 import { generateMCPApiKey, revokeMCPApiKey, listMCPApiKeys } from '../../graphql/mutations';
 
 const client = generateClient();

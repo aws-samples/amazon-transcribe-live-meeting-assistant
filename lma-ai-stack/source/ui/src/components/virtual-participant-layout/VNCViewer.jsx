@@ -31,7 +31,6 @@ import PropTypes from 'prop-types';
 // bare-string exports map, so disable the false-positive unresolved error.
 // eslint-disable-next-line import/no-unresolved
 import RFB from '@novnc/novnc';
-import { generateClient } from 'aws-amplify/api';
 import {
   Container,
   Header,
@@ -43,6 +42,7 @@ import {
   Toggle,
   Badge,
 } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 import {
   buildVncConnection,
   deploymentVncEndpoint,

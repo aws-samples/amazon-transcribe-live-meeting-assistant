@@ -6,7 +6,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { generateClient } from 'aws-amplify/api';
 import { ConsoleLogger } from 'aws-amplify/utils';
 import {
   Alert,
@@ -28,6 +27,7 @@ import {
   StatusIndicator,
   Table,
 } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 
 import {
   askToBeAddedToMeeting,

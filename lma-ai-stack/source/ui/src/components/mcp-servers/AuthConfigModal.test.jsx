@@ -16,7 +16,7 @@ import { describe, expect, it, vi } from 'vitest';
 import AuthConfigModal from './AuthConfigModal';
 import { importedSettings } from './MCPServersContent';
 
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
 vi.mock('../../hooks/use-user-groups', () => ({ default: () => ({ isAdmin: true }) }));
 
 const HTTP_SERVER = { id: 'https://mcp.example.com/mcp', name: 'Team tools', packageType: 'streamable-http' };

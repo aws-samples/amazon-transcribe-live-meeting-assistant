@@ -12,8 +12,8 @@
  * all of them. Used by every page that hosts the chat. See docs/meeting-video.md.
  */
 import { useEffect, useRef } from 'react';
-import { generateClient } from 'aws-amplify/api';
 import { ConsoleLogger } from 'aws-amplify/utils';
+import { generateClient } from '../api/client-shim';
 
 import getVideoKeyframes from '../graphql/queries/getVideoKeyframes';
 

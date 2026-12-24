@@ -22,7 +22,7 @@ const { subscribers, graphql, bellClicks } = vi.hoisted(() => ({
   bellClicks: { count: 0 },
 }));
 
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql }) }));
+vi.mock('../api/client-shim', () => ({ generateClient: () => ({ graphql }) }));
 vi.mock('aws-amplify/utils', () => ({ ConsoleLogger: class {} }));
 vi.mock('../contexts/app', () => ({
   default: () => ({ navigationOpen: false, setNavigationOpen: () => {}, errorMessage: '', setErrorMessage: () => {} }),

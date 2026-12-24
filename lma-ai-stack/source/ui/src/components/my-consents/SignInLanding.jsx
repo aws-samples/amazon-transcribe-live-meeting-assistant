@@ -5,9 +5,9 @@
  */
 import React, { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { generateClient } from 'aws-amplify/api';
 import { ConsoleLogger } from 'aws-amplify/utils';
 import { Box, StatusIndicator } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 
 import { listMyAdvanceConsents } from '../../graphql/queries/advanceConsent';
 import { promptDismissed, sessionSub, shouldPrompt } from './consent-prompt';

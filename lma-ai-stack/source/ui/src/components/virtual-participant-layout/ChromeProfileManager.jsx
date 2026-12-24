@@ -6,8 +6,8 @@
 /* eslint-disable react/jsx-props-no-spreading */
 import React, { useCallback, useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
-import { generateClient } from 'aws-amplify/api';
 import { Alert, Box, Button, Modal, SpaceBetween, StatusIndicator } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 
 const client = generateClient();
 

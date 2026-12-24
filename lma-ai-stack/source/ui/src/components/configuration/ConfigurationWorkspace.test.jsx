@@ -35,7 +35,7 @@ vi.setConfig({ testTimeout: 30000 });
 const { graphqlMock, profilesMock } = vi.hoisted(() => ({ graphqlMock: vi.fn(), profilesMock: vi.fn() }));
 // The profile list is answered on its own, so each test's queue of answers is
 // the configuration reads and saves it is about.
-vi.mock('aws-amplify/api', () => ({
+vi.mock('../../api/client-shim', () => ({
   generateClient: () => ({
     graphql: (request) =>
       /query ListConfigurationProfiles/.test(request.query) ? profilesMock(request) : graphqlMock(request),

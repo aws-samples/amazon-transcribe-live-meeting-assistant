@@ -22,7 +22,6 @@
  */
 import React, { useState } from 'react';
 import PropTypes from 'prop-types';
-import { generateClient } from 'aws-amplify/api';
 import { ConsoleLogger } from 'aws-amplify/utils';
 import {
   Alert,
@@ -35,6 +34,7 @@ import {
   StatusIndicator,
   Table,
 } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 
 import {
   acceptInput,

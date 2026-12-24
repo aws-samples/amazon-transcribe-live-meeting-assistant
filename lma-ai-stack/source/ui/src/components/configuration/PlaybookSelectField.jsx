@@ -11,8 +11,8 @@
  */
 import React, { useContext, useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
-import { generateClient } from 'aws-amplify/api';
 import { FormField, Select } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 
 import { SectionContext } from './fields';
 import { getAt } from './config-model';

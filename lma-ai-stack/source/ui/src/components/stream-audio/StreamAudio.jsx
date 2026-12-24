@@ -27,8 +27,8 @@ import {
   Toggle,
 } from '@cloudscape-design/components';
 import '@cloudscape-design/global-styles/index.css';
-import { generateClient } from 'aws-amplify/api';
 import { fetchAuthSession, fetchUserAttributes } from 'aws-amplify/auth';
+import { generateClient } from '../../api/client-shim';
 
 import { DEFAULT_OTHER_SPEAKER_NAME, DEFAULT_LOCAL_SPEAKER_NAME, SYSTEM } from '../common/constants';
 import useAppContext from '../../contexts/app';
@@ -102,7 +102,7 @@ const UPLOAD_PHASE = {
   ERROR: 'error',
 };
 
-// AppSync client — reused only for the createUploadMeeting mutation.
+// The LMA API client, used for the upload and continue-meeting mutations.
 const appsyncClient = generateClient();
 
 // Only the field this form needs; the Configuration page's Transcription Engine section owns the full record.
@@ -946,7 +946,7 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
     }
 
     try {
-      // 1. Ask AppSync for a presigned PUT URL + callId.
+      // 1. Ask the LMA API for a presigned PUT URL + callId.
       setUploadPhase(UPLOAD_PHASE.REQUESTING_URL);
       // eslint-disable-next-line no-useless-escape
       const meetingPrefix = (meetingTopic || 'Uploaded Meeting').replace(/[\/?#%\+&]/g, '|');

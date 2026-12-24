@@ -21,7 +21,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import RevisionHistoryModal from './RevisionHistoryModal';
 
 const { graphqlMock } = vi.hoisted(() => ({ graphqlMock: vi.fn() }));
-vi.mock('aws-amplify/api', () => ({
+vi.mock('../../api/client-shim', () => ({
   generateClient: () => ({ graphql: graphqlMock }),
 }));
 

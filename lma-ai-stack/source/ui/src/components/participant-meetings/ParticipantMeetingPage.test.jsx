@@ -26,7 +26,7 @@ const ownerRequests = vi.hoisted(() => []);
 // The requests through any other client but the read of the chat attachments.
 const otherRequests = () => ownerRequests.filter((query) => !query.includes('getChatAttachments'));
 
-vi.mock('aws-amplify/api', () => ({
+vi.mock('../../api/client-shim', () => ({
   generateClient: () => ({
     graphql: (request) => {
       ownerRequests.push(request.query);

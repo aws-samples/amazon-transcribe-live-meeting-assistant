@@ -3,7 +3,6 @@
  * This file is licensed under the MIT-0 License.
  * See the LICENSE file in the project root for full license information.
  */
-import { generateClient } from 'aws-amplify/api';
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
@@ -20,6 +19,7 @@ import {
   Box,
   ColumnLayout,
 } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 import shareMeetings from '../../graphql/queries/shareMeetings';
 import deleteMeetings from '../../graphql/queries/deleteMeetings';
 import { sharedWithEntries } from './shared-with';

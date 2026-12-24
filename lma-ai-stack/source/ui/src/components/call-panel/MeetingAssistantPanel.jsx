@@ -41,7 +41,6 @@
  *   changed that whiteboard.
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
-import { generateClient } from 'aws-amplify/api';
 import React, { useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import {
@@ -58,6 +57,7 @@ import {
   SpaceBetween,
   Textarea,
 } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 
 import useUserGroups from '../../hooks/use-user-groups';
 import useDarkPage, { isDarkPage } from '../../hooks/use-dark-page';
@@ -65,6 +65,7 @@ import { AccessDenied } from '../common/AdminOnly';
 import { isConflict } from '../common/config-conflict';
 import MCPServersModal from '../mcp-servers';
 import runtimeEnv from '../../runtime-env';
+import { readChatButtonConfigs } from '../../graphql/queries/chatButtonConfig';
 
 const client = generateClient();
 const logger = new ConsoleLogger('MeetingAssistantPanel');
@@ -158,23 +159,7 @@ const MeetingAssistantPanel = ({
     setAlertMessage(null);
 
     try {
-      const query = `
-        query GetChatButtonConfig($defaultId: ID!, $customId: ID!) {
-          default: getChatButtonConfig(ChatButtonConfigId: $defaultId) {
-            ChatButtonConfigId
-          }
-          custom: getChatButtonConfig(ChatButtonConfigId: $customId) {
-            ChatButtonConfigId
-          }
-        }
-      `;
-
-      const variables = {
-        defaultId: 'DefaultChatButtonConfig',
-        customId: 'CustomChatButtonConfig',
-      };
-
-      const result = await client.graphql({ query, variables });
+      const result = await readChatButtonConfigs(client);
 
       // Parse the JSON strings returned from the resolver
       const defaultData = result?.data?.default?.ChatButtonConfigId

@@ -16,7 +16,7 @@ import { MemoryRouter } from 'react-router-dom';
 
 const { graphql, groups } = vi.hoisted(() => ({ graphql: vi.fn(), groups: { value: [] } }));
 
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql }) }));
 vi.mock('aws-amplify/utils', () => ({
   ConsoleLogger: class {
     /* eslint-disable class-methods-use-this */

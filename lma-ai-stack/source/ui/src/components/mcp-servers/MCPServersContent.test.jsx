@@ -36,7 +36,7 @@ const { graphql, userGroups } = vi.hoisted(() => ({
   userGroups: { isAdmin: false, userGroups: [] },
 }));
 
-vi.mock('aws-amplify/api', () => ({
+vi.mock('../../api/client-shim', () => ({
   generateClient: () => ({ graphql }),
 }));
 

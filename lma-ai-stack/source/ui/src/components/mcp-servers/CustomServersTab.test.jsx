@@ -21,7 +21,7 @@ const { graphql, authModalProps } = vi.hoisted(() => ({
   authModalProps: { current: null },
 }));
 
-vi.mock('aws-amplify/api', () => ({
+vi.mock('../../api/client-shim', () => ({
   generateClient: () => ({ graphql }),
 }));
 

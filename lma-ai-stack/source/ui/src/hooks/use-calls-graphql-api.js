@@ -4,8 +4,8 @@
  * See the LICENSE file in the project root for full license information.
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
-import { generateClient } from 'aws-amplify/api';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { generateClient } from '../api/client-shim';
 import useAppContext from '../contexts/app';
 
 import listCallsDateRange from '../graphql/queries/listCallsDateRange';

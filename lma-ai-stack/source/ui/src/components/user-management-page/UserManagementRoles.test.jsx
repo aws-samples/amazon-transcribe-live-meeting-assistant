@@ -10,7 +10,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
 
 const graphql = vi.fn();
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: (...args) => graphql(...args) }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql: (...args) => graphql(...args) }) }));
 
 /* eslint-disable import/first */
 import UserManagementPage, {

@@ -38,7 +38,7 @@ const consentState = vi.hoisted(() => ({ value: { consent: null } }));
 // The options the page gives the chat bridge, so a test can finish an answer.
 const bridge = vi.hoisted(() => ({ options: null }));
 
-vi.mock('aws-amplify/api', () => {
+vi.mock('../../api/client-shim', () => {
   const answer = ({ query }) => {
     if (query.includes('listVirtualParticipants')) return { data: { listVirtualParticipants: responses.vps } };
     if (query.includes('getVideoKeyframes')) {

@@ -4,7 +4,6 @@
  * See the LICENSE file in the project root for full license information.
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
-import { generateClient } from 'aws-amplify/api';
 import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import {
@@ -19,6 +18,7 @@ import {
   Link,
 } from '@cloudscape-design/components';
 import PropTypes from 'prop-types';
+import { generateClient } from '../../api/client-shim';
 import markdownRehypePlugins from '../common/markdown-plugins';
 import queryKnowledgeBase from '../../graphql/queries/queryKnowledgeBase';
 import { CALLS_PATH } from '../../routes/constants';

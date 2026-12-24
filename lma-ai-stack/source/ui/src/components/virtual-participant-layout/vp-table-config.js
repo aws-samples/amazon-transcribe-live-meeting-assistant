@@ -20,8 +20,8 @@ import {
   Badge,
   Popover,
 } from '@cloudscape-design/components';
-import { generateClient } from 'aws-amplify/api';
 import { Link as RouterLink } from 'react-router-dom';
+import { generateClient } from '../../api/client-shim';
 
 import { TableHeader } from '../common/table';
 import { exportToExcel } from '../common/download-func';

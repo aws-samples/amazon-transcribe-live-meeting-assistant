@@ -17,7 +17,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import VpParticipants, { MEETING_LOOKUP_INTERVAL_MS } from './VpParticipants';
 
 const { graphqlMock } = vi.hoisted(() => ({ graphqlMock: vi.fn() }));
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: graphqlMock }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql: graphqlMock }) }));
 vi.mock('aws-amplify/utils', () => ({
   ConsoleLogger: class {
     error() {} // eslint-disable-line class-methods-use-this

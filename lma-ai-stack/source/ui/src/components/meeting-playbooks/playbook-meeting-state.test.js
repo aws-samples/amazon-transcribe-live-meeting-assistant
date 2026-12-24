@@ -11,7 +11,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
 
 const { mergeCallUpdate } = await import('../../hooks/use-calls-graphql-api');
 const { adoptMeetingCopy, preparationChanged } = await import('../common/map-call-attributes');

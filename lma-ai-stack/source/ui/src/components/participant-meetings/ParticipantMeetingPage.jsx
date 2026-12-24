@@ -26,9 +26,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { useParams } from 'react-router-dom';
-import { generateClient } from 'aws-amplify/api';
 import { ConsoleLogger } from 'aws-amplify/utils';
 import { Alert, Box, Link } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 
 import { CallPanel } from '../call-panel/CallPanel';
 import {

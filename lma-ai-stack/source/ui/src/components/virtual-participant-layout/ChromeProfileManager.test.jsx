@@ -14,7 +14,7 @@ import ChromeProfileManager from './ChromeProfileManager';
 // through, so we can assert on the variables it receives. vi.hoisted keeps the
 // mock fn defined before the hoisted vi.mock factory references it.
 const { graphqlMock } = vi.hoisted(() => ({ graphqlMock: vi.fn() }));
-vi.mock('aws-amplify/api', () => ({
+vi.mock('../../api/client-shim', () => ({
   generateClient: () => ({ graphql: graphqlMock }),
 }));
 

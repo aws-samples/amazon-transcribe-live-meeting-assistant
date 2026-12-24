@@ -22,7 +22,7 @@ vi.mock('react-use-websocket', () => ({
     return { sendMessage: vi.fn() };
   },
 }));
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: (...args) => api.graphql(...args) }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql: (...args) => api.graphql(...args) }) }));
 vi.mock('aws-amplify/auth', () => ({
   fetchUserAttributes: vi.fn().mockResolvedValue({}),
   fetchAuthSession: vi.fn().mockResolvedValue({}),

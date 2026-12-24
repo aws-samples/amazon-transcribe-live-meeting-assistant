@@ -17,7 +17,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import MeetingPlaybookPanel, { appliedNotice } from './MeetingPlaybookPanel';
 import { PREPARATION_MUTATIONS } from '../../hooks/use-calls-graphql-api';
 
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
 
 const SPRINT = {
   SkillId: 'sprint-planning',

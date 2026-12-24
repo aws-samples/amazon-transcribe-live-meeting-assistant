@@ -40,7 +40,6 @@
  *   { type: 'LMA_VP_ERROR', error }
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
-import { generateClient } from 'aws-amplify/api';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import PropTypes from 'prop-types';
 import {
@@ -56,6 +55,7 @@ import {
   SpaceBetween,
   Spinner,
 } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 
 import useAppContext from '../../contexts/app';
 import useSettingsContext from '../../contexts/settings';

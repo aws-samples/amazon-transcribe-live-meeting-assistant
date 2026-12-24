@@ -16,7 +16,7 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 
 const { graphql } = vi.hoisted(() => ({ graphql: vi.fn() }));
 
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql }) }));
 vi.mock('../../contexts/app', () => ({
   default: () => ({ user: { username: 'friend@example.com' } }),
 }));

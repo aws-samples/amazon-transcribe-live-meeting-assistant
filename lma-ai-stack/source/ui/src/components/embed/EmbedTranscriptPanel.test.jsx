@@ -14,7 +14,7 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
 vi.mock('../../contexts/settings', () => ({ default: () => ({ settings: {} }) }));
 vi.mock('../../contexts/app', () => ({ default: () => ({ user: { username: 'alice' } }) }));
 vi.mock('../../hooks/use-user-groups', () => ({

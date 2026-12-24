@@ -4,7 +4,6 @@
  * See the LICENSE file in the project root for full license information.
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
-import { generateClient } from 'aws-amplify/api';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -33,6 +32,7 @@ import {
 } from '@cloudscape-design/components';
 import ReactMarkdown from 'react-markdown';
 import { TranslateClient } from '@aws-sdk/client-translate';
+import { generateClient } from '../../api/client-shim';
 import markdownRehypePlugins from '../common/markdown-plugins';
 import { getMarkdownSummary, getSummarySection, orderSummarySections, summarySections } from '../common/summary';
 import {

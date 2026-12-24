@@ -4,9 +4,9 @@
  * See the LICENSE file in the project root for full license information.
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
-import { generateClient } from 'aws-amplify/api';
 import React, { useEffect, useState } from 'react';
 import { Container, Header, SpaceBetween, Tabs } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 import MCPServersContent from '../mcp-servers/MCPServersContent';
 import HostedMcpAccessTab from './HostedMcpAccessTab';
 import { listVirtualParticipants, onUpdateVirtualParticipant } from '../../graphql/queries/virtualParticipantQueries';

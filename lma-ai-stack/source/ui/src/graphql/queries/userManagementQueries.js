@@ -62,8 +62,10 @@ export const setUserAccountNames = /* GraphQL */ `
 
 // The meetings the Create user form offers to invite the person to: the
 // Virtual Participants the Admin can see, and the meetings of the last days.
-export const listInvitableMeetings = /* GraphQL */ `
-  query ListInvitableMeetings($startDateTime: AWSDateTime!, $endDateTime: AWSDateTime!) {
+// Two requests (the API serves one field per request), read in parallel by
+// readInvitableMeetings.
+export const listInvitableVirtualParticipants = /* GraphQL */ `
+  query ListInvitableVirtualParticipants {
     listVirtualParticipants {
       id
       CallId
@@ -72,6 +74,11 @@ export const listInvitableMeetings = /* GraphQL */ `
       scheduledFor
       createdAt
     }
+  }
+`;
+
+export const listInvitableCalls = /* GraphQL */ `
+  query ListInvitableCalls($startDateTime: AWSDateTime!, $endDateTime: AWSDateTime!) {
     listCallsDateRange(startDateTime: $startDateTime, endDateTime: $endDateTime, limit: 50) {
       Calls {
         CallId
@@ -81,6 +88,18 @@ export const listInvitableMeetings = /* GraphQL */ `
     }
   }
 `;
+
+/** `{ listVirtualParticipants, listCallsDateRange }` for the given window. */
+export const readInvitableMeetings = async (client, variables) => {
+  const [vps, calls] = await Promise.all([
+    client.graphql({ query: listInvitableVirtualParticipants }),
+    client.graphql({ query: listInvitableCalls, variables }),
+  ]);
+  return {
+    listVirtualParticipants: vps?.data?.listVirtualParticipants,
+    listCallsDateRange: calls?.data?.listCallsDateRange,
+  };
+};
 
 export const setUserRole = /* GraphQL */ `
   mutation SetUserRole($input: SetUserRoleInput!) {

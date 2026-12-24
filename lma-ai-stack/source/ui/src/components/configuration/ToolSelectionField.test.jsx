@@ -22,7 +22,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { SchemaNode, SectionProvider } from './fields';
 import ToolSelectionField, { IN_MEETING_OPTIONS, withFlag } from './ToolSelectionField';
 
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
 
 const SCHEMA = JSON.parse(
   readFileSync(

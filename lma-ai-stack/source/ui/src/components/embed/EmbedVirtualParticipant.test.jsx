@@ -15,7 +15,7 @@ import { describe, it, expect, vi, afterEach, beforeAll, beforeEach, onTestFinis
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 
-vi.mock('aws-amplify/api', () => {
+vi.mock('../../api/client-shim', () => {
   const answer = ({ query }) => {
     if (query.includes('getVirtualParticipant')) {
       return {
