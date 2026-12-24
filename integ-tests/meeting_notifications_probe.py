@@ -25,7 +25,7 @@ see it only once it is shared with them. Then:
    controls function (every notification row goes).
 
 Live delivery is checked as the web UI receives it: once the meeting is shared,
-the test user subscribes over the AppSync real-time endpoint with the UI's own
+the test user subscribes over the realtime WebSocket API (RealtimeUrl) with the UI's own
 subscription document (lma-ai-stack/source/ui/src/graphql/queries/
 onMeetingNotification.js), once for the meeting and once for every meeting, and
 a publish reaches both (the probe publishes once more when a subscription misses
@@ -44,7 +44,6 @@ See docs/meeting-notifications.md.
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
 import os
 import re
@@ -63,6 +62,7 @@ import meeting_cleanup
 from mcp_api_key_probe import ProbeError, _graphql, _graphql_url
 from mcp_meeting_tools_probe import _claims
 from ws_stream_probe import _mint_tokens, _outputs, _stack_resources
+import ui_browser
 
 REPO = Path(__file__).resolve().parents[1]
 LAYER = REPO / "lma-ai-stack" / "source" / "lambda_layers" / "configuration_layer"
@@ -126,8 +126,14 @@ def _publisher(deployment: Deployment):
         sys.path.insert(0, str(LAYER))
     import lma_notifications  # pylint: disable=import-outside-toplevel
 
-    saved = {name: os.environ.get(name) for name in ("APPSYNC_GRAPHQL_URL", "AWS_REGION")}
-    os.environ["APPSYNC_GRAPHQL_URL"] = deployment.graphql_url
+    names = ("APPSYNC_GRAPHQL_URL", "LMA_API_TRANSPORT", "LMA_API_URL", "AWS_REGION")
+    saved = {name: os.environ.get(name) for name in names}
+    if ".execute-api." in deployment.graphql_url:
+        # The REST API's IAM route, as the stack's own publishers call it.
+        os.environ["LMA_API_TRANSPORT"] = "rest"
+        os.environ["LMA_API_URL"] = deployment.graphql_url
+    else:
+        os.environ["APPSYNC_GRAPHQL_URL"] = deployment.graphql_url
     os.environ["AWS_REGION"] = deployment.session.region_name or ""
     try:
         yield lma_notifications
@@ -388,39 +394,39 @@ def ui_subscription() -> str:
     return match.group(1)
 
 
-def realtime_url(graphql_url: str) -> str | None:
-    """The AppSync real-time endpoint of a GraphQL URL, or None for a custom domain."""
-    if ".appsync-api." not in graphql_url:
-        return None
-    return graphql_url.replace("https://", "wss://").replace(".appsync-api.", ".appsync-realtime-api.")
-
-
-async def _live(url: str, host: str, token: str, call_id: str, publish) -> dict:
+async def _live(url: str, token: str, call_id: str, publish) -> dict:
+    """The UI's two onMeetingNotification subscriptions on the realtime WebSocket
+    API (protocol v1, ``realtime_client``), and what each receives of a publish."""
     import websockets  # pylint: disable=import-outside-toplevel
+    from lma_api_http import _root  # pylint: disable=import-outside-toplevel
+    from realtime_client import offered  # pylint: disable=import-outside-toplevel
 
-    auth = {"host": host, "Authorization": token}
-    header = base64.b64encode(json.dumps(auth).encode()).decode()
-    payload = base64.b64encode(b"{}").decode()
     query = ui_subscription()
     # The meeting page subscribes for its meeting; the top navigation for every meeting.
     subscriptions = {"meeting": {"callId": call_id}, "every": {}}
     seen: dict = {"acks": {}, "received": {name: [] for name in subscriptions}}
-    async with websockets.connect(f"{url}?header={header}&payload={payload}", subprotocols=["graphql-ws"]) as ws:
-        await ws.send(json.dumps({"type": "connection_init"}))
-        await asyncio.wait_for(ws.recv(), timeout=20)
+
+    def keep(frame: dict) -> None:
+        if frame.get("type") == "data" and frame.get("id") in subscriptions:
+            items = [i.get("data") for i in frame["batch"]] if "batch" in frame else [frame.get("data")]
+            seen["received"][frame["id"]].extend(item for item in items if isinstance(item, dict))
+        elif frame.get("type") == "error":
+            seen.setdefault("errors", []).append(frame)
+
+    async with websockets.connect(f"{url}?client=ui", subprotocols=offered(token), open_timeout=20) as ws:
         for name, variables in subscriptions.items():
-            start = {
-                "data": json.dumps({"query": query, "variables": variables}),
-                "extensions": {"authorization": auth},
-            }
-            await ws.send(json.dumps({"id": name, "type": "start", "payload": start}))
+            root = _root(query, variables)
+            await ws.send(json.dumps({"action": "subscribe", "id": name, "field": root.name, "args": root.arguments}))
         deadline = time.monotonic() + 20
         while len(seen["acks"]) < len(subscriptions) and time.monotonic() < deadline:
-            message = json.loads(await asyncio.wait_for(ws.recv(), timeout=20))
-            if message.get("type") in ("start_ack", "error") and message.get("id") in subscriptions:
-                seen["acks"][message["id"]] = message["type"] if message["type"] == "start_ack" else message
-        if sorted(seen["acks"]) != sorted(subscriptions) or any(a != "start_ack" for a in seen["acks"].values()):
+            frame = json.loads(await asyncio.wait_for(ws.recv(), timeout=20))
+            if frame.get("type") in ("ack", "error") and frame.get("id") in subscriptions:
+                seen["acks"][frame["id"]] = frame["type"] if frame["type"] == "ack" else frame
+            else:
+                keep(frame)
+        if sorted(seen["acks"]) != sorted(subscriptions) or any(a != "ack" for a in seen["acks"].values()):
             return seen
+
         def has_published(name: str) -> bool:
             return any(item.get("NotificationId") == seen["published_id"] for item in seen["received"][name])
 
@@ -432,20 +438,17 @@ async def _live(url: str, host: str, token: str, call_id: str, publish) -> dict:
             # subscription also receives other meetings' notifications.
             while time.monotonic() < deadline and not all(has_published(name) for name in subscriptions):
                 try:
-                    message = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
+                    frame = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
                 except asyncio.TimeoutError:
                     continue
-                if message.get("type") == "data" and message.get("id") in subscriptions:
-                    seen["received"][message["id"]].append(message["payload"]["data"]["onMeetingNotification"])
-                elif message.get("type") == "error":
-                    seen.setdefault("errors", []).append(message)
+                keep(frame)
 
         await publish_and_wait()
         # One publish was measured not reaching a subscription on a nightly run
-        # (2026-12-21) while the rest of the scenario passed, and AppSync's
-        # error-level log recorded nothing. Publishing once more on the same
-        # subscriptions tells a lost message (the second arrives) from a filter
-        # that does not match (it does not); the first miss is kept for the test.
+        # (2026-12-21) while the rest of the scenario passed. Publishing once
+        # more on the same subscriptions tells a lost message (the second
+        # arrives) from a filter that does not match (it does not); the first
+        # miss is kept for the test.
         missed = sorted(name for name in subscriptions if not has_published(name))
         if missed:
             first_id = seen["published_id"]
@@ -461,7 +464,8 @@ async def _live(url: str, host: str, token: str, call_id: str, publish) -> dict:
 
 
 def live_delivery(deployment: Deployment, id_token: str, call_id: str, publish) -> dict:
-    """What the UI's two subscriptions received, or why it was not checked.
+    """What the UI's two subscriptions received on the realtime WebSocket API,
+    or why it was not checked.
 
     The probe publishes, and publishes once more if a subscription misses it;
     ``published_id`` is then the second publish's, and the first miss is kept
@@ -472,11 +476,11 @@ def live_delivery(deployment: Deployment, id_token: str, call_id: str, publish) 
         import websockets  # noqa: F401  # pylint: disable=import-outside-toplevel,unused-import
     except ImportError:
         return {"skipped": "websockets not installed (pip install -r integ-tests/requirements.txt)"}
-    url = realtime_url(deployment.graphql_url)
+    url = deployment.outputs.get("RealtimeUrl")
     if not url:
-        return {"skipped": "the GraphQL endpoint is not an AppSync domain; its real-time endpoint is not derived"}
+        return {"error": "the stack has no RealtimeUrl output: it predates the realtime WebSocket API"}
     try:
-        return asyncio.run(_live(url, deployment.graphql_url.split("/")[2], id_token, call_id, publish))
+        return asyncio.run(_live(url, id_token, call_id, publish))
     except Exception as error:  # noqa: BLE001 — reported by its own test, not the whole scenario
         return {"error": f"{type(error).__name__}: {str(error)[:200]}"}
 
@@ -501,7 +505,7 @@ def page_delivery(listed: Probe, opened: Probe, app_url: str, username: str, pas
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True)
             try:
-                page = browser.new_context(viewport={"width": 1500, "height": 1000}).new_page()
+                page = ui_browser.new_context(browser, viewport={"width": 1500, "height": 1000}).new_page()
                 page.goto(f"{app_url.rstrip('/')}/#/calls")
                 page.get_by_label(re.compile("^(Username|Email)$")).first.fill(username)
                 page.get_by_label("Password", exact=True).fill(password)

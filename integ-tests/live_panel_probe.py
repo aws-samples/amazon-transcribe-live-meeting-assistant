@@ -51,6 +51,7 @@ from mcp_meeting_tools_probe import _claims
 from meeting_notifications_probe import _publisher
 from meeting_whiteboards_probe import CONVERSATION, Deployment, Meeting, Probe
 from ws_stream_probe import _mint_tokens
+import ui_browser
 
 BEFORE_TITLE = "Ask who owns the release notes"
 LIVE_TITLE = "Possibly inaccurate: the support window"
@@ -89,7 +90,7 @@ def _wide(pw, app_url, username, password, call_id, publish_live) -> dict[str, A
     seen: dict[str, Any] = {}
     browser = pw.chromium.launch(headless=True)
     try:
-        page = browser.new_context(viewport={"width": 1500, "height": 1000}).new_page()
+        page = ui_browser.new_context(browser, viewport={"width": 1500, "height": 1000}).new_page()
         _sign_in(page, app_url, username, password, call_id)
         _open_panel(page)
         panel = page.get_by_test_id("live-panel")
@@ -230,7 +231,7 @@ def _narrow(pw, app_url, username, password, call_id) -> dict[str, Any]:
     seen: dict[str, Any] = {}
     browser = pw.chromium.launch(headless=True)
     try:
-        page = browser.new_context(viewport={"width": 1000, "height": 900}).new_page()
+        page = ui_browser.new_context(browser, viewport={"width": 1000, "height": 900}).new_page()
         _sign_in(page, app_url, username, password, call_id)
         _open_panel(page)
         page.wait_for_timeout(1500)

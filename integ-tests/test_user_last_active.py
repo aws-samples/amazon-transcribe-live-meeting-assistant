@@ -72,10 +72,12 @@ def _email_domain(client) -> str:
 
 
 def _graphql_url(outputs: dict) -> str:
-    for part in outputs.get("LocalUITestingEnv", "").split():
-        if part.startswith("VITE_APPSYNC_GRAPHQL_URL="):
-            return part.split("=", 1)[1]
-    raise AssertionError("the stack has no VITE_APPSYNC_GRAPHQL_URL in its LocalUITestingEnv output")
+    """Where the API is called: the REST API on a stack that has it (lma_api_http.api_url)."""
+    from lma_api_http import api_url  # pylint: disable=import-outside-toplevel
+
+    url = api_url(outputs)
+    assert url, "the stack has neither an ApiBaseUrl output nor VITE_APPSYNC_GRAPHQL_URL"
+    return url
 
 
 def _post(url: str, headers: dict, body: dict) -> tuple[int, Any]:
@@ -93,7 +95,9 @@ def _post(url: str, headers: dict, body: dict) -> tuple[int, Any]:
 
 
 def _graphql(url: str, token: str, query: str, variables: dict | None = None) -> dict:
-    status, body = _post(url, {"Authorization": token}, {"query": query, "variables": variables or {}})
+    from lma_api_http import graphql_call  # pylint: disable=import-outside-toplevel
+
+    status, body = graphql_call(url, query, variables, headers={"Authorization": token})
     # Only the errors, never the body: a generate call's body holds the key.
     errors = body.get("errors") if isinstance(body, dict) else None
     assert status == 200 and isinstance(body, dict) and not errors, f"GraphQL HTTP {status}: {errors}"

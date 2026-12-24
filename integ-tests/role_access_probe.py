@@ -9,9 +9,10 @@ creates a throwaway user for each role, signs each in through SRP as the web UI
 does, and calls:
 
 * every Query and Mutation as each role the matrix refuses it, with placeholder
-  arguments: AppSync must refuse the call at the field, before its resolver runs;
+  arguments: the API (the REST API, or AppSync on a stack without it) must refuse
+  the call at the field, before its resolver runs;
 * every Query as each role the matrix admits, except the ones the matrix's probe
-  section names: AppSync must not refuse it at the field (the resolver may still
+  section names: the API must not refuse it at the field (the resolver may still
   answer null or an error for a placeholder that names nothing);
 * the WebSocket transcriber, the identity pool and, when the stack has one, the
   MCP server's API key endpoint.
@@ -141,7 +142,8 @@ def build_operation(schema, operation: str) -> tuple[str, dict]:
 
 
 def refused_at_field(response: dict | None, operation: str) -> bool:
-    """Whether AppSync refused the field to the caller (its "Not Authorized" error)."""
+    """Whether the API refused the field to the caller (AppSync's "Not Authorized"
+    error, which the REST API answers in the same words)."""
     type_name, field_name = operation.split(".", 1)
     expected = f"Not Authorized to access {field_name} on type {type_name}"
     for error in (response or {}).get("errors") or []:
@@ -202,16 +204,24 @@ class Deployment:
     outputs: dict
     pool_id: str
     client_id: str
+    #: Where the probes call the API: the REST API's base URL on a stack that
+    #: has it (``lma_api_http.api_url``), else AppSync's GraphQL URL.
     graphql_url: str
     identity_pool_id: str
     ai_resources: dict
     email_domain: str
     recordings_bucket: str = ""
     stack_name: str = ""
+    #: AppSync's GraphQL URL (deployed beside the REST API until it is removed).
+    appsync_url: str = ""
+    #: The REST API's base URL (``ApiBaseUrl``) and the realtime WebSocket URL.
+    api_base_url: str = ""
+    realtime_url: str = ""
 
     @classmethod
     def find(cls, stack_name: str, region: str | None) -> "Deployment":
         import boto3  # pylint: disable=import-outside-toplevel
+        import lma_api_http  # pylint: disable=import-outside-toplevel
         from mcp_api_key_probe import _graphql_url  # pylint: disable=import-outside-toplevel
         from ws_stream_probe import _outputs, _stack_resources  # pylint: disable=import-outside-toplevel
 
@@ -247,6 +257,9 @@ class Deployment:
             email_domain=domains[0] if domains else "example.invalid",
             recordings_bucket=bucket,
             stack_name=stack_name,
+            appsync_url=lma_api_http.appsync_url(outputs) or "",
+            api_base_url=str(outputs.get("ApiBaseUrl") or "").rstrip("/"),
+            realtime_url=lma_api_http.realtime_url(outputs) or "",
         )
 
 
@@ -325,11 +338,13 @@ def claims(token: str) -> dict:
 
 
 def call(deployment: Deployment, user: RoleUser, document: str, variables: dict) -> dict:
-    """The raw GraphQL response: data and errors both, never raised."""
-    from mcp_api_key_probe import _post  # pylint: disable=import-outside-toplevel
+    """The raw response in AppSync's shape (data and errors both, never raised),
+    from the API at ``deployment.graphql_url`` (the REST API on a stack that has
+    it; ``lma_api_http.graphql_call``)."""
+    from lma_api_http import graphql_call  # pylint: disable=import-outside-toplevel
 
-    _, body = _post(
-        deployment.graphql_url, {"Authorization": user.tokens["id"]}, {"query": document, "variables": variables}
+    _, body = graphql_call(
+        deployment.graphql_url, document, variables, headers={"Authorization": user.tokens["id"]}
     )
     return body if isinstance(body, dict) else {}
 

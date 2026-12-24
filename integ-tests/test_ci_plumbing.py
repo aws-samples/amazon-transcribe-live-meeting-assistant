@@ -2099,6 +2099,107 @@ def test_the_participant_page_probe_names_each_graphql_operation_the_page_sent()
     assert operation_name(body("\n  query ListInstalledMCPServers {\n    listInstalledMCPServers { ServerId }\n  }")) == "listInstalledMCPServers"
     assert operation_name("not json") is None
     assert operation_name(None) is None
+    # The REST API: the field is the last part of the path, whatever the body holds.
+    api = "https://abc.execute-api.us-east-1.amazonaws.com/prod"
+    assert operation_name('{"arguments": {}}', f"{api}/op/getParticipantMeeting") == "getParticipantMeeting"
+    assert operation_name(None, f"{api}/op/changesSince") == "changesSince"
+    assert operation_name('{"arguments": {}}', "https://d.example/runtime-config.json") is None
+
+
+def test_the_realtime_mode_reaches_the_page_before_its_scripts(monkeypatch) -> None:
+    import ui_browser
+
+    class Context:
+        scripts: list = []
+
+        def add_init_script(self, script):
+            self.scripts.append(script)
+
+    class Browser:
+        def new_context(self, **kwargs):
+            self.kwargs = kwargs
+            return Context()
+
+    monkeypatch.delenv("LMA_REALTIME_MODE", raising=False)
+    browser = Browser()
+    assert ui_browser.new_context(browser, viewport={"width": 1}).scripts == []
+    assert browser.kwargs == {"viewport": {"width": 1}}
+    monkeypatch.setenv("LMA_REALTIME_MODE", "poll")
+    Context.scripts = []
+    (script,) = ui_browser.new_context(browser).scripts
+    assert "localStorage.setItem(\"lma.realtimeMode\", \"poll\")" in script
+    monkeypatch.setenv("LMA_REALTIME_MODE", "sometimes")
+    with pytest.raises(ValueError):
+        ui_browser.realtime_mode()
+
+
+def test_a_rest_answer_is_read_as_appsync_answered_it() -> None:
+    import lma_api_http as h
+
+    root = h._root("query Q($c: ID!) { getCall(CallId: $c) { CallId Owner } }", {"c": "c-1"})
+    assert root.name == "getCall" and root.arguments == {"CallId": "c-1"}
+    # A value: reduced to the document's selection.
+    assert h.appsync_shaped(200, {"CallId": "c-1", "Owner": "o", "Status": "s"}, root) == (
+        200,
+        {"data": {"getCall": {"CallId": "c-1", "Owner": "o"}}},
+    )
+    # A field's error: status 200 and the field null, as AppSync answered it.
+    refused = [{"errorType": "Unauthorized", "message": "Not Authorized to access getCall on type Query"}]
+    assert h.appsync_shaped(403, {"errors": refused}, root) == (200, {"data": {"getCall": None}, "errors": refused})
+    # API Gateway refusing the request: its status, and no data.
+    status, body = h.appsync_shaped(401, {"message": "Unauthorized"}, root)
+    assert status == 401 and "data" not in body
+    assert body["errors"][0]["errorType"] == "UnauthorizedException"
+    assert h.is_rest_url("https://abc.execute-api.us-gov-west-1.amazonaws.com/prod")
+    assert not h.is_rest_url("https://abc.appsync-api.us-east-1.amazonaws.com/graphql")
+
+
+def test_the_probes_call_the_rest_api_unless_told_otherwise(monkeypatch) -> None:
+    import lma_api_http as h
+
+    outputs = {
+        "ApiBaseUrl": "https://r.execute-api.us-east-1.amazonaws.com/prod/",
+        "RealtimeUrl": "wss://w.execute-api.us-east-1.amazonaws.com/live",
+        "LocalUITestingEnv": "VITE_X=1 VITE_APPSYNC_GRAPHQL_URL=https://a.appsync-api.us-east-1.amazonaws.com/graphql",
+    }
+    monkeypatch.delenv("LMA_TEST_API_TRANSPORT", raising=False)
+    assert h.api_url(outputs) == "https://r.execute-api.us-east-1.amazonaws.com/prod"
+    assert h.realtime_url(outputs) == "wss://w.execute-api.us-east-1.amazonaws.com/live"
+    assert h.appsync_url(outputs) == "https://a.appsync-api.us-east-1.amazonaws.com/graphql"
+    monkeypatch.setenv("LMA_TEST_API_TRANSPORT", "appsync")
+    assert h.api_url(outputs) == "https://a.appsync-api.us-east-1.amazonaws.com/graphql"
+    monkeypatch.delenv("LMA_TEST_API_TRANSPORT")
+    older = {"LocalUITestingEnv": outputs["LocalUITestingEnv"]}
+    assert h.api_url(older) == "https://a.appsync-api.us-east-1.amazonaws.com/graphql"
+
+
+def test_the_realtime_subscriber_reads_the_field_and_arguments_from_the_document() -> None:
+    import asyncio
+
+    import realtime_client as rt
+
+    class Connection:
+        def __init__(self):
+            self.frames = []
+            self.sent = []
+
+        async def subscribe(self, sub_id, field, args):
+            self.sent.append((sub_id, field, args))
+            self.frames += [
+                {"type": "data", "id": "other", "data": {"x": 1}},
+                {"type": "ack", "id": sub_id, "cursor": "c"},
+                {"type": "data", "id": sub_id, "batch": [{"seq": "1", "data": {"Token": "a"}}, {"data": {"Token": "b"}}]},
+            ]
+            return {"type": "ack", "id": sub_id, "cursor": "c"}
+
+    subscriber = rt.Subscriber("wss://x", "token", "owner")
+    subscriber.connection = Connection()
+    document = "subscription ($c: ID!, $m: ID!) { onAddChatToken(CallId: $c, MessageId: $m) { Token } }"
+    asyncio.run(subscriber.start("tokens", document, {"c": "c-1", "m": "m-1"}))
+    assert subscriber.connection.sent == [("tokens", "onAddChatToken", {"CallId": "c-1", "MessageId": "m-1"})]
+    assert subscriber.received == {"tokens": [{"Token": "a"}, {"Token": "b"}]}
+    with pytest.raises(ValueError):
+        asyncio.run(subscriber.start("q", "query { getCall(CallId: \"c\") { CallId } }"))
 
 
 # ── deleting the meetings a run made (meeting_cleanup) ──────────────────────

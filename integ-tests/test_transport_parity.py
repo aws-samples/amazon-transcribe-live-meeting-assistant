@@ -70,7 +70,7 @@ def transports(deployment) -> api.Transports:
     base = deployment.outputs.get("ApiBaseUrl")
     if not base:
         pytest.fail("the stack has no ApiBaseUrl output: it predates the REST API")
-    return api.Transports(deployment.graphql_url, base.rstrip("/"), deployment.session)
+    return api.Transports(deployment.appsync_url, base.rstrip("/"), deployment.session)
 
 
 @pytest.fixture(scope="module")

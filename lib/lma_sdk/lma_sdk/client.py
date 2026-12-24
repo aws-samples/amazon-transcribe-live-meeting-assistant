@@ -135,7 +135,8 @@ class LMAClient:
     @property
     def api(self):
         """The LMA API (SigV4-signed ``graphql()`` and ``call()``), on the
-        transport ``LMA_API_TRANSPORT`` names (AppSync by default).
+        transport ``LMA_API_TRANSPORT`` names; by default the REST API when the
+        stack has one (its ``ApiBaseUrl`` output), AppSync for an older stack.
 
         Returns:
             ApiOperations instance.

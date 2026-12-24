@@ -3,7 +3,8 @@
 # See the LICENSE file in the project root for full license information.
 """The live-delivery probe of test_meeting_notifications.py, without a stack.
 
-Drives meeting_notifications_probe._live with a fake real-time socket, to pin
+Drives meeting_notifications_probe._live with a fake realtime WebSocket
+(protocol v1), to pin
 down when it publishes a second time and what it records about the first.
 Run by `make test-integ-plumbing`.
 """
@@ -29,6 +30,7 @@ class _FakeSocket:
         self.late = late or {}
         self.queue: deque = deque()
         self.publishes = 0
+        self.subscribed: dict = {}
 
     async def __aenter__(self):
         return self
@@ -38,10 +40,9 @@ class _FakeSocket:
 
     async def send(self, raw: str) -> None:
         message = json.loads(raw)
-        if message["type"] == "connection_init":
-            self.queue.append({"type": "connection_ack"})
-        elif message["type"] == "start":
-            self.queue.append({"type": "start_ack", "id": message["id"]})
+        if message["action"] == "subscribe":
+            self.subscribed[message["id"]] = (message["field"], message["args"])
+            self.queue.append({"type": "ack", "id": message["id"], "cursor": "0"})
 
     async def recv(self) -> str:
         if not self.queue:
@@ -57,7 +58,7 @@ class _FakeSocket:
         deliveries = sorted(late.items()) + [(name, notification_id) for name in sorted(names)]
         for name, delivered_id in deliveries:
             item = {"NotificationId": delivered_id, "CallId": "c-1"}
-            self.queue.append({"type": "data", "id": name, "payload": {"data": {"onMeetingNotification": item}}})
+            self.queue.append({"type": "data", "id": name, "seq": delivered_id, "data": item})
         return {"NotificationId": notification_id}
 
 
@@ -68,7 +69,7 @@ def run(monkeypatch):
     def _run(deliver: list[set[str]], late: dict[int, set[str]] | None = None) -> tuple[dict, _FakeSocket]:
         socket = _FakeSocket(deliver, late)
         monkeypatch.setitem(sys.modules, "websockets", types.SimpleNamespace(connect=lambda *_a, **_k: socket))
-        seen = asyncio.run(probe._live("wss://example.invalid", "example.invalid", "token", "c-1", socket.publish))
+        seen = asyncio.run(probe._live("wss://example.invalid", "token", "c-1", socket.publish))
         return seen, socket
 
     return _run
@@ -76,6 +77,10 @@ def run(monkeypatch):
 
 def test_a_publish_both_subscriptions_receive_is_not_repeated(run) -> None:
     seen, socket = run([{"meeting", "every"}])
+    assert socket.subscribed == {
+        "meeting": ("onMeetingNotification", {"CallId": "c-1"}),
+        "every": ("onMeetingNotification", {}),
+    }
     assert socket.publishes == 1
     assert seen["published_id"] == "n-0"
     assert "first_attempt" not in seen
@@ -104,11 +109,10 @@ def test_a_second_miss_is_not_repeated_again(run) -> None:
 
 
 def test_nothing_is_published_without_both_acks(run, monkeypatch) -> None:
-    async def no_start_ack(self, raw: str) -> None:
-        if json.loads(raw)["type"] == "connection_init":
-            self.queue.append({"type": "connection_ack"})
+    async def no_ack(self, raw: str) -> None:
+        return None
 
-    monkeypatch.setattr(_FakeSocket, "send", no_start_ack)
+    monkeypatch.setattr(_FakeSocket, "send", no_ack)
     sockets: list[_FakeSocket] = []
     original = _FakeSocket.publish
     monkeypatch.setattr(_FakeSocket, "publish", lambda self: sockets.append(self) or original(self))

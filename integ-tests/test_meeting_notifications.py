@@ -8,7 +8,7 @@ owned by a synthetic user, publishes notifications to it over IAM with the
 publish helper, and reads them as the Cognito test user before, during and
 after the meeting is shared with them; then checks dedup, the user's own view,
 the per-minute allowance, and deletion with the transcript and with the
-meeting. Live delivery is checked over the AppSync real-time endpoint with the
+meeting. Live delivery is checked over the realtime WebSocket API with the
 web UI's own subscription, for a shared and an owned meeting, and, where
 Playwright and its Chromium are installed, in the web UI itself (the top
 navigation's count, and the Notifications drawer appearing, marked, for a meeting's first
@@ -118,7 +118,7 @@ def _delivered(live: dict, call_id: str) -> dict:
     if "skipped" in live:
         pytest.skip(live["skipped"])
     assert "error" not in live, live["error"]
-    assert live["acks"] == {"meeting": "start_ack", "every": "start_ack"}, live["acks"]
+    assert live["acks"] == {"meeting": "ack", "every": "ack"}, live["acks"]
     first = live.get("first_attempt")
     for name in ("meeting", "every"):
         received = live["received"][name]

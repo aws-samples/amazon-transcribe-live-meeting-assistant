@@ -72,7 +72,22 @@ def test_appsync_is_the_same_object_as_api(client):
     assert AppSyncOperations is api_module.ApiOperations
 
 
-def test_default_transport_posts_the_document_to_appsync(client, stack, sent):
+def test_default_transport_is_rest_on_a_stack_with_the_rest_api(client, stack, sent):
+    sent.answers = [(200, {"CallId": "c", "Owner": "o"})]
+    query = "query ($c: ID!) { getCall(CallId: $c) { CallId } }"
+    assert client.api.transport == "rest"
+    assert client.api.graphql(query, {"c": "c"}) == {"getCall": {"CallId": "c"}}
+    assert sent[0]["url"] == f"{API_URL}/iam/op/getCall"
+
+
+def test_default_transport_is_rest_when_the_rest_url_is_given(client, stack, sent, monkeypatch):
+    del stack["ApiBaseUrl"]
+    monkeypatch.setenv("LMA_API_URL", API_URL)
+    assert client.api.transport == "rest"
+
+
+def test_default_transport_posts_the_document_to_appsync_on_an_older_stack(client, stack, sent):
+    del stack["ApiBaseUrl"]
     sent.answers = [(200, {"data": {"getCall": {"CallId": "c"}}})]
     query = "query ($c: ID!) { getCall(CallId: $c) { CallId } }"
     assert client.api.graphql(query, {"c": "c"}) == {"getCall": {"CallId": "c"}}
@@ -81,7 +96,16 @@ def test_default_transport_posts_the_document_to_appsync(client, stack, sent):
     assert "/us-west-2/appsync/aws4_request" in sent[0]["auth"]
 
 
-def test_appsync_errors_raise_with_their_type(client, stack, sent):
+def test_an_explicit_appsync_transport_wins(client, stack, sent, monkeypatch):
+    monkeypatch.setenv("LMA_API_TRANSPORT", "appsync")
+    sent.answers = [(200, {"data": {"getCall": None}})]
+    client.api.graphql("query { getCall(CallId: \"c\") { CallId } }")
+    assert sent[0]["url"] == APPSYNC_URL
+    assert client._stack_ops.outputs.call_count == 1  # the URL lookup only
+
+
+def test_appsync_errors_raise_with_their_type(client, stack, sent, monkeypatch):
+    monkeypatch.setenv("LMA_API_TRANSPORT", "appsync")
     sent.answers = [(200, {"data": None, "errors": [{"message": "no", "errorType": "MeetingNotFound"}]})]
     with pytest.raises(LMAAppSyncError) as raised:
         client.appsync.graphql("query { getCall(CallId: \"c\") { CallId } }")

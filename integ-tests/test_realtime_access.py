@@ -85,7 +85,7 @@ def realtime_url(deployment) -> str:
 @pytest.fixture(scope="module")
 def transports(deployment) -> api.Transports:
     return api.Transports(
-        deployment.graphql_url,
+        deployment.appsync_url,
         deployment.outputs["ApiBaseUrl"].rstrip("/"),
         deployment.session,
     )
@@ -155,12 +155,13 @@ def test_a_handshake_without_a_valid_token_is_refused(
         ),
         "an unsigned token": rt.offered(jwt_tampering.unsigned(genuine)),
         "an access token": rt.offered(users["stranger"].tokens["access"]),
+        "a valid token without the lma-realtime subprotocol": [rt.TOKEN_PREFIX + genuine],
     }
     statuses = {
         name: asyncio.run(rt.handshake_status(realtime_url, protocols))
         for name, protocols in offers.items()
     }
-    assert all(status in (401, 403) for status in statuses.values()), statuses
+    assert all(status in (400, 401, 403) for status in statuses.values()), statuses
 
 
 def test_a_handshake_is_answered_with_the_subprotocol_and_never_the_token(

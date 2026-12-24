@@ -72,7 +72,6 @@ counts, each by its own key. Needs pycognito, graphql-core and websockets
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
 import re
 import time
@@ -470,42 +469,41 @@ def test_the_participant_reads_the_shared_meeting_and_only_the_participant_field
 
 
 def _realtime_url(deployment) -> str | None:
-    url = deployment.graphql_url
-    if ".appsync-api." not in url:
-        return None
-    return url.replace("https://", "wss://").replace(".appsync-api.", ".appsync-realtime-api.")
+    """The realtime WebSocket API's URL (``RealtimeUrl``), which the page subscribes on."""
+    return deployment.realtime_url or None
 
 
-async def _subscribe(
-    url: str, http_url: str, token: str, query: str, variables: dict, on_ready
-) -> list:
+#: The fields the Participant transcript subscription carries
+#: (participantTranscriptSubscription.js's ALLOWED_FIELDS).
+PARTICIPANT_VIEW_FIELDS = {
+    "CallId",
+    "SegmentId",
+    "StartTime",
+    "EndTime",
+    "Transcript",
+    "IsPartial",
+    "Channel",
+    "Speaker",
+    "LanguageCode",
+    "CreatedAt",
+}
+
+
+async def _subscribe(url: str, token: str, query: str, variables: dict, on_ready, until=None) -> list:
+    """Frames of one subscription on the realtime WebSocket API: the ``ack`` or
+    ``error`` answering it, then the first message ``until(message)`` accepts
+    (any message when ``until`` is None)."""
+    import lma_api_http  # pylint: disable=import-outside-toplevel
     import websockets  # pylint: disable=import-outside-toplevel
+    from realtime_client import offered  # pylint: disable=import-outside-toplevel
 
-    host = http_url.split("/")[2]
-    auth = {"host": host, "Authorization": token}
-    header = base64.b64encode(json.dumps(auth).encode()).decode()
-    payload = base64.b64encode(b"{}").decode()
+    root = lma_api_http._root(query, variables)  # pylint: disable=protected-access
     received: list = []
-    async with websockets.connect(
-        f"{url}?header={header}&payload={payload}", subprotocols=["graphql-ws"]
-    ) as ws:
-        await ws.send(json.dumps({"type": "connection_init"}))
-        await asyncio.wait_for(ws.recv(), timeout=20)
-        await ws.send(
-            json.dumps(
-                {
-                    "id": "1",
-                    "type": "start",
-                    "payload": {
-                        "data": json.dumps({"query": query, "variables": variables}),
-                        "extensions": {"authorization": auth},
-                    },
-                }
-            )
-        )
+    async with websockets.connect(f"{url}?client=ui", subprotocols=offered(token), open_timeout=20) as ws:
+        await ws.send(json.dumps({"action": "subscribe", "id": "1", "field": root.name, "args": root.arguments}))
         while True:
             message = json.loads(await asyncio.wait_for(ws.recv(), timeout=20))
-            if message.get("type") in ("start_ack", "error"):
+            if message.get("id") == "1" and message.get("type") in ("ack", "error"):
                 received.append(message)
                 break
         if received[-1].get("type") == "error":
@@ -517,8 +515,12 @@ async def _subscribe(
                 message = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
             except asyncio.TimeoutError:
                 continue
-            if message.get("type") == "data":
-                received.append(message)
+            if message.get("type") != "data":
+                continue
+            items = [i.get("data") for i in message["batch"]] if "batch" in message else [message.get("data")]
+            wanted = [item for item in items if isinstance(item, dict) and (until is None or until(item))]
+            if wanted:
+                received.append({"type": "data", "data": wanted[0]})
                 break
     return received
 
@@ -587,21 +589,20 @@ def test_the_participant_page_is_the_meeting_page_without_the_owners_panels(
 
 
 def test_the_participant_follows_the_live_transcript(deployment, users, meeting, shared) -> None:
+    """A line written while a shared Participant follows the meeting reaches them
+    over the realtime WebSocket API, carrying the Participant view's fields only;
+    a Participant the meeting is not shared with is refused the subscription."""
     pytest.importorskip("websockets")
     call_id, _created, _seeded = meeting
     url = _realtime_url(deployment)
     if not url:
-        pytest.skip(
-            "the GraphQL endpoint is not an AppSync domain; its real-time endpoint is not derived"
-        )
+        pytest.fail("the stack has no RealtimeUrl output: it predates the realtime WebSocket API")
     live_id = f"live-{uuid.uuid4()}"
-    fields = "CallId SegmentId Transcript Channel Speaker IsPartial"
     received = asyncio.run(
         _subscribe(
             url,
-            deployment.graphql_url,
             users["listed"].tokens["id"],
-            SUBSCRIBE % fields,
+            SUBSCRIBE % "CallId SegmentId Transcript Channel Speaker IsPartial",
             {"CallId": call_id},
             lambda: (
                 time.sleep(2),
@@ -610,32 +611,23 @@ def test_the_participant_follows_the_live_transcript(deployment, users, meeting,
                     _segment(call_id, live_id, "REMOTE", "Integ Speaker", "integ live line", 5.0),
                 ),
             ),
+            until=lambda item: item.get("SegmentId") == live_id,
         )
     )
-    assert received[0].get("type") == "start_ack", received
+    assert received[0].get("type") == "ack", received
     data = [m for m in received if m.get("type") == "data"]
     assert data, "no live line reached the Participant"
-    segment = data[0]["payload"]["data"]["onAddParticipantTranscriptSegment"]
+    segment = data[0]["data"]
     assert segment["SegmentId"] == live_id
-    assert set(segment) == set(fields.split())
+    assert segment["Transcript"] == "integ live line"
+    # The message is projected onto the Participant view, whatever the subscriber asks.
+    beyond = set(segment) - PARTICIPANT_VIEW_FIELDS
+    assert not beyond, f"the Participant received fields beyond their view: {sorted(beyond)}"
 
-    # A selection beyond the view is refused when the subscription is made.
-    refused = asyncio.run(
-        _subscribe(
-            url,
-            deployment.graphql_url,
-            users["listed"].tokens["id"],
-            SUBSCRIBE % "SegmentId SharedWith",
-            {"CallId": call_id},
-            lambda: None,
-        )
-    )
-    assert refused[-1].get("type") == "error", refused
-    # And a Participant the meeting is not shared with is refused it.
+    # A Participant the meeting is not shared with is refused it.
     outsider = asyncio.run(
         _subscribe(
             url,
-            deployment.graphql_url,
             users["unlisted"].tokens["id"],
             SUBSCRIBE % "SegmentId",
             {"CallId": call_id},

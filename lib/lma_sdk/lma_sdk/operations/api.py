@@ -6,10 +6,13 @@ Available as ``client.api`` (and, for existing callers, as ``client.appsync``,
 the same object). Every field the schema marks ``@aws_iam`` can be called this
 way, including the whole Virtual Participant surface.
 
-Two transports, chosen by ``LMA_API_TRANSPORT`` (or ``transport=``):
+Two transports, chosen by ``transport=``, else ``LMA_API_TRANSPORT``, else
+by the stack: ``rest`` when ``LMA_API_URL`` is set or the stack has the
+``ApiBaseUrl`` output (every release with the REST API), ``appsync`` for an
+older stack:
 
-* ``appsync`` (the default): the GraphQL operation is posted to the stack's
-  AppSync endpoint, signed for ``appsync``;
+* ``appsync``: the GraphQL operation is posted to the stack's AppSync
+  endpoint, signed for ``appsync``;
 * ``rest``: the root field and its arguments are read from the document and
   posted to the REST API's IAM route, ``POST <ApiBaseUrl>/iam/op/<field>``
   with ``{"arguments": {...}}``, signed for ``execute-api``; the answer is
@@ -69,9 +72,9 @@ _APPSYNC_ALIASES = (
 )
 
 
-def transport_name(value: str | None = None) -> str:
-    """The transport: ``value``, else ``LMA_API_TRANSPORT``, else ``appsync``."""
-    name = (value or os.environ.get(TRANSPORT_ENV) or "").strip().lower() or APPSYNC
+def transport_name(value: str | None = None, default: str = APPSYNC) -> str:
+    """The transport: ``value``, else ``LMA_API_TRANSPORT``, else ``default``."""
+    name = (value or os.environ.get(TRANSPORT_ENV) or "").strip().lower() or default
     if name not in TRANSPORTS:
         raise LMAConfigurationError(
             f"{TRANSPORT_ENV}={name!r} is not one of {', '.join(TRANSPORTS)}"
@@ -87,10 +90,26 @@ class ApiOperations:
         self._transport = transport
         self._graphql_url: str | None = None
         self._api_url: str | None = None
+        self._detected: str | None = None
 
     @property
     def transport(self) -> str:
-        return transport_name(self._transport)
+        return transport_name(self._transport, default=self._stack_transport())
+
+    def _stack_transport(self) -> str:
+        """``rest`` for a stack with the REST API (or with ``LMA_API_URL`` set),
+        ``appsync`` for an older one. Read once from the stack's outputs."""
+        if (self._transport or os.environ.get(TRANSPORT_ENV) or "").strip():
+            return APPSYNC  # not used: an explicit choice wins
+        if os.environ.get(API_URL_ENV):
+            return REST
+        if self._detected is None:
+            try:
+                outputs = self._outputs("transport")
+            except LMAConfigurationError:
+                outputs = {}
+            self._detected = REST if outputs.get("ApiBaseUrl") else APPSYNC
+        return self._detected
 
     # ── URL resolution ────────────────────────────────────────
 

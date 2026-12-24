@@ -52,10 +52,15 @@ class ProbeError(RuntimeError):
 
 
 def _graphql_url(outputs: dict) -> str:
-    for part in outputs.get("LocalUITestingEnv", "").split():
-        if part.startswith("VITE_APPSYNC_GRAPHQL_URL="):
-            return part.split("=", 1)[1]
-    raise ProbeError("stack has no VITE_APPSYNC_GRAPHQL_URL in its LocalUITestingEnv output")
+    """The URL the probes call the LMA API at: the REST API's base URL
+    (``ApiBaseUrl``), or AppSync's GraphQL URL on a stack without it or with
+    ``LMA_TEST_API_TRANSPORT=appsync`` (``lma_api_http.api_url``)."""
+    from lma_api_http import api_url  # pylint: disable=import-outside-toplevel
+
+    url = api_url(outputs)
+    if not url:
+        raise ProbeError("stack has neither an ApiBaseUrl output nor VITE_APPSYNC_GRAPHQL_URL")
+    return url
 
 
 # Response headers the probe reports; none of them carries a credential.
@@ -88,7 +93,11 @@ def _post(url: str, headers: dict, body: dict, response_headers: dict | None = N
 
 
 def _graphql(url: str, token: str, query: str, variables: dict | None = None) -> dict:
-    status, body = _post(url, {"Authorization": token}, {"query": query, "variables": variables or {}})
+    """One document with the user's ID token, on the transport ``url`` names
+    (``lma_api_http.graphql_call``); its ``data``, or ProbeError."""
+    from lma_api_http import graphql_call  # pylint: disable=import-outside-toplevel
+
+    status, body = graphql_call(url, query, variables, headers={"Authorization": token})
     if status != 200 or not isinstance(body, dict) or body.get("errors"):
         # The error text, not the body: a successful generate's body holds the key.
         errors = body.get("errors") if isinstance(body, dict) else None
