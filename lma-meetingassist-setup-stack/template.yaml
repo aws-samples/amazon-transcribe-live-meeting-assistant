@@ -293,6 +293,8 @@ Resources:
     Type: "AWS::Lambda::LayerVersion"
     Condition: HasConfiguration
     Properties:
+      # Named, so the AI stack's MCP layer build can be granted it by name.
+      LayerName: !Sub "${LMAStackName}-configuration-layer"
       Description: "LMA configuration accessor, for the meeting assistant and the troubleshooting agent"
       Content: ./configuration_layer
       CompatibleArchitectures:

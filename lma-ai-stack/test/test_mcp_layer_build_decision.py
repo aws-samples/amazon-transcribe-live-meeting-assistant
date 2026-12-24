@@ -106,7 +106,7 @@ def test_the_build_may_read_every_layer_it_writes_back(resources):
     function = setup[setup.index("FunctionName: !Sub \"STRANDS-${LMAStackName}-MeetingAssist\""):]
     layers_block = function[function.index("Layers:"): function.index("Timeout:")]
     assert "!Ref Boto3Layer" in layers_block and "!Ref StrandsLayer" in layers_block
-    assert "ConfigurationLayerArn" in layers_block
+    assert "!Ref ConfigurationLayer," in layers_block
     statements = resources["MCPLayerBuildRole"]["Properties"]["Policies"][0]["PolicyDocument"]["Statement"]
     granted = [
         str(r)
@@ -114,9 +114,16 @@ def test_the_build_may_read_every_layer_it_writes_back(resources):
         if st.get("Action") == "lambda:GetLayerVersion"
         for r in st["Resource"]
     ]
-    for name in ("layer:Boto3Layer:*", "layer:${LMAStackName}-strands-layer:*", "layer:ConfigurationPythonLayer:*"):
+    for name in (
+        "layer:Boto3Layer:*",
+        "layer:${LMAStackName}-strands-layer:*",
+        "layer:${LMAStackName}-configuration-layer:*",
+        # Still attached while an update from 0.4.2 or earlier runs the AI stack's part.
+        "layer:ConfigurationPythonLayer:*",
+    ):
         assert any(name in g for g in granted), name
     assert re.search(r"LayerName: !Sub \"\$\{LMAStackName\}-strands-layer\"", setup)
+    assert re.search(r"LayerName: !Sub \"\$\{LMAStackName\}-configuration-layer\"", setup)
 
 
 def test_the_detach_may_read_the_layers_it_keeps(resources):
@@ -128,5 +135,11 @@ def test_the_detach_may_read_the_layers_it_keeps(resources):
         for st in policy["PolicyDocument"]["Statement"]
     ]
     granted = [str(r) for st in statements if st.get("Action") == "lambda:GetLayerVersion" for r in st["Resource"]]
-    for name in ("layer:Boto3Layer:*", "layer:${LMAStackName}-strands-layer:*", "layer:ConfigurationPythonLayer:*"):
+    for name in (
+        "layer:Boto3Layer:*",
+        "layer:${LMAStackName}-strands-layer:*",
+        "layer:${LMAStackName}-configuration-layer:*",
+        # Still attached while an update from 0.4.2 or earlier runs the AI stack's part.
+        "layer:ConfigurationPythonLayer:*",
+    ):
         assert any(name in g for g in granted), name

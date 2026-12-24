@@ -2353,14 +2353,18 @@ Resources:
                   - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:STRANDS-${LMAStackName}-*"
               # Attaching the MCP layer rewrites the meeting assistant's whole layer
               # list, and Lambda requires lambda:GetLayerVersion on every layer in
-              # it: the boto3 and Strands layers of the meeting assist setup stack
-              # and this stack's configuration layer (lma-meetingassist-setup-stack,
+              # it: the boto3, Strands and configuration layers of the meeting assist
+              # setup stack (lma-meetingassist-setup-stack,
               # StrandsMeetingAssistFunction).
               - Effect: Allow
                 Action: lambda:GetLayerVersion
                 Resource:
                   - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:Boto3Layer:*"
                   - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:${LMAStackName}-strands-layer:*"
+                  - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:${LMAStackName}-configuration-layer:*"
+                  # The configuration layer of releases up to 0.4.2, which the
+                  # meeting assistant still has while an update from one of them
+                  # runs this stack's part, before the setup stack's.
                   - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:ConfigurationPythonLayer:*"
               - Effect: Allow
                 Action:
@@ -2428,6 +2432,10 @@ Resources:
                 Resource:
                   - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:Boto3Layer:*"
                   - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:${LMAStackName}-strands-layer:*"
+                  - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:${LMAStackName}-configuration-layer:*"
+                  # The configuration layer of releases up to 0.4.2, which the
+                  # meeting assistant still has while an update from one of them
+                  # runs this stack's part, before the setup stack's.
                   - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:ConfigurationPythonLayer:*"
           # Used by custom resource helper poller
           # https://github.com/aws-cloudformation/custom-resource-helper
