@@ -822,10 +822,11 @@ Resources:
         application/json: '{"errors":[{"message":"The request could not be completed","errorType":"$context.error.responseType"}]}'
 
   # A deployment captures the methods, and the resource policy, as they are
-  # when it is created: give these a new logical id (...V2) when a method or
-  # resource changes. One per endpoint visibility, so that switching
+  # when it is created, so each logical id ends with a hash of what it
+  # captures (lma-ai-stack/test/test_api_gateway_deployments.py checks and
+  # names it). One per endpoint visibility, so that switching
   # ApiEndpointVisibility creates the deployment that applies the new policy.
-  RestApiDeploymentRegionalV1:
+  RestApiDeploymentRegional37919179:
     Type: AWS::ApiGateway::Deployment
     Condition: IsRegionalApi
     DependsOn:
@@ -836,7 +837,7 @@ Resources:
       RestApiId: !Ref RestApi
       Description: LMA API routes (REGIONAL)
 
-  RestApiDeploymentPrivateV1:
+  RestApiDeploymentPrivate3056b7cb:
     Type: AWS::ApiGateway::Deployment
     Condition: IsPrivateApi
     DependsOn:
@@ -866,8 +867,8 @@ Resources:
       RestApiId: !Ref RestApi
       DeploymentId: !If
         - IsPrivateApi
-        - !Ref RestApiDeploymentPrivateV1
-        - !Ref RestApiDeploymentRegionalV1
+        - !Ref RestApiDeploymentPrivate3056b7cb
+        - !Ref RestApiDeploymentRegional37919179
       StageName: prod
       Description: LMA API
       TracingEnabled: false

@@ -10074,7 +10074,7 @@ Resources:
   # deployment, and CloudFormation creates one only for a new logical id. The
   # id ends with a hash of what the deployment captures, which
   # lma-ai-stack/test/test_api_gateway_deployments.py checks and names.
-  MCPApiKeyDeploymentb22ca0c4:
+  MCPApiKeyDeployment981a134f:
     Type: AWS::ApiGateway::Deployment
     Condition: ShouldEnableMCPServer
     DependsOn:
@@ -10095,7 +10095,7 @@ Resources:
     # checkov:skip=CKV_AWS_120: "Caching disabled by design - this is the API Key auth endpoint; caching would serve stale authorization decisions after a user revokes their key. AuthorizerResultTtlInSeconds=0 ensures every request re-evaluates the key hash against DynamoDB."
     Properties:
       RestApiId: !Ref MCPApiKeyRestApi
-      DeploymentId: !Ref MCPApiKeyDeploymentb22ca0c4
+      DeploymentId: !Ref MCPApiKeyDeployment981a134f
       StageName: mcp
       # NOTE: AccessLogSetting and MethodSettings.LoggingLevel are intentionally
       # omitted — see the CKV2_AWS_4 skip comment above for the full rationale.

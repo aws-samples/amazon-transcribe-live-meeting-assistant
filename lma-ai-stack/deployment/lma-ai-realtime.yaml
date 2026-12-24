@@ -496,9 +496,10 @@ Resources:
       AuthorizationType: NONE
       Target: !Sub "integrations/${RealtimeIntegration}"
 
-  # A deployment captures the routes as they are when it is created: give it a
-  # new logical id (RealtimeDeploymentV2, ...) when a route is added or changed.
-  RealtimeDeploymentV1:
+  # A deployment captures the routes as they are when it is created, so its
+  # logical id ends with a hash of what it captures, which
+  # lma-ai-stack/test/test_api_gateway_deployments.py checks and names.
+  RealtimeDeployment2f562ca7:
     Type: AWS::ApiGatewayV2::Deployment
     DependsOn:
       - RealtimeConnectRoute
@@ -525,7 +526,7 @@ Resources:
       ApiId: !Ref RealtimeWebSocketApi
       StageName: live
       Description: LMA realtime subscriptions
-      DeploymentId: !Ref RealtimeDeploymentV1
+      DeploymentId: !Ref RealtimeDeployment2f562ca7
       # The burst (500) is the ceiling a client reaches at once; the rate (1,000
       # a second) is what the stage sustains. Both are per stage, not per
       # connection; the handler caps each connection's subscriptions.
