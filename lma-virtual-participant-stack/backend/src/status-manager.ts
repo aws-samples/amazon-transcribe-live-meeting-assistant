@@ -1170,7 +1170,7 @@ export class VirtualParticipantStatusManager {
           id: this.participantId,
           status: VP_STATUS.MANUAL_ACTION_REQUIRED,
           manualActionType: actionType,
-          manualActionMessage: message,
+          manualActionMessage: redactText(message),
           manualActionTimeoutSeconds: timeoutSeconds,
           manualActionStartTime: new Date().toISOString()
         }
