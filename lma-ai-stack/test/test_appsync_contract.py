@@ -1059,6 +1059,10 @@ def _ui_operations() -> list[tuple[str, str]]:
     """Every GraphQL document embedded in the UI, as (label, body) pairs."""
     operations: list[tuple[str, str]] = []
     for path in sorted(UI_SRC.rglob("*.js")) + sorted(UI_SRC.rglob("*.jsx")):
+        if ".test." in path.name:
+            # Unit tests quote documents of their own to exercise the clients
+            # (the document reader's refusals among them); they send nothing.
+            continue
         source = _LINE_COMMENT.sub("", _BLOCK_COMMENT.sub("", path.read_text()))
         for body in _OPERATION_LITERAL.findall(source):
             if "${" in body:
