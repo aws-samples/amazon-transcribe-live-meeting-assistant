@@ -4155,9 +4155,9 @@ Resources:
         disconnected without sending an end-of-meeting event, so while it is
         quiet those meetings stay "In Progress" and never get a summary. Check
         that the EventBridge rule named after this stack and ending in
-        -StaleMeetingReaper is enabled and its target still resolves. Missing data is treated as breaching,
-        since the
-        signal being watched for is the absence of invocations; CloudWatch
+        -StaleMeetingReaper is enabled and its target still resolves. Missing
+        data is treated as breaching, since the signal being watched for is the
+        absence of invocations; CloudWatch
         treats an evaluation range with no data at all as breaching regardless
         of EvaluationPeriods, so a fresh install notifies once and then clears,
         which is expected. This alarm is created whenever

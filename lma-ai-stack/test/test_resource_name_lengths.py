@@ -36,10 +36,10 @@ listed in `UNBOUNDED_NAMES` with the reason it cannot be too long.
 
 The usual way to make a name fit is to build it from the root stack's name,
 which `lma-main.yaml` passes its nested templates as `LMAStackName`, rather
-than from the nested stack's `${AWS::StackName}`. A new name replaces the resource on the next update; a
-function that is a custom resource's `ServiceToken` needs that custom resource
-to take a new logical id as well, since CloudFormation refuses to change a
-custom resource's `ServiceToken`.
+than from the nested stack's `${AWS::StackName}`. A new name replaces the
+resource on the next update; a function that is a custom resource's
+`ServiceToken` needs that custom resource to take a new logical id as well,
+since CloudFormation refuses to change a custom resource's `ServiceToken`.
 """
 
 from __future__ import annotations
