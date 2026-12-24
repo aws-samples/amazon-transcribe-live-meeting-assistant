@@ -1409,8 +1409,15 @@ def garbage_collect(
     if dry_run:
         result.deleted = candidates
         return result
-    for start in range(0, len(candidates), _ECR_BATCH):
-        chunk = candidates[start : start + _ECR_BATCH]
+    # Indexes first: ECR may refuse to delete a manifest an index still lists.
+    indexes = set(_indexes_among(copier, candidates))
+    ordered = [d for d in candidates if d in indexes] + [d for d in candidates if d not in indexes]
+    batches = [
+        chunk[start : start + _ECR_BATCH]
+        for chunk in ([d for d in ordered if d in indexes], [d for d in ordered if d not in indexes])
+        for start in range(0, len(chunk), _ECR_BATCH)
+    ]
+    for chunk in batches:
         response = copier._ecr(
             "BatchDeleteImage", imageIds=[{"imageDigest": d} for d in chunk]
         )
@@ -1424,14 +1431,11 @@ def garbage_collect(
     return result
 
 
-def _index_children(copier: Copier, digests: Iterable[str]) -> set:
-    """The manifests the image indexes among ``digests`` list, as the repository has them.
-
-    ``DescribeImages`` says which are indexes; only those are read, with
-    ``BatchGetImage``, so a repository without indexes needs no read permission.
-    """
+def _indexes_among(copier: Copier, digests: Iterable[str]) -> list[str]:
+    """Which of ``digests`` the repository holds as image indexes (``DescribeImages``)."""
     wanted = sorted(set(digests))
     indexes: list[str] = []
+    present: dict[str, set] | None = None
     for start in range(0, len(wanted), _ECR_BATCH):
         chunk = wanted[start : start + _ECR_BATCH]
         try:
@@ -1441,7 +1445,8 @@ def _index_children(copier: Copier, digests: Iterable[str]) -> set:
         except AwsCallError as error:
             if error.code != "ImageNotFoundException":
                 raise
-            present = copier.list_images()
+            if present is None:
+                present = copier.list_images()
             found = [d for d in chunk if d in present]
             if not found:
                 continue
@@ -1453,6 +1458,16 @@ def _index_children(copier: Copier, digests: Iterable[str]) -> set:
             for d in response.get("imageDetails", [])
             if d.get("imageManifestMediaType") in _INDEX_MEDIA_TYPES
         ]
+    return indexes
+
+
+def _index_children(copier: Copier, digests: Iterable[str]) -> set:
+    """The manifests the image indexes among ``digests`` list, as the repository has them.
+
+    ``DescribeImages`` says which are indexes; only those are read, with
+    ``BatchGetImage``, so a repository without indexes needs no read permission.
+    """
+    indexes = _indexes_among(copier, digests)
     children: set = set()
     for start in range(0, len(indexes), _ECR_BATCH):
         response = copier._ecr(

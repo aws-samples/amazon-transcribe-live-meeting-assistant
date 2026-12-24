@@ -60,7 +60,7 @@ class SociBuilder(FakeBuilder):
 
 
 def test_a_soci_image_is_converted_after_its_build_and_cached_as_an_index(tmp_path, monkeypatch):
-    monkeypatch.setattr(images, "soci_tool", lambda _dir: Path("/opt/soci"))
+    monkeypatch.setattr(images, "soci_command", lambda _dir, _run: ["/opt/soci"])
     spec = images.ImageSpec("virtual-participant", _context(tmp_path), "linux/amd64", soci=True)
     builder = SociBuilder()
     layout = tmp_path / "layout"
@@ -76,26 +76,129 @@ def test_a_soci_image_is_converted_after_its_build_and_cached_as_an_index(tmp_pa
     assert images.cache_key(plain) != images.cache_key(spec)
 
 
-def test_soci_tool_refuses_a_download_with_another_checksum(tmp_path, monkeypatch):
-    monkeypatch.setattr(images.host_platform, "system", lambda: "Linux")
-    monkeypatch.setattr(images.host_platform, "machine", lambda: "x86_64")
+class _Response(io.BytesIO):
+    def __enter__(self):
+        return self
 
-    class Response(io.BytesIO):
-        def __enter__(self):
-            return self
+    def __exit__(self, *_exc):
+        return False
 
-        def __exit__(self, *_exc):
-            return False
 
+def test_soci_download_refuses_a_download_with_another_checksum(tmp_path):
     with pytest.raises(images.ImageBuildError, match="SHA-256"):
-        images.soci_tool(tmp_path, opener=lambda _request, timeout: Response(b"not the release"))
+        images.soci_download(tmp_path, "amd64", opener=lambda _request, timeout: _Response(b"not the release"))
     assert not list(tmp_path.iterdir())
 
 
-def test_soci_tool_refuses_a_host_it_cannot_run_on(tmp_path, monkeypatch):
+def test_soci_runs_natively_on_linux(tmp_path, monkeypatch):
+    monkeypatch.setattr(images.host_platform, "system", lambda: "Linux")
+    monkeypatch.setattr(images.host_platform, "machine", lambda: "aarch64")
+    monkeypatch.setattr(images, "soci_download", lambda d, arch, opener=None: Path(d) / f"soci-{arch}")
+    assert images.soci_command(tmp_path / "tools", lambda argv: (1, "")) == [str((tmp_path / "tools").resolve() / "soci-arm64")]
+
+
+def test_soci_runs_in_a_container_on_another_host(tmp_path, monkeypatch):
     monkeypatch.setattr(images.host_platform, "system", lambda: "Darwin")
-    with pytest.raises(images.ImageBuildError, match="Linux"):
-        images.soci_tool(tmp_path)
+    monkeypatch.setattr(images, "soci_download", lambda d, arch, opener=None: Path(d) / f"soci-{arch}")
+    command = images.soci_command(tmp_path / "tools", lambda argv: (0, "arm64\n"))
+    assert command[:3] == ["docker", "run", "--rm"] and images.SOCI_RUNNER_IMAGE in command
+    assert command[-1].endswith("soci-arm64")
+
+
+def test_soci_without_linux_or_docker_points_at_the_remote_builder(tmp_path, monkeypatch):
+    monkeypatch.setattr(images.host_platform, "system", lambda: "Darwin")
+    with pytest.raises(images.ImageBuildError, match="--image-builder remote"):
+        images.soci_command(tmp_path / "tools", lambda argv: (1, "Cannot connect"))
+
+
+def test_an_image_the_remote_builder_already_indexed_is_not_converted_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(images, "soci_command", lambda *_a: pytest.fail("converted twice"))
+
+    def tar_builder(spec, path, no_cache):
+        _index_tar(path, "remote")
+
+    spec = images.ImageSpec("virtual-participant", _context(tmp_path), "linux/amd64", soci=True)
+    records = images.build_images([spec], tmp_path / "layout", tar_builder=tar_builder, log=lambda _l: None)
+    assert records["virtual-participant"]["mediaType"] == OCI_INDEX
+
+
+def test_the_remote_build_adds_the_soci_index_for_a_soci_image(tmp_path):
+    from lma_sdk._core import remote_image_builder as remote
+
+    spec = images.ImageSpec("virtual-participant", _context(tmp_path), "linux/amd64", soci=True)
+    script = remote.run_script(spec, False)
+    assert images.SOCI_TARBALL_SHA256["amd64"] in script
+    assert "soci convert --standalone --format oci-archive" in script
+    assert "soci" not in remote.run_script(images.ImageSpec("t", spec.context, "linux/amd64"), False).replace(
+        "SOURCE_DATE_EPOCH", ""
+    ).lower().split("docker buildx build", 1)[1]
+
+
+@pytest.mark.skipif(
+    not __import__("os").environ.get("LMA_TEST_REAL_SOCI"),
+    reason="set LMA_TEST_REAL_SOCI=1 to download soci and convert a real image (Linux, network)",
+)
+def test_the_real_soci_release_converts_an_image_this_store_imports(tmp_path):
+    import gzip
+    import hashlib
+
+    def digest(data):
+        return "sha256:" + hashlib.sha256(data).hexdigest()
+
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w") as layer_tar:
+        content = b"real layer content\n" * 4000
+        info = tarfile.TarInfo("srv/file.txt")
+        info.size = len(content)
+        layer_tar.addfile(info, io.BytesIO(content))
+    layer = gzip.compress(raw.getvalue(), mtime=0)
+    config = json.dumps({"architecture": "amd64", "os": "linux",
+                         "rootfs": {"type": "layers", "diff_ids": [digest(raw.getvalue())]}}).encode()
+    manifest = json.dumps({"schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                           "config": {"mediaType": "application/vnd.oci.image.config.v1+json",
+                                      "digest": digest(config), "size": len(config)},
+                           "layers": [{"mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+                                       "digest": digest(layer), "size": len(layer)}]}).encode()
+    with tarfile.open(tmp_path / "plain.tar", "w") as archive:
+        for name, data in [("oci-layout", b'{"imageLayoutVersion":"1.0.0"}'),
+                           ("index.json", json.dumps({"schemaVersion": 2, "manifests": [
+                               {"mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": digest(manifest),
+                                "size": len(manifest), "platform": {"architecture": "amd64", "os": "linux"}}]}).encode()),
+                           *[(f"blobs/sha256/{digest(d)[7:]}", d) for d in (layer, config, manifest)]]:
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+    run = images._default_runner(lambda _l: None)
+    command = images.soci_command(tmp_path / "tools", run)
+    images.soci_convert(command, tmp_path / "plain.tar", tmp_path / "soci.tar", run, min_layer_size=0)
+    assert images.is_soci_index_tar(tmp_path / "soci.tar")
+    store = images.Store(tmp_path / "oci")
+    store.init()
+    manifest = store.import_oci_index_tar(tmp_path / "soci.tar")
+    assert len(manifest.children) == 2
+
+
+def test_garbage_collection_deletes_an_old_index_before_what_it_lists(tmp_path):
+    index, record = _index_layout(tmp_path / "layout", "old")
+    fake = FakeEcr()
+    copier = oci_ecr.Copier(
+        oci_ecr.parse_repository_uri(REPO_URI, REGION), oci_ecr.DirSource(str(tmp_path / "layout")), ecr_client=fake
+    )
+    copier.copy([record])
+    current, blobs = image_blobs("current")
+    fake.seed_image(current, blobs, [oci_ecr.content_tag(sha(current))])
+    deleted_order = []
+    original = fake.batch_delete_image
+
+    def recording(**kw):
+        deleted_order.append([i["imageDigest"] for i in kw["imageIds"]])
+        return original(**kw)
+
+    fake.batch_delete_image = recording
+    result = oci_ecr.garbage_collect(copier, {sha(current)})
+
+    assert len(result.deleted) == 3
+    assert deleted_order[0] == [sha(index)]
 
 
 def _index_layout(root: Path, name: str):

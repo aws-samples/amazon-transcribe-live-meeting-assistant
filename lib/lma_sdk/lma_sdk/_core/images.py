@@ -60,13 +60,14 @@ from __future__ import annotations
 
 import concurrent.futures
 import hashlib
+import io
 import json
 import os
+import platform as host_platform
 import re
 import shutil
 import subprocess
 import tarfile
-import platform as host_platform
 import tempfile
 import urllib.error
 import urllib.parse
@@ -248,7 +249,7 @@ class Store:
     def manifest(self, digest: str) -> Manifest:
         raw = self.read(digest)
         data = json.loads(raw)
-        if data.get("mediaType") in _INDEX_TYPES:
+        if data.get("mediaType") in _INDEX_TYPES or ("manifests" in data and "config" not in data):
             children = []
             for entry in data.get("manifests") or []:
                 child = self.manifest(entry["digest"])
@@ -709,25 +710,24 @@ def ensure_builder(runner: Runner) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def _soci_architecture() -> str:
-    machine = host_platform.machine().lower()
+#: The image ``soci`` runs in on a host that is not Linux (macOS, Windows): any
+#: Linux userland will do, because the release binary is static.
+SOCI_RUNNER_IMAGE = "public.ecr.aws/docker/library/busybox:stable"
+
+
+def _arch(machine: str) -> str:
+    machine = machine.lower()
     return {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get(machine, machine)
 
 
-def soci_tool(tools_dir: Path, opener: Callable = urllib.request.urlopen) -> Path:
-    """The ``soci`` binary for this host, downloaded once into ``tools_dir`` and checked.
+def _soci_architecture() -> str:
+    return _arch(host_platform.machine())
 
-    The release's static Linux build; another host (macOS) cannot run it and is
-    refused with a message, because the SOCI index needs it.
-    """
-    architecture = _soci_architecture()
-    if os.name != "posix" or host_platform.system() != "Linux" or architecture not in SOCI_TARBALL_SHA256:
-        raise ImageBuildError(
-            "adding the Virtual Participant image's SOCI index needs the soci CLI, which "
-            f"runs on Linux (amd64 or arm64) only; this host is {host_platform.system()} "
-            f"{host_platform.machine()}. Publish from Linux, or with --image-builder remote "
-            "from a Linux host"
-        )
+
+def soci_download(tools_dir: Path, architecture: str, opener: Callable = urllib.request.urlopen) -> Path:
+    """The Linux ``soci`` binary for ``architecture``, downloaded once and checked."""
+    if architecture not in SOCI_TARBALL_SHA256:
+        raise ImageBuildError(f"soci has no static Linux build for {architecture}")
     tool = Path(tools_dir) / f"soci-{SOCI_RELEASE}-{architecture}"
     if tool.is_file() and os.access(tool, os.X_OK):
         return tool
@@ -740,8 +740,6 @@ def soci_tool(tools_dir: Path, opener: Callable = urllib.request.urlopen) -> Pat
         raise ImageBuildError(f"could not download the soci CLI from {url}: {error}") from error
     if hashlib.sha256(data).hexdigest() != SOCI_TARBALL_SHA256[architecture]:
         raise ImageBuildError(f"{url} does not have the SHA-256 this publish expects")
-    import io
-
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
         member = archive.extractfile("soci")
         if member is None:
@@ -755,13 +753,54 @@ def soci_tool(tools_dir: Path, opener: Callable = urllib.request.urlopen) -> Pat
     return tool
 
 
-def soci_convert(tool: Path, tar_in: Path, tar_out: Path, run: Runner) -> None:
-    """Write ``tar_in``'s image with a SOCI index manifest v2 to ``tar_out``."""
+def soci_command(tools_dir: Path, run: Runner, opener: Callable = urllib.request.urlopen) -> list:
+    """The argv prefix that runs ``soci``: natively on Linux, in a container elsewhere.
+
+    A host that is not Linux (macOS, Windows) runs the static Linux binary in
+    :data:`SOCI_RUNNER_IMAGE` on its Docker, with ``tools_dir`` and the build's
+    scratch directory mounted at the same paths; without Docker it cannot add the
+    index (build with ``--image-builder remote``, which adds it in CodeBuild).
+    """
+    tools_dir = Path(tools_dir).resolve()
+    if host_platform.system() == "Linux":
+        return [str(soci_download(tools_dir, _soci_architecture(), opener))]
+    code, output = run(["docker", "version", "--format", "{{.Server.Arch}}"])
+    architecture = _arch(output.strip().splitlines()[-1] if code == 0 and output.strip() else "")
+    if code != 0 or architecture not in SOCI_TARBALL_SHA256:
+        raise ImageBuildError(
+            "adding the Virtual Participant image's SOCI index needs the soci CLI, which "
+            f"runs on Linux only; on this {host_platform.system()} host it runs in a "
+            "container, and Docker is not available. Publish with --image-builder remote "
+            "(the index is then added in CodeBuild), or from Linux"
+        )
+    tool = soci_download(tools_dir, architecture, opener)
+    root = str(tools_dir.parent)
+    return ["docker", "run", "--rm", "-v", f"{root}:{root}", SOCI_RUNNER_IMAGE, str(tool)]
+
+
+def soci_convert(
+    command: Sequence[str], tar_in: Path, tar_out: Path, run: Runner, min_layer_size: int | None = None
+) -> None:
+    """Write ``tar_in``'s image with a SOCI index manifest v2 to ``tar_out``.
+
+    ``min_layer_size`` overrides soci's own minimum (10 MB) for the layers it indexes.
+    """
+    sizes = ["--min-layer-size", str(min_layer_size)] if min_layer_size is not None else []
     code, output = run(
-        [str(tool), "convert", "--standalone", "--format", "oci-archive", str(tar_in), str(tar_out)]
+        [*command, "convert", "--standalone", "--format", "oci-archive", *sizes, str(tar_in), str(tar_out)]
     )
     if code != 0:
         raise ImageBuildError(f"soci convert failed (exit {code}):\n{_tail(output)}")
+
+
+def is_soci_index_tar(tar_path: Path) -> bool:
+    """Whether an OCI tarball already holds a SOCI-enabled image (an index with one)."""
+    with tarfile.open(tar_path) as archive:
+        descriptors = json.load(_member(archive, "index.json")).get("manifests") or []
+        if len(descriptors) != 1 or descriptors[0].get("mediaType") not in _INDEX_TYPES:
+            return False
+        listed = json.loads(_member(archive, _blob_name(descriptors[0]["digest"])).read())
+    return any(m.get("artifactType") == SOCI_INDEX_ARTIFACT_TYPE for m in listed.get("manifests") or [])
 
 
 def _record(spec: ImageSpec, manifest: Manifest, bases: dict | None = None) -> dict:
@@ -835,11 +874,14 @@ def build_images(
                     raise ImageBuildError(
                         f"docker buildx build of {spec.key} failed (exit {code}):\n{_tail(output)}"
                     )
-            if spec.soci:
-                tool = soci_tool(layout_dir / "tools")
+            if spec.soci and is_soci_index_tar(tar_path):
+                # The remote builder added the index in CodeBuild.
+                manifest = store.import_oci_index_tar(tar_path)
+            elif spec.soci:
+                command = soci_command(layout_dir / "tools", run)
                 log(f"[{spec.key}] adding a SOCI index with soci {SOCI_RELEASE}")
                 soci_tar = tmp_dir / "image-soci.tar"
-                soci_convert(tool, tar_path, soci_tar, run)
+                soci_convert(command, tar_path, soci_tar, run)
                 tar_path.unlink()
                 manifest = store.import_oci_index_tar(soci_tar)
             else:
