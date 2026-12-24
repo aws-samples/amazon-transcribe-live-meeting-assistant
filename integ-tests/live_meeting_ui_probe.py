@@ -186,6 +186,9 @@ def _watch_words(page, streamer: Streamer, speech: Speech, seen: dict) -> None:
     }
 
 
+ANSWER_DONE = re.compile(r"^\W*Complete\s*$")
+
+
 def _ask(page, seen: dict) -> None:
     """Ask the meeting assistant in the page's chat, sampling its answer as it grows."""
     frame = page.frame_locator("iframe.meeting-assistant-chat")
@@ -204,7 +207,9 @@ def _ask(page, seen: dict) -> None:
             text = ""
         if text and (not samples or samples[-1] != text):
             samples.append(text)
-        if frame.locator(".thinking-current-step", has_text="Complete").count():
+        # The step the page shows when the answer is finished reads "✓ Complete";
+        # a tool's own step reads "Completed <tool>", which is not the end.
+        if frame.locator(".thinking-current-step", has_text=ANSWER_DONE).count():
             complete = True
             break
         time.sleep(SAMPLE_S)

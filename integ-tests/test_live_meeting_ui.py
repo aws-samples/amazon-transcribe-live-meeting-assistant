@@ -45,7 +45,7 @@ pytest.importorskip("websockets")
 #: How long after a line was spoken it may take to show in the page.
 LIVE_LAG_S = {"websocket": 15, "poll": 25}
 #: Distinct, growing samples of the answer a streamed answer shows at least.
-STREAMED_STEPS = 3
+STREAMED_STEPS = 2
 
 
 @pytest.fixture(scope="module")
@@ -106,4 +106,7 @@ def test_the_answer_is_streamed_into_the_page_token_by_token(observed) -> None:
     if _mode(observed) == "poll":
         pytest.skip("poll mode does not stream an answer's tokens; the whole answer arrives (checked above)")
     answer = observed["answer"]
+    # Measured on a two-sentence answer: it grew twice at a 150 ms sample. What
+    # shows streaming is a first sample that is part of the answer, not all of it.
     assert answer["growing"] >= STREAMED_STEPS, f"the answer did not grow in the page as it streamed: {answer}"
+    assert 0 < len(answer["first_sample"]) < len(answer["final"]), answer

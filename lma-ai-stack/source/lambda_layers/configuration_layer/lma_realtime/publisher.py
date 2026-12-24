@@ -14,7 +14,7 @@ results of one mutation, as the call event processor writes them):
    and the Admins' (``j#a#all``), so a list-level message costs two writes plus
    one per SharedWith entry (list-level fields are the low-rate ones: meetings
    and Virtual Participants created, shared, deleted); transcript partials and
-   chat tokens are not recorded;
+   the chat tokens before an answer's completion marker are not recorded;
 4. reads the subscriptions naming the meeting and those naming none, keeps the
    ones the message reaches (``filters.matches``), and sends each one frame:
    ``{"type": "data", "id", "seq", "data"}``, or ``"batch"`` when several
@@ -161,6 +161,8 @@ class Publisher:
         for field_name, message in messages.items():
             plan = plans[field_name]
             if plan.get("journal_finals_only") and result.get("IsPartial"):
+                continue
+            if plan.get("journal_complete_only") and not result.get("IsComplete"):
                 continue
             for scope in plan.get("journal", []):
                 if scope == "meeting" and result.get("CallId"):

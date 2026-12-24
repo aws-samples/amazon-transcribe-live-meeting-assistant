@@ -167,7 +167,11 @@ SUBSCRIPTIONS = {
     },
     "onAddChatToken": {
         "family": "B",
-        "journal": [],
+        # Only the completion marker, which carries the whole answer: a page
+        # that polls, or one catching up after a reconnect, still gets the
+        # answer; the chunks before it are not kept.
+        "journal": ["meeting"],
+        "journal_complete_only": True,
         "required": ["CallId", "MessageId"],
         "match": ["MessageId"],
         "requester": True,
@@ -194,8 +198,9 @@ SUBSCRIPTIONS = {
     },
 }
 
-#: Messages too frequent or too transient to journal.
-NOT_JOURNALED_MUTATIONS = ("addChatToken",)
+#: Mutations none of whose messages are journaled (chat tokens journal only
+#: their completion marker, through ``journal_complete_only``).
+NOT_JOURNALED_MUTATIONS: tuple = ()
 
 
 class SpecError(Exception):
