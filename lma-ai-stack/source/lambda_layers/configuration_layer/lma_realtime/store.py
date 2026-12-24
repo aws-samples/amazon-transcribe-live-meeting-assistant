@@ -288,6 +288,9 @@ class DynamoStore(Store):
             params = {**params, "ExclusiveStartKey": start}
 
     def query(self, pk, *, after=None, prefix=None, limit=None) -> list:
+        if after is not None and prefix is not None and limit:
+            # DynamoDB would apply Limit before the prefix filter.
+            raise ValueError("query: after, prefix and limit cannot be combined")
         condition = "PK = :pk"
         values: dict = {":pk": {"S": pk}}
         if after is not None:

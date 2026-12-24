@@ -104,6 +104,8 @@ def still_allowed(
     entries = shared_with_entries(meeting.get("SharedWith"))
     if username in entries:
         return True
-    if role == "Participant" or entry["family"] == "C":
+    # As when subscribing: family C admits SharedWith entries only, and family B
+    # admits a Participant as an entry only; family A admits the owner too.
+    if entry["family"] == "C" or (entry["family"] == "B" and role == "Participant"):
         return False
     return meeting.get("Owner") == username

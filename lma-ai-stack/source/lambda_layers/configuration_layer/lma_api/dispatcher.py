@@ -65,8 +65,6 @@ SHARING_CHANGES: dict[str, Callable[[dict, Any], list]] = {
         item.get("CallId") for item in (args.get("input") or {}).get("Calls") or [] if item
     ],
 }
-#: Of those, the ones after which the meetings are gone.
-DELETIONS = frozenset({"deleteCall", "deleteMeetings"})
 
 
 def _json_default(value: Any) -> Any:
@@ -192,9 +190,11 @@ class Dispatcher:
                 self.publisher.publish(field, value)
             finder = SHARING_CHANGES.get(field)
             if finder:
-                for call_id in [c for c in finder(arguments, value) if c]:
-                    meeting = None if field in DELETIONS else self._meeting(call_id)
-                    self.publisher.revoke_meeting(call_id, meeting)
+                # Each meeting as it is now (None when it is gone, which a
+                # deletion that went through leaves), all checked and closed
+                # under one time budget.
+                call_ids = list(dict.fromkeys(c for c in finder(arguments, value) if c))
+                self.publisher.revoke_meetings([(c, self._meeting(c)) for c in call_ids])
         except Exception:  # noqa: BLE001 - never fail the write that preceded
             LOGGER.exception("realtime work after %s failed", field)
 

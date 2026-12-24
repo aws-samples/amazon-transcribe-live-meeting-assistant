@@ -584,6 +584,16 @@ def test_deleting_a_meeting_completes_every_subscription_to_it() -> None:
     assert sender.frames("k-owner") == [{"type": "complete", "id": "s1", "reason": "deleted"}]
 
 
+def test_closing_several_meetings_is_one_delivery_and_forgets_gone_connections() -> None:
+    store, sender = MemoryStore(), RecordingSender(gone={"k2"})
+    subscriber(store, "k1", "s1", "onSendChatMessage", LISTED, "User", {"CallId": "c1"})
+    subscriber(store, "k2", "s1", "onSendChatMessage", LISTED, "User", {"CallId": "c2"})
+    closed = publisher(store, sender).revoke_meetings([("c1", None), ("c2", None)])
+    assert sorted(c[1] for c in closed) == ["k1", "k2"]
+    assert sender.frames("k1") == [{"type": "complete", "id": "s1", "reason": "deleted"}]
+    assert store.connection("k2") is None
+
+
 def test_revoking_a_user_closes_their_connections_and_records_it() -> None:
     store, sender = MemoryStore(), RecordingSender()
     subscriber(store, "k1", "s1", "onUpdateCall", LISTED, "User")

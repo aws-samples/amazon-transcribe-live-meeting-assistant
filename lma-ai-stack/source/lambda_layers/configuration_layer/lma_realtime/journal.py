@@ -9,8 +9,9 @@ every few seconds. Both read the journal the publisher writes:
 
 * ``call_id`` given: the meeting's journal, after the same access check as
   subscribing (``subscribe.check``'s meeting rule for the fields asked for);
-* otherwise ``scope="list"``: the caller's list journal (``@admin`` for an
-  Admin), which holds the list-level messages that reached them.
+* otherwise ``scope="list"``: the caller's list journal (``j#a#all`` for an
+  Admin, ``j#l#<username>`` otherwise), which holds the list-level messages
+  that reached them.
 
 Each entry is filtered and projected as a live message would have been, for
 each requested field the caller's role may subscribe to. ``since`` is opaque

@@ -317,7 +317,11 @@ class Publisher:
                 self.store.delete_connection(connection)
             except Exception:  # noqa: BLE001
                 LOGGER.exception("deleting an expired connection failed")
-        for connection in set(report.gone):
+        self._forget(report.gone)
+
+    def _forget(self, gone: list) -> None:
+        """Delete the items of connections that have gone."""
+        for connection in set(gone):
             try:
                 self.store.delete_connection(connection)
             except Exception:  # noqa: BLE001
@@ -375,31 +379,37 @@ class Publisher:
 
     def revoke_meeting(self, call_id: str, meeting: dict | None) -> list:
         """Close the subscriptions to ``call_id`` that its sharing no longer allows
-        (all of them when ``meeting`` is None: deleted). Returns the closed ones.
+        (all of them when ``meeting`` is None: deleted). Returns the closed ones."""
+        return self.revoke_meetings([(call_id, meeting)])
+
+    def revoke_meetings(self, meetings: list) -> list:
+        """``revoke_meeting`` for several (call_id, meeting) pairs at once.
 
         The subscriptions are deleted first, so nothing more reaches them; the
-        ``complete`` frames are then sent under the same time budget as a
-        publish."""
+        ``complete`` frames for all of them are then sent under one time budget,
+        as a publish's are."""
         started = self.clock()
         subscription_map = specs.subscription_map()["subscriptions"]
         closed = []
         frames: dict = {}
-        reason = "deleted" if meeting is None else "revoked"
-        for name, plan in subscription_map.items():
-            if not any(arg["name"] == "CallId" for arg in plan["args"]):
-                continue
-            for subscription in self.store.query(keys.subscription_partition(name, call_id)):
-                if meeting is not None and still_allowed(plan, subscription, meeting):
+        for call_id, meeting in meetings:
+            reason = "deleted" if meeting is None else "revoked"
+            for name, plan in subscription_map.items():
+                if not any(arg["name"] == "CallId" for arg in plan["args"]):
                     continue
-                self.store.delete_subscription_of(
-                    subscription["ConnId"], subscription["SubId"], name, call_id
-                )
-                frames.setdefault(subscription["ConnId"], []).append(
-                    {"type": "complete", "id": subscription["SubId"], "reason": reason}
-                )
-                closed.append((name, subscription["ConnId"], subscription["SubId"]))
+                for subscription in self.store.query(keys.subscription_partition(name, call_id)):
+                    if meeting is not None and still_allowed(plan, subscription, meeting):
+                        continue
+                    self.store.delete_subscription_of(
+                        subscription["ConnId"], subscription["SubId"], name, call_id
+                    )
+                    frames.setdefault(subscription["ConnId"], []).append(
+                        {"type": "complete", "id": subscription["SubId"], "reason": reason}
+                    )
+                    closed.append((name, subscription["ConnId"], subscription["SubId"]))
         report = Report()
         self._deliver(frames, report, started)
+        self._forget(report.gone)
         if report.failures:
             self._metric(report.failures)
         return closed

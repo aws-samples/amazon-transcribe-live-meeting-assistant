@@ -520,7 +520,7 @@ def test_a_mutation_that_feeds_subscriptions_is_published_and_failures_are_conta
             published.append((field, value))
             raise RuntimeError("the realtime table is unavailable")
 
-        def revoke_meeting(self, call_id, meeting):
+        def revoke_meetings(self, meetings):
             raise AssertionError("not a sharing change")
 
     route = specs.routes()["fields"]["updateCallMeetingContext"]
@@ -537,3 +537,39 @@ def test_a_mutation_that_feeds_subscriptions_is_published_and_failures_are_conta
     assert published == [
         ("updateCallMeetingContext", {"CallId": "c1", "Owner": OWNER, "SharedWith": f"[{LISTED}]"})
     ]
+
+
+def test_a_deletion_closes_subscriptions_only_for_meetings_that_are_gone() -> None:
+    revoked = []
+
+    class Publisher:
+        def publish(self, field, value):
+            pass
+
+        def revoke_meetings(self, meetings):
+            revoked.extend(meetings)
+
+    client, stub = _dynamodb()
+    for call_id, item in (
+        ("c1", None),
+        ("c2", {"PK": {"S": "c#c2"}, "SK": {"S": "c#c2"}, "Owner": {"S": OWNER}}),
+    ):
+        stub.add_response(
+            "get_item",
+            {"Item": item} if item else {},
+            {
+                "TableName": "events",
+                "Key": {"PK": {"S": f"c#{call_id}"}, "SK": {"S": f"c#{call_id}"}},
+                "ConsistentRead": True,
+            },
+        )
+    route = specs.routes()["fields"]["deleteMeetings"]
+    dispatcher = _dispatcher(
+        client, functions={route["function"]: lambda event, context: {"Result": "1 of 2 deleted"}}
+    )
+    dispatcher.publisher = Publisher()
+    calls = [{"CallId": c, "ListPK": "cls#x", "ListSK": f"ts#x#id#{c}"} for c in ("c1", "c2")]
+    with stub:
+        answer = dispatcher.handle(rest_event("deleteMeetings", {"input": {"Calls": calls}}))
+    assert answer["statusCode"] == 200, answer
+    assert [(c, m is None) for c, m in revoked] == [("c1", True), ("c2", False)]
