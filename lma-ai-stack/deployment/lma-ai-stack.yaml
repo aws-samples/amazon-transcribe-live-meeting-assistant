@@ -2244,7 +2244,7 @@ Resources:
                 - |
                   if aws lambda get-function --function-name "$FUNCTION_NAME" > /dev/null 2>&1; then
                     echo "Function exists - updating layers";
-                    aws lambda get-function-configuration --function-name "$FUNCTION_NAME" --query 'Layers[].LayerArn' --output json > /tmp/current.json;
+                    aws lambda get-function-configuration --function-name "$FUNCTION_NAME" --query 'Layers[].Arn' --output json > /tmp/current.json;
                     jq -r --arg layer "arn:aws:lambda:$AWS_DEFAULT_REGION:$AWS_ACCOUNT_ID:layer:$STACK_NAME-mcp-servers:$(cat /tmp/version.txt)" 'map(select(. | contains("mcp-servers") | not)) + [$layer] | join(" ")' /tmp/current.json > /tmp/layers.txt;
                     aws lambda update-function-configuration --function-name "$FUNCTION_NAME" --layers $(cat /tmp/layers.txt);
                     echo "Lambda function updated with new layer";
@@ -2335,6 +2335,17 @@ Resources:
                       AccountId: !Ref AWS::AccountId
                       StackName: !Ref AWS::StackName
                   - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:STRANDS-${LMAStackName}-*"
+              # Attaching the MCP layer rewrites the meeting assistant's whole layer
+              # list, and Lambda requires lambda:GetLayerVersion on every layer in
+              # it: the boto3 and Strands layers of the meeting assist setup stack
+              # and this stack's configuration layer (lma-meetingassist-setup-stack,
+              # StrandsMeetingAssistFunction).
+              - Effect: Allow
+                Action: lambda:GetLayerVersion
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:Boto3Layer:*"
+                  - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:${LMAStackName}-strands-layer:*"
+                  - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:ConfigurationPythonLayer:*"
               - Effect: Allow
                 Action:
                   - s3:PutObject
@@ -2377,6 +2388,31 @@ Resources:
                   - logs:CreateLogStream
                   - logs:PutLogEvents
                 Resource: !GetAtt LambdaCodeBuildStartBuildLogGroup.Arn
+              # Whether the MCP layer needs a build (start_codebuild/mcp_layer.py):
+              # the installed servers, and detaching the layer from the meeting
+              # assistant when none has a package.
+              - Effect: Allow
+                Action:
+                  - dynamodb:Query
+                Resource: !GetAtt MCPServersTable.Arn
+              - Effect: Allow
+                Action:
+                  - kms:Decrypt
+                  - kms:DescribeKey
+                Resource: !Ref CustomerManagedEncryptionKeyArn
+              - Effect: Allow
+                Action:
+                  - lambda:GetFunctionConfiguration
+                  - lambda:UpdateFunctionConfiguration
+                Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:STRANDS-${LMAStackName}-MeetingAssist"
+              # Detaching the MCP layer writes back the function's other layers, and
+              # Lambda requires lambda:GetLayerVersion on every layer in the list.
+              - Effect: Allow
+                Action: lambda:GetLayerVersion
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:Boto3Layer:*"
+                  - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:${LMAStackName}-strands-layer:*"
+                  - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:ConfigurationPythonLayer:*"
           # Used by custom resource helper poller
           # https://github.com/aws-cloudformation/custom-resource-helper
         - PolicyName: CustomResourcePoller
@@ -2398,18 +2434,28 @@ Resources:
                 Resource:
                   - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:*"
 
-  # Trigger MCP Layer CodeBuild on every stack create/update
+  # Runs when the stack is created and when an update changes these properties,
+  # which BootstrapVersion does for every new release. It builds the MCP layer
+  # only when an installed MCP server has a package to install; otherwise it
+  # starts no build and detaches any version of the layer from the meeting
+  # assistant (see start_codebuild/mcp_layer.py). A create therefore never builds
+  # (the servers table is new). Installs, updates and uninstalls through
+  # MCPServerManagerFunction start the build directly, as before.
   MCPLayerCodeBuildRun:
     Type: Custom::CodeBuildRun
     DependsOn:
       - MCPLayerBuildProject
-      - MCPServersTable
       - WebUIDeployment
     Properties:
       ServiceToken: !GetAtt LambdaCodeBuildStartBuild.Arn
       BuildProjectName: !Ref MCPLayerBuildProject
-      # Include BootstrapVersion to force re-run on every stack update
+      # A new release changes this property, so each release update runs it.
       BootstrapVersion: !Ref BootstrapVersion
+      McpLayer:
+        ServersTable: !Ref MCPServersTable
+        AccountId: !Ref AWS::AccountId
+        LayerName: !Sub "${AWS::StackName}-mcp-servers"
+        FunctionName: !Sub "STRANDS-${LMAStackName}-MeetingAssist"
 
   LambdaCodeBuildStartBuild:
     Type: AWS::Serverless::Function

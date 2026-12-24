@@ -6,7 +6,7 @@ title: "Deployment Artifacts"
 
 # Deployment Artifacts
 
-This page describes what `lma publish` (and `lma deploy --from-code`, which publishes first) builds and uploads, and what a stack does with those artifacts when it is created or updated. Deploying or updating a stack builds nothing: every build happens once, at publish, and the stack only copies what was built and adds its own configuration. The one exception is the Lambda layer for MCP servers, which the AI stack's `MCPLayerBuildProject` CodeBuild project builds when an admin installs an MCP server (and once per stack update, to rebuild the layer for the servers already installed), because what it contains depends on that deployment's choices.
+This page describes what `lma publish` (and `lma deploy --from-code`, which publishes first) builds and uploads, and what a stack does with those artifacts when it is created or updated. Deploying or updating a stack builds nothing: every build happens once, at publish, and the stack only copies what was built and adds its own configuration. The one exception is the Lambda layer for MCP servers, which the AI stack's `MCPLayerBuildProject` CodeBuild project builds when an admin installs an MCP server (and on an update to a new release, only when an installed server has a package; see [MCP Servers](mcp-servers.md#mcp-layer-rebuild)), because what it contains depends on that deployment's choices.
 
 ## What the publish builds
 
