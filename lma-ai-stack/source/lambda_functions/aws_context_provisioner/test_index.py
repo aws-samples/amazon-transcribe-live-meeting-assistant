@@ -465,3 +465,25 @@ def test_a_knowledge_base_role_that_changes_is_refused() -> None:
                 {"bedrock-agent": bedrock},
                 _forever,
             )
+
+
+def test_a_knowledge_base_being_deleted_is_not_waited_for() -> None:
+    bedrock = _client("bedrock-agent")
+    with Stubber(bedrock) as stub:
+        stub.add_response("get_knowledge_base", _kb("ACTIVE"), {"knowledgeBaseId": KB_ID})
+        stub.add_response(
+            "list_data_sources", {"dataSourceSummaries": []}, {"knowledgeBaseId": KB_ID}
+        )
+        stub.add_response(
+            "delete_knowledge_base",
+            {"knowledgeBaseId": KB_ID, "status": "DELETING"},
+            {"knowledgeBaseId": KB_ID},
+        )
+        stub.add_response("get_knowledge_base", _kb("DELETING"), {"knowledgeBaseId": KB_ID})
+        index.dispatch(
+            _event("Custom::AwsContextKnowledgeBase", {}, "Delete", KB_ID),
+            {"bedrock-agent": bedrock},
+            _forever,
+            _no_sleep,
+        )
+        stub.assert_no_pending_responses()

@@ -327,9 +327,12 @@ def delete_knowledge_base(
     except ClientError as error:
         if _code(error) != "ResourceNotFoundException":
             raise
+    # Done once the knowledge base is DELETING: nothing waits on it after this,
+    # and its deletion took 13 minutes on one stack (measured), close to the
+    # function's own 15-minute limit.
     wait_for(
         lambda: _kb_status(bedrock, kb_id),
-        (None,),
+        (None, "DELETING"),
         ("DELETE_UNSUCCESSFUL",),
         remaining_ms,
         "the knowledge base deletion",
