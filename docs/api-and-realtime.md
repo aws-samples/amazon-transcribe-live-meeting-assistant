@@ -120,7 +120,7 @@ Some errors carry a `data` member as well. Clients should decide what to do from
 | 400 | Invalid arguments, a malformed body, or a condition the request did not meet | `BadRequest`, `ValidationError`, or none (`null`) |
 | 401 | No ID token, or one that is not valid for this API (expired, from another app client, altered) | `UnauthorizedException` |
 | 403 | The token is valid but the caller's role may not call the field, or the item is not shared with them | `Unauthorized` (message `Not Authorized to access <field> on type <Type>`) |
-| 403 | The `/iam/op/` route without a signature, or a path or method the API does not have | `MissingAuthenticationTokenException` |
+| 403 | An `/iam/op/` request that is not SigV4-signed, or a path or method the API does not have | `MissingAuthenticationTokenException` |
 | 404 | A field the API does not serve, or one whose feature the stack does not deploy | `FieldUndefined`, `NotFound` |
 | 409 | A conflicting change, such as a sharing list that changed since it was read | `Conflict`, `SharingListChanged` |
 | 429 | Throttled by API Gateway | `THROTTLED` (API Gateway's response type) |
