@@ -890,7 +890,9 @@ Parameters:
     Description: >-
       Comma-separated execute-api interface VPC endpoint IDs (vpce-...) a
       PRIVATE LMA REST API is reachable through. Required when
-      ApiEndpointVisibility is PRIVATE.
+      ApiEndpointVisibility is PRIVATE. Changing only this list on an existing
+      stack reaches the API's resource policy when its prod stage is next
+      deployed (API Gateway console, Deploy API).
 
   ApiAllowedIPv4Ranges:
     Type: String

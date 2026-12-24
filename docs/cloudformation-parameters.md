@@ -1013,7 +1013,7 @@ Console label: *LMA REST API VPC Endpoints (PRIVATE)*
 - **Allowed values:** Any text
 - **Kind:** Resource. Names the VPC endpoints of a PRIVATE LMA REST API, in its endpoint configuration and resource policy.
 
-Comma-separated execute-api interface VPC endpoint IDs (vpce-...) a PRIVATE LMA REST API is reachable through. Required when ApiEndpointVisibility is PRIVATE.
+Comma-separated execute-api interface VPC endpoint IDs (vpce-...) a PRIVATE LMA REST API is reachable through. Required when ApiEndpointVisibility is PRIVATE. Changing only this list on an existing stack reaches the API's resource policy when its prod stage is next deployed (API Gateway console, Deploy API).
 
 ### `ApiAllowedIPv4Ranges`
 

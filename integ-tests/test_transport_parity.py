@@ -524,7 +524,7 @@ def test_the_preflight_names_the_web_uis_origin_only(deployment, transports) -> 
     web = deployment.outputs["ApplicationCloudfrontEndpoint"].rstrip("/")
     for origin in (web, "https://elsewhere.example"):
         status, headers = transports.preflight("getCall", origin)
-        assert status == 204 and headers.get("access-control-allow-origin") == web, (
+        assert status == 200 and headers.get("access-control-allow-origin") == web, (
             headers
         )
         assert (

@@ -399,3 +399,13 @@ def test_rules_use_only_the_functions_cloudformation_allows_there(path) -> None:
     rules = load(path).get("Rules") or {}
     used = set(_functions(rules))
     assert used <= RULE_FUNCTIONS, sorted(used - RULE_FUNCTIONS)
+
+
+def test_switching_the_endpoint_visibility_deploys_the_stage_again() -> None:
+    """API Gateway applies a changed resource policy only with a new deployment."""
+    deployments = _of_type(API, "AWS::ApiGateway::Deployment")
+    assert {d.get("Condition") for d in deployments.values()} == {"IsRegionalApi", "IsPrivateApi"}
+    chosen = API["Resources"]["RestApiStage"]["Properties"]["DeploymentId"]["Fn::If"]
+    assert chosen[0] == "IsPrivateApi"
+    assert API["Resources"][chosen[1]["Ref"]]["Condition"] == "IsPrivateApi"
+    assert API["Resources"][chosen[2]["Ref"]]["Condition"] == "IsRegionalApi"

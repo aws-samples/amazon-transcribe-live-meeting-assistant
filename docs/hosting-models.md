@@ -395,8 +395,8 @@ stack is deployed or updated, or in the account. For a team-hosted deployment:
    Amazon Cognito console. Whether a later stack update keeps a setting made in
    the console has not been verified, so check it after every stack update.
 5. **No IP allowlist for the web UI.** The stack has no setting that restricts
-   the web UI by IP address. `WAFAllowedIPv4Ranges` applies only to the MCP
-   server's API (see [WAF](infrastructure-and-security.md#waf-web-application-firewall)),
+   the web UI by IP address. `ApiAllowedIPv4Ranges` applies only to the LMA REST
+   API (`ApiBaseUrl`; see [WAF](infrastructure-and-security.md#waf-web-application-firewall)),
    and `CloudFrontAllowedGeos` restricts the web UI by country, not by address.
 6. **Logging.** Keep `LogLevel` at `INFO` or `WARN`; `DEBUG` logs meeting content.
 

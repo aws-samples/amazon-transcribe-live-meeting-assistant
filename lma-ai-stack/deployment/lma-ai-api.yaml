@@ -64,7 +64,9 @@ Parameters:
     Default: ""
     Description: >-
       The execute-api interface VPC endpoints (vpce-...) a PRIVATE API is
-      reachable through. Required when ApiEndpointVisibility is PRIVATE.
+      reachable through. Required when ApiEndpointVisibility is PRIVATE. A
+      change to this list alone reaches the API's resource policy when the
+      prod stage is next deployed (API Gateway console, Deploy API).
   CloudWatchLogsExpirationInDays:
     Type: Number
   ConfigurationPythonLayer:
@@ -251,6 +253,7 @@ Rules:
 Conditions:
   HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, ""]]
   IsPrivateApi: !Equals [!Ref ApiEndpointVisibility, PRIVATE]
+  IsRegionalApi: !Not [!Condition IsPrivateApi]
   ShouldWriteAccessLogs: !Equals [!Ref EnableApiGatewayAccessLogs, "true"]
   ShouldAssociateWebAcl: !Not [!Equals [!Ref WAFAllowedIPv4Ranges, "0.0.0.0/0"]]
   HasMCPApiKeyManagerFunction: !Not [!Equals [!Ref MCPApiKeyManagerFunctionArn, ""]]
@@ -293,7 +296,8 @@ Resources:
       Type: String
       Tier: Advanced
       # A Join rather than a Sub: two of the ARNs are empty when their function
-      # is not deployed (an empty ARN makes those fields answer NotFound).
+      # is not deployed (an empty ARN makes those fields answer null, as AppSync
+      # answers a field with no resolver).
       Value: !Join
         - ""
         -
@@ -709,24 +713,30 @@ Resources:
       Integration:
         Type: MOCK
         RequestTemplates:
-          application/json: '{"statusCode": 204}'
+          application/json: '{"statusCode": 200}'
         IntegrationResponses:
-          - StatusCode: "204"
+          - StatusCode: "200"
             ResponseParameters:
               method.response.header.Access-Control-Allow-Methods: "'POST,OPTIONS'"
               method.response.header.Access-Control-Allow-Headers: "'Authorization,Content-Type'"
               method.response.header.Access-Control-Max-Age: "'600'"
               method.response.header.Vary: "'Origin'"
+              method.response.header.Cache-Control: "'no-store'"
+              method.response.header.X-Content-Type-Options: "'nosniff'"
+              method.response.header.Strict-Transport-Security: "'max-age=63072000; includeSubDomains'"
               # The web UI's origin, whatever the request's: a browser on any
               # other origin then fails the preflight.
               method.response.header.Access-Control-Allow-Origin: !Join ["", ["'", !Ref AllowedOrigins, "'"]]
       MethodResponses:
-        - StatusCode: "204"
+        - StatusCode: "200"
           ResponseParameters:
             method.response.header.Access-Control-Allow-Methods: true
             method.response.header.Access-Control-Allow-Headers: true
             method.response.header.Access-Control-Max-Age: true
             method.response.header.Vary: true
+            method.response.header.Cache-Control: true
+            method.response.header.X-Content-Type-Options: true
+            method.response.header.Strict-Transport-Security: true
             method.response.header.Access-Control-Allow-Origin: true
 
   DispatcherPermission:
@@ -810,17 +820,31 @@ Resources:
       ResponseTemplates:
         application/json: '{"errors":[{"message":"The request could not be completed","errorType":"$context.error.responseType"}]}'
 
-  # A deployment captures the methods as they are when it is created: give it a
-  # new logical id (RestApiDeploymentV2, ...) when a method or resource changes.
-  RestApiDeploymentV1:
+  # A deployment captures the methods, and the resource policy, as they are
+  # when it is created: give these a new logical id (...V2) when a method or
+  # resource changes. One per endpoint visibility, so that switching
+  # ApiEndpointVisibility creates the deployment that applies the new policy.
+  RestApiDeploymentRegionalV1:
     Type: AWS::ApiGateway::Deployment
+    Condition: IsRegionalApi
     DependsOn:
       - OpPostMethod
       - IamOpPostMethod
       - OpOptionsMethod
     Properties:
       RestApiId: !Ref RestApi
-      Description: LMA API routes
+      Description: LMA API routes (REGIONAL)
+
+  RestApiDeploymentPrivateV1:
+    Type: AWS::ApiGateway::Deployment
+    Condition: IsPrivateApi
+    DependsOn:
+      - OpPostMethod
+      - IamOpPostMethod
+      - OpOptionsMethod
+    Properties:
+      RestApiId: !Ref RestApi
+      Description: LMA API routes (PRIVATE)
 
   RestApiAccessLogGroup:
     Type: AWS::Logs::LogGroup
@@ -839,7 +863,10 @@ Resources:
     # checkov:skip=CKV_AWS_73: "X-Ray tracing on the stage is off; the functions behind it are traced."
     Properties:
       RestApiId: !Ref RestApi
-      DeploymentId: !Ref RestApiDeploymentV1
+      DeploymentId: !If
+        - IsPrivateApi
+        - !Ref RestApiDeploymentPrivateV1
+        - !Ref RestApiDeploymentRegionalV1
       StageName: prod
       Description: LMA API
       TracingEnabled: false
