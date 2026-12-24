@@ -15,8 +15,9 @@ container image) leaves the stage calling the old one, which no longer exists.
 
 So every deployment's logical id ends with a hash of what it captures:
 
-* every resource of its API whose type the snapshot holds, with its
-  properties as written;
+* every resource of its API whose type the snapshot holds, whole, as written
+  (its properties, and its condition, dependencies and metadata too, so an
+  edit to a suppression reason also asks for a rename, which costs nothing);
 * for every function those properties name (``!GetAtt <Function>.Arn``, or
   ``${<Function>.Arn}`` in a ``!Sub``), its type, ``PackageType`` and
   ``FunctionName``, which are what replace it;
@@ -115,6 +116,9 @@ def snapshot_hash(resources: dict, deployment: str) -> str:
         if resource.get("Type") in captured
         and (resource.get("Properties") or {}).get(api_property) == api
     }
+    # What replaces a function today: a move to a container image, or a new
+    # name. A property whose change makes CloudFormation replace a function in
+    # some other way belongs here too.
     functions = {}
     for name in sorted(_named_functions(members, resources)):
         properties = resources[name].get("Properties") or {}
