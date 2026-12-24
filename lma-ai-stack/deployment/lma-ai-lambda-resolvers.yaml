@@ -42,6 +42,11 @@ Parameters:
     Type: String
   AppSyncGraphQLUrl:
     Type: String
+  LMAApiUrl:
+    Type: String
+    Description: >-
+      The LMA REST API's base URL (lma-ai-realtime.yaml's ApiBaseUrl); the
+      functions that call the LMA API use its IAM route.
   AsyncAgentAssistOrchestratorArn:
     Type: String
   AudioRecordingExpirationInDays:
@@ -898,6 +903,10 @@ Resources:
         Variables:
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
           APPSYNC_GRAPHQL_URL: !Ref AppSyncGraphQLUrl
+          # The LMA API through its REST API's IAM route (lma_api_client); AppSync,
+          # still deployed, is not called.
+          LMA_API_TRANSPORT: rest
+          LMA_API_URL: !Ref LMAApiUrl
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
           BEDROCK_REGION_OVERRIDE: !Ref AWS::Region
           # Token usage per naming pass, for the meeting cost estimate.
@@ -1063,6 +1072,10 @@ Resources:
         Variables:
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
           APPSYNC_GRAPHQL_URL: !Ref AppSyncGraphQLUrl
+          # The LMA API through its REST API's IAM route (lma_api_client); AppSync,
+          # still deployed, is not called.
+          LMA_API_TRANSPORT: rest
+          LMA_API_URL: !Ref LMAApiUrl
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
           BEDROCK_REGION_OVERRIDE: !Ref AWS::Region
           # Token usage per pass, for the meeting cost estimate.
@@ -1238,6 +1251,10 @@ Resources:
         Variables:
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
           APPSYNC_GRAPHQL_URL: !Ref AppSyncGraphQLUrl
+          # The LMA API through its REST API's IAM route (lma_api_client); AppSync,
+          # still deployed, is not called.
+          LMA_API_TRANSPORT: rest
+          LMA_API_URL: !Ref LMAApiUrl
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
           BEDROCK_REGION_OVERRIDE: !Ref AWS::Region
           TRANSCRIPTION_RECORD_EXPIRATION_IN_DAYS: !Ref TranscriptionExpirationInDays
@@ -1512,6 +1529,10 @@ Resources:
         Variables:
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
           APPSYNC_GRAPHQL_URL: !Ref AppSyncGraphQLUrl
+          # The LMA API through its REST API's IAM route (lma_api_client); AppSync,
+          # still deployed, is not called.
+          LMA_API_TRANSPORT: rest
+          LMA_API_URL: !Ref LMAApiUrl
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
           BEDROCK_REGION_OVERRIDE: !Ref AWS::Region
           TRANSCRIPTION_RECORD_EXPIRATION_IN_DAYS: !Ref TranscriptionExpirationInDays
@@ -3015,6 +3036,10 @@ Resources:
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
           USER_POOL_ID: !Ref UserPoolId
           APPSYNC_GRAPHQL_URL: !Ref AppSyncGraphQLUrl
+          # The LMA API through its REST API's IAM route (lma_api_client); AppSync,
+          # still deployed, is not called.
+          LMA_API_TRANSPORT: rest
+          LMA_API_URL: !Ref LMAApiUrl
           MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
           # With the one above, the retention periods {retention} names.
           TRANSCRIPTION_RECORD_EXPIRATION_IN_DAYS: !Ref TranscriptionExpirationInDays

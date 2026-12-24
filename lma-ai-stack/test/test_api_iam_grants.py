@@ -138,10 +138,10 @@ TEMPLATES = {
 }
 
 #: The IAM route of this deployment's own API, prod stage (the API stack names its
-#: API RestApi; the other stacks are given its id as LMARestApiId).
+#: API RestApiId, created by the realtime stack; the other stacks are given it as LMARestApiId).
 IAM_ROUTE = re.compile(
     r"^arn:\$\{AWS::Partition\}:execute-api:\$\{AWS::Region\}:\$\{AWS::AccountId\}:"
-    r"\$\{(?:RestApi|LMARestApiId)\}/prod/POST/iam/op/(?P<field>\*|[A-Za-z_]+)$"
+    r"\$\{(?:RestApiId|LMARestApiId)\}/prod/POST/iam/op/(?P<field>\*|[A-Za-z_]+)$"
 )
 APPSYNC_FIELD = re.compile(r"/types/(?P<type>Query|Mutation)/(?:fields/(?P<field>[A-Za-z_]+)|\*)$")
 

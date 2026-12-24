@@ -3623,6 +3623,7 @@ Resources:
         AppSyncGraphQLUrl: !GetAtt AISTACK.Outputs.AppSyncGraphQLUrl
         AppSyncApiId: !GetAtt AISTACK.Outputs.AppSyncApiId
         LMARestApiId: !GetAtt AISTACK.Outputs.RestApiId
+        LMAApiUrl: !GetAtt AISTACK.Outputs.ApiBaseUrl
         # Empty when voice enrollment is off, which is how the transcriber knows
         # not to ask. The AI stack decides that, since the enrollments live there.
         VoiceEnrollmentSeedsFunctionArn: !GetAtt AISTACK.Outputs.VoiceEnrollmentSeedsFunctionArn
@@ -4900,14 +4901,14 @@ Outputs:
 
   ApiBaseUrl:
     Description: >-
-      The LMA REST API (POST <ApiBaseUrl>/op/<field>), deployed alongside
-      AppSync, which the web UI and the clients still use
+      The LMA REST API (POST <ApiBaseUrl>/op/<field>), which the web UI, the
+      browser extension, the Desktop Capture App and the backends call
     Value: !GetAtt AISTACK.Outputs.ApiBaseUrl
 
   RealtimeUrl:
     Description: >-
-      The LMA realtime WebSocket API, deployed alongside AppSync's
-      subscriptions, which the web UI still uses
+      The LMA realtime WebSocket API, where the web UI subscribes to live
+      updates
     Value: !GetAtt AISTACK.Outputs.RealtimeUrl
 
   WebAppCloudFrontDomainName:
