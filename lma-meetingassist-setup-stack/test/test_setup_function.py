@@ -57,3 +57,85 @@ def test_the_templates_pass_the_name_from_the_resolvers_stack():
     assert "!GetAtt LambdaResolversStack.Outputs.QueryKnowledgeBaseResolverFunctionName" in ai_stack
     assert "QueryKnowledgeBaseResolverFunction: !GetAtt AISTACK.Outputs.QueryKnowledgeBaseResolverFunctionName" in main
     assert "QueryKnowledgeBaseResolverFunction: !Ref QueryKnowledgeBaseResolverFunction" in setup
+
+
+class _FakeWaiter:
+    def __init__(self, calls):
+        self.calls = calls
+
+    def wait(self, **kwargs):
+        self.calls.append(("wait", kwargs["FunctionName"]))
+
+
+class _FakeLambda:
+    def __init__(self, layers):
+        self.layers = list(layers)
+        self.calls = []
+
+    def get_waiter(self, name):
+        assert name == "function_updated_v2"
+        return _FakeWaiter(self.calls)
+
+    def get_function_configuration(self, FunctionName):  # noqa: N803 - boto3's names
+        return {"Layers": [{"Arn": arn} for arn in self.layers]}
+
+    def update_function_configuration(self, FunctionName, Layers):  # noqa: N803
+        self.calls.append(("update", FunctionName, list(Layers)))
+        self.layers = list(Layers)
+
+
+BOTO3 = "arn:aws:lambda:us-east-1:123456789012:layer:Boto3Layer:4"
+STRANDS = "arn:aws:lambda:us-east-1:123456789012:layer:LMA-strands-layer:2"
+CONFIG = "arn:aws:lambda:us-east-1:123456789012:layer:ConfigurationPythonLayer:7"
+MCP = "arn:aws:lambda:us-east-1:123456789012:layer:LMA-AISTACK-X-mcp-servers:5"
+
+
+def test_a_meeting_assistant_left_with_only_the_mcp_layer_gets_its_layers_back(monkeypatch):
+    fake = _FakeLambda([MCP])
+    monkeypatch.setattr(setup_fn, "lam", fake)
+    props = {"StrandsMeetingAssistFunction": "STRANDS-LMA-MeetingAssist",
+             "StrandsMeetingAssistLayers": [BOTO3, STRANDS, CONFIG, MCP]}
+    setup_fn.ensureMeetingAssistLayers(props)
+    assert ("update", "STRANDS-LMA-MeetingAssist", [BOTO3, STRANDS, CONFIG, MCP]) in fake.calls
+    assert fake.calls[-1] == ("wait", "STRANDS-LMA-MeetingAssist")
+
+
+def test_a_meeting_assistant_with_its_layers_is_left_alone(monkeypatch):
+    fake = _FakeLambda([BOTO3, STRANDS, CONFIG])
+    monkeypatch.setattr(setup_fn, "lam", fake)
+    setup_fn.ensureMeetingAssistLayers({"StrandsMeetingAssistFunction": "STRANDS-LMA-MeetingAssist",
+                                        "StrandsMeetingAssistLayers": [BOTO3, STRANDS, CONFIG]})
+    assert [c for c in fake.calls if c[0] == "update"] == []
+
+
+def test_no_strands_meeting_assistant_sets_no_layers(monkeypatch):
+    fake = _FakeLambda([])
+    monkeypatch.setattr(setup_fn, "lam", fake)
+    setup_fn.ensureMeetingAssistLayers({})
+    assert fake.calls == []
+
+
+def test_the_setup_resource_is_given_the_functions_own_layer_list():
+    import yaml
+
+    class Loader(yaml.SafeLoader):
+        pass
+
+    Loader.add_multi_constructor(
+        "!", lambda loader, suffix, node: {suffix: loader.construct_sequence(node, deep=True)
+                                          if isinstance(node, yaml.SequenceNode)
+                                          else loader.construct_scalar(node)})
+    template = yaml.load((ROOT / "lma-meetingassist-setup-stack/template.yaml").read_text(), Loader=Loader)
+    resources = template["Resources"]
+    function_layers = resources["StrandsMeetingAssistFunction"]["Properties"]["Layers"]
+    given = resources["SetupFunctionResource"]["Properties"]["StrandsMeetingAssistLayers"]["If"]
+    assert given[0] == "ShouldDeployStrandsFunction"
+    assert given[1] == function_layers
+    granted = [
+        r
+        for policy in resources["SetupFunctionRole"]["Properties"]["Policies"]
+        for statement in policy["PolicyDocument"]["Statement"]
+        if "lambda:GetLayerVersion" in statement["Action"]
+        for r in statement["Resource"]
+    ]
+    assert len(granted) == 4

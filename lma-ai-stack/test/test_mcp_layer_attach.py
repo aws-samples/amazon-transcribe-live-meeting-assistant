@@ -45,6 +45,9 @@ CONFIG = f"arn:aws:lambda:{REGION}:{ACCOUNT}:layer:ConfigurationPythonLayer:9"
 OLD_MCP = f"arn:aws:lambda:{REGION}:{ACCOUNT}:layer:{AI_STACK}-mcp-servers:6"
 NEW_MCP = f"arn:aws:lambda:{REGION}:{ACCOUNT}:layer:{AI_STACK}-mcp-servers:7"
 
+#: An action an admin's change starts the build with (mcp_server_manager).
+REBUILD = "UPDATE_MCP_SERVER"
+
 PYPI_SERVER = {
     "PackageType": {"S": "pypi"},
     "NpmPackage": {"S": "awslabs.aws-documentation-mcp-server"},
@@ -240,7 +243,9 @@ def test_none_is_recorded_when_no_installed_server_has_a_package(run_attach):
 
 
 def test_the_build_fails_when_it_cannot_read_the_current_layers(run_attach):
-    code, calls = run_attach(_configuration(BOTO3, STRANDS, CONFIG), [PYPI_SERVER], fail_read=True)
+    code, calls = run_attach(
+        _configuration(BOTO3, STRANDS, CONFIG), [PYPI_SERVER], action=REBUILD, fail_read=True
+    )
     assert code != 0
     assert _layers_set(calls) == []
     assert _recorded(calls) == []
@@ -260,7 +265,7 @@ def test_an_install_whose_layers_cannot_be_read_is_marked_failed(run_attach):
 
 def test_the_build_fails_when_it_cannot_set_the_layers(run_attach):
     code, calls = run_attach(
-        _configuration(BOTO3, STRANDS, CONFIG), [PYPI_SERVER], fail_update=True
+        _configuration(BOTO3, STRANDS, CONFIG), [PYPI_SERVER], action=REBUILD, fail_update=True
     )
     assert code != 0
     assert _recorded(calls) == []
@@ -276,7 +281,9 @@ def test_the_layers_are_applied_before_the_layer_is_recorded(run_attach):
 
 
 def test_the_build_fails_when_the_layers_are_not_applied(run_attach):
-    code, calls = run_attach(_configuration(BOTO3, STRANDS, CONFIG), [PYPI_SERVER], fail_wait=True)
+    code, calls = run_attach(
+        _configuration(BOTO3, STRANDS, CONFIG), [PYPI_SERVER], action=REBUILD, fail_wait=True
+    )
     assert code != 0
     assert _recorded(calls) == []
 
@@ -290,15 +297,26 @@ def test_setting_the_layers_is_retried_while_the_function_applies_another_change
 
 def test_the_build_fails_when_the_function_cannot_be_looked_up(run_attach):
     code, calls = run_attach(
-        _configuration(BOTO3, STRANDS, CONFIG), [PYPI_SERVER], fail_lookup=True
+        _configuration(BOTO3, STRANDS, CONFIG), [PYPI_SERVER], action=REBUILD, fail_lookup=True
     )
     assert code != 0
     assert calls == []
 
 
 def test_the_build_fails_when_it_cannot_record_the_layer(run_attach):
-    code, _ = run_attach(_configuration(BOTO3, STRANDS, CONFIG), [PYPI_SERVER], fail_record=True)
+    code, _ = run_attach(
+        _configuration(BOTO3, STRANDS, CONFIG), [PYPI_SERVER], action=REBUILD, fail_record=True
+    )
     assert code != 0
+
+
+def test_a_stack_run_build_logs_a_failure_and_succeeds(run_attach):
+    """The build a stack create or update runs has no ACTION: failing it would fail
+    the stack operation, and a rollback would run the same build again."""
+    for flags in ({"fail_read": True}, {"fail_update": True}, {"fail_lookup": True}):
+        code, calls = run_attach(_configuration(BOTO3, STRANDS, CONFIG), [PYPI_SERVER], **flags)
+        assert code == 0, flags
+        assert _recorded(calls) == [], flags
 
 
 def test_a_function_not_created_yet_is_left_alone(run_attach):

@@ -93,6 +93,31 @@ def configureStrandsMode(props):
         raise ValueError("StrandsMeetingAssistFunction parameter not found - STRANDS mode requires the Strands function")
 
 
+def ensureMeetingAssistLayers(props):
+    """Give the meeting assistant exactly the layers its template lists.
+
+    CloudFormation sets the function's layers only when the template's list
+    changes. An MCP layer build of an earlier release could replace them with the
+    MCP layer alone, and an update that leaves the template's list unchanged then
+    leaves the function that way. This resource runs when the list it is given
+    (the same list as the function's) changes, and on the update that adds it, and
+    sets the function's layers to it if they differ. The list already includes the
+    MCP servers layer the AI stack records, so an installed layer is kept.
+    """
+    expected = [arn for arn in props.get("StrandsMeetingAssistLayers") or [] if arn]
+    name = props.get("StrandsMeetingAssistFunction")
+    if not expected or not name:
+        return
+    lam.get_waiter("function_updated_v2").wait(FunctionName=name)
+    current = [layer["Arn"] for layer in lam.get_function_configuration(FunctionName=name).get("Layers", [])]
+    if current == expected:
+        print(f"{name} has the layers its template lists")
+        return
+    print(f"Setting the layers of {name} from {current} to {expected}")
+    lam.update_function_configuration(FunctionName=name, Layers=expected)
+    lam.get_waiter("function_updated_v2").wait(FunctionName=name)
+
+
 def handler(event, context):
     global aws_account_id
     global aws_partition
@@ -107,6 +132,7 @@ def handler(event, context):
         props = event["ResourceProperties"]
         try:
             configureStrandsMode(props)
+            ensureMeetingAssistLayers(props)
         except Exception as e:
             print(e)
             reason = f"Exception thrown: {e}"
