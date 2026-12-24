@@ -292,12 +292,12 @@ Conditions:
   # alone is reason enough to build it. Without this the layer would exist only
   # when the meeting assistant is Strands-backed, and the troubleshooting agent
   # would reference a resource that is not there.
-  # The MCP servers layer is listed only while the AI stack records one.
-  HasMCPServersLayer: !Not [!Equals [!Ref MCPServersLayerArn, "none"]]
   ShouldDeployStrandsLayer: !Or [
     !Condition ShouldDeployStrandsFunction,
     !Condition ShouldDeployTroubleshootingAgent
   ]
+  # The MCP servers layer is listed only while the AI stack records one.
+  HasMCPServersLayer: !Not [!Equals [!Ref MCPServersLayerArn, "none"]]
 
 Resources:
   Boto3Layer:

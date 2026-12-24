@@ -95,6 +95,9 @@ if (service, op) == ("lambda", "update-function-configuration"):
         sys.exit(254)
     print("InProgress")
     sys.exit(0)
+if (service, op) == ("lambda", "wait"):
+    record({"call": "wait", "waiter": args[2]})
+    sys.exit(255 if state.get("fail_wait") else 0)
 if (service, op) == ("ssm", "put-parameter"):
     record({"call": "put-parameter", "name": opt("--name"), "value": opt("--value")})
     sys.exit(254 if state.get("fail_record") else 0)
@@ -128,6 +131,8 @@ def attach_step(resources: dict) -> str:
 @pytest.fixture
 def run_attach(attach_step: str, tmp_path: Path):
     if shutil.which("jq") is None:
+        if os.environ.get("CI"):
+            pytest.fail("jq is not installed; CI must install it to run the buildspec step")
         pytest.skip("jq is not installed")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -246,6 +251,20 @@ def test_the_build_fails_when_it_cannot_set_the_layers(run_attach):
     assert _recorded(calls) == []
 
 
+def test_the_layers_are_applied_before_the_layer_is_recorded(run_attach):
+    code, calls = run_attach(_configuration(BOTO3, STRANDS, CONFIG), [PYPI_SERVER])
+    assert code == 0
+    order = [c["call"] for c in calls]
+    assert order == ["update-function-configuration", "wait", "put-parameter"]
+    assert calls[1]["waiter"] == "function-updated-v2"
+
+
+def test_the_build_fails_when_the_layers_are_not_applied(run_attach):
+    code, calls = run_attach(_configuration(BOTO3, STRANDS, CONFIG), [PYPI_SERVER], fail_wait=True)
+    assert code != 0
+    assert _recorded(calls) == []
+
+
 def test_the_build_fails_when_it_cannot_record_the_layer(run_attach):
     code, _ = run_attach(_configuration(BOTO3, STRANDS, CONFIG), [PYPI_SERVER], fail_record=True)
     assert code != 0
@@ -317,7 +336,11 @@ def test_the_build_records_the_layer_in_the_stacks_parameter(resources):
 
 
 def test_a_release_update_records_the_layer_before_the_meeting_assistant_reads_it(resources):
-    assert "MCPServersLayerParameter" in resources["MCPLayerCodeBuildRun"]["DependsOn"]
+    run = resources["MCPLayerCodeBuildRun"]
+    # CloudFormation orders it after the parameter by DependsOn or by a Ref.
+    assert "MCPServersLayerParameter" in run.get("DependsOn", []) or (
+        '{"Ref": "MCPServersLayerParameter"}' in json.dumps(run["Properties"])
+    )
     outputs = load(Path(__file__).resolve().parents[1] / "deployment" / "lma-ai-stack.yaml")[
         "Outputs"
     ]

@@ -2353,6 +2353,7 @@ Resources:
                     jq -r --arg layer "$NEW_LAYER_ARN" '(. // []) | map(select(contains("mcp-servers") | not)) + [$layer] | join(" ")' /tmp/current.json > /tmp/layers.txt || fail_attach "could not read the current layers of $FUNCTION_NAME";
                     echo "Setting layers: $(cat /tmp/layers.txt)";
                     aws lambda update-function-configuration --function-name "$FUNCTION_NAME" --layers $(cat /tmp/layers.txt) --query 'LastUpdateStatus' --output text || fail_attach "could not set the layers of $FUNCTION_NAME";
+                    aws lambda wait function-updated-v2 --function-name "$FUNCTION_NAME" || fail_attach "the new layers of $FUNCTION_NAME were not applied";
                     echo "Lambda function updated with new layer";
                     PACKAGED_SERVERS=$(jq '[.Items[] | select(.PackageType.S != "streamable-http")] | length' /tmp/servers.json) || fail_attach "could not count the installed servers";
                     if [ "$PACKAGED_SERVERS" -gt "0" ]; then KEPT_LAYER="$NEW_LAYER_ARN"; else KEPT_LAYER="none"; fi;
