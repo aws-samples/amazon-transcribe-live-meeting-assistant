@@ -496,6 +496,9 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # The AI stack's static tests hold the recorded scan decisions for its templates
     # to resources those templates declare (test_srt_decisions_match_templates.py).
     (".srt/suppressions.json", "ai_stack_tests"),
+    # ...and hold the MCP layer decision to the layer buildspec it mirrors
+    # (test_mcp_layer_build_decision.py imports it).
+    (f"{FUNCTIONS}/start_codebuild/mcp_layer.py", "ai_stack_tests"),
     (f"{FUNCTIONS}/video_keyframes_resolver/index.py", "integ_plumbing"),
     (".gitignore", "integ_plumbing"),
     # The skills manager's tests import every Amazon Quick skill in the skills pack.

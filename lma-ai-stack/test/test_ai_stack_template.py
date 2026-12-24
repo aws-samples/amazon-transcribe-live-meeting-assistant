@@ -670,7 +670,8 @@ def test_the_web_ui_is_deployed_after_the_graphql_schema(resources: dict):
 def test_no_codebuild_project_but_the_mcp_layer_builder(resources: dict):
     """The stack builds nothing while it deploys: the web UI is built at publish.
     The MCP layer builder is the one project left, and it runs when an admin
-    installs an MCP server (and once per stack update)."""
+    installs an MCP server, and on a release update only when an installed
+    server has a package (start_codebuild/mcp_layer.py)."""
     projects = sorted(n for n, r in resources.items() if r["Type"] == "AWS::CodeBuild::Project")
     assert projects == ["MCPLayerBuildProject"]
     runs = sorted(n for n, r in resources.items() if r["Type"] == "Custom::CodeBuildRun")
