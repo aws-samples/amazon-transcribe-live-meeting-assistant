@@ -878,6 +878,20 @@ Outputs:
       The LMA realtime WebSocket API, deployed alongside AppSync's
       subscriptions, which the web UI still uses
     Value: !GetAtt RealtimeStack.Outputs.RealtimeUrl
+  RealtimeTableName:
+    Description: >-
+      The realtime table: WebSocket connections and subscriptions, the
+      journal, and the Virtual Participant's browser command queue
+    Value: !GetAtt RealtimeStack.Outputs.RealtimeTableName
+  RealtimeTableArn:
+    Description: The realtime table's ARN
+    Value: !GetAtt RealtimeStack.Outputs.RealtimeTableArn
+  RealtimeManagementEndpoint:
+    Description: The realtime WebSocket API's management endpoint, where publishers post to connections
+    Value: !GetAtt RealtimeStack.Outputs.RealtimeManagementEndpoint
+  RealtimePublisherPolicyArn:
+    Description: The managed policy that lets a function publish to realtime connections
+    Value: !GetAtt RealtimeStack.Outputs.RealtimePublisherPolicyArn
   ConfigurationTableName:
     Description: >-
       The DynamoDB table holding runtime configuration: the deployment

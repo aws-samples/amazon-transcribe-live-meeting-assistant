@@ -175,7 +175,7 @@ def built(monkeypatch, configured):  # pylint: disable=unused-argument,redefined
     monkeypatch.setattr(
         handler_module, "APPSYNC_GRAPHQL_URL", "https://appsync.example.com/graphql"
     )
-    monkeypatch.setattr(handler_module, "EVENT_API_HTTP_URL", "https://events.example.com/event")
+    monkeypatch.setattr(handler_module, "vp_browser_control_available", lambda: True)
     monkeypatch.setattr(handler_module, "ENABLE_STREAMING", False)
 
     # Stand-ins for everything that would reach AWS.

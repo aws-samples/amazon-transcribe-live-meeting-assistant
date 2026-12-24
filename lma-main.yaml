@@ -3483,7 +3483,13 @@ Resources:
         EndOfCallLambdaHookFunctionArn: !Ref EndOfCallLambdaHookFunctionArn
         CloudFrontDomainName: !GetAtt AISTACK.Outputs.CloudFrontDomainName
         AppSyncGraphQLUrl: !GetAtt AISTACK.Outputs.AppSyncGraphQLUrl
-        EventApiHttpUrl: !GetAtt AISTACK.Outputs.AppSyncEventApiHttpUrl
+        # The REST API the assistant sends its requests to, and the realtime
+        # table and endpoint it publishes streamed answers to and queues the
+        # Virtual Participant's browser commands in.
+        LMAApiUrl: !GetAtt AISTACK.Outputs.ApiBaseUrl
+        RealtimeTableName: !GetAtt AISTACK.Outputs.RealtimeTableName
+        RealtimeManagementEndpoint: !GetAtt AISTACK.Outputs.RealtimeManagementEndpoint
+        RealtimePublisherPolicyArn: !GetAtt AISTACK.Outputs.RealtimePublisherPolicyArn
         MCPServersTableName: !GetAtt AISTACK.Outputs.MCPServersTableName
         SkillsTableName: !GetAtt AISTACK.Outputs.SkillsTableName
         FetchTranscriptFunctionArn: !GetAtt AISTACK.Outputs.FetchTranscriptArn
@@ -3739,7 +3745,11 @@ Resources:
         UpdateLMASettingsFunctionArn: !GetAtt UpdateLMASettingsFunction.Arn
         CustomerManagedEncryptionKeyArn: !GetAtt CustomerManagedEncryptionKey.Arn
         GraphQLEndpoint: !GetAtt AISTACK.Outputs.AppSyncGraphQLUrl
-        AppSyncEventApiUrl: !GetAtt AISTACK.Outputs.AppSyncEventApiUrl
+        # The REST API the Virtual Participant sends its requests to, and the
+        # realtime table it reads the meeting assistant's browser commands from.
+        LMAApiUrl: !GetAtt AISTACK.Outputs.ApiBaseUrl
+        RealtimeTableName: !GetAtt AISTACK.Outputs.RealtimeTableName
+        RealtimeTableArn: !GetAtt AISTACK.Outputs.RealtimeTableArn
         LMARestApiId: !GetAtt AISTACK.Outputs.RestApiId
         CloudFrontDomainName: !GetAtt AISTACK.Outputs.CloudFrontDomainName
         VPTaskRegistryTableName: !GetAtt AISTACK.Outputs.VPTaskRegistryTableName

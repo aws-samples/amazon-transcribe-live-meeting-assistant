@@ -438,7 +438,7 @@ def _invoke(strands_module, strands_stub, monkeypatch, segment_args: dict, chunk
     """
     monkeypatch.setattr(strands_module, "MCP_LOADER_AVAILABLE", False)
     monkeypatch.setattr(strands_module, "ENABLE_STREAMING", True)
-    monkeypatch.setattr(strands_module, "EVENT_API_HTTP_URL", "")
+    monkeypatch.setattr(strands_module, "VP_COMMAND_TABLE", "")
     monkeypatch.setenv("KB_ID", "")
     monkeypatch.setenv("TRANSCRIPT_KB_ID", "")
     entry_points = _stub_agent(strands_stub, monkeypatch, chunks)

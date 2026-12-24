@@ -120,7 +120,9 @@ bedrock_agent_runtime = boto3.client('bedrock-agent-runtime')
 
 # Get AppSync endpoint from environment
 APPSYNC_GRAPHQL_URL = os.environ.get('APPSYNC_GRAPHQL_URL', '')
-EVENT_API_HTTP_URL = os.environ.get('EVENT_API_HTTP_URL', '')
+# The realtime table, where the browser control tool queues commands for the
+# meeting's Virtual Participant (lma_realtime.vp_commands).
+VP_COMMAND_TABLE = os.environ.get('REALTIME_TABLE', '')
 ENABLE_STREAMING = os.environ.get('ENABLE_STREAMING', 'false').lower() == 'true'
 
 # Sampling temperature for the assistant's answers, on the models that accept one.
@@ -1558,323 +1560,129 @@ def create_vnc_preview_control_tool(call_id: str, appsync_url: str, message_id: 
     return control_vnc_preview
 
 
-def create_vp_browser_control_tool(call_id: str, event_api_http_url: str, message_id: str = None):
-    """Factory function to create VP browser control tool using Event API HTTP endpoint"""
+def _queue_vp_command(call_id: str, command: dict) -> str:
+    """Queue a command for the meeting's Virtual Participant browser, in the
+    realtime table (lma_realtime.vp_commands; the Virtual Participant reads its
+    queue every half second). Returns the queued item's sequence number."""
+    # pylint: disable=import-outside-toplevel
+    from lma_realtime import vp_commands  # the stack's configuration layer
+    from lma_realtime.store import DynamoStore
+
+    store = DynamoStore(boto3.client('dynamodb'), VP_COMMAND_TABLE)
+    return vp_commands.enqueue(store, call_id, command)
+
+
+def vp_browser_control_available() -> bool:
+    """Whether commands can be queued for the Virtual Participant: the realtime
+    table is named and the configuration layer, which holds the queue, is there."""
+    if not VP_COMMAND_TABLE:
+        return False
+    try:
+        import lma_realtime.vp_commands  # noqa: F401  pylint: disable=import-outside-toplevel,unused-import
+    except ImportError:
+        return False
+    return True
+
+
+def create_vp_browser_control_tool(call_id: str, message_id: str = None):
+    """Factory function to create the VP browser control tool (commands queued
+    for the meeting's Virtual Participant, see _queue_vp_command)"""
     from strands import tool
     import uuid
     from datetime import datetime
-    import requests
-    from botocore.auth import SigV4Auth
-    from botocore.awsrequest import AWSRequest
-    import hashlib
-    
+
+    def _thinking(step_type: str, sequence: int, **fields) -> None:
+        if call_id and message_id and APPSYNC_GRAPHQL_URL:
+            send_thinking_step_to_appsync(
+                call_id,
+                message_id,
+                {
+                    'type': step_type,
+                    'tool_name': 'control_vp_browser',
+                    'timestamp': datetime.utcnow().isoformat(),
+                    **fields,
+                },
+                sequence,
+            )
+
     @tool
     def control_vp_browser(action: str, url: str = "") -> str:
         """Control the Virtual Participant's browser to perform web searches and research during meetings.
-        
-        🔧 DEBUG: Tool entry point - parameters will be logged
-        
+
         This tool allows you to navigate to websites and take screenshots through the Virtual Participant.
         Perfect for visual research, fact-checking, and gathering information during meetings.
-        
+
         **IMPORTANT:** Before using this tool, you MUST first use control_vnc_preview(action="open")
         to open the VNC live preview window so the user can see the browser activity.
-        
+
         Use this when:
         - User asks to "search for X online" or "look up X"
         - User wants to "show me X website" or "open X"
         - Need to fact-check information with visual proof
         - User wants screenshots or visual evidence
         - Researching products, competitors, or references
-        
+
         Available actions:
         - "open_url": Open a URL in a new foreground tab (requires url parameter)
         - "screenshot": Take a screenshot of current page
-        
+
         Args:
             action: The browser action to perform
             url: URL to open (for open_url action)
-            
+
         Returns:
             Result of the browser action
-            
+
         Examples:
             - User: "search for AWS pricing"
               → control_vp_browser(action="open_url", url="https://aws.amazon.com/pricing")
-            
+
             - User: "show me the competitor's website"
               → control_vp_browser(action="open_url", url="https://competitor.com")
-            
+
             - User: "take a screenshot"
               → control_vp_browser(action="screenshot")
         """
-        # Send tool use thinking step
-        if call_id and message_id and APPSYNC_GRAPHQL_URL:
-            from datetime import datetime
-            thinking_step = {
-                'type': 'tool_use',
-                'tool_name': 'control_vp_browser',
-                'tool_input': {'action': action, 'url': url},
-                'timestamp': datetime.utcnow().isoformat()
-            }
-            send_thinking_step_to_appsync(call_id, message_id, thinking_step, 0)
-        
-        logger.info("=" * 80)
-        logger.info("🔧 VP BROWSER CONTROL TOOL CALLED")
-        logger.info(f"  Action: {action}")
-        logger.info(f"  URL: {url}")
-        logger.info(f"  CallId: {call_id}")
-        logger.info(f"  Event API HTTP URL configured: {bool(event_api_http_url)}")
-        logger.info(f"  Event API HTTP URL value: {event_api_http_url}")
-        logger.info("=" * 80)
-        
+        _thinking('tool_use', 0, tool_input={'action': action, 'url': url})
+        logger.info("VP browser control: action %s for call %s", action, call_id)
+
         valid_actions = ['open_url', 'screenshot']
-        
         if action not in valid_actions:
-            logger.error(f"❌ Invalid action: {action}")
             return f"Invalid action. Please use one of: {', '.join(valid_actions)}"
-        
-        # Validate required parameters
         if action == 'open_url' and not url:
-            logger.error("❌ Missing URL for open_url action")
             return "URL parameter is required for open_url action"
-        
-        if not event_api_http_url:
-            logger.error("❌ Event API HTTP URL not configured!")
-            logger.error(f"   EVENT_API_HTTP_URL env var: {os.environ.get('EVENT_API_HTTP_URL', 'NOT SET')}")
-            return "Event API not configured - VP browser control unavailable"
-        
-        logger.info("✓ All validations passed, proceeding with Event API publish")
-        
+        if not vp_browser_control_available():
+            return "VP browser control is not available in this deployment"
+
+        command_id = str(uuid.uuid4())
+        if action == 'open_url':
+            # chrome-devtools-mcp's new_page takes the url to open the page at.
+            tool_name, arguments = 'new_page', {'url': url}
+        else:
+            tool_name, arguments = 'take_screenshot', {'format': 'png', 'quality': 90}
+        command = {
+            'commandId': command_id,
+            'toolName': tool_name,
+            'arguments': json.dumps(arguments),
+            'requestedBy': 'strands-agent',
+            'timestamp': datetime.utcnow().isoformat() + 'Z',
+        }
         try:
-            logger.info(f"🚀 Starting VP browser control: {action} for call {call_id}")
-            
-            # For open_url, we need to use new_page with url parameter
-            # According to chrome-devtools-mcp docs, new_page can accept a url parameter
-            # which will create a new page AND navigate to that URL
-            
-            if action == 'open_url':
-                command_id = str(uuid.uuid4())
-                timestamp = datetime.utcnow().isoformat() + 'Z'
-                
-                # Use new_page with url parameter to create new page and navigate
-                event_payload = {
-                    'commandId': command_id,
-                    'CallId': call_id,
-                    'toolName': 'new_page',
-                    'arguments': json.dumps({
-                        'url': url  # new_page accepts url parameter to navigate immediately
-                    }),
-                    'requestedBy': 'strands-agent',
-                    'timestamp': timestamp,
-                    'status': 'pending'
-                }
-                
-                call_id_hash = hashlib.sha256(call_id.encode()).hexdigest()[:16]
-                channel_name = f'/mcp-commands/{call_id_hash}'
-                
-                logger.info(f"Publishing MCP new_page command with URL to Event API")
-                logger.info(f"  Original CallId: {call_id}")
-                logger.info(f"  Channel hash: {call_id_hash}")
-                logger.info(f"  Channel: {channel_name}")
-                logger.info(f"  Event API HTTP URL: {event_api_http_url}")
-                logger.info(f"  Command (new_page with url): {command_id} -> {url}")
-                
-                body = json.dumps({
-                    'channel': channel_name,
-                    'events': [json.dumps(event_payload)]
-                })
-                
-                logger.info(f"  Request body: {body}")
-                
-                # Create AWS request for SigV4 signing
-                request = AWSRequest(
-                    method='POST',
-                    url=f"{event_api_http_url}/event",
-                    data=body,
-                    headers={
-                        'Content-Type': 'application/json',
-                        'accept': 'application/json, text/javascript',
-                        'content-encoding': 'amz-1.0'
-                    }
-                )
-                
-                # Sign request with SigV4
-                credentials = boto3.Session().get_credentials()
-                SigV4Auth(credentials, 'appsync', os.environ.get('AWS_REGION', 'us-east-1')).add_auth(request)
-                
-                logger.info(f"  Sending HTTP POST to: {event_api_http_url}/event")
-                
-                # Send HTTP request
-                response = requests.post(
-                    f"{event_api_http_url}/event",
-                    data=body,
-                    headers=dict(request.headers),
-                    timeout=(5, 30),
-                )
-                
-                logger.info(f"📥 Response received:")
-                logger.info(f"  Status: {response.status_code}")
-                logger.info(f"  Headers: {dict(response.headers)}")
-                logger.info(f"  Body: {response.text}")
-                
-                if response.status_code != 200:
-                    logger.error(f"❌ Event API returned non-200 status: {response.status_code}")
-                    logger.error(f"   Response: {response.text}")
-                
-                response.raise_for_status()
-                
-                logger.info("=" * 80)
-                logger.info("✅ NEW_PAGE COMMAND PUBLISHED SUCCESSFULLY")
-                logger.info(f"✅ Creating new page with URL: {url}")
-                logger.info(f"✅ Command: {command_id}")
-                logger.info("=" * 80)
-                
-                success_msg = f"✓ Opening {url} in new tab in Virtual Participant browser"
-                
-                # Send tool result thinking step
-                if call_id and message_id and APPSYNC_GRAPHQL_URL:
-                    from datetime import datetime
-                    thinking_step = {
-                        'type': 'tool_result',
-                        'tool_name': 'control_vp_browser',
-                        'result': success_msg,
-                        'success': True,
-                        'timestamp': datetime.utcnow().isoformat()
-                    }
-                    send_thinking_step_to_appsync(call_id, message_id, thinking_step, 1)
-                
-                return success_msg
-                
-            elif action == 'screenshot':
-                tool_name = 'take_screenshot'
-                arguments = {'format': 'png', 'quality': 90}
-            else:
-                return f"Action {action} not yet implemented"
-            
-            # For screenshot, send single command
-            command_id = str(uuid.uuid4())
-            timestamp = datetime.utcnow().isoformat() + 'Z'
-            
-            event_payload = {
-                'commandId': command_id,
-                'CallId': call_id,
-                'toolName': tool_name,
-                'arguments': json.dumps(arguments),
-                'requestedBy': 'strands-agent',
-                'timestamp': timestamp,
-                'status': 'pending'
-            }
-            
-            # Publish to Event API channel via HTTP
-            # Use SHA256 hash of CallId (first 16 chars) for channel name
-            call_id_hash = hashlib.sha256(call_id.encode()).hexdigest()[:16]
-            channel_name = f'/mcp-commands/{call_id_hash}'
-            
-            logger.info(f"Publishing MCP command to Event API")
-            logger.info(f"  Original CallId: {call_id}")
-            logger.info(f"  Channel hash: {call_id_hash}")
-            logger.info(f"  Channel: {channel_name}")
-            logger.info(f"  Event API HTTP URL: {event_api_http_url}")
-            logger.info(f"  Event payload: {json.dumps(event_payload)}")
-            
-            # Prepare HTTP request body
-            body = json.dumps({
-                'channel': channel_name,
-                'events': [json.dumps(event_payload)]
-            })
-            
-            logger.info(f"  Request body: {body}")
-            
-            # Create AWS request for SigV4 signing
-            request = AWSRequest(
-                method='POST',
-                url=f"{event_api_http_url}/event",
-                data=body,
-                headers={
-                    'Content-Type': 'application/json',
-                    'accept': 'application/json, text/javascript',
-                    'content-encoding': 'amz-1.0'
-                }
-            )
-            
-            # Sign request with SigV4
-            credentials = boto3.Session().get_credentials()
-            SigV4Auth(credentials, 'appsync', os.environ.get('AWS_REGION', 'us-east-1')).add_auth(request)
-            
-            logger.info(f"  Sending HTTP POST to: {event_api_http_url}/event")
-            
-            # Send HTTP request
-            response = requests.post(
-                f"{event_api_http_url}/event",
-                data=body,
-                headers=dict(request.headers),
-                timeout=(5, 30),
-            )
-            
-            logger.info(f"📥 Response received:")
-            logger.info(f"  Status: {response.status_code}")
-            logger.info(f"  Headers: {dict(response.headers)}")
-            logger.info(f"  Body: {response.text}")
-            
-            if response.status_code != 200:
-                logger.error(f"❌ Event API returned non-200 status: {response.status_code}")
-                logger.error(f"   Response: {response.text}")
-            
-            response.raise_for_status()
-            
-            logger.info("=" * 80)
-            logger.info("✅ EVENT PUBLISHED SUCCESSFULLY TO EVENT API")
-            logger.info(f"✅ MCP command sent: {command_id}")
-            logger.info(f"✅ Channel: {channel_name}")
-            logger.info(f"✅ Tool: {tool_name}")
-            logger.info("=" * 80)
-            
-            if action == 'screenshot':
-                success_msg = f"✓ Screenshot captured. Command ID: {command_id}"
-            else:
-                success_msg = f"✓ Browser action '{action}' completed. Command ID: {command_id}"
-            
-            # Send tool result thinking step
-            if call_id and message_id and APPSYNC_GRAPHQL_URL:
-                from datetime import datetime
-                thinking_step = {
-                    'type': 'tool_result',
-                    'tool_name': 'control_vp_browser',
-                    'result': success_msg,
-                    'success': True,
-                    'timestamp': datetime.utcnow().isoformat()
-                }
-                send_thinking_step_to_appsync(call_id, message_id, thinking_step, 1)
-            
-            return success_msg
-                
-        except Exception as e:
-            logger.error("=" * 80)
-            logger.error("❌ EXCEPTION IN VP BROWSER CONTROL")
-            logger.error(f"   Exception type: {type(e).__name__}")
-            logger.error(f"   Exception message: {str(e)}")
-            logger.error(f"   Action attempted: {action}")
-            logger.error(f"   CallId: {call_id}")
-            logger.error("=" * 80)
-            import traceback
-            logger.error(f"   Full traceback:\n{traceback.format_exc()}")
-            error_msg = f"Error controlling Virtual Participant browser: {str(e)}"
-            
-            # Send error thinking step
-            if call_id and message_id and APPSYNC_GRAPHQL_URL:
-                from datetime import datetime
-                thinking_step = {
-                    'type': 'tool_result',
-                    'tool_name': 'control_vp_browser',
-                    'result': error_msg,
-                    'success': False,
-                    'timestamp': datetime.utcnow().isoformat()
-                }
-                send_thinking_step_to_appsync(call_id, message_id, thinking_step, 1)
-            
+            _queue_vp_command(call_id, command)
+        except Exception as e:  # pylint: disable=broad-except
+            logger.exception("VP browser control: queueing the command failed")
+            error_msg = f"Error controlling Virtual Participant browser: {e}"
+            _thinking('tool_result', 1, result=error_msg, success=False)
             return error_msg
-    
+
+        logger.info("VP browser control: queued %s (%s)", tool_name, command_id)
+        if action == 'open_url':
+            success_msg = f"✓ Opening {url} in new tab in Virtual Participant browser"
+        else:
+            success_msg = f"✓ Screenshot captured. Command ID: {command_id}"
+        _thinking('tool_result', 1, result=success_msg, success=True)
+        return success_msg
+
     return control_vp_browser
 
 
@@ -4260,15 +4068,14 @@ def handler(event, context):
             logger.info("VNC preview control tool enabled")
         
         # Add VP browser control tool (available to all users)
-        vp_browser_offered = bool(EVENT_API_HTTP_URL) and request_scope.allows(TOOL_GROUP_VP_CONTROLS)
+        vp_browser_offered = vp_browser_control_available() and request_scope.allows(TOOL_GROUP_VP_CONTROLS)
         if vp_browser_offered:
             offered_groups.add(TOOL_GROUP_VP_CONTROLS)
             tools.append(create_vp_browser_control_tool(
                 call_id=call_id,
-                event_api_http_url=EVENT_API_HTTP_URL,
                 message_id=message_id
             ))
-            logger.info("VP browser control tool enabled (Event API HTTP)")
+            logger.info("VP browser control tool enabled")
         
         # Allowed tool groups this deployment could not offer. Told to the
         # assistant only for Selected tools, where an administrator chose them.

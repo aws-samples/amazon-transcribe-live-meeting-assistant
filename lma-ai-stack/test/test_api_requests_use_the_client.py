@@ -20,10 +20,8 @@ requests to probe the API), nor are the clients that call the API with a
 signed-in user's token (the web UI, the browser extension, the desktop app),
 which do not sign for ``appsync``.
 
-The AppSync Events API (the MCP command channel to the Virtual Participant) is
-not the GraphQL API and is signed for ``appsync`` too; its callers are listed
-with the exact number of signatures each holds, so a GraphQL request added to
-one of those files still fails here.
+Nothing sends to the AppSync Events API either: the Virtual Participant's
+browser commands are queued in the realtime table (``lma_realtime.vp_commands``).
 """
 
 from __future__ import annotations
@@ -51,12 +49,6 @@ CLIENTS = {
     "lib/lma_sdk/lma_sdk/operations/api.py",
     "lma-websocket-transcriber-stack/source/app/src/lma-api.ts",
     "lma-virtual-participant-stack/backend/src/lma-api.ts",
-}
-
-#: The AppSync Events API's callers: file -> the number of appsync signatures in it.
-EVENTS_API = {
-    "lma-meetingassist-setup-stack/src/strands_meeting_assist_function.py": 2,
-    "lma-virtual-participant-stack/backend/src/events-api-client.ts": 1,
 }
 
 SOURCE_SUFFIXES = (".py", ".ts", ".tsx", ".js", ".jsx", ".mjs")
@@ -93,7 +85,7 @@ def _signatures(path: str) -> int:
 
 def test_no_backend_builds_its_own_appsync_request():
     found = {path: n for path in _sources() if (n := _signatures(path))}
-    outside = sorted(set(found) - CLIENTS - set(EVENTS_API))
+    outside = sorted(set(found) - CLIENTS)
     assert outside == [], (
         "These files sign their own AppSync request; send it through the API client "
         "(lma_api_client, appsync_utils, the SDK's client.api, or lma-api.ts) instead: "
@@ -101,16 +93,20 @@ def test_no_backend_builds_its_own_appsync_request():
     )
 
 
-def test_events_api_callers_hold_only_their_events_requests():
-    for path, expected in EVENTS_API.items():
-        assert _signatures(path) == expected, (
-            f"{path} signs {_signatures(path)} AppSync requests, not {expected}: a GraphQL "
-            "request there must go through the API client"
-        )
+def test_no_backend_sends_to_the_appsync_events_api():
+    """The Virtual Participant's browser commands are queued in the realtime
+    table (lma_realtime.vp_commands), not sent over an AppSync Events channel."""
+    users = sorted(
+        path
+        for path in _sources()
+        if re.search(r"/event/realtime|channelNamespace|appsync:EventPublish|aws-appsync-event-ws",
+                     (REPO / path).read_text(encoding="utf-8", errors="replace"))
+    )
+    assert users == [], users
 
 
 def test_every_listed_client_exists():
-    for path in CLIENTS | set(EVENTS_API):
+    for path in CLIENTS:
         assert (REPO / path).is_file(), path
 
 

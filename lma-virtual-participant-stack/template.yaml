@@ -99,16 +99,33 @@ Parameters:
     Type: String
     Description: AppSync GraphQL endpoint URL for Virtual Participant status updates
 
-  AppSyncEventApiUrl:
-    Type: String
-    Description: AppSync Event API WebSocket URL for MCP command delivery
-
   LMARestApiId:
     Type: String
     Default: ""
     Description: >-
       (Optional) The ID of the LMA REST API, whose IAM route the Virtual
       Participant may call as it calls the GraphQL API.
+
+  LMAApiUrl:
+    Type: String
+    Default: ""
+    Description: >-
+      (Optional) The LMA REST API's base URL (the AI stack's ApiBaseUrl). When
+      supplied, the Virtual Participant sends its API requests to the REST
+      API's IAM route instead of the GraphQL endpoint.
+
+  RealtimeTableName:
+    Type: String
+    Default: ""
+    Description: >-
+      (Optional) The AI stack's realtime table, where the meeting assistant
+      queues the browser commands the Virtual Participant runs. Without it, the
+      Virtual Participant runs no browser commands.
+
+  RealtimeTableArn:
+    Type: String
+    Default: ""
+    Description: (Optional) The ARN of the realtime table named by RealtimeTableName.
 
   CloudFrontDomainName:
     Type: String
@@ -673,6 +690,10 @@ Parameters:
 
 Conditions:
   HasLMARestApi: !Not [!Equals [!Ref LMARestApiId, ""]]
+  HasLMAApiUrl: !Not [!Equals [!Ref LMAApiUrl, ""]]
+  HasRealtimeTable: !And
+    - !Not [!Equals [!Ref RealtimeTableName, ""]]
+    - !Not [!Equals [!Ref RealtimeTableArn, ""]]
   # Nova Sonic reached outside the stack's own region: the task role needs the
   # model ARN in that region too, or the client is pointed somewhere IAM denies.
   HasCustomNovaSonicRegion: !Not [!Equals [!Ref AmazonNovaSonicRegion, ""]]
@@ -1122,9 +1143,6 @@ Resources:
               - Effect: Allow
                 Action:
                   - "appsync:GraphQL"
-                  - "appsync:EventConnect"
-                  - "appsync:EventSubscribe"
-                  - "appsync:EventPublish"
                 Resource: "*"
               # The MCP server library import and the skill writes are for
               # administrators, not for the Virtual Participant.
@@ -1163,6 +1181,31 @@ Resources:
                     - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/deleteSkill"
                     - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/importSkill"
                     - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/importSkillLibrary"
+          - !Ref AWS::NoValue
+        # The meeting's browser command queue in the realtime table
+        # (backend/src/vp-command-queue.ts): read and delete, and only under the
+        # vpcmd# partitions, which hold those commands and nothing else.
+        - !If
+          - HasRealtimeTable
+          - PolicyName: BrowserCommandQueuePolicy
+            PolicyDocument:
+              Version: 2012-10-17
+              Statement:
+                - Effect: Allow
+                  Action:
+                    - dynamodb:Query
+                    - dynamodb:DeleteItem
+                  Resource: !Ref RealtimeTableArn
+                  Condition:
+                    ForAllValues:StringLike:
+                      "dynamodb:LeadingKeys":
+                        - "vpcmd#*"
+                - Effect: Allow
+                  Action: kms:Decrypt
+                  Resource: !Ref CustomerManagedEncryptionKeyArn
+                  Condition:
+                    StringEquals:
+                      "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
           - !Ref AWS::NoValue
         - PolicyName: VirtualParticipantTablePolicy
           PolicyDocument:
@@ -2633,6 +2676,15 @@ Resources:
               Value: !Ref ExitMessage
             - Name: GRAPHQL_ENDPOINT
               Value: !Ref GraphQLEndpoint
+            # Where the API requests go (backend/src/lma-api.ts): the REST
+            # API's IAM route when the parent stack passes its URL.
+            - Name: LMA_API_TRANSPORT
+              Value: !If [HasLMAApiUrl, "rest", "appsync"]
+            - Name: LMA_API_URL
+              Value: !Ref LMAApiUrl
+            # The table the meeting assistant queues browser commands in.
+            - Name: REALTIME_TABLE
+              Value: !Ref RealtimeTableName
             # The CloudWatch namespace for the application metrics the VP
             # publishes: the parent stack's name, which LMAStackName is, so the
             # dashboard in lma-main.yaml reads them. The MicroVM launch type
@@ -2642,8 +2694,6 @@ Resources:
             # into metrics with only the log-writing permission already held.
             - Name: METRIC_NAMESPACE
               Value: !Ref LMAStackName
-            - Name: APPSYNC_EVENTS_URL
-              Value: !Ref AppSyncEventApiUrl
             - Name: VP_TASK_REGISTRY_TABLE_NAME
               Value: !Ref VPTaskRegistryTableName
             - Name: VP_TABLE_NAME

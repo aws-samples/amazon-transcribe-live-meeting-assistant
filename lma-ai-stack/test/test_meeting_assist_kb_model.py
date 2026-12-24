@@ -562,7 +562,7 @@ def test_the_handler_gives_the_knowledge_base_tools_the_knowledge_base_model(
     # nothing but the stubs below.
     monkeypatch.setattr(strands_module, "MCP_LOADER_AVAILABLE", False)
     monkeypatch.setattr(strands_module, "APPSYNC_GRAPHQL_URL", "")
-    monkeypatch.setattr(strands_module, "EVENT_API_HTTP_URL", "")
+    monkeypatch.setattr(strands_module, "VP_COMMAND_TABLE", "")
     _kb_call(strands_module, monkeypatch)
 
     factory_calls: dict[str, dict] = {}
