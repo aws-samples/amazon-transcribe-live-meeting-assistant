@@ -618,6 +618,10 @@ class SortformerEngine(RecognizerEngine):
     def inner(self) -> RecognizerEngine:
         return self._inner
 
+    @property
+    def supports_hotwords(self) -> bool:
+        return self._inner.supports_hotwords
+
     def warm_up(self, pcm: bytes) -> int:
         return self._inner.warm_up(pcm)
 

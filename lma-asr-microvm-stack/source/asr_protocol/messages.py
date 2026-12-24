@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, PositiveInt, TypeAdapter
+from pydantic import BaseModel, Field, PositiveInt, StringConstraints, TypeAdapter
 
 # --- Client -> server ------------------------------------------------------
 
@@ -32,6 +32,15 @@ class EnrolledVoiceConfig(BaseModel):
     # How many observations the seed counts as, anchoring the identity so one
     # mis-assigned utterance cannot move it as far as the whole enrollment did.
     weight: PositiveInt = 8
+
+
+#: One word or short phrase to bias a session's final text towards: letters, digits,
+#: spaces, apostrophes and hyphens only, so it cannot carry sherpa-onnx's own hotword
+#: syntax ("/" between words, ":" before a score) or a line break.
+Hotword = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=40, pattern=r"^[\w' -]+$"),
+]
 
 
 class Config(BaseModel):
@@ -100,6 +109,12 @@ class Config(BaseModel):
     # Off by default: it runs the diarizer more often while someone is speaking.
     # Honoured only with ``diarize``; other diarizers send partials unlabelled.
     partial_speakers: bool = False
+    # Words to bias this session's final text towards (contextual biasing), for a
+    # session that listens for a known phrase, such as replies addressed to "LMA".
+    # Honoured only by a bundle that supports it (a transducer shipped with its
+    # sentencepiece vocabulary); the ``ready`` echo reports an empty list otherwise.
+    # The server sets the bias strength; the streaming preview is never biased.
+    hotwords: list[Hotword] = Field(default_factory=list, max_length=8)
 
 
 class Eos(BaseModel):

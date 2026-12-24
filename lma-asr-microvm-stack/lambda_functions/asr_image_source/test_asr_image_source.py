@@ -1246,6 +1246,41 @@ def test_a_file_pinned_transducer_encoder_weights_file_requires_a_checksum() -> 
         index.resolve({"BundleId": "bundle-offline"}, catalog)
 
 
+def test_a_file_pinned_transducer_may_carry_its_bpe_vocabulary() -> None:
+    catalog = _catalog_with_files_model()
+    main = next(m for m in catalog["models"] if m["id"] == "offline-model")
+    main["files"]["bpe_vocab"] = _files_pinned("bpe.vocab", "9")
+    values = _env_values(index.resolve({"BundleId": "bundle-offline"}, catalog))
+
+    assert values["ASR_MODEL_BPE_VOCAB_FILE"] == "bpe.vocab"
+    assert values["ASR_MODEL_BPE_VOCAB_URL"] == "https://x.invalid/rev/bpe.vocab"
+    assert values["ASR_MODEL_BPE_VOCAB_SHA256"] == "9" * 64
+
+
+def test_a_transducer_bpe_vocabulary_requires_a_checksum() -> None:
+    catalog = _catalog_with_files_model()
+    main = next(m for m in catalog["models"] if m["id"] == "offline-model")
+    main["files"]["bpe_vocab"] = {"path": "bpe.vocab", "url": "https://x.invalid/v"}
+    with pytest.raises(index.ResolutionError, match="bpe_vocab file is missing"):
+        index.resolve({"BundleId": "bundle-offline"}, catalog)
+
+
+def test_the_default_bundle_bakes_the_bpe_vocabulary_its_hotwords_need() -> None:
+    """The default bundle's final model is decoded with hotwords only with bpe.vocab.
+
+    The vocabulary is pinned at the upstream revision that added it, which is later
+    than the weights' revision; its 8,192 pieces match the pinned tokens.txt.
+    """
+    values = _env_values(index.resolve({}, _shipped_catalog()))
+    assert values["ASR_MODEL_BPE_VOCAB_FILE"] == "bpe.vocab"
+    assert values["ASR_MODEL_BPE_VOCAB_URL"].endswith(
+        "/efc50ef64e15cfa5dbe63839e997725971181cc7/bpe.vocab"
+    )
+    assert values["ASR_MODEL_BPE_VOCAB_SHA256"] == (
+        "41d5e71b3591642eff088151efd7acd4e750124cc0054c8ba9fa3245187a4804"
+    )
+
+
 def test_the_parakeet_v3_bundles_use_the_full_precision_export() -> None:
     catalog = json.loads((Path(__file__).parents[2] / "source" / "catalog.json").read_text())
     v3 = [b for b in catalog["bundles"] if b["id"].startswith("parakeet-tdt-v3")]
