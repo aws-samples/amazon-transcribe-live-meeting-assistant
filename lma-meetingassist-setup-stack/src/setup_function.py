@@ -4,6 +4,7 @@
 
 #
 import boto3
+from botocore.config import Config
 import cfnresponse
 import json
 import os
@@ -22,7 +23,9 @@ LAYER_UPDATE_RETRY_SECONDS = 5
 LAYER_WAIT = {"Delay": 5, "MaxAttempts": 24}
 
 cf = boto3.client('cloudformation')
-lam = boto3.client('lambda')
+# Standard retries ride out a throttled call, which would otherwise fail the
+# setup resource and with it the stack update.
+lam = boto3.client('lambda', config=Config(retries={'mode': 'standard', 'max_attempts': 10}))
 
 
 def getStackResource(stackName, logicaResourceId):
