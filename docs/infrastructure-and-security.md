@@ -444,11 +444,11 @@ LMA includes an **optional** AWS WAFv2 Web Application Firewall that can restric
 
 ### Configuration
 
-Set the `WAFAllowedIPv4Ranges` parameter to a comma-separated list of IPv4 CIDR ranges to enable WAF:
+Set the `ApiAllowedIPv4Ranges` parameter to a comma-separated list of IPv4 CIDR ranges to enable WAF:
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `WAFAllowedIPv4Ranges` | `0.0.0.0/0` | Allowed IPv4 CIDR ranges. Default disables WAF. Example: `192.168.1.0/24, 10.0.0.0/16` |
+| `ApiAllowedIPv4Ranges` | `0.0.0.0/0` | Allowed IPv4 CIDR ranges. Default disables WAF. Example: `192.168.1.0/24, 10.0.0.0/16` |
 
 ### How it works
 
@@ -459,7 +459,7 @@ Set the `WAFAllowedIPv4Ranges` parameter to a comma-separated list of IPv4 CIDR 
 
 When WAF is enabled, the WebACL is automatically associated with:
 
-- **MCP API Gateway** (when `EnableMCPServer` is `true`) — protects the REST API used for API key-authenticated MCP access
+- **The LMA REST API** (`ApiBaseUrl`), which the stack deploys alongside AppSync. The realtime WebSocket API (`RealtimeUrl`) cannot be associated with AWS WAF.
 
 The WAF WebACL uses `REGIONAL` scope, making it compatible with API Gateway REST APIs, Application Load Balancers, and AppSync APIs in the same region. Future resources can be associated with the same WebACL by adding additional `AWS::WAFv2::WebACLAssociation` resources.
 
@@ -481,6 +481,22 @@ The MCP API Gateway includes the following security controls regardless of WAF e
 | **Throttling** | Rate limiting at 100 req/sec with burst limit of 50 |
 | **Metrics** | CloudWatch metrics enabled for monitoring |
 | **Response headers** | Every response, from the MCP function or from API Gateway itself (a refused key, throttling), carries `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `X-Content-Type-Options: nosniff` and `Cross-Origin-Resource-Policy: same-origin` |
+
+### LMA REST and realtime WebSocket APIs
+
+The stack deploys a REST API (`ApiBaseUrl`) and a realtime WebSocket API (`RealtimeUrl`) alongside AppSync, which the web UI, the clients and the backends still use. Their controls:
+
+| Control | Description |
+|---------|-------------|
+| **Lambda authorizer** | `POST /op/{field}` and the WebSocket API's `$connect` admit only an ID token of the LMA user pool issued to the web UI's app client, checked for its signature, issuer, audience, token use, expiry and role. On the WebSocket API the token is offered as a `Sec-WebSocket-Protocol` value, never in the URL, and the handshake is answered with `lma-realtime` alone |
+| **IAM route** | `POST /iam/op/{field}` admits only SigV4-signed requests whose credentials are granted `execute-api:Invoke` on that field's path |
+| **Field roles** | Each field admits the roles the GraphQL schema names for it, and every subscription checks the meeting's owner and sharing list when it is opened and again for each message |
+| **Other paths** | Every other method and path is refused by API Gateway; the CORS preflight (`OPTIONS`) is answered by API Gateway with headers only, and names the web UI's origin only |
+| **Endpoint type** | `ApiEndpointVisibility`: `REGIONAL`, or `PRIVATE`, reachable only through the interface VPC endpoints in `ApiVpcEndpointIds` |
+| **WAF** | `ApiAllowedIPv4Ranges`, above (REST API only) |
+| **Throttling** | REST: 1,000 requests a second with a burst of 2,000; WebSocket: 1,000 messages a second with a burst of 500 |
+| **Logging** | The dispatcher logs one line per request (field, auth mode, caller's sub or role session ARN, status, duration) and never a header, token or argument. API Gateway access logs, with no header, when `EnableApiGatewayAccessLogs` is `true`, which needs the Region's API Gateway account setting to name a CloudWatch Logs role |
+| **Response headers** | `Cache-Control: no-store`, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff` on every answer, from the dispatcher or from API Gateway itself |
 
 ## CloudFront CDN
 

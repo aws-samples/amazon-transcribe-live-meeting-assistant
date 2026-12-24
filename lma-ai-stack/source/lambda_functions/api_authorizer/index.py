@@ -7,8 +7,10 @@ WebSocket API (``$connect``).
 
 Both admit a caller with a valid ID token of the LMA user pool issued to the
 web UI's app client (``lma_api.tokens.verify_id_token``) whose token was issued
-after any revocation recorded for them in RealtimeTable (a role change or a
-deletion writes one):
+after any revocation recorded for them in RealtimeTable (``u#<username>``,
+written by ``lma_realtime.store.Store.revoke_user``; user management writes one
+on a role change or a deletion from the change that moves the clients to this
+API, and until then none is written):
 
 * REST (a TOKEN authorizer on the ``Authorization`` header, the raw token or
   ``Bearer <token>``): an Allow policy for ``POST /op/*`` of the stage, which

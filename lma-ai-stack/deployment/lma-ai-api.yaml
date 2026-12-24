@@ -243,7 +243,8 @@ Rules:
   PrivateApiNeedsEndpoints:
     RuleCondition: !Equals [!Ref ApiEndpointVisibility, PRIVATE]
     Assertions:
-      - Assert: !Not [!Equals [!Join ["", !Ref ApiVpcEndpointIds], ""]]
+      # The list holds one empty entry when the parameter is empty.
+      - Assert: !Not [!Contains [!Ref ApiVpcEndpointIds, ""]]
         AssertDescription: A PRIVATE API needs at least one VPC endpoint in ApiVpcEndpointIds.
 
 Conditions:

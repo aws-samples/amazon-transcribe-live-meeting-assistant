@@ -1417,6 +1417,12 @@ Metadata:
         default: Transcribe Concurrent Stream Alarm Threshold
 
 Rules:
+  # A PRIVATE LMA REST API is reachable only through the VPC endpoints named.
+  PrivateApiNeedsVpcEndpoints:
+    RuleCondition: !Equals [!Ref ApiEndpointVisibility, PRIVATE]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref ApiVpcEndpointIds, ""]]
+        AssertDescription: ApiVpcEndpointIds is required when ApiEndpointVisibility is PRIVATE
   # The web app distribution needs a certificate for an alternate domain name,
   # and a certificate without a name would be attached to nothing.
   WebAppCustomDomainNeedsCertificate:

@@ -830,15 +830,6 @@ Conditions:
       !Not [!Equals [!Ref AsrLauncherFunctionArn, ""]],
     ]
   HasCustomMCPServerCallbackURLs: !Not [!Equals [!Ref MCPServerCallbackURLs, ""]]
-  # Generic WAF enablement - true when WAFAllowedIPv4Ranges is restricted (not 0.0.0.0/0).
-  # The WebACL is REGIONAL and can be associated with any eligible regional resource
-  # (API Gateway REST APIs, ALBs, AppSync APIs, etc.). Naming uses "Regional" to
-  # distinguish from potential CloudFront-scoped WAF which must be created in us-east-1.
-  IsRegionalWafEnabled: !Not [!Equals [!Ref WAFAllowedIPv4Ranges, "0.0.0.0/0"]]
-  # MCP API Gateway WAF is only associated when both MCP server is enabled AND WAF is enabled
-  ShouldAssociateMCPApiWithWaf: !And
-    - !Condition ShouldEnableMCPServer
-    - !Condition IsRegionalWafEnabled
   ShouldEnableLambdaAgentAssist:
     !Equals [!Ref IsLambdaAgentAssistEnabled, "true"]
   ShouldEnableTranscriptLambdaHookFunction:

@@ -235,7 +235,7 @@ def test_subscribing_follows_the_meeting_access_rule(
 # ── delivery ────────────────────────────────────────────────────────────────
 
 
-def _segment(meeting, users, segment_id: str, channel: str, text: str) -> dict:
+def _segment(meeting, segment_id: str, channel: str, text: str) -> dict:
     return {
         "input": {
             "CallId": meeting.call_id,
@@ -283,7 +283,7 @@ def test_writes_through_the_rest_api_reach_exactly_their_readers(
             ):
                 status, body = transports.rest_iam(
                     "addTranscriptSegment",
-                    _segment(meeting, users, segment_id, channel, f"{channel} line"),
+                    _segment(meeting, segment_id, channel, f"{channel} line"),
                 )
                 assert status == 200, (status, body)
             status, body, _ = transports.rest(
@@ -336,6 +336,20 @@ def test_writes_through_the_rest_api_reach_exactly_their_readers(
 def test_taking_a_user_off_the_sharing_list_closes_their_subscription(
     realtime_url, transports, users, meeting
 ) -> None:
+    def share_with(*labels: str) -> None:
+        status, body = transports.rest_iam(
+            "shareCall",
+            {
+                "input": {
+                    "CallId": meeting.call_id,
+                    **meeting.list_keys,
+                    "SharedWith": [users[label].username for label in labels],
+                    "Owner": users["owner"].username,
+                }
+            },
+        )
+        assert status == 200, (status, body)
+
     async def scenario():
         connection = await rt.Realtime.open(realtime_url, _token(users, "shared"))
         try:
@@ -343,18 +357,7 @@ def test_taking_a_user_off_the_sharing_list_closes_their_subscription(
                 "s1", "onUpdateCall", {"CallId": meeting.call_id}
             )
             assert ack and ack.get("type") == "ack", ack
-            status, body = transports.rest_iam(
-                "shareCall",
-                {
-                    "input": {
-                        "CallId": meeting.call_id,
-                        **meeting.list_keys,
-                        "SharedWith": [users["participant"].username],
-                        "Owner": users["owner"].username,
-                    }
-                },
-            )
-            assert status == 200, (status, body)
+            share_with("participant")
             return await connection.wait_for(
                 lambda f: f.get("id") == "s1" and f.get("type") == "complete",
                 DELIVERY_SECONDS,
@@ -362,5 +365,9 @@ def test_taking_a_user_off_the_sharing_list_closes_their_subscription(
         finally:
             await connection.close()
 
-    closed = asyncio.run(scenario())
+    try:
+        closed = asyncio.run(scenario())
+    finally:
+        # The module's meeting is shared as the other tests expect it.
+        share_with("shared", "participant")
     assert closed == {"type": "complete", "id": "s1", "reason": "revoked"}, closed

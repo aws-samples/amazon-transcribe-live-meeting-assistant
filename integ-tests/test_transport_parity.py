@@ -85,7 +85,7 @@ def users(deployment):
     try:
         for user in made:
             rbac.sign_in(deployment, user)
-        yield {label: user for (label, _), user in zip(ACCOUNTS, made)}
+        yield {label: user for (label, _), user in zip(ACCOUNTS, made, strict=True)}
     finally:
         left = rbac.delete_role_users(deployment, made)
         assert not left, f"could not delete the temporary users {left}"

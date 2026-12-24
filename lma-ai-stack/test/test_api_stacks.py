@@ -363,3 +363,42 @@ def test_the_mcp_api_key_rest_api_names_its_partition() -> None:
                 checked += 1
                 assert "arn:aws:" not in text, f"{name}{path}"
     assert checked
+
+
+#: The intrinsic functions CloudFormation accepts in a Rules block; any other
+#: fails the stack operation ("not supported in the Rules block"), which
+#: cfn-lint does not report.
+RULE_FUNCTIONS = {
+    "Fn::And",
+    "Fn::Contains",
+    "Fn::EachMemberEquals",
+    "Fn::EachMemberIn",
+    "Fn::Equals",
+    "Fn::Not",
+    "Fn::Or",
+    "Fn::RefAll",
+    "Fn::ValueOf",
+    "Fn::ValueOfAll",
+}
+
+
+def _functions(node):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key.startswith("Fn::"):
+                yield key
+            yield from _functions(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _functions(value)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [p for p in [*all_template_paths(), REPO_ROOT / "lma-main.yaml"]],
+    ids=lambda p: p.name,
+)
+def test_rules_use_only_the_functions_cloudformation_allows_there(path) -> None:
+    rules = load(path).get("Rules") or {}
+    used = set(_functions(rules))
+    assert used <= RULE_FUNCTIONS, sorted(used - RULE_FUNCTIONS)
