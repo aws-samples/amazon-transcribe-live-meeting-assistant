@@ -637,11 +637,11 @@ def test_configuration_readers_are_ordered_behind_the_seeder(resources: dict):
             continue
         declared = resource.get("DependsOn")
         declared = [declared] if isinstance(declared, str) else (declared or [])
-        if "SeedConfiguration" not in declared:
+        if "ConfigurationSeed" not in declared:
             without.add(name)
     assert not without, (
         f"these functions read the configuration table but are not ordered behind "
-        f"the seeder; add `SeedConfiguration` to their DependsOn: {sorted(without)}"
+        f"the seeder; add `ConfigurationSeed` to their DependsOn: {sorted(without)}"
     )
     # Guards the selector itself: a renamed environment variable would make the
     # loop above iterate over nothing and leave this test green.
@@ -777,7 +777,7 @@ def test_every_configuration_writer_records_revisions(resources: dict):
         if not (isinstance(role, dict) and role.get("Fn::GetAtt", "").split(".")[0] in writers):
             continue
         if name == "ConfigurationSeederFunction":
-            given = resources["SeedConfiguration"]["Properties"].get("ConfigurationBucketName")
+            given = resources["ConfigurationSeed"]["Properties"].get("ConfigurationBucketName")
         else:
             variables = function["Properties"].get("Environment", {}).get("Variables") or {}
             given = variables.get("CONFIGURATION_BUCKET_NAME")

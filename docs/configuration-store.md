@@ -878,7 +878,7 @@ bucket is where to read the earlier revisions from.
 
 ## Deploy-time seeding
 
-A custom resource, `SeedConfiguration`, backed by
+A custom resource, `ConfigurationSeed`, backed by
 `lma-ai-stack/source/lambda_functions/configuration_seeder/`. It makes three
 writes with different rules about what each may overwrite, and then carries
 across the sections of stores that moved in after the profile existed:
@@ -969,7 +969,7 @@ therefore invoked once, on the deployment's first create, and never again — so
 release that changed the shipped prompts would never deliver them to an existing
 stack.
 
-`SeedConfiguration` therefore carries a `SeedContentHash` property. The publish
+`ConfigurationSeed` therefore carries a `SeedContentHash` property. The publish
 step computes it (`calculate_configuration_seed_hash` in the LMA SDK) over the
 shipped content **and** over the code that processes it, substitutes it into
 `<CONFIGURATION_SEED_HASH_TOKEN>` in `lma-main.yaml`, and the AI stack passes it
@@ -977,7 +977,7 @@ through. Hashing the content alone would miss a change to how it is written,
 which is just as much a reason to re-run the seeder.
 
 The hash covers those two directories whole, including their test modules, so a
-release whose only change there was to a test still shows `SeedConfiguration`
+release whose only change there was to a test still shows `ConfigurationSeed`
 updating in the stack events. That is deliberate: the alternative — a filter
 that decides what counts — can exclude a real change, and that failure is the
 silent one. A re-run rewrites the baseline with identical content and leaves
