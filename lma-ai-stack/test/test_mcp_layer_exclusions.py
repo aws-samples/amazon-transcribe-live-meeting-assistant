@@ -490,3 +490,14 @@ def test_the_buildspec_fits_codebuild_s_limit():
     which fails the stack update; the steps' descriptions are YAML comments outside it."""
     spec = flattened()["Resources"]["MCPLayerBuildProject"]["Properties"]["Source"]["BuildSpec"]
     assert len(spec) <= 24000, len(spec)
+
+
+def test_every_build_command_is_a_string():
+    """CodeBuild refuses a command YAML reads as a mapping (an unquoted ": " in a
+    one-line command), and the build then fails before it starts."""
+    spec = yaml.safe_load(
+        flattened()["Resources"]["MCPLayerBuildProject"]["Properties"]["Source"]["BuildSpec"]
+    )
+    for phase in spec["phases"].values():
+        for command in phase["commands"]:
+            assert isinstance(command, str), command
