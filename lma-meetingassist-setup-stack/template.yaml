@@ -223,6 +223,18 @@ Parameters:
       OAuth token request is sent and no remote (streamable-http) MCP server is
       connected to, so those MCP servers are not loaded.
 
+  # Resolved by CloudFormation each time this stack is created or updated. The
+  # AI stack's MCP layer build records here the MCP servers layer version it
+  # attached to the meeting assistant function at run time (when an admin
+  # installs, updates or uninstalls an MCP server), or "none". Listing it in the
+  # function's layers keeps that layer attached when a stack update sets them.
+  MCPServersLayerArn:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: >-
+      Name of the AI stack's SSM parameter (its MCPServersLayerParameterName
+      output) holding the MCP servers Lambda layer version the meeting
+      assistant keeps, or none.
+
 Conditions:
   ShouldUseStrandsBedrock: !Equals [!Ref MeetingAssistService, "STRANDS_BEDROCK"]
   HasSkillsTable: !Not [!Equals [!Ref SkillsTableName, ""]]
@@ -280,6 +292,8 @@ Conditions:
   # alone is reason enough to build it. Without this the layer would exist only
   # when the meeting assistant is Strands-backed, and the troubleshooting agent
   # would reference a resource that is not there.
+  # The MCP servers layer is listed only while the AI stack records one.
+  HasMCPServersLayer: !Not [!Equals [!Ref MCPServersLayerArn, "none"]]
   ShouldDeployStrandsLayer: !Or [
     !Condition ShouldDeployStrandsFunction,
     !Condition ShouldDeployTroubleshootingAgent
@@ -580,6 +594,8 @@ Resources:
         - !Ref Boto3Layer
         - !Ref StrandsLayer
         - !If [HasConfiguration, !Ref ConfigurationLayerArn, !Ref AWS::NoValue]
+        # Last, as the MCP layer build attaches it (see MCPServersLayerArn).
+        - !If [HasMCPServersLayer, !Ref MCPServersLayerArn, !Ref AWS::NoValue]
       Timeout: 300
       MemorySize: 512
       TracingConfig:

@@ -3430,6 +3430,9 @@ Resources:
         # Amazon Bedrock models, and the layer that reads it.
         ConfigurationTableName: !GetAtt AISTACK.Outputs.ConfigurationTableName
         ConfigurationLayerArn: !GetAtt AISTACK.Outputs.ConfigurationPythonLayerArn
+        # Where the AI stack records the MCP servers layer an admin's install
+        # attached, so this stack keeps it on the meeting assistant.
+        MCPServersLayerArn: !GetAtt AISTACK.Outputs.MCPServersLayerParameterName
         # Threaded through so this nested stack's IAM roles carry the
         # deployment's permissions boundary, as the other nested stacks' do.
         PermissionsBoundaryArn: !Ref PermissionsBoundaryArn
