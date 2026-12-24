@@ -81,6 +81,15 @@ scan. What each checks, what they create and change, and how to read their
 reports: [Security Testing](../docs/security-testing.md). Their helpers are
 unit-tested in `test_security_helpers.py` (no AWS, `make test-integ-plumbing`).
 
+`test_transport_parity.py` and `test_realtime_access.py` cover the REST API and
+the realtime WebSocket API that the stack deploys alongside AppSync
+(`ApiBaseUrl`, `RealtimeUrl`). The first calls every operation over AppSync and
+over the REST API, as each role and relationship to one meeting and as a
+backend role, and compares the answers; the second checks who may connect,
+who may subscribe to what, and what reaches each subscription after a write
+through the REST API. Both create throwaway users and a meeting and delete
+them afterwards. Their clients are `lma_api_http.py` and `realtime_client.py`.
+
 ## What each test covers
 
 | Test | Validates | Batch risk it guards |

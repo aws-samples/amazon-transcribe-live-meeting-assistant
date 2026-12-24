@@ -1,0 +1,945 @@
+# Copyright (c) 2025 Amazon.com
+# This file is licensed under the MIT-0 License.
+# See the LICENSE file in the project root for full license information.
+
+---
+# The REST API of the LMA API: one POST route per GraphQL root field, served by
+# one dispatcher Lambda (lma_api), deployed alongside AppSync, which still
+# serves the web UI and the backends. A nested stack of lma-ai-stack.yaml.
+#
+#   POST /op/{field}       signed-in users: the Lambda authorizer (an ID token of
+#                          the LMA user pool for the web UI's app client)
+#   POST /iam/op/{field}   backends: AWS_IAM (SigV4); a caller needs
+#                          execute-api:Invoke on .../POST/iam/op/<field>
+#   OPTIONS /op/{field}    CORS preflight, answered by API Gateway itself
+#
+# Every other method and path is refused by API Gateway. The dispatcher then
+# applies each field's roles (lma_api/specs/api_rbac_manifest.json, from the
+# schema's directives), validates the arguments, calls the field's resolver
+# Lambda or its Python port, projects the result onto the return type and
+# publishes mutations to the realtime WebSocket API's subscribers
+# (lma-ai-realtime.yaml).
+#
+# The endpoint is REGIONAL, or PRIVATE (reachable only through the named
+# interface VPC endpoints, by a resource policy). An AWS WAF web ACL allowing
+# only WAFAllowedIPv4Ranges is associated when that parameter is not 0.0.0.0/0.
+#
+# The secret that signs pagination tokens is created here: it is new and never
+# moved, and replacing it only ends the pagination tokens issued before, so the
+# rule that keeps secrets in the parent (test_ai_stack_nested_templates.py)
+# lists it as an exception.
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+
+Description: Amazon Transcribe Live Meeting Assist - AI Stack - REST API
+
+Parameters:
+  AIStackName:
+    Type: String
+    Description: >-
+      The AI stack's own name. Prefixes this stack's log groups
+      (/<AI stack name>/api/...).
+  AllowedOrigins:
+    Type: String
+    Description: >-
+      The origin (https://host) a browser may call the API from: the web
+      UI's. The CORS preflight names it, and the dispatcher answers it in
+      Access-Control-Allow-Origin to that origin only. The API takes a bearer
+      token and no cookies.
+  ApiAuthorizerFunctionArn:
+    Type: String
+    Description: The Lambda authorizer (lma-ai-realtime.yaml), shared with the WebSocket API.
+  ApiEndpointVisibility:
+    Type: String
+    Default: REGIONAL
+    AllowedValues:
+      - REGIONAL
+      - PRIVATE
+    Description: >-
+      REGIONAL (reachable over the internet, every request authenticated) or
+      PRIVATE (reachable only through the interface VPC endpoints in
+      ApiVpcEndpointIds).
+  ApiVpcEndpointIds:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: >-
+      The execute-api interface VPC endpoints (vpce-...) a PRIVATE API is
+      reachable through. Required when ApiEndpointVisibility is PRIVATE. A
+      change to this list alone reaches the API's resource policy when the
+      prod stage is next deployed (API Gateway console, Deploy API).
+  CloudWatchLogsExpirationInDays:
+    Type: Number
+  CustomerManagedEncryptionKeyArn:
+    Type: String
+  EnableApiGatewayAccessLogs:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >-
+      Write API Gateway access logs for the REST API's stage. Needs the Region's
+      API Gateway account setting to name a CloudWatch Logs role, which this
+      stack does not own. The dispatcher logs one access line per request either
+      way.
+  EventSourcingTable:
+    Type: String
+  EventSourcingTableArn:
+    Type: String
+  LMAStackName:
+    Type: String
+    Description: >-
+      The main stack's name: the namespace of the metrics the dispatcher
+      publishes (RealtimePublishFailures), which the main stack's dashboard and
+      alarm read.
+  LogLevel:
+    Type: String
+    Default: INFO
+    AllowedValues:
+      - DEBUG
+      - INFO
+      - WARN
+      - ERROR
+    Description: Logging level for Lambda functions.
+  MeetingRecordExpirationInDays:
+    Type: Number
+  PermissionsBoundaryArn:
+    Type: String
+  RealtimeManagementEndpoint:
+    Type: String
+  RealtimePublisherPolicyArn:
+    Type: String
+  RealtimeTable:
+    Type: String
+  VirtualParticipantTable:
+    Type: String
+  VirtualParticipantTableArn:
+    Type: String
+  WAFAllowedIPv4Ranges:
+    Type: String
+    Default: "0.0.0.0/0"
+    Description: >-
+      Comma-separated IPv4 CIDR ranges allowed to call the REST API. 0.0.0.0/0
+      associates no web ACL.
+  # The resolver Lambdas the dispatcher invokes: one parameter per function the
+  # route table (lma_api/specs/api_routes.json) names, written into the field
+  # function map and the dispatcher's invoke grant below.
+  # lma-ai-stack/test/test_api_stacks.py holds the three lists to the route table.
+  AdvanceConsentResolverFunctionArn:
+    Type: String
+    Description: The resolver function AdvanceConsentResolverFunction.
+  AgendaDeriverFunctionArn:
+    Type: String
+    Description: The resolver function AgendaDeriverFunction.
+  CallCostResolverFunctionArn:
+    Type: String
+    Description: The resolver function CallCostResolverFunction.
+  ChatAttachmentsResolverFunctionArn:
+    Type: String
+    Description: The resolver function ChatAttachmentsResolverFunction.
+  ConfigurationRevisionsResolverFunctionArn:
+    Type: String
+    Description: The resolver function ConfigurationRevisionsResolverFunction.
+  ListCallsGsiResolverFunctionArn:
+    Type: String
+    Description: The resolver function ListCallsGsiResolverFunction.
+  LiveGuidanceAnalyzerFunctionArn:
+    Type: String
+    Description: The resolver function LiveGuidanceAnalyzerFunction.
+  MCPApiKeyManagerFunctionArn:
+    Type: String
+    Default: ""
+    Description: The resolver function MCPApiKeyManagerFunction (empty when this stack has none).
+  MCPServerManagerFunctionArn:
+    Type: String
+    Description: The resolver function MCPServerManagerFunction.
+  MeetingArchiveFunctionArn:
+    Type: String
+    Description: The resolver function MeetingArchiveFunction.
+  MeetingConsentResolverFunctionArn:
+    Type: String
+    Description: The resolver function MeetingConsentResolverFunction.
+  MeetingControlsResolverFunctionArn:
+    Type: String
+    Description: The resolver function MeetingControlsResolverFunction.
+  MeetingInvitationParserFunctionArn:
+    Type: String
+    Description: The resolver function MeetingInvitationParserFunction.
+  MeetingPreparationResolverFunctionArn:
+    Type: String
+    Description: The resolver function MeetingPreparationResolverFunction.
+  MeetingReopenResolverFunctionArn:
+    Type: String
+    Description: The resolver function MeetingReopenResolverFunction.
+  MeetingWhiteboardsFunctionArn:
+    Type: String
+    Description: The resolver function MeetingWhiteboardsFunction.
+  MicrovmVncTokenFunctionArn:
+    Type: String
+    Description: The resolver function MicrovmVncTokenFunction.
+  OAuthManagerFunctionArn:
+    Type: String
+    Description: The resolver function OAuthManagerFunction.
+  ParticipantMeetingResolverFunctionArn:
+    Type: String
+    Description: The resolver function ParticipantMeetingResolverFunction.
+  QueryKnowledgeBaseResolverFunctionArn:
+    Type: String
+    Description: The resolver function QueryKnowledgeBaseResolverFunction.
+  SkillsManagerFunctionArn:
+    Type: String
+    Description: The resolver function SkillsManagerFunction.
+  SpeakerNameResolverFunctionArn:
+    Type: String
+    Description: The resolver function SpeakerNameResolverFunction.
+  StrandsChatInterfaceFunctionArn:
+    Type: String
+    Description: The resolver function StrandsChatInterfaceFunction.
+  SummaryRegeneratorFunctionArn:
+    Type: String
+    Description: The resolver function SummaryRegeneratorFunction.
+  TroubleshootingResolverFunctionArn:
+    Type: String
+    Description: The resolver function TroubleshootingResolverFunction.
+  UpdateAsrConfigResolverFunctionArn:
+    Type: String
+    Description: The resolver function UpdateAsrConfigResolverFunction.
+  UpdateChatButtonConfigResolverFunctionArn:
+    Type: String
+    Description: The resolver function UpdateChatButtonConfigResolverFunction.
+  UpdateLLMPromptTemplateResolverFunctionArn:
+    Type: String
+    Description: The resolver function UpdateLLMPromptTemplateResolverFunction.
+  UpdateNovaSonicConfigResolverFunctionArn:
+    Type: String
+    Description: The resolver function UpdateNovaSonicConfigResolverFunction.
+  UploadMeetingInitiatorFunctionArn:
+    Type: String
+    Description: The resolver function UploadMeetingInitiatorFunction.
+  UserManagementFunctionArn:
+    Type: String
+    Description: The resolver function UserManagementFunction.
+  VideoKeyframesResolverFunctionArn:
+    Type: String
+    Description: The resolver function VideoKeyframesResolverFunction.
+  VirtualParticipantManagerFunctionArn:
+    Type: String
+    Description: The resolver function VirtualParticipantManagerFunction.
+  VncEdgeTokenFunctionArn:
+    Type: String
+    Description: The resolver function VncEdgeTokenFunction.
+  VocabularySuggestionsFunctionArn:
+    Type: String
+    Description: The resolver function VocabularySuggestionsFunction.
+  VoiceEnrollmentManagerFunctionArn:
+    Type: String
+    Default: ""
+    Description: The resolver function VoiceEnrollmentManagerFunction (empty when this stack has none).
+  ZoomCredentialsManagerFunctionArn:
+    Type: String
+    Description: The resolver function ZoomCredentialsManagerFunction.
+
+Rules:
+  PrivateApiNeedsEndpoints:
+    RuleCondition: !Equals [!Ref ApiEndpointVisibility, PRIVATE]
+    Assertions:
+      # The list holds one empty entry when the parameter is empty.
+      - Assert: !Not [!Contains [!Ref ApiVpcEndpointIds, ""]]
+        AssertDescription: A PRIVATE API needs at least one VPC endpoint in ApiVpcEndpointIds.
+
+Conditions:
+  HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, ""]]
+  IsPrivateApi: !Equals [!Ref ApiEndpointVisibility, PRIVATE]
+  IsRegionalApi: !Not [!Condition IsPrivateApi]
+  ShouldWriteAccessLogs: !Equals [!Ref EnableApiGatewayAccessLogs, "true"]
+  ShouldAssociateWebAcl: !Not [!Equals [!Ref WAFAllowedIPv4Ranges, "0.0.0.0/0"]]
+  HasMCPApiKeyManagerFunction: !Not [!Equals [!Ref MCPApiKeyManagerFunctionArn, ""]]
+  HasVoiceEnrollmentManagerFunction: !Not [!Equals [!Ref VoiceEnrollmentManagerFunctionArn, ""]]
+
+Globals:
+  Function:
+    Environment:
+      Variables:
+        LOG_LEVEL: !Ref LogLevel
+
+Resources:
+  # Signs the nextToken of the paginated reads the dispatcher serves, so a token
+  # is accepted only as this API issued it (lma_api/dynamodb.py).
+  ApiPageTokenSecret:
+    Type: AWS::SecretsManager::Secret
+    # Signs only short-lived pagination tokens: nothing to keep after the stack.
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    # checkov:skip=CKV_AWS_149: "Encrypted with CustomerManagedEncryptionKeyArn (KmsKeyId below)."
+    Metadata:
+      cfn_nag:
+        rules_to_suppress:
+          - id: W77
+            reason: Encrypted with the stack's customer managed key (KmsKeyId).
+    Properties:
+      Description: Signs the LMA REST API's pagination tokens
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+      GenerateSecretString:
+        PasswordLength: 64
+        ExcludePunctuation: true
+
+  # logical id -> ARN of each resolver Lambda. Advanced tier: the map is larger
+  # than a standard parameter's 4 KB.
+  FieldFunctionMapParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub "/${AIStackName}/api/field-functions"
+      Description: The LMA REST API's resolver Lambdas, by template logical id
+      Type: String
+      Tier: Advanced
+      # A Join rather than a Sub: two of the ARNs are empty when their function
+      # is not deployed (an empty ARN makes those fields answer null, as AppSync
+      # answers a field with no resolver).
+      Value: !Join
+        - ""
+        -
+            - '{"AdvanceConsentResolverFunction":"'
+            - !Ref AdvanceConsentResolverFunctionArn
+            - '"'
+            - ',"AgendaDeriverFunction":"'
+            - !Ref AgendaDeriverFunctionArn
+            - '"'
+            - ',"CallCostResolverFunction":"'
+            - !Ref CallCostResolverFunctionArn
+            - '"'
+            - ',"ChatAttachmentsResolverFunction":"'
+            - !Ref ChatAttachmentsResolverFunctionArn
+            - '"'
+            - ',"ConfigurationRevisionsResolverFunction":"'
+            - !Ref ConfigurationRevisionsResolverFunctionArn
+            - '"'
+            - ',"ListCallsGsiResolverFunction":"'
+            - !Ref ListCallsGsiResolverFunctionArn
+            - '"'
+            - ',"LiveGuidanceAnalyzerFunction":"'
+            - !Ref LiveGuidanceAnalyzerFunctionArn
+            - '"'
+            - ',"MCPApiKeyManagerFunction":"'
+            - !Ref MCPApiKeyManagerFunctionArn
+            - '"'
+            - ',"MCPServerManagerFunction":"'
+            - !Ref MCPServerManagerFunctionArn
+            - '"'
+            - ',"MeetingArchiveFunction":"'
+            - !Ref MeetingArchiveFunctionArn
+            - '"'
+            - ',"MeetingConsentResolverFunction":"'
+            - !Ref MeetingConsentResolverFunctionArn
+            - '"'
+            - ',"MeetingControlsResolverFunction":"'
+            - !Ref MeetingControlsResolverFunctionArn
+            - '"'
+            - ',"MeetingInvitationParserFunction":"'
+            - !Ref MeetingInvitationParserFunctionArn
+            - '"'
+            - ',"MeetingPreparationResolverFunction":"'
+            - !Ref MeetingPreparationResolverFunctionArn
+            - '"'
+            - ',"MeetingReopenResolverFunction":"'
+            - !Ref MeetingReopenResolverFunctionArn
+            - '"'
+            - ',"MeetingWhiteboardsFunction":"'
+            - !Ref MeetingWhiteboardsFunctionArn
+            - '"'
+            - ',"MicrovmVncTokenFunction":"'
+            - !Ref MicrovmVncTokenFunctionArn
+            - '"'
+            - ',"OAuthManagerFunction":"'
+            - !Ref OAuthManagerFunctionArn
+            - '"'
+            - ',"ParticipantMeetingResolverFunction":"'
+            - !Ref ParticipantMeetingResolverFunctionArn
+            - '"'
+            - ',"QueryKnowledgeBaseResolverFunction":"'
+            - !Ref QueryKnowledgeBaseResolverFunctionArn
+            - '"'
+            - ',"SkillsManagerFunction":"'
+            - !Ref SkillsManagerFunctionArn
+            - '"'
+            - ',"SpeakerNameResolverFunction":"'
+            - !Ref SpeakerNameResolverFunctionArn
+            - '"'
+            - ',"StrandsChatInterfaceFunction":"'
+            - !Ref StrandsChatInterfaceFunctionArn
+            - '"'
+            - ',"SummaryRegeneratorFunction":"'
+            - !Ref SummaryRegeneratorFunctionArn
+            - '"'
+            - ',"TroubleshootingResolverFunction":"'
+            - !Ref TroubleshootingResolverFunctionArn
+            - '"'
+            - ',"UpdateAsrConfigResolverFunction":"'
+            - !Ref UpdateAsrConfigResolverFunctionArn
+            - '"'
+            - ',"UpdateChatButtonConfigResolverFunction":"'
+            - !Ref UpdateChatButtonConfigResolverFunctionArn
+            - '"'
+            - ',"UpdateLLMPromptTemplateResolverFunction":"'
+            - !Ref UpdateLLMPromptTemplateResolverFunctionArn
+            - '"'
+            - ',"UpdateNovaSonicConfigResolverFunction":"'
+            - !Ref UpdateNovaSonicConfigResolverFunctionArn
+            - '"'
+            - ',"UploadMeetingInitiatorFunction":"'
+            - !Ref UploadMeetingInitiatorFunctionArn
+            - '"'
+            - ',"UserManagementFunction":"'
+            - !Ref UserManagementFunctionArn
+            - '"'
+            - ',"VideoKeyframesResolverFunction":"'
+            - !Ref VideoKeyframesResolverFunctionArn
+            - '"'
+            - ',"VirtualParticipantManagerFunction":"'
+            - !Ref VirtualParticipantManagerFunctionArn
+            - '"'
+            - ',"VncEdgeTokenFunction":"'
+            - !Ref VncEdgeTokenFunctionArn
+            - '"'
+            - ',"VocabularySuggestionsFunction":"'
+            - !Ref VocabularySuggestionsFunctionArn
+            - '"'
+            - ',"VoiceEnrollmentManagerFunction":"'
+            - !Ref VoiceEnrollmentManagerFunctionArn
+            - '"'
+            - ',"ZoomCredentialsManagerFunction":"'
+            - !Ref ZoomCredentialsManagerFunctionArn
+            - '"'
+            - "}"
+
+  ApiDispatcherFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/${AIStackName}/api/lambda/ApiDispatcherFunction"
+      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  ApiDispatcherRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: !Sub "lambda.${AWS::URLSuffix}"
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXRayDaemonWriteAccess"
+        - !Ref RealtimePublisherPolicyArn
+      PermissionsBoundary: !If
+        - HasPermissionsBoundary
+        - !Ref PermissionsBoundaryArn
+        - !Ref AWS::NoValue
+      Policies:
+        - PolicyName: FunctionLogGroup
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt ApiDispatcherFunctionLogGroup.Arn
+        - PolicyName: ApiConfiguration
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AIStackName}/api/field-functions"
+              - Effect: Allow
+                Action:
+                  - secretsmanager:GetSecretValue
+                Resource: !Ref ApiPageTokenSecret
+        # The resolver Lambdas of the fields served by a Lambda (the same
+        # functions AppSync's data sources invoke, with the same payloads).
+        - PolicyName: ResolverInvoke
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - lambda:InvokeFunction
+                Resource:
+                  - !Ref AdvanceConsentResolverFunctionArn
+                  - !Ref AgendaDeriverFunctionArn
+                  - !Ref CallCostResolverFunctionArn
+                  - !Ref ChatAttachmentsResolverFunctionArn
+                  - !Ref ConfigurationRevisionsResolverFunctionArn
+                  - !Ref ListCallsGsiResolverFunctionArn
+                  - !Ref LiveGuidanceAnalyzerFunctionArn
+                  - !If [HasMCPApiKeyManagerFunction, !Ref MCPApiKeyManagerFunctionArn, !Ref AWS::NoValue]
+                  - !Ref MCPServerManagerFunctionArn
+                  - !Ref MeetingArchiveFunctionArn
+                  - !Ref MeetingConsentResolverFunctionArn
+                  - !Ref MeetingControlsResolverFunctionArn
+                  - !Ref MeetingInvitationParserFunctionArn
+                  - !Ref MeetingPreparationResolverFunctionArn
+                  - !Ref MeetingReopenResolverFunctionArn
+                  - !Ref MeetingWhiteboardsFunctionArn
+                  - !Ref MicrovmVncTokenFunctionArn
+                  - !Ref OAuthManagerFunctionArn
+                  - !Ref ParticipantMeetingResolverFunctionArn
+                  - !Ref QueryKnowledgeBaseResolverFunctionArn
+                  - !Ref SkillsManagerFunctionArn
+                  - !Ref SpeakerNameResolverFunctionArn
+                  - !Ref StrandsChatInterfaceFunctionArn
+                  - !Ref SummaryRegeneratorFunctionArn
+                  - !Ref TroubleshootingResolverFunctionArn
+                  - !Ref UpdateAsrConfigResolverFunctionArn
+                  - !Ref UpdateChatButtonConfigResolverFunctionArn
+                  - !Ref UpdateLLMPromptTemplateResolverFunctionArn
+                  - !Ref UpdateNovaSonicConfigResolverFunctionArn
+                  - !Ref UploadMeetingInitiatorFunctionArn
+                  - !Ref UserManagementFunctionArn
+                  - !Ref VideoKeyframesResolverFunctionArn
+                  - !Ref VirtualParticipantManagerFunctionArn
+                  - !Ref VncEdgeTokenFunctionArn
+                  - !Ref VocabularySuggestionsFunctionArn
+                  - !If [HasVoiceEnrollmentManagerFunction, !Ref VoiceEnrollmentManagerFunctionArn, !Ref AWS::NoValue]
+                  - !Ref ZoomCredentialsManagerFunctionArn
+        # The tables of the fields served by a Python port of their templates.
+        - PolicyName: ResolverTables
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:BatchGetItem
+                  - dynamodb:Query
+                  - dynamodb:Scan
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:ConditionCheckItem
+                Resource:
+                  - !Ref EventSourcingTableArn
+                  - !Sub "${EventSourcingTableArn}/index/*"
+                  - !Ref VirtualParticipantTableArn
+                  - !Sub "${VirtualParticipantTableArn}/index/*"
+              - Effect: Allow
+                Action:
+                  - kms:Encrypt
+                  - kms:Decrypt
+                  - kms:GenerateDataKey*
+                  - kms:DescribeKey
+                Resource: !Ref CustomerManagedEncryptionKeyArn
+
+  ApiDispatcherFunction:
+    Type: AWS::Serverless::Function
+    DependsOn:
+      - ApiDispatcherFunctionLogGroup
+    Metadata:
+      # Bundles lma_api, lma_realtime and lma_access (standard library and
+      # boto3 only) and the function's requirements, compiled to bytecode by
+      # the publish (lib/lma_sdk/lma_sdk/_core/lambda_build.py).
+      LmaZip:
+        Layers:
+          - configuration_layer
+      cfn_nag:
+        rules_to_suppress:
+          - id: W89
+            reason: Function does not require VPC access - it invokes Lambda functions and uses DynamoDB
+          - id: W92
+            reason: Function does not require reserved concurrency
+    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency"
+    # checkov:skip=CKV_AWS_116: "DLQ not applicable - API Gateway invokes it synchronously"
+    # checkov:skip=CKV_AWS_117: "Function does not require VPC access"
+    # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data; the token secret is read from Secrets Manager at start"
+    Properties:
+      Description: Serves the LMA REST API (one GraphQL root field per request)
+      CodeUri: ../source/lambda_functions/api_dispatcher
+      Handler: index.handler
+      Runtime: python3.12
+      Architectures:
+        - arm64
+      MemorySize: 1024
+      # The REST integration ends at 29 seconds; a resolver Lambda is given 25.
+      Timeout: 28
+      Role: !GetAtt ApiDispatcherRole.Arn
+      Tracing: Active
+      LoggingConfig:
+        LogGroup: !Ref ApiDispatcherFunctionLogGroup
+      Environment:
+        Variables:
+          FIELD_FUNCTION_MAP_PARAM: !Ref FieldFunctionMapParameter
+          LMA_API_TOKEN_SECRET_ARN: !Ref ApiPageTokenSecret
+          LMA_API_ALLOWED_ORIGINS: !Ref AllowedOrigins
+          EVENT_SOURCING_TABLE: !Ref EventSourcingTable
+          VIRTUAL_PARTICIPANT_TABLE: !Ref VirtualParticipantTable
+          MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
+          REALTIME_TABLE: !Ref RealtimeTable
+          REALTIME_MANAGEMENT_ENDPOINT: !Ref RealtimeManagementEndpoint
+          # RealtimePublishFailures is an embedded-metric record on stdout, in the
+          # main stack's namespace (no cloudwatch:PutMetricData grant needed).
+          METRIC_NAMESPACE: !Ref LMAStackName
+
+  # ── the REST API ──────────────────────────────────────────────────────────
+
+  RestApi:
+    Type: AWS::ApiGateway::RestApi
+    # checkov:skip=CKV_AWS_237: "Created once per stack and replaced only by a template change that changes its identity; no create-before-destroy is needed."
+    Properties:
+      Name: !Sub "${AIStackName}-api"
+      Description: LMA API (one route per GraphQL root field)
+      MinimumCompressionSize: 1024
+      EndpointConfiguration:
+        Types:
+          - !Ref ApiEndpointVisibility
+        VpcEndpointIds: !If
+          - IsPrivateApi
+          - !Ref ApiVpcEndpointIds
+          - !Ref AWS::NoValue
+      Policy: !If
+        - IsPrivateApi
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Deny
+              Principal: "*"
+              Action: execute-api:Invoke
+              Resource: execute-api:/*
+              Condition:
+                StringNotEquals:
+                  aws:SourceVpce: !Ref ApiVpcEndpointIds
+            - Effect: Allow
+              Principal: "*"
+              Action: execute-api:Invoke
+              Resource: execute-api:/*
+        - !Ref AWS::NoValue
+
+  OpResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref RestApi
+      ParentId: !GetAtt RestApi.RootResourceId
+      PathPart: op
+
+  OpFieldResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref RestApi
+      ParentId: !Ref OpResource
+      PathPart: "{field}"
+
+  IamResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref RestApi
+      ParentId: !GetAtt RestApi.RootResourceId
+      PathPart: iam
+
+  IamOpResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref RestApi
+      ParentId: !Ref IamResource
+      PathPart: op
+
+  IamOpFieldResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref RestApi
+      ParentId: !Ref IamOpResource
+      PathPart: "{field}"
+
+  # A TOKEN authorizer on the Authorization header (the raw ID token, or
+  # "Bearer <token>"); a header that is not shaped like a JWT is refused before
+  # the authorizer runs. Its policy is cached for the token for 60 seconds.
+  RestAuthorizer:
+    Type: AWS::ApiGateway::Authorizer
+    Properties:
+      RestApiId: !Ref RestApi
+      Name: id-token
+      Type: TOKEN
+      IdentitySource: method.request.header.Authorization
+      IdentityValidationExpression: '^(Bearer )?[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$'
+      AuthorizerResultTtlInSeconds: 60
+      AuthorizerUri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiAuthorizerFunctionArn}/invocations"
+
+  RestAuthorizerPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ApiAuthorizerFunctionArn
+      Principal: !Sub "apigateway.${AWS::URLSuffix}"
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/authorizers/${RestAuthorizer}"
+
+  OpPostMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref RestApi
+      ResourceId: !Ref OpFieldResource
+      HttpMethod: POST
+      AuthorizationType: CUSTOM
+      AuthorizerId: !Ref RestAuthorizer
+      RequestParameters:
+        method.request.path.field: true
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiDispatcherFunction.Arn}/invocations"
+
+  IamOpPostMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref RestApi
+      ResourceId: !Ref IamOpFieldResource
+      HttpMethod: POST
+      AuthorizationType: AWS_IAM
+      RequestParameters:
+        method.request.path.field: true
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiDispatcherFunction.Arn}/invocations"
+
+  # The CORS preflight, answered by API Gateway (no Lambda, no data), naming
+  # the web UI's origin.
+  OpOptionsMethod:
+    Type: AWS::ApiGateway::Method
+    # checkov:skip=CKV_AWS_59: "A CORS preflight is answered without authentication by definition; it is a MOCK integration that returns headers only."
+    Properties:
+      RestApiId: !Ref RestApi
+      ResourceId: !Ref OpFieldResource
+      HttpMethod: OPTIONS
+      AuthorizationType: NONE
+      Integration:
+        Type: MOCK
+        RequestTemplates:
+          application/json: '{"statusCode": 200}'
+        IntegrationResponses:
+          - StatusCode: "200"
+            ResponseParameters:
+              method.response.header.Access-Control-Allow-Methods: "'POST,OPTIONS'"
+              method.response.header.Access-Control-Allow-Headers: "'Authorization,Content-Type'"
+              method.response.header.Access-Control-Max-Age: "'600'"
+              method.response.header.Vary: "'Origin'"
+              method.response.header.Cache-Control: "'no-store'"
+              method.response.header.X-Content-Type-Options: "'nosniff'"
+              method.response.header.Strict-Transport-Security: "'max-age=63072000; includeSubDomains'"
+              # The web UI's origin, whatever the request's: a browser on any
+              # other origin then fails the preflight.
+              method.response.header.Access-Control-Allow-Origin: !Join ["", ["'", !Ref AllowedOrigins, "'"]]
+      MethodResponses:
+        - StatusCode: "200"
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Methods: true
+            method.response.header.Access-Control-Allow-Headers: true
+            method.response.header.Access-Control-Max-Age: true
+            method.response.header.Vary: true
+            method.response.header.Cache-Control: true
+            method.response.header.X-Content-Type-Options: true
+            method.response.header.Strict-Transport-Security: true
+            method.response.header.Access-Control-Allow-Origin: true
+
+  DispatcherPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !GetAtt ApiDispatcherFunction.Arn
+      Principal: !Sub "apigateway.${AWS::URLSuffix}"
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/*"
+
+  # Responses API Gateway gives itself (a refused token, an unsigned IAM call,
+  # an unknown route, throttling), in the error shape the dispatcher uses.
+  # Access-Control-Allow-Origin is "*" on these only: they carry no data, and a
+  # browser reads the error instead of an opaque CORS failure.
+  UnauthorizedResponse:
+    Type: AWS::ApiGateway::GatewayResponse
+    Properties:
+      RestApiId: !Ref RestApi
+      ResponseType: UNAUTHORIZED
+      StatusCode: "401"
+      ResponseParameters:
+        gatewayresponse.header.Access-Control-Allow-Origin: "'*'"
+        gatewayresponse.header.Cache-Control: "'no-store'"
+        gatewayresponse.header.X-Content-Type-Options: "'nosniff'"
+        gatewayresponse.header.Strict-Transport-Security: "'max-age=63072000; includeSubDomains'"
+      ResponseTemplates:
+        application/json: '{"errors":[{"message":"You are not authorized to make this call.","errorType":"UnauthorizedException"}]}'
+
+  AccessDeniedResponse:
+    Type: AWS::ApiGateway::GatewayResponse
+    Properties:
+      RestApiId: !Ref RestApi
+      ResponseType: ACCESS_DENIED
+      StatusCode: "403"
+      ResponseParameters:
+        gatewayresponse.header.Access-Control-Allow-Origin: "'*'"
+        gatewayresponse.header.Cache-Control: "'no-store'"
+        gatewayresponse.header.X-Content-Type-Options: "'nosniff'"
+        gatewayresponse.header.Strict-Transport-Security: "'max-age=63072000; includeSubDomains'"
+      ResponseTemplates:
+        application/json: '{"errors":[{"message":"You are not authorized to make this call.","errorType":"UnauthorizedException"}]}'
+
+  MissingAuthenticationTokenResponse:
+    Type: AWS::ApiGateway::GatewayResponse
+    Properties:
+      RestApiId: !Ref RestApi
+      ResponseType: MISSING_AUTHENTICATION_TOKEN
+      StatusCode: "403"
+      ResponseParameters:
+        gatewayresponse.header.Access-Control-Allow-Origin: "'*'"
+        gatewayresponse.header.Cache-Control: "'no-store'"
+        gatewayresponse.header.X-Content-Type-Options: "'nosniff'"
+        gatewayresponse.header.Strict-Transport-Security: "'max-age=63072000; includeSubDomains'"
+      ResponseTemplates:
+        application/json: '{"errors":[{"message":"You are not authorized to make this call.","errorType":"UnauthorizedException"}]}'
+
+  Default4xxResponse:
+    Type: AWS::ApiGateway::GatewayResponse
+    Properties:
+      RestApiId: !Ref RestApi
+      ResponseType: DEFAULT_4XX
+      ResponseParameters:
+        gatewayresponse.header.Access-Control-Allow-Origin: "'*'"
+        gatewayresponse.header.Cache-Control: "'no-store'"
+        gatewayresponse.header.X-Content-Type-Options: "'nosniff'"
+        gatewayresponse.header.Strict-Transport-Security: "'max-age=63072000; includeSubDomains'"
+      ResponseTemplates:
+        application/json: '{"errors":[{"message":$context.error.messageString,"errorType":"$context.error.responseType"}]}'
+
+  Default5xxResponse:
+    Type: AWS::ApiGateway::GatewayResponse
+    Properties:
+      RestApiId: !Ref RestApi
+      ResponseType: DEFAULT_5XX
+      ResponseParameters:
+        gatewayresponse.header.Access-Control-Allow-Origin: "'*'"
+        gatewayresponse.header.Cache-Control: "'no-store'"
+        gatewayresponse.header.X-Content-Type-Options: "'nosniff'"
+        gatewayresponse.header.Strict-Transport-Security: "'max-age=63072000; includeSubDomains'"
+      ResponseTemplates:
+        application/json: '{"errors":[{"message":"The request could not be completed","errorType":"$context.error.responseType"}]}'
+
+  # A deployment captures the methods, and the resource policy, as they are
+  # when it is created, so each logical id ends with a hash of what it
+  # captures (lma-ai-stack/test/test_api_gateway_deployments.py checks and
+  # names it). One per endpoint visibility, so that switching
+  # ApiEndpointVisibility creates the deployment that applies the new policy.
+  RestApiDeploymentRegional37919179:
+    Type: AWS::ApiGateway::Deployment
+    Condition: IsRegionalApi
+    DependsOn:
+      - OpPostMethod
+      - IamOpPostMethod
+      - OpOptionsMethod
+    Properties:
+      RestApiId: !Ref RestApi
+      Description: LMA API routes (REGIONAL)
+
+  RestApiDeploymentPrivate3056b7cb:
+    Type: AWS::ApiGateway::Deployment
+    Condition: IsPrivateApi
+    DependsOn:
+      - OpPostMethod
+      - IamOpPostMethod
+      - OpOptionsMethod
+    Properties:
+      RestApiId: !Ref RestApi
+      Description: LMA API routes (PRIVATE)
+
+  RestApiAccessLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: ShouldWriteAccessLogs
+    Properties:
+      LogGroupName: !Sub "/${AIStackName}/api/apigateway/RestApi"
+      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  RestApiStage:
+    Type: AWS::ApiGateway::Stage
+    # checkov:skip=CKV_AWS_76: "Access logging is enabled with EnableApiGatewayAccessLogs: it needs the account's API Gateway CloudWatch Logs role, an account-wide setting this stack does not own. The dispatcher logs one access line per request either way."
+    # checkov:skip=CKV2_AWS_4: "Method execution logging is off: it would need the same account-wide role, and it can record request headers."
+    # checkov:skip=CKV2_AWS_29: "AWS WAF is associated when WAFAllowedIPv4Ranges restricts the callers."
+    # checkov:skip=CKV_AWS_120: "No cache: every answer depends on the caller and on data that changes."
+    # checkov:skip=CKV_AWS_73: "X-Ray tracing on the stage is off; the functions behind it are traced."
+    Properties:
+      RestApiId: !Ref RestApi
+      DeploymentId: !If
+        - IsPrivateApi
+        - !Ref RestApiDeploymentPrivate3056b7cb
+        - !Ref RestApiDeploymentRegional37919179
+      StageName: prod
+      Description: LMA API
+      TracingEnabled: false
+      MethodSettings:
+        - HttpMethod: "*"
+          ResourcePath: "/*"
+          ThrottlingBurstLimit: 2000
+          ThrottlingRateLimit: 1000
+          MetricsEnabled: true
+      # Never a header: the Authorization header holds the caller's token.
+      AccessLogSetting: !If
+        - ShouldWriteAccessLogs
+        - DestinationArn: !GetAtt RestApiAccessLogGroup.Arn
+          Format: '{"requestId":"$context.requestId","resourcePath":"$context.resourcePath","field":"$context.path","httpMethod":"$context.httpMethod","status":"$context.status","sourceIp":"$context.identity.sourceIp","principalId":"$context.authorizer.principalId","userArn":"$context.identity.userArn","responseLength":"$context.responseLength","integrationLatency":"$context.integrationLatency","authorizerError":"$context.authorizer.error","wafStatus":"$context.waf.status","requestTimeEpoch":"$context.requestTimeEpoch"}'
+        - !Ref AWS::NoValue
+
+  ApiIpSet:
+    Type: AWS::WAFv2::IPSet
+    Condition: ShouldAssociateWebAcl
+    Properties:
+      Name: !Sub "${AIStackName}-api-allowed"
+      Description: Callers allowed to reach the LMA REST API
+      Scope: REGIONAL
+      IPAddressVersion: IPV4
+      Addresses: !Split
+        - ","
+        - !Join ["", !Split [" ", !Ref WAFAllowedIPv4Ranges]]
+
+  ApiWebAcl:
+    Type: AWS::WAFv2::WebACL
+    Condition: ShouldAssociateWebAcl
+    Properties:
+      Name: !Sub "${AIStackName}-api"
+      Description: Allows only the allowed callers of the LMA REST API
+      Scope: REGIONAL
+      DefaultAction:
+        Block: {}
+      VisibilityConfig:
+        SampledRequestsEnabled: true
+        CloudWatchMetricsEnabled: true
+        MetricName: !Sub "${AIStackName}-api"
+      Rules:
+        - Name: AllowListedRanges
+          Priority: 0
+          Action:
+            Allow: {}
+          Statement:
+            IPSetReferenceStatement:
+              Arn: !GetAtt ApiIpSet.Arn
+          VisibilityConfig:
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+            MetricName: !Sub "${AIStackName}-api-allowed"
+
+  ApiWebAclAssociation:
+    Type: AWS::WAFv2::WebACLAssociation
+    Condition: ShouldAssociateWebAcl
+    Properties:
+      ResourceArn: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}::/restapis/${RestApi}/stages/${RestApiStage}"
+      WebACLArn: !GetAtt ApiWebAcl.Arn
+
+Outputs:
+  ApiBaseUrl:
+    Description: The REST API's base URL (POST <ApiBaseUrl>/op/<field>).
+    Value: !Sub "https://${RestApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/prod"
+  RestApiId:
+    Value: !Ref RestApi
+  RestApiArnPrefix:
+    Description: >-
+      The prefix of the stage's execute-api ARNs; a backend is granted
+      execute-api:Invoke on <prefix>/POST/iam/op/<field>.
+    Value: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod"
+  ApiDispatcherFunctionArn:
+    Value: !GetAtt ApiDispatcherFunction.Arn

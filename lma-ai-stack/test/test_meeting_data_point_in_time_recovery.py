@@ -40,8 +40,13 @@ TABLE_TYPE = "AWS::DynamoDB::Table"
 AI_STACK = TEMPLATE.relative_to(REPO_ROOT).as_posix()
 COGNITO_STACK = "lma-cognito-stack/deployment/lma-cognito-stack.yaml"
 
+REALTIME_STACK = "lma-ai-stack/deployment/lma-ai-realtime.yaml"
+
 #: The nested stack in lma-main.yaml that deploys each template with such a table.
 NESTED_STACKS = {AI_STACK: "AISTACK", COGNITO_STACK: "COGNITOSTACK"}
+#: The nested stack in the AI stack that deploys each of its nested templates
+#: with such a table; the AI stack passes on the value lma-main.yaml gives it.
+AI_NESTED_STACKS = {REALTIME_STACK: "RealtimeStack"}
 
 #: Tables that hold meeting content, all in the AI stack, and what each holds.
 CONTENT_TABLES = {
@@ -71,6 +76,9 @@ FOLLOWING_TABLES = {
     },
     # Each user's last password sign-in and last active times, for access reviews.
     COGNITO_STACK: {"UserSignInTable"},
+    # The realtime journal: meeting updates and final transcript segments as they
+    # were published, for 24 hours.
+    REALTIME_STACK: {"RealtimeTable"},
 }
 
 #: Tables that keep the 35-day window, by template, and why.
@@ -185,6 +193,11 @@ def test_parameter_allows_only_whole_days_from_0_to_35_defaulting_to_35(path):
 
 @pytest.mark.parametrize("path", sorted(FOLLOWING_TABLES))
 def test_main_stack_passes_the_parameter_to_each_stack_with_such_a_table(main, path):
+    if path in AI_NESTED_STACKS:
+        parent, stack = load(TEMPLATE), AI_NESTED_STACKS[path]
+        nested = parent["Resources"][stack]["Properties"]
+        assert nested["Parameters"][PARAMETER] == {"Ref": PARAMETER}
+        path = AI_STACK
     nested = main["Resources"][NESTED_STACKS[path]]["Properties"]
     assert nested["Parameters"][PARAMETER] == {"Ref": PARAMETER}
 

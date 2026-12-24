@@ -61,11 +61,11 @@ disagree. The description under each parameter is the one the console shows.
 
 <!-- BEGIN GENERATED PARAMETER REFERENCE: edit lma-main.yaml or scripts/cloudformation_parameters_doc.py, then run that script -->
 
-The template declares 75 parameters.
+The template declares 79 parameters.
 
 | Kind | Parameters | What changing one does |
 |---|---|---|
-| Resource | 56 | Decides which resources the stack creates or how they are built: whether a nested stack or resource exists, an IAM permission, networking, capacity, a retention rule or an alarm. Changing it is a stack update that changes resources. |
+| Resource | 60 | Decides which resources the stack creates or how they are built: whether a nested stack or resource exists, an IAM permission, networking, capacity, a retention rule or an alarm. Changing it is a stack update that changes resources. |
 | Configuration page limit | 1 | The default and the upper limit of a setting an Admin can lower, and not raise, on the web UI's Configuration page while the stack runs; see [Retention: settings the stack limits](configuration-guide.md#retention-settings-the-stack-limits). Every reader uses the smaller of the saved value and the parameter's, so a stack update that lowers the parameter applies at once. |
 | Read at run time | 5 | Passed to application code as an environment variable or a deployment setting, and only read by that code. Changing it is a stack update that changes only the configuration of whatever reads it; for a value built into the web app, that means the web app is rebuilt. Where the entry says a value is checked while the stack deploys, a value that fails the check fails the update. |
 | Credential | 11 | A secret, the ARN of a secret, or the identifier paired with one. Values are stored in AWS Secrets Manager; see [Integration Credentials](infrastructure-and-security.md#integration-credentials). |
@@ -985,6 +985,55 @@ Console label: *Permissions Boundary ARN*
 - **Kind:** Resource. Attached as the permissions boundary of every IAM role the stack creates.
 
 (Optional) ARN of an existing IAM managed policy to use as permissions boundary for IAM roles. If provided, this policy will limit the maximum permissions that can be granted to IAM roles in this stack, providing an additional layer of security.
+
+## LMA API (REST and WebSocket, alongside AppSync)
+
+| Parameter | Default | Kind |
+|---|---|---|
+| [`ApiEndpointVisibility`](#apiendpointvisibility) | `REGIONAL` | Resource |
+| [`ApiVpcEndpointIds`](#apivpcendpointids) | (empty) | Resource |
+| [`ApiAllowedIPv4Ranges`](#apiallowedipv4ranges) | `0.0.0.0/0` | Resource |
+| [`EnableApiGatewayAccessLogs`](#enableapigatewayaccesslogs) | `false` | Resource |
+
+### `ApiEndpointVisibility`
+
+Console label: *LMA REST API Endpoint Type*
+
+- **Default:** `REGIONAL`
+- **Allowed values:** `REGIONAL`, `PRIVATE`
+- **Kind:** Resource. Sets the LMA REST API's endpoint type, and for PRIVATE its resource policy limiting it to the named VPC endpoints.
+
+The endpoint of the LMA REST API, which the AI stack deploys alongside AppSync (the web UI and the clients do not use it yet). REGIONAL is reachable over the internet, every request authenticated; PRIVATE is reachable only through the execute-api interface VPC endpoints in ApiVpcEndpointIds.
+
+### `ApiVpcEndpointIds`
+
+Console label: *LMA REST API VPC Endpoints (PRIVATE)*
+
+- **Default:** (empty)
+- **Allowed values:** Any text
+- **Kind:** Resource. Names the VPC endpoints of a PRIVATE LMA REST API, in its endpoint configuration and resource policy.
+
+Comma-separated execute-api interface VPC endpoint IDs (vpce-...) a PRIVATE LMA REST API is reachable through. Required when ApiEndpointVisibility is PRIVATE. Changing only this list on an existing stack reaches the API's resource policy when its prod stage is next deployed (API Gateway console, Deploy API).
+
+### `ApiAllowedIPv4Ranges`
+
+Console label: *IPv4 Ranges Allowed to Call the LMA REST API*
+
+- **Default:** `0.0.0.0/0`
+- **Allowed values:** Must be a comma-separated list of IPv4 CIDR ranges
+- **Kind:** Resource. Decides whether an AWS WAF web ACL allowing only these ranges exists and is associated with the LMA REST API.
+
+Comma-separated IPv4 CIDR ranges allowed to call the LMA REST API. Any value other than 0.0.0.0/0 creates a REGIONAL AWS WAF web ACL that allows only these ranges and associates it with the REST API. The realtime WebSocket API cannot be associated with AWS WAF.
+
+### `EnableApiGatewayAccessLogs`
+
+Console label: *Write API Gateway Access Logs*
+
+- **Default:** `false`
+- **Allowed values:** `true`, `false`
+- **Kind:** Resource. Decides whether the LMA REST and WebSocket API stages write access logs, and whether their log groups exist.
+
+Write API Gateway access logs for the LMA REST and realtime WebSocket APIs. Needs the Region's API Gateway account setting to name a CloudWatch Logs role, which LMA does not set; without one, a stack update that turns this on fails. The APIs' functions log every request and connection either way.
 
 ## Workshop options
 

@@ -91,6 +91,9 @@ class Component(str, Enum):
     MEETING_EVENTS = "meeting-events"
     WEBSOCKET_TRANSCRIBER = "websocket-transcriber"
     VIRTUAL_PARTICIPANT = "virtual-participant"
+    #: The realtime publisher of the LMA REST API (``lma_realtime`` in the
+    #: configuration layer), run by the API dispatcher.
+    REALTIME_PUBLISHER = "realtime-publisher"
 
 
 @dataclass(frozen=True)
@@ -156,6 +159,17 @@ NOVA_SONIC_STREAMS_THROTTLED = "NovaSonicStreamsThrottled"
 
 MEETING_EVENTS_PUBLISHED = "MeetingEventsPublished"
 MEETING_EVENTS_PUBLISH_FAILED = "MeetingEventsPublishFailed"
+
+# ── realtime delivery ───────────────────────────────────────────────────────
+#
+# Whether the LMA REST API's results reach their WebSocket subscribers live.
+# Publishing never fails the write before it: a result that is not sent (the
+# time budget ran out, the subscriptions could not be read) or a subscription
+# that could not be closed after a sharing change is logged and counted. The
+# name is spelled out again in ``lma_realtime.publisher`` (configuration
+# layer), which cannot import this module; a gate asserts they agree.
+
+REALTIME_PUBLISH_FAILURES = "RealtimePublishFailures"
 
 
 CATALOGUE: tuple[MetricDefinition, ...] = (
@@ -334,6 +348,18 @@ CATALOGUE: tuple[MetricDefinition, ...] = (
             "after its retries, or the bus rejected it. The meeting itself is "
             "unaffected and the event is not sent again, so a consumer of the bus "
             "misses it; polling list_meetings reconciles. Alarmed for that reason."
+        ),
+    ),
+    MetricDefinition(
+        name=REALTIME_PUBLISH_FAILURES,
+        unit="Count",
+        component=Component.REALTIME_PUBLISHER,
+        records_swallowed_failure=True,
+        meaning=(
+            "Results of the LMA REST API not delivered live to their WebSocket "
+            "subscribers, or subscriptions not closed after a sharing change. The "
+            "write succeeded and the result is in the 24-hour realtime journal, "
+            "which a reconnecting or polling client reads. Alarmed."
         ),
     ),
 )

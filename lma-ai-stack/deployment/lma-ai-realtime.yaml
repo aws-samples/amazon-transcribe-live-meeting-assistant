@@ -1,0 +1,560 @@
+# Copyright (c) 2025 Amazon.com
+# This file is licensed under the MIT-0 License.
+# See the LICENSE file in the project root for full license information.
+
+---
+# The realtime WebSocket API of the LMA API: the WebSocket API itself, its
+# connection handler, the Lambda authorizer it shares with the REST API
+# (lma-ai-api.yaml), and RealtimeTable, which holds the connections, the
+# subscriptions, the 24-hour journal and the user revocations. A nested stack of
+# lma-ai-stack.yaml, deployed alongside AppSync, which still serves the web UI
+# and the backends; nothing reads this stack's outputs yet except the API stack.
+#
+# Access: a connection is opened only with a valid ID token of the LMA user
+# pool for the web UI's app client, offered as the Sec-WebSocket-Protocol value
+# "lma-realtime.id-token.<token>" (never a query string, so it stays out of
+# access logs). API Gateway authorizes $connect only; every later frame is read
+# against the connection item the handler stored from the authorizer's verified
+# caller, and what each subscription may receive is decided per subscription
+# and per message (lma_realtime). WebSocket APIs cannot be associated with AWS
+# WAF; the REST API can (lma-ai-api.yaml).
+#
+# RealtimeTable is created here rather than in the parent: it is new, holds
+# nothing that outlives 24 hours, and is never moved, so the rule that keeps
+# tables in the parent (test_ai_stack_nested_templates.py) lists it as an
+# exception.
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+
+Description: Amazon Transcribe Live Meeting Assist - AI Stack - realtime WebSocket API
+
+Parameters:
+  AIStackName:
+    Type: String
+    Description: >-
+      The AI stack's own name. Prefixes this stack's log groups
+      (/<AI stack name>/realtime/...).
+  CloudWatchLogsExpirationInDays:
+    Type: Number
+  CognitoClientId:
+    Type: String
+    Description: >-
+      The web UI's app client. The authorizer accepts ID tokens issued to it
+      and to no other client of the pool.
+  CustomerManagedEncryptionKeyArn:
+    Type: String
+  EnableApiGatewayAccessLogs:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >-
+      Write API Gateway access logs for the WebSocket API's stage. Needs the
+      Region's API Gateway account setting to name a CloudWatch Logs role,
+      which this stack does not own. The handler logs every connection either
+      way.
+  EventSourcingTable:
+    Type: String
+  EventSourcingTableArn:
+    Type: String
+  LogLevel:
+    Type: String
+    Default: INFO
+    AllowedValues:
+      - DEBUG
+      - INFO
+      - WARN
+      - ERROR
+    Description: Logging level for Lambda functions.
+  MeetingDataPointInTimeRecoveryDays:
+    Type: Number
+    Default: 35
+    MinValue: 0
+    MaxValue: 35
+    # Listed so that only whole days are accepted; RecoveryPeriodInDays is an integer.
+    AllowedValues:
+      - 0
+      - 1
+      - 2
+      - 3
+      - 4
+      - 5
+      - 6
+      - 7
+      - 8
+      - 9
+      - 10
+      - 11
+      - 12
+      - 13
+      - 14
+      - 15
+      - 16
+      - 17
+      - 18
+      - 19
+      - 20
+      - 21
+      - 22
+      - 23
+      - 24
+      - 25
+      - 26
+      - 27
+      - 28
+      - 29
+      - 30
+      - 31
+      - 32
+      - 33
+      - 34
+      - 35
+    ConstraintDescription: A whole number of days from 0 to 35.
+    Description: >-
+      The point-in-time recovery period of RealtimeTable, which holds meeting
+      content for up to 24 hours (the realtime journal): the AI stack's value,
+      for every table that holds meeting content. 0 turns it off.
+  PermissionsBoundaryArn:
+    Type: String
+  UserPoolId:
+    Type: String
+
+Conditions:
+  HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, ""]]
+  HasMeetingDataPointInTimeRecovery: !Not [!Equals [!Ref MeetingDataPointInTimeRecoveryDays, "0"]]
+  ShouldWriteAccessLogs: !Equals [!Ref EnableApiGatewayAccessLogs, "true"]
+
+Globals:
+  Function:
+    Environment:
+      Variables:
+        LOG_LEVEL: !Ref LogLevel
+
+Resources:
+  RealtimeTable:
+    Type: AWS::DynamoDB::Table
+    # Items live for at most 24 hours (connections 2 h 15 min, journal 24 h), so
+    # nothing here is kept when the stack is deleted or the table replaced. The
+    # journal holds meeting content, so point-in-time recovery follows
+    # MeetingDataPointInTimeRecoveryDays like every meeting content table.
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Metadata:
+      cfn_nag:
+        rules_to_suppress:
+          - id: W28
+            reason: The table name is generated so that stacks never collide.
+    Properties:
+      PointInTimeRecoverySpecification: !If
+        - HasMeetingDataPointInTimeRecovery
+        - PointInTimeRecoveryEnabled: true
+          RecoveryPeriodInDays: !Ref MeetingDataPointInTimeRecoveryDays
+        - PointInTimeRecoveryEnabled: false
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        # A user's connections (sparse: connection items only), read when the
+        # user's role changes or the user is deleted.
+        - IndexName: ByUser
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+          Projection:
+            ProjectionType: INCLUDE
+            NonKeyAttributes:
+              - ConnectionId
+      TimeToLiveSpecification:
+        AttributeName: ExpiresAt
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+        SSEType: KMS
+        KMSMasterKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  # Lets a function post to and close the WebSocket API's connections and use
+  # RealtimeTable: the realtime handler here, and the REST dispatcher, which
+  # publishes mutations to their subscribers.
+  RealtimePublisherPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Post to and close realtime WebSocket connections, and use RealtimeTable
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action:
+              - execute-api:ManageConnections
+            Resource:
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RealtimeWebSocketApi}/live/POST/@connections/*"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RealtimeWebSocketApi}/live/DELETE/@connections/*"
+          - Effect: Allow
+            Action:
+              - dynamodb:GetItem
+              - dynamodb:PutItem
+              - dynamodb:DeleteItem
+              - dynamodb:Query
+            Resource:
+              - !GetAtt RealtimeTable.Arn
+              - !Sub "${RealtimeTable.Arn}/index/ByUser"
+          - Effect: Allow
+            Action:
+              - kms:Encrypt
+              - kms:Decrypt
+              - kms:GenerateDataKey*
+              - kms:DescribeKey
+            Resource: !Ref CustomerManagedEncryptionKeyArn
+
+  # ── the authorizer (shared with the REST API) ─────────────────────────────
+
+  ApiAuthorizerFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/${AIStackName}/realtime/lambda/ApiAuthorizerFunction"
+      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  ApiAuthorizerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: !Sub "lambda.${AWS::URLSuffix}"
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXRayDaemonWriteAccess"
+      PermissionsBoundary: !If
+        - HasPermissionsBoundary
+        - !Ref PermissionsBoundaryArn
+        - !Ref AWS::NoValue
+      Policies:
+        - PolicyName: FunctionLogGroup
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt ApiAuthorizerFunctionLogGroup.Arn
+        - PolicyName: RevocationRead
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                Resource: !GetAtt RealtimeTable.Arn
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys:
+                      - "u#*"
+              - Effect: Allow
+                Action:
+                  - kms:Decrypt
+                  - kms:DescribeKey
+                Resource: !Ref CustomerManagedEncryptionKeyArn
+
+  ApiAuthorizerFunction:
+    Type: AWS::Serverless::Function
+    DependsOn:
+      - ApiAuthorizerFunctionLogGroup
+    Metadata:
+      # Bundles lma_api, lma_realtime and lma_access (standard library and
+      # boto3 only) and the function's requirements, compiled to bytecode by
+      # the publish (lib/lma_sdk/lma_sdk/_core/lambda_build.py).
+      LmaZip:
+        Layers:
+          - configuration_layer
+      cfn_nag:
+        rules_to_suppress:
+          - id: W89
+            reason: Function does not require VPC access - it reads the user pool's public keys and one DynamoDB table
+          - id: W92
+            reason: Function does not require reserved concurrency
+    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency"
+    # checkov:skip=CKV_AWS_116: "DLQ not applicable - API Gateway invokes it synchronously"
+    # checkov:skip=CKV_AWS_117: "Function does not require VPC access"
+    # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data"
+    Properties:
+      Description: Verifies the ID token of a REST API request or a realtime WebSocket connection
+      CodeUri: ../source/lambda_functions/api_authorizer
+      Handler: index.handler
+      Runtime: python3.12
+      Architectures:
+        - arm64
+      MemorySize: 512
+      Timeout: 10
+      Role: !GetAtt ApiAuthorizerRole.Arn
+      Tracing: Active
+      LoggingConfig:
+        LogGroup: !Ref ApiAuthorizerFunctionLogGroup
+      Environment:
+        Variables:
+          USER_POOL_ISSUER: !Sub "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${UserPoolId}"
+          ALLOWED_CLIENT_IDS: !Ref CognitoClientId
+          REALTIME_TABLE: !Ref RealtimeTable
+
+  # ── the WebSocket API ─────────────────────────────────────────────────────
+
+  RealtimeHandlerFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/${AIStackName}/realtime/lambda/RealtimeHandlerFunction"
+      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  RealtimeHandlerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: !Sub "lambda.${AWS::URLSuffix}"
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXRayDaemonWriteAccess"
+        - !Ref RealtimePublisherPolicy
+      PermissionsBoundary: !If
+        - HasPermissionsBoundary
+        - !Ref PermissionsBoundaryArn
+        - !Ref AWS::NoValue
+      Policies:
+        - PolicyName: FunctionLogGroup
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt RealtimeHandlerFunctionLogGroup.Arn
+        # Subscribing checks the meeting (its owner and SharedWith).
+        - PolicyName: MeetingRead
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                Resource: !Ref EventSourcingTableArn
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys:
+                      - "c#*"
+
+  RealtimeHandlerFunction:
+    Type: AWS::Serverless::Function
+    DependsOn:
+      - RealtimeHandlerFunctionLogGroup
+    Metadata:
+      # Bundles lma_api, lma_realtime and lma_access (standard library and
+      # boto3 only) and the function's requirements, compiled to bytecode by
+      # the publish (lib/lma_sdk/lma_sdk/_core/lambda_build.py).
+      LmaZip:
+        Layers:
+          - configuration_layer
+      cfn_nag:
+        rules_to_suppress:
+          - id: W89
+            reason: Function does not require VPC access - it uses DynamoDB and the WebSocket API's management endpoint
+          - id: W92
+            reason: Function does not require reserved concurrency
+    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency"
+    # checkov:skip=CKV_AWS_116: "DLQ not applicable - API Gateway invokes it synchronously"
+    # checkov:skip=CKV_AWS_117: "Function does not require VPC access"
+    # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data"
+    Properties:
+      Description: Serves the realtime WebSocket API's routes (connect, subscribe, unsubscribe, ping)
+      CodeUri: ../source/lambda_functions/realtime_handler
+      Handler: index.handler
+      Runtime: python3.12
+      Architectures:
+        - arm64
+      MemorySize: 512
+      Timeout: 10
+      Role: !GetAtt RealtimeHandlerRole.Arn
+      Tracing: Active
+      LoggingConfig:
+        LogGroup: !Ref RealtimeHandlerFunctionLogGroup
+      Environment:
+        Variables:
+          REALTIME_TABLE: !Ref RealtimeTable
+          REALTIME_MANAGEMENT_ENDPOINT: !Sub "https://${RealtimeWebSocketApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/live"
+          EVENT_SOURCING_TABLE: !Ref EventSourcingTable
+
+  RealtimeWebSocketApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub "${AIStackName}-realtime"
+      Description: LMA realtime subscriptions (WebSocket)
+      ProtocolType: WEBSOCKET
+      RouteSelectionExpression: "$request.body.action"
+
+  RealtimeAuthorizer:
+    Type: AWS::ApiGatewayV2::Authorizer
+    Properties:
+      ApiId: !Ref RealtimeWebSocketApi
+      Name: id-token
+      AuthorizerType: REQUEST
+      # A handshake without the header is refused by API Gateway before the
+      # authorizer runs.
+      IdentitySource:
+        - route.request.header.Sec-WebSocket-Protocol
+      AuthorizerUri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiAuthorizerFunction.Arn}/invocations"
+
+  RealtimeAuthorizerPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !GetAtt ApiAuthorizerFunction.Arn
+      Principal: !Sub "apigateway.${AWS::URLSuffix}"
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RealtimeWebSocketApi}/authorizers/${RealtimeAuthorizer}"
+
+  RealtimeIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref RealtimeWebSocketApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${RealtimeHandlerFunction.Arn}/invocations"
+
+  RealtimeHandlerPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !GetAtt RealtimeHandlerFunction.Arn
+      Principal: !Sub "apigateway.${AWS::URLSuffix}"
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RealtimeWebSocketApi}/live/*"
+
+  # Only $connect can carry an authorizer on a WebSocket API; the other routes
+  # run on a connection that passed it, and the handler refuses a frame from a
+  # connection it did not store.
+  RealtimeConnectRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref RealtimeWebSocketApi
+      RouteKey: $connect
+      AuthorizationType: CUSTOM
+      AuthorizerId: !Ref RealtimeAuthorizer
+      Target: !Sub "integrations/${RealtimeIntegration}"
+
+  RealtimeDisconnectRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref RealtimeWebSocketApi
+      RouteKey: $disconnect
+      AuthorizationType: NONE
+      Target: !Sub "integrations/${RealtimeIntegration}"
+
+  RealtimeDefaultRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref RealtimeWebSocketApi
+      RouteKey: $default
+      AuthorizationType: NONE
+      Target: !Sub "integrations/${RealtimeIntegration}"
+
+  RealtimeSubscribeRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref RealtimeWebSocketApi
+      RouteKey: subscribe
+      AuthorizationType: NONE
+      Target: !Sub "integrations/${RealtimeIntegration}"
+
+  RealtimeUnsubscribeRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref RealtimeWebSocketApi
+      RouteKey: unsubscribe
+      AuthorizationType: NONE
+      Target: !Sub "integrations/${RealtimeIntegration}"
+
+  RealtimePingRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref RealtimeWebSocketApi
+      RouteKey: ping
+      AuthorizationType: NONE
+      Target: !Sub "integrations/${RealtimeIntegration}"
+
+  # A deployment captures the routes as they are when it is created, so its
+  # logical id ends with a hash of what it captures, which
+  # lma-ai-stack/test/test_api_gateway_deployments.py checks and names.
+  RealtimeDeployment2f562ca7:
+    Type: AWS::ApiGatewayV2::Deployment
+    DependsOn:
+      - RealtimeConnectRoute
+      - RealtimeDisconnectRoute
+      - RealtimeDefaultRoute
+      - RealtimeSubscribeRoute
+      - RealtimeUnsubscribeRoute
+      - RealtimePingRoute
+    Properties:
+      ApiId: !Ref RealtimeWebSocketApi
+
+  RealtimeAccessLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: ShouldWriteAccessLogs
+    Properties:
+      LogGroupName: !Sub "/${AIStackName}/realtime/apigateway/RealtimeWebSocketApi"
+      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  RealtimeStage:
+    Type: AWS::ApiGatewayV2::Stage
+    # checkov:skip=CKV_AWS_76: "Access logging is enabled with EnableApiGatewayAccessLogs: it needs the account's API Gateway CloudWatch Logs role, an account-wide setting this stack does not own. The handler logs every connection either way."
+    Properties:
+      ApiId: !Ref RealtimeWebSocketApi
+      StageName: live
+      Description: LMA realtime subscriptions
+      DeploymentId: !Ref RealtimeDeployment2f562ca7
+      # The burst (500) is the ceiling a client reaches at once; the rate (1,000
+      # a second) is what the stage sustains. Both are per stage, not per
+      # connection; the handler caps each connection's subscriptions.
+      DefaultRouteSettings:
+        DataTraceEnabled: false
+        ThrottlingBurstLimit: 500
+        ThrottlingRateLimit: 1000
+      # Never a header: the token travels in Sec-WebSocket-Protocol.
+      AccessLogSettings: !If
+        - ShouldWriteAccessLogs
+        - DestinationArn: !GetAtt RealtimeAccessLogGroup.Arn
+          Format: '{"requestId":"$context.requestId","connectionId":"$context.connectionId","routeKey":"$context.routeKey","eventType":"$context.eventType","status":"$context.status","sourceIp":"$context.identity.sourceIp","principalId":"$context.authorizer.principalId","authorizerError":"$context.authorizer.error","integrationLatency":"$context.integrationLatency","requestTimeEpoch":"$context.requestTimeEpoch"}'
+        - !Ref AWS::NoValue
+
+Outputs:
+  RealtimeUrl:
+    Description: The realtime WebSocket API's URL.
+    Value: !Sub "wss://${RealtimeWebSocketApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/live"
+  RealtimeManagementEndpoint:
+    Description: The WebSocket API's management endpoint, where publishers post to connections.
+    Value: !Sub "https://${RealtimeWebSocketApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/live"
+  RealtimeApiId:
+    Value: !Ref RealtimeWebSocketApi
+  RealtimeTableName:
+    Value: !Ref RealtimeTable
+  RealtimeTableArn:
+    Value: !GetAtt RealtimeTable.Arn
+  RealtimePublisherPolicyArn:
+    Value: !Ref RealtimePublisherPolicy
+  ApiAuthorizerFunctionArn:
+    Value: !GetAtt ApiAuthorizerFunction.Arn

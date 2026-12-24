@@ -147675,7 +147675,7 @@
   },
   {
     "source": "security-matrix",
-    "path": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+    "path": "lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml",
     "resourceType": "AWS::Lambda::Function",
     "resourceName": "AppSyncLogRetentionFunction",
     "issue": "Lambda function lacks CloudWatch alarms for monitoring",

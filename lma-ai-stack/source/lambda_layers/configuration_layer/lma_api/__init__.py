@@ -29,9 +29,11 @@ AppSync resolver for it does:
 Nothing in this package needs a GraphQL library: the schema is read at build
 time by ``scripts/api/generate_api_specs.py`` into the JSON files in ``specs/``.
 
-Status: no function imports this package yet, and no stack deploys the REST
-API, its authorizer or the WebSocket API it is written for; AppSync still
-serves every field. Those, and the in-process transport for the hot-path
-publishers, are added in later changes, which is why this package is held to
-AppSync's recorded behaviour field by field before anything switches to it.
+Status: the REST API (``lma-ai-api.yaml``: the ``api_dispatcher`` function) and
+its authorizer (``api_authorizer``, in ``lma-ai-realtime.yaml``, which verifies
+ID tokens with PyJWT in its own ``id_tokens`` module) use this package
+and are deployed alongside AppSync, which still serves the web UI and every
+backend. The in-process transport for the hot-path publishers, and the clients'
+move to the REST API, come in later changes, which is why this package is held
+to AppSync's recorded behaviour field by field before anything switches to it.
 """

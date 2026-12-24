@@ -16,11 +16,16 @@ input coercion rules to the JSON arguments of a REST request:
   declared defaults filled in for absent fields;
 * ``ID`` accepts a string or an integer (sent on as a string); ``Int`` an
   integer in the 32-bit range; ``Float`` a number; ``Boolean`` a boolean;
-  ``String`` and the AWS date, time, e-mail, URL, phone and IP scalars a string
-  (only the type: their format, which AppSync also checked, is not, and a
-  resolver receives the text as sent);
-  ``AWSTimestamp`` an integer; ``AWSJSON`` a JSON text or an already-parsed
-  value; an enum one of its values.
+  ``String`` a string; the AWS date, time, e-mail, URL, phone and IP scalars a
+  string in their format (``FORMATS``: ``AWSDateTime`` and ``AWSTime`` with
+  their ISO 8601 forms and the time zone offset AppSync requires of a date-time,
+  ``AWSDate`` a real calendar date, ``AWSEmail`` one ``@``, ``AWSURL`` a
+  scheme, ``AWSPhone`` digits and the separators a phone number is written
+  with, ``AWSIPAddress`` an IPv4 or IPv6 address or network), as AppSync refused
+  any other before the resolver ran; ``AWSTimestamp`` an integer; ``AWSJSON`` a
+  JSON text or an already-parsed value; an enum one of its values. The format
+  checks are as loose as AppSync's documented rules where those are loose, so
+  that nothing AppSync accepted is refused here.
 
 A violation raises ``ApiError`` with ``errorType: "ValidationError"`` (400). The
 validated, coerced arguments are returned, and are what the resolver receives.
@@ -34,6 +39,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any
 
 from . import errors, specs
@@ -41,6 +47,66 @@ from . import errors, specs
 LOGGER = logging.getLogger(__name__)
 
 INT_MIN, INT_MAX = -(2**31), 2**31 - 1
+
+_OFFSET = r"(?:Z|[+-]\d{2}:\d{2}(?::\d{2})?)"
+_TIME = r"\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?"
+_DATE_RE = re.compile(rf"^(\d{{4}})-(\d{{2}})-(\d{{2}}){_OFFSET}?$")
+_TIME_RE = re.compile(rf"^({_TIME}){_OFFSET}?$")
+_DATETIME_RE = re.compile(rf"^(\d{{4}})-(\d{{2}})-(\d{{2}})T({_TIME}){_OFFSET}$")
+
+
+def _real_date(year: str, month: str, day: str) -> bool:
+    import datetime  # noqa: PLC0415
+
+    try:
+        datetime.date(int(year), int(month), int(day))
+        return True
+    except ValueError:
+        return False
+
+
+def _real_time(text: str) -> bool:
+    parts = text.split(":")
+    hours, minutes = int(parts[0]), int(parts[1])
+    seconds = float(parts[2]) if len(parts) > 2 else 0.0
+    return hours < 24 and minutes < 60 and seconds < 61
+
+
+def _is_date(value: str) -> bool:
+    match = _DATE_RE.match(value)
+    return bool(match) and _real_date(*match.groups())
+
+
+def _is_time(value: str) -> bool:
+    match = _TIME_RE.match(value)
+    return bool(match) and _real_time(match.group(1))
+
+
+def _is_datetime(value: str) -> bool:
+    match = _DATETIME_RE.match(value)
+    return bool(match) and _real_date(*match.groups()[:3]) and _real_time(match.group(4))
+
+
+def _is_ip(value: str) -> bool:
+    import ipaddress  # noqa: PLC0415
+
+    try:
+        ipaddress.ip_network(value, strict=False)
+        return True
+    except ValueError:
+        return False
+
+
+#: The AWS string scalars' formats, by scalar name.
+FORMATS = {
+    "AWSDate": _is_date,
+    "AWSTime": _is_time,
+    "AWSDateTime": _is_datetime,
+    "AWSEmail": lambda v: re.fullmatch(r"[^@\s]+@[^@\s]+", v) is not None,
+    "AWSURL": lambda v: re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*:\S+", v) is not None,
+    "AWSPhone": lambda v: re.fullmatch(r"[+\d\s().-]*\d[+\d\s().-]*", v) is not None,
+    "AWSIPAddress": _is_ip,
+}
 
 
 class _Invalid(Exception):
@@ -69,6 +135,9 @@ def _coerce_named(value: Any, name: str, path: str, spec: dict) -> Any:
     if kind == "string":
         if not isinstance(value, str):
             raise _error(path, "must be a string")
+        check = FORMATS.get(name)
+        if check is not None and not check(value):
+            raise _error(path, f"is not a valid {name}")
         return value
     if kind == "int":
         if isinstance(value, bool) or not isinstance(value, int):

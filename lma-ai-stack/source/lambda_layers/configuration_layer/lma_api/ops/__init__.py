@@ -142,8 +142,9 @@ def run_step(step: Step, ctx: Context, runtime: Runtime) -> Any:
         ctx.result = error.result
         ctx.error = error.error
     except LambdaError as error:
+        # As AppSync's Lambda data source reports any error the function raises.
         ctx.result = error.payload
-        ctx.error = {"type": error.error_type, "message": error.message}
+        ctx.error = {"type": "Lambda:Unhandled", "message": error.message}
     return step.response(ctx)
 
 

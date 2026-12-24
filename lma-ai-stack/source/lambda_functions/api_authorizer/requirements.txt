@@ -1,0 +1,3 @@
+# Verifies the RS256 signature of Cognito ID tokens (id_tokens.py). The
+# cryptography extra is what PyJWT verifies RSA signatures with.
+pyjwt[crypto]>=2.10.1,<3

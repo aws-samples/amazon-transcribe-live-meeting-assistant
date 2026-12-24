@@ -50,6 +50,16 @@ STATEFUL_TYPES = {
     "AWS::SecretsManager::Secret",
 }
 
+#: Stateful resources created in a nested template, never in the parent, and
+#: never moved: nothing was replaced to put them there, and what they hold is
+#: short-lived. RealtimeTable keeps connections, subscriptions and a 24-hour
+#: journal; replacing the pagination token secret only ends the pagination
+#: tokens issued before it.
+CREATED_IN_NESTED_TEMPLATE = {
+    ("RealtimeStack", "RealtimeTable"),
+    ("ApiStack", "ApiPageTokenSecret"),
+}
+
 PARENT = load(TEMPLATE)
 NESTED = nested_templates(PARENT)
 NESTED_IDS = sorted(NESTED)
@@ -178,8 +188,23 @@ def test_nothing_stateful_is_in_a_nested_template(stack: str) -> None:
         name: resource["Type"]
         for name, resource in (_child(stack).get("Resources") or {}).items()
         if resource.get("Type") in STATEFUL_TYPES
+        and (stack, name) not in CREATED_IN_NESTED_TEMPLATE
     }
     assert not found, f"keep these in lma-ai-stack.yaml: {found}"
+
+
+def test_the_stateful_resources_created_in_a_nested_template_are_there() -> None:
+    """Keeps the exception list exact: an entry whose resource left its template
+    (or was renamed) must leave the list too."""
+    missing = [
+        (stack, name)
+        for stack, name in sorted(CREATED_IN_NESTED_TEMPLATE)
+        if (_child(stack).get("Resources") or {}).get(name, {}).get("Type") not in STATEFUL_TYPES
+    ]
+    assert not missing, missing
+    assert not any(
+        name in (PARENT.get("Resources") or {}) for _, name in CREATED_IN_NESTED_TEMPLATE
+    )
 
 
 @pytest.mark.parametrize("stack", NESTED_IDS)
@@ -219,12 +244,24 @@ def test_log_groups_sit_under_the_ai_stack_prefix_with_names_of_their_own(stack:
         str(value).replace("${AWS::StackName}", "${AIStackName}")
         for value in _log_group_names(PARENT).values()
     }
+    # An API Gateway stage's access log group ends with /apigateway/<api> instead.
+    access_log_groups = {
+        target
+        for resource in (_child(stack).get("Resources") or {}).values()
+        if resource.get("Type") in ("AWS::ApiGateway::Stage", "AWS::ApiGatewayV2::Stage")
+        for kind, target, _ in _walk(resource.get("Properties") or {})
+        if kind == "GetAtt"
+    }
+    access_log_groups = {target[0] for target in access_log_groups}
     wrong = []
     for name, value in _log_group_names(_child(stack)).items():
         if not isinstance(value, str) or not value.startswith("/${AIStackName}/"):
             wrong.append(f"{name}: {value!r} is not under /${{AIStackName}}/")
         elif value.startswith("/${AIStackName}/lambda/") or value in parent_names:
             wrong.append(f"{name}: {value!r} uses the AI stack's own naming")
+        elif name in access_log_groups:
+            if not re.search(r"/apigateway/\w+$", value):
+                wrong.append(f"{name}: {value!r} does not end with /apigateway/<api>")
         elif not re.search(r"/lambda/\w+$", value):
             wrong.append(f"{name}: {value!r} does not end with /lambda/<function>")
     assert not wrong, wrong

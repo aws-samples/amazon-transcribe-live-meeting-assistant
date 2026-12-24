@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT-0
 
 # Monitoring & Alerting
 
-LMA deploys an SNS topic for operational alerts, 16 alarms that notify it, and
+LMA deploys an SNS topic for operational alerts, 17 alarms that notify it, and
 one CloudWatch dashboard per deployment. Everything described here is created by
 `lma-main.yaml` as part of the normal stack deployment — there is nothing extra
 to install — but **one manual step is required before any alert is delivered**:
@@ -69,6 +69,7 @@ problem.
 | `transcript-segment-write-failures` | One or more transcript segments failed to be written in any of the last three 5-minute windows (`Sum` of `TranscriptSegmentWriteFailed`, `>= 1`). Reads a metric LMA publishes. | `AlertsTopic` | `EnableOperationalAlarms` (`true`) |
 | `meetings-without-transcript` | Three or more audio sessions streamed for at least thirty seconds and produced no transcript at all, in any of the last three 5-minute windows (`Sum` of `StreamingSessionsWithoutTranscript`, `>= 3`). Reads a metric LMA publishes. | `AlertsTopic` | `EnableOperationalAlarms` (`true`) |
 | `meeting-events-publish-failures` | Five or more meeting lifecycle events could not be put on the meeting event bus in any of the last three 5-minute windows (`Sum` of `MeetingEventsPublishFailed`, `>= 5`). A failed event is dropped so the meeting is unaffected, and a rule on the bus never sees it. Reads a metric LMA publishes. See [Meeting Lifecycle Events](meeting-events.md). | `AlertsTopic` | `EnableOperationalAlarms` (`true`) and `EnableMeetingEvents` (`true`) |
+| `realtime-publish-failures` | Ten or more results of the LMA REST API were not delivered live to their WebSocket subscribers, or subscriptions not closed after a sharing change, in any of the last three 5-minute windows (`Sum` of `RealtimePublishFailures`, `>= 10`). The REST and WebSocket APIs are deployed alongside AppSync, which the web UI still uses, so this reads zero until something calls the REST API. Each result is kept in the realtime journal for 24 hours. Reads a metric LMA publishes. | `AlertsTopic` | `EnableOperationalAlarms` (`true`) |
 
 Each alarm carries an `AlarmDescription` written as the first few steps of a
 runbook, because the description is the only context that travels with the
@@ -238,6 +239,7 @@ name without being edited.
 | `NovaSonicStreamsThrottled` | Count | Virtual Participant | Amazon Bedrock refused to open a Nova Sonic stream because the account's concurrent-stream quota for the model (20 per region, not adjustable) was reached. One per refused attempt, so a wake phrase retried four times counts four. Each refusal is handled — a translator keeps the session it has, an assistant retries and then stays silent, the lookup acknowledgement is rendered later or skipped — so this is graphed rather than given an alarm of its own; a sustained non-zero value means voice assistants in this stack are degrading. Amazon Bedrock also counts these refusals in its own `InvocationThrottles` metric (measured: four refused streams appeared there as four), which the `bedrock-throttling` alarm reads account-wide, so five or more in five minutes already notify; this metric is what tells you they came from this stack's voice assistants. See [Nova Sonic Concurrency Quota](voice-assistant.md#nova-sonic-concurrency-quota). |
 | `MeetingEventsPublished` | Count | Meeting events (Call Event Processor, summary regenerator, Virtual Participant status publisher) | A meeting lifecycle event was put on the meeting event bus: Meeting Started, Meeting Ended, Summary Ready or Virtual Participant Status Changed. Counted whether or not a rule matches it. See [Meeting Lifecycle Events](meeting-events.md). |
 | `MeetingEventsPublishFailed` | Count | Meeting events (as above) | A meeting lifecycle event could not be put on the bus after its retries, or the bus rejected it. The meeting is unaffected and the event is not sent again. Alarmed. |
+| `RealtimePublishFailures` | Count | Realtime publisher (the LMA REST API's dispatcher) | A result of the REST API not delivered live to its WebSocket subscribers (the publisher's time budget ran out, or the subscriptions could not be read), or a subscription not closed after a sharing change. The write succeeded and the result is in the 24-hour realtime journal, which a client that reconnects or polls reads. Alarmed. |
 
 ### How they are published, and what that implies
 
@@ -366,10 +368,10 @@ needing a second round trip through somebody's inbox.
 In us-east-1, a standard-resolution CloudWatch alarm costs $0.10 per alarm
 metric per month, with the first ten alarm metrics included at no charge. **An
 alarm built on a metric-math expression bills per metric referenced in the
-expression, not per alarm**, so the 16 alarms here are 18 billable alarm metrics
-— fourteen reading a single metric each, plus two metric-math alarms reading two
-metrics each. That is $0.80 per month for an account with the free allowance
-still available, and $1.80 per month for one that has already used it elsewhere.
+expression, not per alarm**, so the 17 alarms here are 19 billable alarm metrics
+— fifteen reading a single metric each, plus two metric-math alarms reading two
+metrics each. That is $0.90 per month for an account with the free allowance
+still available, and $1.90 per month for one that has already used it elsewhere.
 With `EnableMeetingEvents` set to `false` the meeting events alarm is not created,
 which takes one alarm metric off these figures.
 
@@ -417,13 +419,14 @@ mislead. Reading top to bottom:
 | Transcriber target health | `HealthyHostCount` and `UnHealthyHostCount` | Whether new meetings can connect at all. Zero healthy targets refuses every new connection. |
 | Transcriber load balancer | `TargetResponseTime` p99 and `HTTPCode_Target_5XX_Count` | Errors at the edge. Response time is of limited use here: a meeting is one long-lived WebSocket, so what is being timed is the upgrade handshake, not the meeting. |
 | GraphQL API | `4XXError`, `5XXError` and `Latency` p99 | What the web UI is experiencing. 4XX is usually an expired client token and is not alarmed; 5XX is a failing resolver and is. |
-| Application metrics (band header) | A note naming the namespace these widgets read | The six widgets in this band come from LMA rather than from an AWS service; the error tables further down are Logs Insights queries, not metrics. If a series in the band is empty while meetings are running, the component is not publishing rather than nothing having happened — check that `METRIC_NAMESPACE` is set on it. |
+| Application metrics (band header) | A note naming the namespace these widgets read | The seven widgets in this band come from LMA rather than from an AWS service; the error tables further down are Logs Insights queries, not metrics. If a series in the band is empty while meetings are running, the component is not publishing rather than nothing having happened — check that `METRIC_NAMESPACE` is set on it. |
 | Meetings | `MeetingsStarted`, `MeetingsEnded`, `StreamingSessionsStarted` and `StreamingStartsNotChecked` | Whether meetings are happening, and whether they are finishing. Started and ended will not match over a short window, because a live meeting has started and not ended; a persistent gap over hours is meetings that never closed, which is what the stale-meeting reaper exists for. Live audio sessions count only the meetings streamed through the transcriber, so they are lower than meetings started by however many Virtual Participant and uploaded-recording meetings the deployment has — not a fault. Audio session starts refused are STARTs turned away because the meeting record could not be read; this series has no alarm, so a sustained value here is found only by reading the widget. |
 | Time to first transcript segment | `TimeToFirstTranscriptSegmentMs` at minimum, average, p90 and p99 | How long a meeting waits for its transcript to begin. Read the shape, not a value: the interval is dominated by when somebody first speaks, so the minimum is the closest thing here to a measure of the pipeline itself, and a rising p90 with a flat minimum usually means meetings are starting earlier rather than the pipeline slowing. |
 | Transcript segment writes | `TranscriptSegmentsWritten` and `TranscriptSegmentWriteFailed`, annotated at the alarm threshold | Whether the transcript is reaching the meeting page. Any value on the failure series is a line that is simply missing, with no error on the meeting page and nothing on the discarded-records queue. |
 | Audio sessions that produced no transcript | `StreamingSessionsWithoutTranscript` against `StreamingSessionsStarted`, annotated at the alarm threshold | Sessions that streamed audio and got nothing back. Sessions under thirty seconds are not counted, so a value here is a session that ran long enough for silence to be a fault rather than a user who changed their mind — though a muted room or a meeting abandoned at minute two still lands here, which is why the alarm needs three in a window. Read against sessions opened: one in fifty is a different problem from one in two. |
 | Nova Sonic streams refused | `NovaSonicStreamsThrottled` | Whether this stack's voice assistants are being refused Nova Sonic streams for the account's concurrency quota of 20 per region. Each refusal degrades an assistant rather than failing it — see [Nova Sonic Concurrency Quota](voice-assistant.md#nova-sonic-concurrency-quota) for what each one does — so a value here is a capacity signal: fewer concurrent voice-assistant meetings in the account and region, or another region, is the remedy, since the quota cannot be raised. |
 | Meeting lifecycle events | `MeetingEventsPublished` and `MeetingEventsPublishFailed`, annotated at the alarm threshold | Whether events are reaching the meeting event bus. Published counts every event put on the bus, whether or not a rule matches it; a failed event is dropped, so a rule never sees it. Empty when `EnableMeetingEvents` is `false`. See [Meeting Lifecycle Events](meeting-events.md). |
+| Realtime delivery | `RealtimePublishFailures`, annotated at the alarm threshold | Whether results of the LMA REST API reach their WebSocket subscribers live. The REST and WebSocket APIs are deployed alongside AppSync, which the web UI still uses, so the series is empty until something calls the REST API. |
 | Four error-log tables | The most recent 50 lines matching `/ERROR/` in the Call Event Processor, the Virtual Participant launch state machine, the Virtual Participant container and the WebSocket transcriber container log groups | A first look without leaving the dashboard. These are CloudWatch Logs Insights queries, so they run on demand and are billed per query, not continuously. |
 
 The dashboard is created whether or not `EnableOperationalAlarms` is `true`.

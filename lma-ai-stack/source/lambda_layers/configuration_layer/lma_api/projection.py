@@ -13,8 +13,9 @@ this module applies the type instead (``specs/api_type_spec.json``):
 * ``AWSJSON`` is carried as JSON text: a value that is not a string is
   serialized, as AppSync serialized it;
 * numbers read from DynamoDB (``Decimal``) become ``int`` or ``float``; ``ID``
-  and ``String`` values that are not strings become their text, as GraphQL
-  serializes them;
+  and ``String`` values that are not strings become their text, as AppSync
+  serialized them (a list as ``[a, b]``, a map as ``{k=v}``, a boolean as
+  ``true``);
 * a type whose auth directives do not admit the caller is answered as null
   with an ``Unauthorized`` error, as AppSync answered a field of it
   (``apply_type_auth``; the realtime publisher, which sends to subscribers
@@ -64,6 +65,26 @@ def _plain(value: Any) -> Any:
     if isinstance(value, (set, frozenset)):
         return sorted(_plain(v) for v in value)
     return value
+
+
+def _text(value: Any) -> str:
+    """A list or map in an ``ID`` or ``String`` field as AppSync writes it: a
+    list ``[a, b]``, a map ``{k=v}``, as the Java collections render (measured:
+    a stored SharedWith list read through ``Call.SharedWith: String`` is
+    ``"[a, b]"``)."""
+    if isinstance(value, Decimal):
+        value = _number(value)
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if value is None:
+        return "null"
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{k}={_text(v)}" for k, v in value.items()) + "}"
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(_text(v) for v in value) + "]"
+    if isinstance(value, (set, frozenset)):
+        return "[" + ", ".join(_text(v) for v in sorted(value, key=str)) + "]"
+    return str(value)
 
 
 def _json_default(value: Any) -> Any:
@@ -117,8 +138,8 @@ class Projector:
                 return "true" if value else "false"
             if isinstance(value, (int, float)):
                 return str(value)
-            if isinstance(value, (dict, list)):
-                return json.dumps(_plain(value), separators=(",", ":"))
+            if isinstance(value, (dict, list, tuple, set, frozenset)):
+                return _text(value)
             return value
         if kind == "int" and isinstance(value, float) and value.is_integer():
             return int(value)

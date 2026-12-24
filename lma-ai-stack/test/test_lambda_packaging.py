@@ -31,6 +31,12 @@ from ai_stack_templates import DEPLOYMENT, all_template_paths, flattened, load
 #: Zip functions that are not behind a custom resource, and why.
 ZIP_FOR_OTHER_REASONS = {
     "TranscriptDeletionFunction": "retention schedules name its ARN",
+    # On the request path of every LMA API call and WebSocket frame: small zips
+    # of the configuration layer's lma_api, lma_realtime and lma_access (and,
+    # for the authorizer, PyJWT), compiled to bytecode by the publish.
+    "ApiAuthorizerFunction": "every REST request and WebSocket connection runs it",
+    "ApiDispatcherFunction": "every REST request runs it",
+    "RealtimeHandlerFunction": "every WebSocket frame runs it",
 }
 LAYER_DIRECTORIES = {p.name for p in (DEPLOYMENT.parent / "source" / "lambda_layers").iterdir()}
 #: The longest root stack name the stack name check allows.
