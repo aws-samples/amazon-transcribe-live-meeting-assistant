@@ -14343,7 +14343,14 @@ Resources:
     Type: AWS::CloudFront::Distribution
     # The bucket policy must allow origin access control before the
     # distribution signs requests with it, on a stack update as on a create.
-    DependsOn: WebAppBucketPolicy
+    # CloudFormation deletes a resource before the resources it depends on, so on
+    # stack delete the distribution is deleted before RemoveWebAppBucketOnDelete
+    # empties and deletes its origin bucket. On create that custom resource does
+    # nothing, so creating it first costs nothing.
+    # test_distribution_deletion_order.py checks this for every distribution.
+    DependsOn:
+      - WebAppBucketPolicy
+      - RemoveWebAppBucketOnDelete
     # checkov:skip=CKV_AWS_86: "CloudFront access logging configured via Logging property"
     # checkov:skip=CKV_AWS_174: "TLS v1.2 enforced via ViewerCertificate configuration"
     # checkov:skip=CKV_AWS_68: "WAF protection is optional for this distribution based on customer requirements"
