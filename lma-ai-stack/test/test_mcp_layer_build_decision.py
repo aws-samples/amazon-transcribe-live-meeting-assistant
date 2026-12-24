@@ -95,7 +95,7 @@ def test_attaching_the_layer_keeps_the_functions_other_layers(resources):
     """The build reads the function's layers by ``Arn`` (a Layers entry has no
     ``LayerArn``), so the list it writes back keeps every layer but the old MCP one."""
     buildspec = _buildspec(resources)
-    assert "--query 'Layers[].Arn' --output json > /tmp/current.json;" in buildspec
+    assert "--query 'Layers[].Arn' --output json > /tmp/current.json || fail_attach" in buildspec
     assert "LayerArn" not in buildspec
 
 
@@ -143,3 +143,22 @@ def test_the_detach_may_read_the_layers_it_keeps(resources):
         "layer:ConfigurationPythonLayer:*",
     ):
         assert any(name in g for g in granted), name
+
+
+def test_a_skip_may_record_that_no_mcp_layer_is_kept(resources):
+    """A skip writes "none" to the parameter the meeting assistant's stack reads."""
+    props = resources["MCPLayerCodeBuildRun"]["Properties"]["McpLayer"]
+    assert props["ParameterName"] == {"Ref": "MCPServersLayerParameter"}
+    statements = [
+        st
+        for policy in resources["LambdaCodeBuildStartBuildExecutionRole"]["Properties"]["Policies"]
+        for st in policy["PolicyDocument"]["Statement"]
+    ]
+    granted = [st["Resource"] for st in statements if st.get("Action") == "ssm:PutParameter"]
+    assert granted == [
+        {
+            "Fn::Sub": "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}"
+            ":parameter/${MCPServersLayerParameter}"
+        }
+    ]
+    assert mcp_layer.NO_LAYER == "none"

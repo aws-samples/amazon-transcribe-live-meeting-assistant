@@ -46,6 +46,7 @@ try:
     CLIENT = boto3.client("codebuild", config=CLIENT_CONFIG)
     DYNAMODB = boto3.client("dynamodb", config=CLIENT_CONFIG)
     LAMBDA = boto3.client("lambda", config=CLIENT_CONFIG)
+    SSM = boto3.client("ssm", config=CLIENT_CONFIG)
 except Exception as init_exception:  # pylint: disable=broad-except
     HELPER.init_failure(init_exception)
     NO_BUILD_HELPER.init_failure(init_exception)
@@ -133,7 +134,9 @@ def mcp_layer_decision(event, deadline=None):
     properties = (event.get("ResourceProperties") or {}).get("McpLayer")
     if not properties:
         return None
-    decision = mcp_layer.decide(properties, DYNAMODB, LAMBDA, LOGGER.warning, deadline)
+    decision = mcp_layer.decide(
+        properties, DYNAMODB, LAMBDA, LOGGER.warning, deadline, ssm_client=SSM
+    )
     LOGGER.info("MCP layer: %s (%s)", decision.action, decision.reason)
     return decision
 

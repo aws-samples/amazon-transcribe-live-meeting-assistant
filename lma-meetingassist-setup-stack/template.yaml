@@ -216,6 +216,18 @@ Parameters:
       no remote (streamable-http) MCP server is connected to, so those MCP
       servers are not loaded.
 
+  # Resolved by CloudFormation each time this stack is created or updated. The
+  # AI stack's MCP layer build records here the MCP servers layer version it
+  # attached to the meeting assistant function at run time (when an admin
+  # installs, updates or uninstalls an MCP server), or "none". Listing it in the
+  # function's layers keeps that layer attached when a stack update sets them.
+  MCPServersLayerArn:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: >-
+      Name of the AI stack's SSM parameter (its MCPServersLayerParameterName
+      output) holding the MCP servers Lambda layer version the meeting
+      assistant keeps, or none.
+
 Conditions:
   ShouldUseStrandsBedrock: !Equals [!Ref MeetingAssistService, "STRANDS_BEDROCK"]
   HasSkillsTable: !Not [!Equals [!Ref SkillsTableName, ""]]
@@ -274,6 +286,8 @@ Conditions:
     !Condition ShouldDeployStrandsFunction,
     !Condition ShouldDeployTroubleshootingAgent
   ]
+  # The MCP servers layer is listed only while the AI stack records one.
+  HasMCPServersLayer: !Not [!Equals [!Ref MCPServersLayerArn, "none"]]
 
 Resources:
   Boto3Layer:
@@ -590,6 +604,8 @@ Resources:
         - !Ref Boto3Layer
         - !Ref StrandsLayer
         - !If [HasConfiguration, !Ref ConfigurationLayer, !Ref AWS::NoValue]
+        # Last, as the MCP layer build attaches it (see MCPServersLayerArn).
+        - !If [HasMCPServersLayer, !Ref MCPServersLayerArn, !Ref AWS::NoValue]
       Timeout: 300
       MemorySize: 512
       TracingConfig:
@@ -1039,6 +1055,18 @@ Resources:
                 Resource:
                   - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${LMAStackName}*"
                   - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:STRANDS-${LMAStackName}*"
+              # Setting the meeting assistant's layers (ensureMeetingAssistLayers)
+              # needs lambda:GetLayerVersion on each: this stack's boto3, Strands
+              # and configuration layers, and the MCP
+              # servers layer of the AI stack (<stack>-AISTACK-<id>-mcp-servers).
+              - Action:
+                  - lambda:GetLayerVersion
+                Effect: Allow
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:Boto3Layer:*"
+                  - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:${LMAStackName}-strands-layer:*"
+                  - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:${LMAStackName}-configuration-layer:*"
+                  - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:${LMAStackName}-AISTACK-*-mcp-servers:*"
               - Action:
                   - iam:ListRolePolicies
                   - iam:PutRolePolicy
@@ -1106,6 +1134,17 @@ Resources:
       StrandsMeetingAssistFunction: !If
         - ShouldDeployStrandsFunction
         - !Ref StrandsMeetingAssistFunction
+        - !Ref AWS::NoValue
+      # The meeting assistant's layers, exactly as StrandsMeetingAssistFunction
+      # lists them: the setup function sets them when the function's differ
+      # (ensureMeetingAssistLayers), which CloudFormation does only when this
+      # list changes.
+      StrandsMeetingAssistLayers: !If
+        - ShouldDeployStrandsFunction
+        - - !Ref Boto3Layer
+          - !Ref StrandsLayer
+          - !If [HasConfiguration, !Ref ConfigurationLayer, !Ref AWS::NoValue]
+          - !If [HasMCPServersLayer, !Ref MCPServersLayerArn, !Ref AWS::NoValue]
         - !Ref AWS::NoValue
       TranscriptBedrockKnowledgeBaseId: !If
         - ShouldConfigureTranscriptBedrockKB

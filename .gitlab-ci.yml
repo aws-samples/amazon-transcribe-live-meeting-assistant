@@ -79,7 +79,8 @@ code_checks:
         - .cache/ms-playwright/
   before_script:
     - apt-get update -y
-    - apt-get install -y make curl git
+    # jq: the AI stack tests run the MCP layer buildspec's attach step with it.
+    - apt-get install -y make curl git jq
     # Node 22 LTS (>=22.22.2 required by jsdom 30; vite 8 / rolldown native
     # bindings are optional deps that npm silently skips on an older engine).
     # The exact version comes from .nvmrc, shared with `make setup-node` and
