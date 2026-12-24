@@ -521,6 +521,9 @@ Resources:
       StageName: live
       Description: LMA realtime subscriptions
       DeploymentId: !Ref RealtimeDeploymentV1
+      # The burst (500) is the ceiling a client reaches at once; the rate (1,000
+      # a second) is what the stage sustains. Both are per stage, not per
+      # connection; the handler caps each connection's subscriptions.
       DefaultRouteSettings:
         DataTraceEnabled: false
         ThrottlingBurstLimit: 500

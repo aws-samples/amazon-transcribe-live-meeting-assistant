@@ -6,7 +6,7 @@
 WebSocket API (``$connect``).
 
 Both admit a caller with a valid ID token of the LMA user pool issued to the
-web UI's app client (``lma_api.tokens.verify_id_token``) whose token was issued
+web UI's app client (``id_tokens.verify_id_token``, PyJWT) whose token was issued
 after any revocation recorded for them in RealtimeTable (``u#<username>``,
 written by ``lma_realtime.store.Store.revoke_user``; user management writes one
 on a role change or a deletion from the change that moves the clients to this
@@ -37,8 +37,8 @@ import os
 from typing import Any
 
 import boto3
+import id_tokens as tokens
 from botocore.config import Config
-from lma_api import tokens
 from lma_realtime.connections import offered_subprotocols, token_from_subprotocols
 from lma_realtime.store import DynamoStore
 

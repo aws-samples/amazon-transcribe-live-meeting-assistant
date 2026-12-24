@@ -3,8 +3,7 @@
 # See the LICENSE file in the project root for full license information.
 """Tests of the API's Lambda authorizer (no AWS).
 
-The token checks themselves are tested in the configuration layer
-(``lma_api/test_tokens.py``); these cover what the authorizer adds: where the
+The token checks themselves are tested in ``test_id_tokens.py``; these cover what the authorizer adds: where the
 token is read from on each API, the policy and context it answers with, the
 revocation check, and that every refusal is the plain ``Unauthorized``.
 """
@@ -41,7 +40,8 @@ def _load(name: str, path: Path):
 sys.path.insert(0, str(LAYER))
 from lma_realtime.store import MemoryStore  # noqa: E402
 
-KEYS = _load("authorizer_test_tokens", LAYER / "lma_api" / "test_tokens.py")
+sys.path.insert(0, str(HERE))
+KEYS = _load("authorizer_test_id_tokens", HERE / "test_id_tokens.py")
 index = _load("api_authorizer_index", HERE / "index.py")
 
 REST_ARN = "arn:aws:execute-api:us-east-1:123456789012:abc123/prod/POST/op/getCall"
@@ -50,9 +50,7 @@ WS_ARN = "arn:aws:execute-api:us-east-1:123456789012:ws123/live/$connect"
 
 @pytest.fixture(autouse=True)
 def wired(monkeypatch):
-    from lma_api import tokens  # noqa: PLC0415
-
-    monkeypatch.setattr(index, "JWKS", tokens.Jwks(ISSUER, KEYS.Fetch(KEYS.jwk(KEYS.KEY))))
+    monkeypatch.setattr(index, "JWKS", index.tokens.Jwks(ISSUER, KEYS.Fetch(KEYS.jwk(KEYS.KEY))))
     monkeypatch.setattr(index, "ISSUER", KEYS.ISSUER)
     monkeypatch.setattr(index, "CLIENT_IDS", (KEYS.CLIENT,))
     store = MemoryStore()

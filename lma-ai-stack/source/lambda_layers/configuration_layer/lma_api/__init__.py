@@ -29,10 +29,9 @@ AppSync resolver for it does:
 Nothing in this package needs a GraphQL library: the schema is read at build
 time by ``scripts/api/generate_api_specs.py`` into the JSON files in ``specs/``.
 
-* ``tokens`` -- the checks the API's Lambda authorizer makes on an ID token.
-
 Status: the REST API (``lma-ai-api.yaml``: the ``api_dispatcher`` function) and
-its authorizer (``api_authorizer``, in ``lma-ai-realtime.yaml``) use this package
+its authorizer (``api_authorizer``, in ``lma-ai-realtime.yaml``, which verifies
+ID tokens with PyJWT in its own ``id_tokens`` module) use this package
 and are deployed alongside AppSync, which still serves the web UI and every
 backend. The in-process transport for the hot-path publishers, and the clients'
 move to the REST API, come in later changes, which is why this package is held
