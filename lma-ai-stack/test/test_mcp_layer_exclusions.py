@@ -120,10 +120,19 @@ def _dist(layer: Path, name: str, version: str, files: dict[str, str], requires=
     (info / "RECORD").write_text("\n".join(record) + "\n")
 
 
-def _layer_zip(path: Path, dists: dict[str, str]) -> str:
+#: What the Strands layer's strands-agents copy requires (its METADATA).
+STRANDS_REQUIRES = ["boto3<2.0.0,>=1.26.0", "mcp<2.0.0,>=1.11.0", 'boto3-stubs; extra == "all"']
+
+
+def _layer_zip(path: Path, dists: dict[str, str], requires=None) -> str:
     with zipfile.ZipFile(path, "w") as archive:
         for name, version in dists.items():
-            archive.writestr(f"python/{name.replace('-', '_')}-{version}.dist-info/METADATA", "")
+            meta = [f"Name: {name}", f"Version: {version}"]
+            meta += [f"Requires-Dist: {r}" for r in (requires or {}).get(name, [])]
+            archive.writestr(
+                f"python/{name.replace('-', '_')}-{version}.dist-info/METADATA",
+                "\n".join(meta) + "\n\n",
+            )
             archive.writestr(f"python/{name.replace('-', '_')}/__init__.py", "")
     return path.as_uri()
 
@@ -162,6 +171,7 @@ def build(steps: dict, tmp_path: Path):
             "botocore": "1.45.8",
             "s3transfer": "0.19.0",
         },
+        {"strands-agents": STRANDS_REQUIRES},
     )
 
     def run(step: str, servers: list[dict], action: str = "", env_extra=None, **flags):
@@ -401,8 +411,8 @@ def test_the_excluded_packages_are_the_ones_the_meeting_assistant_s_layers_pin()
             if line:
                 pinned.add(line.split("[")[0].split("=")[0].split(">")[0].split("<")[0].strip())
     assert {"strands-agents", "boto3"} <= pinned
-    # botocore and s3transfer are boto3's own requirements, installed with it.
-    assert {"strands-agents", "boto3"} <= set(excluded)
+    # The other two are boto3's own requirements, installed with it.
+    assert set(excluded) - pinned == {"botocore", "s3transfer"}
 
 
 def test_the_base_requirements_do_not_install_them():
@@ -420,3 +430,41 @@ def test_a_module_an_installed_package_puts_in_the_layer_is_not_imported_by_the_
     assert result.returncode == 0, result.stdout + result.stderr
     assert "the layer copy was imported" not in result.stdout + result.stderr
     assert len(out["removed"]) == 4
+
+
+def test_a_package_the_pinned_strands_needs_another_version_of_is_reported(build):
+    """The meeting assistant's Strands imports this layer's mcp; a version its own
+    requirements exclude is reported on the servers that use it."""
+    layer = build.layer
+    _dist(layer, "mcp", "2.1.0", {"mcp/__init__.py": ""})
+    _dist(layer, "uses-mcp", "1.0.0", {"uses_mcp/__init__.py": ""}, ["mcp>=2"])
+    _dist(layer, "no-mcp", "1.0.0", {"no_mcp/__init__.py": ""})
+    result, _, out = build("exclude", [_server("s-1", "uses-mcp"), _server("s-2", "no-mcp")])
+    assert result.returncode == 0, result.stdout + result.stderr
+    text = "the meeting assistant's strands-agents 1.70.0 requires mcp<2.0.0,>=1.11.0; the MCP layer has mcp 2.1.0"
+    assert set(out["warnings"]) == {"s-1"}
+    assert text in out["warnings"]["s-1"]
+    assert f"WARNING: {text}" in result.stdout
+
+
+def test_a_conflict_in_the_base_packages_is_reported_on_every_server(build):
+    layer = build.layer
+    _dist(layer, "mcp", "2.1.0", {"mcp/__init__.py": ""})
+    _dist(layer, "a", "1.0.0", {"a/__init__.py": ""})
+    _dist(layer, "b", "1.0.0", {"b/__init__.py": ""})
+    result, _, out = build("exclude", [_server("s-1", "a"), _server("s-2", "b")])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert set(out["warnings"]) == {"s-1", "s-2"}
+
+
+def test_a_version_that_cannot_be_parsed_does_not_stop_the_check(build):
+    layer = build.layer
+    _dist(layer, "mcp", "not.a-version!", {"mcp/__init__.py": ""})
+    _dist(layer, "srv", "1.0.0", {"srv/__init__.py": ""}, ["boto3>=9"])
+    result, _, out = build("exclude", [_server("s-1", "srv")])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        "srv requires boto3>=9; the meeting assistant provides boto3 1.45.8"
+        in out["warnings"]["s-1"]
+    )
+    assert "mcp" not in out["warnings"]["s-1"]

@@ -2308,7 +2308,10 @@ Resources:
                 # versions in the function's other layers do not meet is installed
                 # anyway, and runs with those versions: the build logs a WARNING and
                 # records the message on the server (BuildWarning), which the MCP
-                # Servers page shows. The versions are read from the function's
+                # Servers page shows. It also checks what the function's own copies
+                # of those packages require of a package this layer holds (mcp,
+                # pydantic and others), and reports a conflict on the servers that
+                # use that package, or on all of them. The versions are read from the function's
                 # other layers themselves (their dist-info directories), so they are
                 # the ones the function imports. The script runs isolated (-I), so
                 # no module an installed package put in this directory is imported
@@ -2392,9 +2395,26 @@ Resources:
                       from pip._vendor.packaging.requirements import Requirement
                       from pip._vendor.packaging.version import Version
 
-                      # The versions the function's other layers provide; a later layer's
-                      # copy is the one imported.
-                      provided = {}
+
+                      def parse(text):
+                          try:
+                              return Requirement(text)
+                          except Exception:
+                              return None
+
+
+                      def meets(req, version):
+                          # A version this cannot parse is not judged (no warning).
+                          try:
+                              return req.specifier.contains(Version(version), prereleases=True)
+                          except Exception:
+                              return True
+
+
+                      # The versions the function's other layers provide, and what those
+                      # copies of the packages left out require; a later layer's copy is
+                      # the one imported.
+                      provided, provided_requires = {}, {}
                       urls = [u for u in urls_file.read_text().split() if u != "None"]
                       if not urls:
                           raise RuntimeError("no layer of the meeting assistant could be read")
@@ -2407,10 +2427,30 @@ Resources:
                                   for entry in archive.namelist():
                                       found = re.fullmatch(r"python/([^/]+)-([^/-]+)\.dist-info/METADATA", entry)
                                       if found:
-                                          provided[norm(found.group(1))] = found.group(2)
+                                          name = norm(found.group(1))
+                                          provided[name] = found.group(2)
+                                          if name in excluded:
+                                              headers = email.parser.HeaderParser().parsestr(archive.read(entry).decode("utf-8", "replace"))
+                                              provided_requires[name] = headers.get_all("Requires-Dist") or []
                       print("The meeting assistant's layers provide: " + (", ".join(f"{n} {provided[n]}" for n in excluded if n in provided) or "none of them"))
 
+                      # The other direction: what the meeting assistant's own copies of
+                      # those packages require of a package this layer holds, whose copy
+                      # here is the one imported (mcp, pydantic and others).
+                      layer_unmet = {}
+                      for name, texts in sorted(provided_requires.items()):
+                          for req in filter(None, map(parse, texts)):
+                              if req.marker and not req.marker.evaluate({"extra": ""}):
+                                  continue
+                              dep = norm(req.name)
+                              if dep in excluded or dep not in dists or meets(req, dists[dep][1]):
+                                  continue
+                              text = f"the meeting assistant's {name} {provided[name]} requires {dep}{req.specifier}; the MCP layer has {dep} {dists[dep][1]}"
+                              layer_unmet.setdefault(dep, []).append(text)
+                              print(f"WARNING: {text}")
+
                       servers = json.loads(servers_file.read_text()).get("Items", [])
+                      packaged = []
                       for server in servers:
                           package_type = server.get("PackageType", {}).get("S")
                           spec = server.get("NpmPackage", {}).get("S", "")
@@ -2423,33 +2463,38 @@ Resources:
                               unmet.append(f"{top} is not installed in the MCP layer; the meeting assistant's {provided.get(top, 'own')} is used")
                           # Every requirement reachable from the server's package through
                           # the distributions this layer keeps, with the extras asked for.
-                          seen, stack = set(), [(top, frozenset(), top)]
+                          seen, stack = set(), [(top, frozenset())]
                           while stack:
-                              name, extras, via = stack.pop()
+                              name, extras = stack.pop()
                               if (name, extras) in seen or name not in dists or name in excluded:
                                   continue
                               seen.add((name, extras))
-                              for text in dists[name][2]:
-                                  try:
-                                      req = Requirement(text)
-                                  except Exception:
-                                      continue
+                              for req in filter(None, map(parse, dists[name][2])):
                                   if req.marker and not any(req.marker.evaluate({"extra": e}) for e in (extras or {""})):
                                       continue
                                   dep = norm(req.name)
                                   if dep not in excluded:
-                                      stack.append((dep, frozenset(req.extras), name))
+                                      stack.append((dep, frozenset(req.extras)))
                                       continue
                                   have = provided.get(dep)
                                   wanted = f"{dep}{req.specifier}"
                                   if have is None:
                                       unmet.append(f"{name} requires {wanted}, which the meeting assistant's layers do not provide")
-                                  elif req.specifier and not req.specifier.contains(Version(have), prereleases=True):
+                                  elif req.specifier and not meets(req, have):
                                       unmet.append(f"{name} requires {wanted}; the meeting assistant provides {dep} {have}")
+                          packaged.append((server_id, spec, unmet, {n for n, _ in seen}))
+                      # A package the meeting assistant's copies need another version of
+                      # is reported on the servers that use it, or on every server when
+                      # none does (it is then one of the build's base packages).
+                      users = {dep: [s for s in packaged if dep in s[3]] or packaged for dep in layer_unmet}
+                      for server_id, spec, unmet, _ in packaged:
+                          for dep, texts in layer_unmet.items():
+                              if any(s[0] == server_id for s in users[dep]):
+                                  unmet.extend(texts)
                           if unmet:
                               message = (
-                                  "Installed, but it runs with the meeting assistant's own versions of packages it asks for "
-                                  "other versions of, and may not work: " + "; ".join(sorted(set(unmet))) + "."
+                                  "Installed, but the meeting assistant and this server may not work together with the "
+                                  "package versions in its layers: " + "; ".join(sorted(set(unmet))) + "."
                               )
                               warnings[server_id] = message
                               print(f"WARNING: MCP server {spec}: {message}")
