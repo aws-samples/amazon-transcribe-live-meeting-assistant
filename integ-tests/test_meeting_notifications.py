@@ -23,12 +23,16 @@ category muted on every meeting for the test is unmuted again.
 
 from __future__ import annotations
 
+import json
 import re
 import warnings
+from pathlib import Path
 
 import cognito_test_user
 import pytest
 from meeting_notifications_probe import ui_subscription
+
+REPO = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(scope="module")
@@ -38,7 +42,9 @@ def observed(client):
     try:
         import pycognito  # noqa: F401
     except ImportError:
-        pytest.skip("pycognito not installed (pip install -r integ-tests/requirements.txt)")
+        pytest.skip(
+            "pycognito not installed (pip install -r integ-tests/requirements.txt)"
+        )
 
     from meeting_notifications_probe import run_probe
 
@@ -75,7 +81,10 @@ def test_a_user_the_meeting_is_not_shared_with_is_refused(observed) -> None:
 
 def test_a_later_share_sees_the_earlier_notifications(observed) -> None:
     assert "success" in str(observed["share_result"]).lower(), observed["share_result"]
-    assert observed["read_after_share_ids"] == [observed["guidance_id"], observed["status_id"]]
+    assert observed["read_after_share_ids"] == [
+        observed["guidance_id"],
+        observed["status_id"],
+    ]
     guidance = observed["read_after_share"][0]
     assert guidance["Type"] == "ask_question"
     assert guidance["Refs"] == ["checklist:c1", "segment:seg-1"]
@@ -85,11 +94,16 @@ def test_a_later_share_sees_the_earlier_notifications(observed) -> None:
 
 def test_a_removed_share_stops_seeing_them(observed) -> None:
     _skip_for_an_admin(observed)
-    assert observed["read_after_unshare"] is None, "read after the share was removed was answered"
-    assert observed["state_after_unshare"] is None, "the user's view was changed after the share was removed"
+    assert observed["read_after_unshare"] is None, (
+        "read after the share was removed was answered"
+    )
+    assert observed["state_after_unshare"] is None, (
+        "the user's view was changed after the share was removed"
+    )
 
 
 # ── live delivery ───────────────────────────────────────────────────────────
+
 
 def _top_level_fields(document: str) -> set:
     """The fields a subscription document selects on its one root field."""
@@ -109,8 +123,19 @@ def _top_level_fields(document: str) -> set:
 
 def test_the_ui_subscription_fields_are_read_from_the_ui() -> None:
     fields = _top_level_fields(ui_subscription())
-    assert {"CallId", "NotificationId", "Actions", "Owner", "SharedWith"} <= fields, fields
+    assert {"CallId", "NotificationId", "Actions", "Owner", "SharedWith"} <= fields, (
+        fields
+    )
     assert "Label" not in fields, "a nested field was read as a top-level one"
+
+
+def _type_fields() -> set:
+    """The fields the schema declares on MeetingNotification (the published type)."""
+    spec = (
+        REPO
+        / "lma-ai-stack/source/lambda_layers/configuration_layer/lma_api/specs/api_type_spec.json"
+    )
+    return set(json.loads(spec.read_text())["types"]["MeetingNotification"]["fields"])
 
 
 def _delivered(live: dict, call_id: str) -> dict:
@@ -122,12 +147,23 @@ def _delivered(live: dict, call_id: str) -> dict:
     first = live.get("first_attempt")
     for name in ("meeting", "every"):
         received = live["received"][name]
-        assert received, f"the {name} subscription received nothing, from the publish or one more: {live}"
-        matching = [item for item in received if item["NotificationId"] == live["published_id"]]
-        assert len(matching) == 1, f"the {name} subscription did not receive the last publish once: {live}"
+        assert received, (
+            f"the {name} subscription received nothing, from the publish or one more: {live}"
+        )
+        matching = [
+            item for item in received if item["NotificationId"] == live["published_id"]
+        ]
+        assert len(matching) == 1, (
+            f"the {name} subscription did not receive the last publish once: {live}"
+        )
         (notification,) = matching
         assert notification["CallId"] == call_id
-        assert set(notification) == _top_level_fields(ui_subscription())
+        # The realtime API sends the message projected onto the return type
+        # (it has no selection set): every field the UI selects is there, and
+        # nothing the type does not declare.
+        assert (
+            _top_level_fields(ui_subscription()) <= set(notification) <= _type_fields()
+        ), notification
         assert notification["Owner"], "the delivered message carries no Owner"
         if name == "meeting":
             delivered = notification
@@ -135,11 +171,16 @@ def _delivered(live: dict, call_id: str) -> dict:
         # The second publish arrived, so the subscriptions and their filter
         # work; the first was not delivered. Recorded, not failed.
         missed = ", ".join(first["missed"])
-        warnings.warn(f"the first publish did not reach the {missed} subscription; the second did: {first}", stacklevel=1)
+        warnings.warn(
+            f"the first publish did not reach the {missed} subscription; the second did: {first}",
+            stacklevel=1,
+        )
     return delivered
 
 
-def test_a_publish_reaches_the_ui_subscriptions_of_a_user_it_is_shared_with(observed) -> None:
+def test_a_publish_reaches_the_ui_subscriptions_of_a_user_it_is_shared_with(
+    observed,
+) -> None:
     shared = _delivered(observed["live_shared"], observed["call_id"])
     assert shared["SharedWith"], "the delivered message carries no SharedWith"
 
@@ -157,9 +198,16 @@ def test_the_web_ui_shows_a_notification_as_it_arrives(observed) -> None:
     assert re.search(r"\b[1-9]\d* during this visit", page["bell_on_list"] or ""), page
     # The meeting had none, so its page offered no Notifications drawer until the publish.
     assert page["drawer_triggers_before"] == [], page
-    assert any("has new notifications" in (label or "") for label in page["drawer_triggers_after"]), page
-    assert page["drawer_opened_by_itself"] is False, f"the drawer opened by itself: {page}"
-    assert page["drawer_shows_it"], f"the opened drawer did not show the notification: {page}"
+    assert any(
+        "has new notifications" in (label or "")
+        for label in page["drawer_triggers_after"]
+    ), page
+    assert page["drawer_opened_by_itself"] is False, (
+        f"the drawer opened by itself: {page}"
+    )
+    assert page["drawer_shows_it"], (
+        f"the opened drawer did not show the notification: {page}"
+    )
 
 
 # ── dedup and the user's view ───────────────────────────────────────────────
@@ -172,7 +220,9 @@ def test_a_second_publish_with_the_dedup_key_updates_the_first(observed) -> None
     (guidance,) = observed["guidance_after_dedup"]
     assert guidance["Severity"] == "WARNING" and guidance["Revision"] == 2
     # Published after the share, so the message now reaches the test user too.
-    assert observed["dedup_shared_with"], "the update was published without the new share"
+    assert observed["dedup_shared_with"], (
+        "the update was published without the new share"
+    )
 
 
 def test_dismissals_and_mutes_are_kept_for_the_user(observed) -> None:
@@ -187,7 +237,9 @@ def test_dismissals_and_mutes_are_kept_for_the_user(observed) -> None:
 
 def test_a_meeting_takes_120_publishes_a_minute(observed) -> None:
     if observed["burst_seconds"] > 55:
-        pytest.skip(f"the burst took {observed['burst_seconds']:.0f}s and may have crossed a minute")
+        pytest.skip(
+            f"the burst took {observed['burst_seconds']:.0f}s and may have crossed a minute"
+        )
     assert observed["burst_accepted"] == 120, observed["burst_accepted"]
     assert observed["burst_refused"], "the 121st publish in the minute was accepted"
 
@@ -199,7 +251,9 @@ def test_the_transcript_deletion_removes_the_guidance_only(observed) -> None:
 
 
 def test_guidance_is_refused_once_the_transcript_is_deleted(observed) -> None:
-    assert observed["guidance_after_deletion"] == "refused", observed["guidance_after_deletion"]
+    assert observed["guidance_after_deletion"] == "refused", observed[
+        "guidance_after_deletion"
+    ]
 
 
 def test_deleting_the_meeting_deletes_every_notification_row(observed) -> None:
