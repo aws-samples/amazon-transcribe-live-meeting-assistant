@@ -870,7 +870,7 @@ Parameters:
       exclusions yourself. Has no effect when UseExistingVPC is true: exclude your own public
       subnets instead. See docs/infrastructure-and-security.md#vpc-block-public-access.
 
-  # LMA API (REST and WebSocket), deployed alongside AppSync
+  # LMA API (REST and WebSocket)
   ApiEndpointVisibility:
     Type: String
     Default: REGIONAL
@@ -878,11 +878,13 @@ Parameters:
       - REGIONAL
       - PRIVATE
     Description: >-
-      The endpoint of the LMA REST API, which the AI stack deploys alongside
-      AppSync (the web UI and the clients do not use it yet). REGIONAL is
+      The endpoint of the LMA REST API, which the web UI, the browser
+      extension, the Desktop Capture App and the backends call. REGIONAL is
       reachable over the internet, every request authenticated; PRIVATE is
       reachable only through the execute-api interface VPC endpoints in
-      ApiVpcEndpointIds.
+      ApiVpcEndpointIds, so the web UI and the capture clients work only from
+      networks that reach those endpoints, and the web UI polls for live
+      updates (the realtime WebSocket API cannot be private).
 
   ApiVpcEndpointIds:
     Type: String
@@ -902,8 +904,9 @@ Parameters:
     Description: >-
       Comma-separated IPv4 CIDR ranges allowed to call the LMA REST API. Any
       value other than 0.0.0.0/0 creates a REGIONAL AWS WAF web ACL that allows
-      only these ranges and associates it with the REST API. The realtime
-      WebSocket API cannot be associated with AWS WAF.
+      only these ranges and associates it with the REST API, so the web UI and
+      the capture clients work only from those ranges. The realtime WebSocket
+      API cannot be associated with AWS WAF.
 
   EnableApiGatewayAccessLogs:
     Type: String
@@ -1244,7 +1247,7 @@ Metadata:
         Parameters:
           - PermissionsBoundaryArn
       - Label:
-          default: LMA API (REST and WebSocket, alongside AppSync)
+          default: LMA API (REST and WebSocket)
         Parameters:
           - ApiEndpointVisibility
           - ApiVpcEndpointIds
@@ -4423,7 +4426,7 @@ Resources:
     Properties:
       AlarmName: !Sub "${AWS::StackName}-realtime-publish-failures"
       AlarmDescription: >-
-        Ten or more results of the LMA REST API (deployed alongside AppSync)
+        Ten or more results of the LMA REST API or of an in-process publisher
         were not delivered live to their WebSocket subscribers in a 5-minute
         window: the publisher ran out of its time budget, could not read the
         subscriptions, or could not close a subscription after a sharing change.

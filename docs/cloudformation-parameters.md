@@ -986,7 +986,7 @@ Console label: *Permissions Boundary ARN*
 
 (Optional) ARN of an existing IAM managed policy to use as permissions boundary for IAM roles. If provided, this policy will limit the maximum permissions that can be granted to IAM roles in this stack, providing an additional layer of security.
 
-## LMA API (REST and WebSocket, alongside AppSync)
+## LMA API (REST and WebSocket)
 
 | Parameter | Default | Kind |
 |---|---|---|
@@ -1003,7 +1003,7 @@ Console label: *LMA REST API Endpoint Type*
 - **Allowed values:** `REGIONAL`, `PRIVATE`
 - **Kind:** Resource. Sets the LMA REST API's endpoint type, and for PRIVATE its resource policy limiting it to the named VPC endpoints.
 
-The endpoint of the LMA REST API, which the AI stack deploys alongside AppSync (the web UI and the clients do not use it yet). REGIONAL is reachable over the internet, every request authenticated; PRIVATE is reachable only through the execute-api interface VPC endpoints in ApiVpcEndpointIds.
+The endpoint of the LMA REST API, which the web UI, the browser extension, the Desktop Capture App and the backends call. REGIONAL is reachable over the internet, every request authenticated; PRIVATE is reachable only through the execute-api interface VPC endpoints in ApiVpcEndpointIds, so the web UI and the capture clients work only from networks that reach those endpoints, and the web UI polls for live updates (the realtime WebSocket API cannot be private).
 
 ### `ApiVpcEndpointIds`
 
@@ -1023,7 +1023,7 @@ Console label: *IPv4 Ranges Allowed to Call the LMA REST API*
 - **Allowed values:** Must be a comma-separated list of IPv4 CIDR ranges
 - **Kind:** Resource. Decides whether an AWS WAF web ACL allowing only these ranges exists and is associated with the LMA REST API.
 
-Comma-separated IPv4 CIDR ranges allowed to call the LMA REST API. Any value other than 0.0.0.0/0 creates a REGIONAL AWS WAF web ACL that allows only these ranges and associates it with the REST API. The realtime WebSocket API cannot be associated with AWS WAF.
+Comma-separated IPv4 CIDR ranges allowed to call the LMA REST API. Any value other than 0.0.0.0/0 creates a REGIONAL AWS WAF web ACL that allows only these ranges and associates it with the REST API, so the web UI and the capture clients work only from those ranges. The realtime WebSocket API cannot be associated with AWS WAF.
 
 ### `EnableApiGatewayAccessLogs`
 

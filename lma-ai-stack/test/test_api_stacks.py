@@ -4,7 +4,7 @@
 """The REST API and realtime WebSocket API stacks, checked statically (no AWS).
 
 `lma-ai-api.yaml` and `lma-ai-realtime.yaml` are nested in the AI stack and
-deployed alongside AppSync. These tests hold what a reader of the templates
+serve the web UI, the capture clients and the backends. These tests hold what a reader of the templates
 should not have to re-derive:
 
 * every route is authenticated except the CORS preflight: `POST /op/{field}`

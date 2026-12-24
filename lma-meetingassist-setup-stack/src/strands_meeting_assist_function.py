@@ -1677,9 +1677,15 @@ def create_vp_browser_control_tool(call_id: str, message_id: str = None):
 
         logger.info("VP browser control: queued %s (%s)", tool_name, command_id)
         if action == 'open_url':
-            success_msg = f"✓ Opening {url} in new tab in Virtual Participant browser"
+            success_msg = (
+                f"Asked the Virtual Participant's browser to open {url} in a new tab "
+                f"(command {command_id}); it runs the command within a few seconds if it is in the meeting."
+            )
         else:
-            success_msg = f"✓ Screenshot captured. Command ID: {command_id}"
+            success_msg = (
+                f"Asked the Virtual Participant's browser for a screenshot (command {command_id}); "
+                "the request is queued, and its result is not returned to this conversation."
+            )
         _thinking('tool_result', 1, result=success_msg, success=True)
         return success_msg
 

@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Amazon.com
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
-"""Calling the LMA REST API (deployed alongside AppSync), and AppSync itself, the same way.
+"""Calling the LMA REST API, and AppSync itself (still deployed, for the parity tests), the same way.
 
 The REST API serves one GraphQL root field per request: ``POST
 <ApiBaseUrl>/op/<field>`` with a user pool ID token in ``Authorization``, or

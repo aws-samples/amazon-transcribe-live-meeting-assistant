@@ -459,7 +459,7 @@ Set the `ApiAllowedIPv4Ranges` parameter to a comma-separated list of IPv4 CIDR 
 
 When WAF is enabled, the WebACL is automatically associated with:
 
-- **The LMA REST API** (`ApiBaseUrl`), which the stack deploys alongside AppSync. The realtime WebSocket API (`RealtimeUrl`) cannot be associated with AWS WAF.
+- **The LMA REST API** (`ApiBaseUrl`), which the web UI, the capture clients and the backends call. The realtime WebSocket API (`RealtimeUrl`) cannot be associated with AWS WAF.
 
 The WAF WebACL uses `REGIONAL` scope, making it compatible with API Gateway REST APIs, Application Load Balancers, and AppSync APIs in the same region. Future resources can be associated with the same WebACL by adding additional `AWS::WAFv2::WebACLAssociation` resources.
 
@@ -484,7 +484,7 @@ The MCP API Gateway includes the following security controls regardless of WAF e
 
 ### LMA REST and realtime WebSocket APIs
 
-The stack deploys a REST API (`ApiBaseUrl`) and a realtime WebSocket API (`RealtimeUrl`) alongside AppSync, which the web UI, the clients and the backends still use. Their controls:
+The stack deploys a REST API (`ApiBaseUrl`) and a realtime WebSocket API (`RealtimeUrl`) which the web UI, the browser extension, the Desktop Capture App and the backends use (AppSync is still deployed in this release, and nothing calls it). Their controls:
 
 | Control | Description |
 |---------|-------------|

@@ -392,7 +392,7 @@ CLASSIFICATION: Dict[str, Classification] = {
     "PermissionsBoundaryArn": _c(
         RESOURCE, "Attached as the permissions boundary of every IAM role the stack creates."
     ),
-    # LMA API (REST and WebSocket, alongside AppSync)
+    # LMA API (REST and WebSocket)
     "ApiEndpointVisibility": _c(
         RESOURCE,
         "Sets the LMA REST API's endpoint type, and for PRIVATE its resource policy limiting it to the named VPC endpoints.",

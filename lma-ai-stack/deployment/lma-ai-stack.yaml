@@ -637,8 +637,8 @@ Parameters:
       - REGIONAL
       - PRIVATE
     Description: >-
-      The LMA REST API's endpoint (lma-ai-api.yaml), deployed alongside AppSync:
-      REGIONAL, or PRIVATE (reachable only through the interface VPC endpoints
+      The LMA REST API's endpoint (lma-ai-api.yaml), which the web UI, the
+      clients and the backends call: REGIONAL, or PRIVATE (reachable only through the interface VPC endpoints
       in ApiVpcEndpointIds).
 
   ApiVpcEndpointIds:

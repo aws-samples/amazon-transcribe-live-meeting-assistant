@@ -3,8 +3,8 @@
 # See the LICENSE file in the project root for full license information.
 """The LMA REST API answers every caller as AppSync does, on a deployed stack.
 
-The REST API (``ApiBaseUrl``) is deployed alongside AppSync and serves the same
-fields with the same roles and resolvers. While both exist, each call here is
+The REST API (``ApiBaseUrl``) serves the same fields as AppSync, which is still
+deployed (unused) until it is removed, with the same roles and resolvers. While both exist, each call here is
 made over both and the answers compared:
 
 * every Query and Mutation, as each role the role matrix refuses it, with

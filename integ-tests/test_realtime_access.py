@@ -3,9 +3,9 @@
 # See the LICENSE file in the project root for full license information.
 """Who may connect to the realtime WebSocket API, subscribe, and receive what, on a deployed stack.
 
-The realtime WebSocket API (``RealtimeUrl``) is deployed alongside AppSync's
-subscriptions. Its messages come from the mutations the REST API serves, so
-the writes here go through the REST API. Checked:
+The realtime WebSocket API (``RealtimeUrl``) delivers the web UI's live
+updates. Its messages come from the mutations the REST API serves (and the
+in-process publishers), so the writes here go through the REST API. Checked:
 
 * a handshake is refused without a valid ID token of the web UI's app client
   (none, the subprotocol alone, another app client's, an altered one, an

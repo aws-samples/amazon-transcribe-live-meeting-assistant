@@ -49,7 +49,7 @@ def _queued(store) -> list:
 def test_open_url_queues_a_new_page_command_for_the_meeting(queue):
     control = handler_module.create_vp_browser_control_tool(call_id=CALL)
     answer = control(action="open_url", url="https://example.com/pricing")
-    assert "Opening https://example.com/pricing" in answer
+    assert "open https://example.com/pricing in a new tab" in answer
     [command] = _queued(queue)
     assert command["toolName"] == "new_page"
     assert json.loads(command["arguments"]) == {"url": "https://example.com/pricing"}
@@ -59,9 +59,11 @@ def test_open_url_queues_a_new_page_command_for_the_meeting(queue):
 
 def test_screenshot_queues_a_take_screenshot_command(queue):
     control = handler_module.create_vp_browser_control_tool(call_id=CALL)
-    control(action="screenshot")
+    answer = control(action="screenshot")
     [command] = _queued(queue)
     assert command["toolName"] == "take_screenshot"
+    # The command is queued, not run: the answer must not claim a screenshot.
+    assert "captured" not in answer.lower() and "queued" in answer
 
 
 @pytest.mark.parametrize("action, url", [("navigate", "https://a"), ("open_url", "")])
