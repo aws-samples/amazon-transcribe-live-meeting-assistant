@@ -123,8 +123,10 @@ the other AWS services they call. LMA's own VPC has NAT gateways, which provide
 it. In an existing VPC (`UseExistingVPC`), the private subnets need either a
 NAT gateway or a `lambda` interface VPC endpoint, and an endpoint policy on
 that endpoint must allow the tasks to invoke these functions. The tasks set
-`LMA_API_TRANSPORT=lambda` and `LMA_API_FUNCTION`, and both clients
-(`lma-api.ts`) also still support `rest`.
+`LMA_API_TRANSPORT=lambda` and `LMA_API_FUNCTION`. The client code
+(`lma-api.ts`) still has a `rest` transport, used by the Virtual Participant's
+local test script, but the stacks grant the task roles nothing on the IAM
+route.
 
 ### Successful answers
 

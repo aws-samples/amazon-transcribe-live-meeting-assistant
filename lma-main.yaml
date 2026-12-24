@@ -3695,7 +3695,6 @@ Resources:
         # Where a streaming client's consent step is recorded on its meeting:
         # the transcriber's own API function, which it invokes directly.
         LMAApiFunctionArn: !GetAtt AISTACK.Outputs.TranscriberBackendApiFunctionArn
-        LMAApiUrl: !GetAtt AISTACK.Outputs.ApiBaseUrl
         # Empty when voice enrollment is off, which is how the transcriber knows
         # not to ask. The AI stack decides that, since the enrollments live there.
         VoiceEnrollmentSeedsFunctionArn: !GetAtt AISTACK.Outputs.VoiceEnrollmentSeedsFunctionArn
@@ -3820,7 +3819,6 @@ Resources:
         # The Virtual Participant's own API function, which it invokes for its
         # API requests, and the realtime table it reads the meeting
         # assistant's browser commands from.
-        LMAApiUrl: !GetAtt AISTACK.Outputs.ApiBaseUrl
         LMAApiFunctionArn: !GetAtt AISTACK.Outputs.VirtualParticipantBackendApiFunctionArn
         RealtimeTableName: !GetAtt AISTACK.Outputs.RealtimeTableName
         RealtimeTableArn: !GetAtt AISTACK.Outputs.RealtimeTableArn

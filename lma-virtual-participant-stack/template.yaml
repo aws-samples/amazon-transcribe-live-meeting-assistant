@@ -103,15 +103,8 @@ Parameters:
       stack's VirtualParticipantBackendApiFunctionArn). When supplied, the
       Virtual Participant invokes it, with its task role, for its status
       updates and meeting reads (LMA_API_TRANSPORT lambda); it does not call
-      the REST API, so no request from the VPC goes to API Gateway.
-
-  LMAApiUrl:
-    Type: String
-    Default: ""
-    Description: >-
-      (Optional) The LMA REST API's base URL (the AI stack's ApiBaseUrl),
-      given to the container for reference (LMA_API_URL); its requests go to
-      LMAApiFunctionArn.
+      the REST API, so no request from the VPC goes to API Gateway. When empty
+      the Virtual Participant has no LMA API and sends no status updates.
 
   RealtimeTableName:
     Type: String
@@ -2640,11 +2633,9 @@ Resources:
             # Where the API requests go (backend/src/lma-api.ts): the Virtual
             # Participant's API function, invoked directly (the lambda transport).
             - Name: LMA_API_TRANSPORT
-              Value: !If [HasLMAApiFunction, "lambda", "rest"]
+              Value: !If [HasLMAApiFunction, "lambda", ""]
             - Name: LMA_API_FUNCTION
               Value: !Ref LMAApiFunctionArn
-            - Name: LMA_API_URL
-              Value: !Ref LMAApiUrl
             # The table the meeting assistant queues browser commands in.
             - Name: REALTIME_TABLE
               Value: !Ref RealtimeTableName

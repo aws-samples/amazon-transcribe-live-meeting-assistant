@@ -22,7 +22,7 @@
 # (<Caller>BackendApiFunction, lma_api/backend.py) with lambda:InvokeFunction;
 # the function runs the dispatcher's code as that caller, with the fields the
 # caller may call listed in its configuration (the fields its role was
-# granted on the IAM route).
+# granted on the IAM route before; the roles hold no IAM route grant now).
 #
 # Every other method and path is refused by API Gateway. The dispatcher then
 # applies each field's roles (lma_api/specs/api_rbac_manifest.json, from the
@@ -660,7 +660,8 @@ Resources:
   # IAM identity its requests carry (an assumed-role ARN, as the resolvers'
   # backend check reads), and LMA_BACKEND_FIELDS / LMA_BACKEND_DENIED_FIELDS the
   # fields the caller may call, which are the fields its role was granted on
-  # the IAM route (lma-ai-stack/test/test_backend_api_functions.py pins them).
+  # the IAM route before (lma-ai-stack/test/test_backend_api_functions.py pins
+  # them).
   # Same code, role and settings as ApiDispatcherFunction otherwise.
 
   TranscriberBackendApiFunctionLogGroup:
@@ -686,7 +687,7 @@ Resources:
             reason: Function does not require reserved concurrency
     # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency"
     # checkov:skip=CKV_AWS_116: "DLQ not applicable - invoked synchronously by the transcriber"
-    # checkov:skip=CKV_AWS_117: "Function does not require VPC access"
+    # checkov:skip=CKV_AWS_117: "Function does not require VPC access - it invokes Lambda functions and uses DynamoDB"
     # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data; the token secret is read from Secrets Manager at start"
     Properties:
       Description: Serves the LMA API to the WebSocket transcriber (invoked directly)
@@ -742,7 +743,7 @@ Resources:
             reason: Function does not require reserved concurrency
     # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency"
     # checkov:skip=CKV_AWS_116: "DLQ not applicable - invoked synchronously by the Virtual Participant"
-    # checkov:skip=CKV_AWS_117: "Function does not require VPC access"
+    # checkov:skip=CKV_AWS_117: "Function does not require VPC access - it invokes Lambda functions and uses DynamoDB"
     # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data; the token secret is read from Secrets Manager at start"
     Properties:
       Description: Serves the LMA API to the Virtual Participant (invoked directly)

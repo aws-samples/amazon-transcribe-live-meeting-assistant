@@ -20,8 +20,9 @@ the caller: the function's own configuration does.
   or ``*`` for every field the API admits IAM callers to;
 * ``LMA_BACKEND_DENIED_FIELDS`` -- fields taken out of that list.
 
-The lists are the fields the caller's role was granted on the IAM route, so a
-caller may call the same fields either way. The group floor
+The lists are the fields the caller's role was granted on the IAM route
+before the backends moved to these functions (the roles hold no grant there
+now). The group floor
 (``api_rbac_manifest.json``) applies as on the IAM route. A function whose
 configuration is missing or malformed refuses every request.
 

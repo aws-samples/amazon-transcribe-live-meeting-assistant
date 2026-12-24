@@ -292,16 +292,10 @@ Parameters:
       TranscriberBackendApiFunctionArn). The task invokes it, with the task's
       role, for the meeting record read at START and to record a meeting's
       consent step (LMA_API_TRANSPORT lambda); it does not call the REST API,
-      so no request from the VPC goes to API Gateway. When empty no consent
-      can be recorded, so a meeting in an opt-in deployment is not recorded or
+      so no request from the VPC goes to API Gateway. When empty the task has
+      no LMA API: meeting records are not read at START and no consent can be
+      recorded, so a meeting in an opt-in deployment is not recorded or
       transcribed.
-
-  LMAApiUrl:
-    Type: String
-    Default: ""
-    Description: >-
-      (Optional) The LMA REST API's base URL, given to the task for reference
-      (LMA_API_URL); its requests go to LMAApiFunctionArn.
 
   AsrDiarizationAvailable:
     Type: String
@@ -1409,8 +1403,6 @@ Resources:
               Value: !If [HasLMAApiFunction, "lambda", ""]
             - Name: LMA_API_FUNCTION
               Value: !Ref LMAApiFunctionArn
-            - Name: LMA_API_URL
-              Value: !Ref LMAApiUrl
             - Name: CONSENT_EVIDENCE_PREFIX
               Value: "lma-consent-evidence/"
             # Voice enrollment. Empty unless the deployment has it switched on,

@@ -183,10 +183,9 @@ def test_the_transcriber_invokes_its_api_function_when_given_one(templates) -> N
         in found
     )
     assert '"Name": "LMA_API_FUNCTION", "Value": {"Ref": "LMAApiFunctionArn"}' in found
-    assert '"Name": "LMA_API_URL", "Value": {"Ref": "LMAApiUrl"}' in found
-    main = grants._load(grants.REPO / "lma-main.yaml")["Resources"]
-    parameters = main["WEBSOCKETTRANSCRIBERSTACK"]["Properties"]["Parameters"]
-    assert parameters["LMAApiUrl"] == {"Fn::GetAtt": "AISTACK.Outputs.ApiBaseUrl"}
+    # Without the function the task has no LMA API at all (no REST URL).
+    assert '"LMA_API_URL"' not in found
+    assert "LMAApiUrl" not in transcriber["Parameters"]
 
 
 def test_user_management_ends_sessions_on_the_realtime_table(templates) -> None:
