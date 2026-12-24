@@ -29,11 +29,13 @@ inlined (`ai_stack_templates.flattened`).
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
 import pytest
+import yaml
 from ai_stack_templates import TEMPLATE as AI_TEMPLATE
 from ai_stack_templates import flattened, load
 
@@ -64,15 +66,30 @@ KNOWN = {
 
 
 def _distribution_templates() -> Iterator[Path]:
-    for path in sorted([*REPO_ROOT.rglob("*.yaml"), *REPO_ROOT.rglob("*.yml")]):
-        if SKIPPED_DIRS & set(path.relative_to(REPO_ROOT).parts):
-            continue
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            continue
-        if DISTRIBUTION in text:
-            yield path
+    """CloudFormation templates (YAML with top-level Resources) that declare a distribution.
+
+    Skipped directories are pruned during the walk. A file that names the type but
+    does not parse, or is not a template, is skipped here; a template that the
+    tests need is pinned by KNOWN, so skipping cannot hide it.
+    """
+    for root, dirs, files in os.walk(REPO_ROOT):
+        dirs[:] = sorted(d for d in dirs if d not in SKIPPED_DIRS)
+        for file in sorted(files):
+            if not file.endswith((".yaml", ".yml")):
+                continue
+            path = Path(root) / file
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            if DISTRIBUTION not in text:
+                continue
+            try:
+                template = load(path)
+            except yaml.YAMLError:
+                continue
+            if isinstance(template, dict) and isinstance(template.get("Resources"), dict):
+                yield path
 
 
 def _resources(path: Path) -> Dict[str, Any]:
@@ -172,6 +189,13 @@ def _role_statements(role: Dict[str, Any]) -> Iterator[Dict[str, Any]]:
         yield from statements if isinstance(statements, list) else [statements]
 
 
+def _single(node: Any, names: Set[str], what: str) -> Optional[str]:
+    """The one resource `node` refers to, None for none; several is a test error."""
+    found = _references(node, names)
+    assert len(found) <= 1, f"{what} refers to several resources: {sorted(found)}"
+    return next(iter(found), None)
+
+
 def _as_list(value: Any) -> List[Any]:
     return value if isinstance(value, list) else [value]
 
@@ -186,7 +210,7 @@ def _removers(resources: Dict[str, Any], bucket: str) -> Set[str]:
         if not (kind.startswith("Custom::") or kind == "AWS::CloudFormation::CustomResource"):
             continue
         token = (resource.get("Properties") or {}).get("ServiceToken")
-        (function,) = _references(token, names) or {None}
+        function = _single(token, names, f"{name}'s ServiceToken")
         if function is None or resources[function]["Type"] not in FUNCTION_TYPES:
             continue
         # The bucket the custom resource acts on: named in its own properties, or
@@ -196,7 +220,7 @@ def _removers(resources: Dict[str, Any], bucket: str) -> Set[str]:
         environment = resources[function]["Properties"].get("Environment")
         if bucket not in _references([properties, environment], names):
             continue
-        (role,) = _references(resources[function]["Properties"].get("Role"), names) or {None}
+        role = _single(resources[function]["Properties"].get("Role"), names, f"{function}'s Role")
         if role is None:
             continue
         for statement in _role_statements(resources[role]):
