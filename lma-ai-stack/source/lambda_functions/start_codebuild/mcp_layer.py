@@ -30,10 +30,12 @@ copies as recent as the build every release update used to run. CloudFormation r
 the custom resource only when its properties change, which each release does;
 within a release it does not run.
 
-The meeting assistant's own stack updates after the AI stack, and declares the
-function's layers without this one, so a release that changes those layers can
-leave the function without the layer this run attached, until a server is next
-installed, updated or uninstalled. That was so before this decision existed too.
+The meeting assistant's own stack updates after the AI stack and sets the
+function's layers from the AI stack's ``<stack>-MCPServersLayerArn`` SSM parameter
+as well as its own: the build records there the layer version it attached, or
+``none`` when no installed server has a package. A skip records ``none`` too
+(``ParameterName``), so the meeting assistant's stack does not list a layer this
+run detached.
 
 Imports only the standard library, so it is tested without crhelper.
 """
@@ -54,6 +56,9 @@ DETACH_RETRY_SECONDS = 5
 
 #: The package type whose servers need no package in the layer.
 HTTP_PACKAGE_TYPE = "streamable-http"
+
+#: What the SSM parameter holds when the meeting assistant keeps no MCP layer.
+NO_LAYER = "none"
 
 
 @dataclass(frozen=True)
@@ -169,11 +174,15 @@ def decide(
     lambda_client: Any,
     log: Callable[[str], None] = LOGGER.info,
     deadline: float | None = None,
+    ssm_client: Any = None,
 ) -> Decision:
     """Whether to build, from the ``McpLayer`` properties of the custom resource.
 
+    On a skip, also records :data:`NO_LAYER` in the ``ParameterName`` SSM
+    parameter, when the properties name one and ``ssm_client`` is given.
+
     Never raises: an error while reading the servers decides ``build``, and an
-    error while detaching is logged and still skips.
+    error while detaching or recording is logged and still skips.
     """
     try:
         lines = package_lines(
@@ -191,4 +200,16 @@ def decide(
     except Exception as error:  # pylint: disable=broad-except
         log(f"could not detach the MCP layer from the meeting assistant: {error!r}")
         detached = f"detach failed: {type(error).__name__}"
+    parameter = properties.get("ParameterName")
+    if parameter and ssm_client is not None:
+        try:
+            ssm_client.put_parameter(Name=parameter, Type="String", Value=NO_LAYER, Overwrite=True)
+            detached += ", recorded none"
+        except Exception as error:  # pylint: disable=broad-except
+            log(
+                "could not record that the meeting assistant keeps no MCP layer, so the"
+                " meeting assistant's stack lists the layer recorded earlier when it next"
+                f" sets the function's layers: {error!r}"
+            )
+            detached += f", record failed: {type(error).__name__}"
     return Decision("skip", f"no installed MCP server needs a package ({detached})")

@@ -4,16 +4,29 @@
 
 #
 import boto3
+from botocore.config import Config
 import cfnresponse
 import json
 import os
+import time
 
 AWS_REGION = os.environ['AWS_REGION']
 aws_account_id = ''
 aws_partition = 'aws'
 
+#: Attempts, and seconds between them, to set the meeting assistant's layers
+#: while another change to the function is applying.
+LAYER_UPDATE_ATTEMPTS = 6
+LAYER_UPDATE_RETRY_SECONDS = 5
+#: Each wait for the function to apply a change: at most one minute, so the
+#: waits and retries together (at most about 450 seconds) leave the function
+#: time to respond within its 900-second timeout.
+LAYER_WAIT = {"Delay": 5, "MaxAttempts": 12}
+
 cf = boto3.client('cloudformation')
-lam = boto3.client('lambda')
+# Standard retries ride out a throttled call, which would otherwise fail the
+# setup resource and with it the stack update.
+lam = boto3.client('lambda', config=Config(retries={'mode': 'standard', 'max_attempts': 10}))
 
 
 def getStackResource(stackName, logicaResourceId):
@@ -93,6 +106,43 @@ def configureStrandsMode(props):
         raise ValueError("StrandsMeetingAssistFunction parameter not found - STRANDS mode requires the Strands function")
 
 
+def ensureMeetingAssistLayers(props):
+    """Give the meeting assistant exactly the layers its template lists.
+
+    CloudFormation sets the function's layers only when the template's list
+    changes. An MCP layer build of an earlier release could replace them with the
+    MCP layer alone, and an update that leaves the template's list unchanged then
+    leaves the function that way. This runs whenever the setup resource does,
+    which includes every change to the list it is given (the same list as the
+    function's) and the update that adds it, and sets the function's layers to
+    it if they differ. The list already includes the
+    MCP servers layer the AI stack records, so an installed layer is kept.
+    """
+    expected = [arn for arn in props.get("StrandsMeetingAssistLayers") or [] if arn]
+    name = props.get("StrandsMeetingAssistFunction")
+    if not expected or not name:
+        return
+    lam.get_waiter("function_updated_v2").wait(FunctionName=name, WaiterConfig=LAYER_WAIT)
+    current = [layer["Arn"] for layer in lam.get_function_configuration(FunctionName=name).get("Layers", [])]
+    if current == expected:
+        print(f"{name} has the layers its template lists")
+        return
+    print(f"Setting the layers of {name} from {current} to {expected}")
+    # An MCP layer build an admin started can change the function at the same
+    # moment; Lambda then refuses this change until that one has applied.
+    for attempt in range(1, LAYER_UPDATE_ATTEMPTS + 1):
+        try:
+            lam.update_function_configuration(FunctionName=name, Layers=expected)
+            break
+        except lam.exceptions.ResourceConflictException:
+            if attempt == LAYER_UPDATE_ATTEMPTS:
+                raise
+            print(f"{name} is applying another change; trying again")
+            time.sleep(LAYER_UPDATE_RETRY_SECONDS)
+            lam.get_waiter("function_updated_v2").wait(FunctionName=name, WaiterConfig=LAYER_WAIT)
+    lam.get_waiter("function_updated_v2").wait(FunctionName=name, WaiterConfig=LAYER_WAIT)
+
+
 def handler(event, context):
     global aws_account_id
     global aws_partition
@@ -107,6 +157,7 @@ def handler(event, context):
         props = event["ResourceProperties"]
         try:
             configureStrandsMode(props)
+            ensureMeetingAssistLayers(props)
         except Exception as e:
             print(e)
             reason = f"Exception thrown: {e}"

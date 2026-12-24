@@ -303,3 +303,46 @@ def test_a_function_left_with_only_the_mcp_layer_keeps_it():
     fake = FakeLambda(layers=[layer_arn(3)])
     assert mcp_layer.ensure_detached(fake, FUNCTION, LAYER) == "kept"
     assert fake.updates == []
+
+
+class FakeSSM:
+    def __init__(self, fail=False):
+        self.fail = fail
+        self.puts = []
+
+    def put_parameter(self, **params):
+        if self.fail:
+            raise RuntimeError("denied")
+        self.puts.append(params)
+
+
+def test_a_skip_records_that_no_mcp_layer_is_kept():
+    ssm = FakeSSM()
+    props = {**PROPS, "ParameterName": "LMA-MCPServersLayerArn"}
+    fake = FakeLambda(layers=[PINNED, layer_arn(3)])
+    decision = mcp_layer.decide(props, FakeDynamoDB([{"Items": []}]), fake, ssm_client=ssm)
+    assert decision.action == "skip"
+    assert ssm.puts == [
+        {"Name": "LMA-MCPServersLayerArn", "Type": "String", "Value": "none", "Overwrite": True}
+    ]
+    assert "recorded none" in decision.reason
+
+
+def test_a_build_records_nothing_itself():
+    """The build records the layer it attaches; the decision writes only on a skip."""
+    ssm = FakeSSM()
+    props = {**PROPS, "ParameterName": "LMA-MCPServersLayerArn"}
+    dynamodb = FakeDynamoDB([{"Items": [item("some-server", "pypi")]}])
+    assert mcp_layer.decide(props, dynamodb, FakeLambda(), ssm_client=ssm).action == "build"
+    assert ssm.puts == []
+
+
+def test_a_failed_record_still_skips():
+    logged = []
+    props = {**PROPS, "ParameterName": "LMA-MCPServersLayerArn"}
+    decision = mcp_layer.decide(
+        props, FakeDynamoDB([{"Items": []}]), FakeLambda(), logged.append, ssm_client=FakeSSM(True)
+    )
+    assert decision.action == "skip"
+    assert "record failed" in decision.reason
+    assert any("could not record" in line for line in logged)

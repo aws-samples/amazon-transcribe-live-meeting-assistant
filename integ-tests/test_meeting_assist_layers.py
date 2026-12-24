@@ -1,0 +1,81 @@
+# Copyright (c) 2025 Amazon.com
+# This file is licensed under the MIT-0 License.
+# See the LICENSE file in the project root for full license information.
+"""The deployed meeting assistant has its own layers, and the MCP layer it should keep.
+
+Read-only, seconds, runs against any stack:
+
+``test_meeting_assistant_keeps_its_own_layers``
+    The meeting assistant function has the boto3, Strands and configuration
+    layers its stack attaches, whatever an MCP server install has done since.
+
+``test_meeting_assistant_has_the_recorded_mcp_layer``
+    The MCP servers layer the AI stack records (its
+    ``MCPServersLayerParameterName`` output) is the one attached to the
+    function, or, when the record is ``none``, no MCP servers layer at all may
+    be required. The meeting assistant's stack lists the recorded layer when it
+    sets the function's layers, so this holds after a stack update as well as
+    after an install.
+
+The unit tests in ``lma-ai-stack/test/test_mcp_layer_attach.py`` run the layer
+build's attach step against a stand-in AWS CLI; this checks the result on a
+real stack.
+"""
+
+from __future__ import annotations
+
+import boto3
+import pytest
+
+
+def _resource_id(cfn, stack: str, logical_id: str) -> str:
+    for page in cfn.get_paginator("list_stack_resources").paginate(StackName=stack):
+        for resource in page["StackResourceSummaries"]:
+            if resource["LogicalResourceId"] == logical_id:
+                return resource["PhysicalResourceId"]
+    pytest.fail(f"{logical_id} not found in {stack}")
+
+
+def _layers(stack_name: str, region: str | None) -> list[str]:
+    client = boto3.Session(region_name=region).client("lambda")
+    try:
+        config = client.get_function_configuration(
+            FunctionName=f"STRANDS-{stack_name}-MeetingAssist"
+        )
+    except client.exceptions.ResourceNotFoundException:
+        pytest.skip("this stack has no Strands meeting assistant function")
+    return [layer["Arn"] for layer in config.get("Layers", [])]
+
+
+def _layer_name(arn: str) -> str:
+    # arn:<partition>:lambda:<region>:<account>:layer:<name>:<version>
+    return arn.split(":")[6]
+
+
+def test_meeting_assistant_keeps_its_own_layers(stack_name: str, region: str | None):
+    names = [_layer_name(arn) for arn in _layers(stack_name, region)]
+    assert "Boto3Layer" in names, names
+    assert f"{stack_name}-strands-layer" in names, names
+    # lma-main.yaml always gives the meeting assistant its configuration layer.
+    assert f"{stack_name}-configuration-layer" in names, names
+
+
+def test_meeting_assistant_has_the_recorded_mcp_layer(stack_name: str, region: str | None):
+    session = boto3.Session(region_name=region)
+    cfn = session.client("cloudformation")
+    ai_stack = _resource_id(cfn, stack_name, "AISTACK")
+    outputs = {
+        o["OutputKey"]: o["OutputValue"]
+        for o in cfn.describe_stacks(StackName=ai_stack)["Stacks"][0].get("Outputs", [])
+    }
+    parameter = outputs.get("MCPServersLayerParameterName")
+    if not parameter:
+        pytest.skip("this stack's AI stack does not record the MCP servers layer yet")
+    recorded = session.client("ssm").get_parameter(Name=parameter)["Parameter"]["Value"]
+    attached = [arn for arn in _layers(stack_name, region) if "mcp-servers" in _layer_name(arn)]
+    if recorded == "none":
+        # A build with no packaged server may still attach a layer of shared
+        # packages; nothing requires it, so either is correct.
+        assert len(attached) <= 1, attached
+    else:
+        assert attached == [recorded], f"recorded {recorded}, attached {attached}"

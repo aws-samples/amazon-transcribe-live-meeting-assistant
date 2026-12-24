@@ -36,6 +36,7 @@
   "test_meet_end_to_end.py": 1374,
   "test_meeting_archive.py": 0,
   "test_meeting_assist_iam.py": 1,
+  "test_meeting_assist_layers.py": 1,
   "test_meeting_assistant_chat_scope.py": 83,
   "test_meeting_consent.py": 0,
   "test_meeting_data_point_in_time_recovery.py": 4,
