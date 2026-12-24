@@ -29,7 +29,8 @@
  * session's text is read only for a reply.
  *
  * Everything here fails open: no function, an error or a vocabulary that is not
- * READY means the session listens without one, as it did before.
+ * READY means the session listens with the configured custom vocabulary, if
+ * any, as it did before.
  */
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { createLogger } from './logger.js';

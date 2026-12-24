@@ -2611,6 +2611,15 @@ Resources:
   # first asks, and all deleted with the stack.
   AddresseeVocabularyRole:
     Type: AWS::IAM::Role
+    Metadata:
+      cfn_nag:
+        rules_to_suppress:
+          - id: W11
+            reason: "transcribe:ListVocabularies does not support resource-level permissions; every other action is limited to the stack's vocabulary names"
+      cdk_nag:
+        rules_to_suppress:
+          - id: AwsSolutions-IAM5
+            reason: "The vocabulary ARN wildcard is the stack's own name prefix, and transcribe:ListVocabularies does not support resource-level permissions"
     Condition: HasLauncherPackage
     Properties:
       AssumeRolePolicyDocument:
@@ -2675,8 +2684,8 @@ Resources:
           - id: W89
             reason: Function does not require VPC access as it only interacts with AWS services via APIs
           - id: W92
-            reason: Function does not require reserved concurrency as it is called once per stack operation and at most once a minute per Virtual Participant
-    # checkov:skip=CKV_AWS_115: "Called once per stack operation and at most once a minute per Virtual Participant; reserved concurrency not required"
+            reason: Function does not require reserved concurrency as it is called once per stack operation and at most every 30 seconds per Virtual Participant
+    # checkov:skip=CKV_AWS_115: "Called once per stack operation and at most every 30 seconds per Virtual Participant; reserved concurrency not required"
     # checkov:skip=CKV_AWS_116: "Invoked synchronously or as a Cfn custom resource that reports its own outcome; DLQ not required"
     # checkov:skip=CKV_AWS_117: "VPC access not required; reaches AWS public APIs only"
     Properties:

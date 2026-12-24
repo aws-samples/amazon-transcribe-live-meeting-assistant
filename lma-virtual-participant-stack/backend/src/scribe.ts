@@ -1803,9 +1803,10 @@ export class TranscriptionService {
                 if (!closing) {
                     log.warn(`[consent] the Amazon Transcribe session listening for spoken replies failed: ${error?.message || error}`);
                 }
-                if (usedVocabulary && !accepted && !closing) {
+                if (usedVocabulary && !accepted && !closing && /BadRequest/i.test(String(error?.name || ''))) {
                     // A request refused with the vocabulary: listen without one from
                     // now on, rather than fail every reopened session the same way.
+                    // A throttle or network error says nothing about the vocabulary.
                     log.warn('[consent] listening without the LMA custom vocabulary from now on');
                     this.addresseeVocabularies = null;
                 }

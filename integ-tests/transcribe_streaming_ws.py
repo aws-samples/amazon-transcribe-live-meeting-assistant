@@ -49,7 +49,8 @@ def audio_event(chunk: bytes) -> bytes:
 def signed_url(region: str, params: dict[str, str], session: boto3.Session | None = None) -> str:
     """A presigned wss URL for a StartStreamTranscription request with these parameters."""
     credentials = (session or boto3.Session()).get_credentials().get_frozen_credentials()
-    host = f"transcribestreaming.{region}.amazonaws.com:8443"
+    suffix = "amazonaws.com.cn" if region.startswith("cn-") else "amazonaws.com"
+    host = f"transcribestreaming.{region}.{suffix}:8443"
     query = urlencode({"media-encoding": "pcm", "sample-rate": "16000", **params})
     request = AWSRequest(method="GET", url=f"https://{host}/stream-transcription-websocket?{query}")
     SigV4QueryAuth(credentials, "transcribe", region, expires=300).add_auth(request)

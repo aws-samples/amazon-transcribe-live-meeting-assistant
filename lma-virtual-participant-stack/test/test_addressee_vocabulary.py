@@ -214,7 +214,7 @@ def test_the_function_may_touch_only_the_stack_vocabularies():
         ':vocabulary/${LMAStackName}-addressee-*"' in role
     )
     # Only listing, which has no resource-level permission, is granted on "*".
-    wildcard = role[role.index("transcribe:ListVocabularies") :]
+    wildcard = role[role.index("Action: transcribe:ListVocabularies") :]
     assert wildcard.splitlines()[1].strip() == 'Resource: "*"'
     assert role.count('Resource: "*"') == 1
     resources = _template()["Resources"]

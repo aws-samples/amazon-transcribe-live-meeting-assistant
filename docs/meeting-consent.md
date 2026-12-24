@@ -945,8 +945,11 @@ language settings when the stack is deployed, creates the vocabulary of any
 other language the first time a Virtual Participant listens in it, and deletes
 all of them, named `<stack name>-addressee-<language code>`, when the stack is
 deleted. A new vocabulary takes a few minutes to become ready; until then the
-session listens without it, and it reopens itself with the vocabulary once the
-vocabulary is ready. With language identification the session names one
+session listens without it, and once the vocabulary is ready the session ends and
+the VP reopens it with the vocabulary, about five seconds later (a reply said in
+those seconds is not heard; the chat still is). If Amazon Transcribe refuses a
+request that names the vocabulary, the VP listens without it for the rest of the
+meeting. With language identification the session names one
 vocabulary per language option (`VocabularyNames`), and only once every option
 has one, because Amazon Transcribe ends a stream whose identified language has
 none. A language whose rules do not accept the acronym is listened in without a
