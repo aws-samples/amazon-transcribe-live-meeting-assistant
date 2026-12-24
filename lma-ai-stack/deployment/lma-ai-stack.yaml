@@ -2492,7 +2492,7 @@ Resources:
                           if top not in dists and top not in excluded:
                               print(f"WARNING: MCP server {spec}: its package is not in the layer, so its requirements were not checked")
                           if top in excluded:
-                              unmet.append(f"{top} is not installed in the MCP layer; the meeting assistant's {provided.get(top, 'own')} is used")
+                              unmet.append(f"{top} is not installed in the MCP layer; the meeting assistant's {top} {provided.get(top, '')}".rstrip() + " is used")
                           seen, stack = set(), [(top, frozenset())]
                           while stack:
                               name, extras = stack.pop()

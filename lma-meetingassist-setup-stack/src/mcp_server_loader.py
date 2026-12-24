@@ -677,9 +677,11 @@ def _prepare_auth_for_http_server(server_id: str, auth_config) -> Tuple[Dict, bo
 
 
 def pypi_tool_prefix(package_name: str) -> str:
-    """The prefix of a PyPI server's tool names: the package name with every
-    character Bedrock does not accept in a tool name ([a-zA-Z0-9_-]) made "_",
-    so a name such as awslabs.aws-serverless-mcp-server gives valid tool names."""
+    """The prefix of a PyPI server's tool names: the package name with letters,
+    digits and "_" kept and every other character made "_" (including "-", as
+    before, so existing tool names do not change). Bedrock accepts only
+    [a-zA-Z0-9_-] in a tool name, so a name such as
+    awslabs.aws-serverless-mcp-server now gives valid tool names."""
     return re.sub(r"[^A-Za-z0-9_]", "_", package_name)
 
 
