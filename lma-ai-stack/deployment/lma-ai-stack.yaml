@@ -2234,13 +2234,13 @@ Resources:
                 - aws dynamodb query --table-name "$MCP_SERVERS_TABLE" --key-condition-expression "AccountId = :accountId" --expression-attribute-values '{":accountId":{"S":"'$AWS_ACCOUNT_ID'"}}' --output json > /tmp/servers.json
                 - SERVER_COUNT=$(jq '.Items | length' /tmp/servers.json)
                 - echo "Found $SERVER_COUNT MCP servers"
+                - FUNCTION_NAME="STRANDS-${LMA_STACK_NAME}-MeetingAssist"
                 - echo "Building Lambda layer with Python dependencies"
                 - mkdir -p layer/python && cd layer/python
                 - echo "Step 1 - Installing base Python dependencies (required for Lambda function)"
-                - echo "strands-agents>=0.1.0" > requirements.txt
-                - echo "boto3>=1.28.0" >> requirements.txt
-                - echo "botocore>=1.31.0" >> requirements.txt
-                - echo "tavily-python>=0.3.0" >> requirements.txt
+                # Not Strands or boto3: the meeting assistant's own layers pin
+                # them, and Step 3 leaves them out of this layer.
+                - echo "tavily-python>=0.3.0" > requirements.txt
                 - echo "gql>=3.4.0" >> requirements.txt
                 - echo "requests>=2.31.0" >> requirements.txt
                 - echo "requests-toolbelt>=0.10.0" >> requirements.txt
@@ -2299,6 +2299,175 @@ Resources:
                   else
                     echo "Step 2 - No MCP servers configured, skipping MCP package installation";
                   fi
+                # Step 3 leaves out of this layer the packages the meeting assistant's
+                # own layers pin (LAYER_EXCLUDED_PACKAGES): this layer is the
+                # function's last, so a copy here would be imported in place of
+                # theirs. A server's install can still bring them in as
+                # requirements; they are removed after every install, with the files
+                # their RECORD lists. A server whose requirements on them the
+                # versions in the function's other layers do not meet is installed
+                # anyway, and runs with those versions: the build logs a WARNING and
+                # records the message on the server (BuildWarning), which the MCP
+                # Servers page shows. The versions are read from the function's
+                # other layers themselves (their dist-info directories), so they are
+                # the ones the function imports. The script runs isolated (-I), so
+                # no module an installed package put in this directory is imported
+                # in place of the standard library's. A failure to remove the packages
+                # fails a build an install, update or uninstall started; a failure
+                # to check the requirements only logs a WARNING.
+                - |
+                  echo "Step 3 - Leaving out the packages the meeting assistant's own layers provide: $LAYER_EXCLUDED_PACKAGES";
+                  : > /tmp/own-layers.txt;
+                  if aws lambda get-function-configuration --function-name "$FUNCTION_NAME" --query 'Layers[].Arn' --output json > /tmp/own-layer-arns.json 2> /tmp/own-layer-arns.err; then
+                    for OWN_LAYER in $(jq -r '(. // [])[] | select(contains("mcp-servers") | not)' /tmp/own-layer-arns.json); do
+                      if aws lambda get-layer-version-by-arn --arn "$OWN_LAYER" --query 'Content.Location' --output text >> /tmp/own-layers.txt 2> /tmp/own-layer.err; then
+                        echo "Reading the packages of $OWN_LAYER";
+                      else
+                        cat /tmp/own-layer.err;
+                        echo "WARNING: could not read layer $OWN_LAYER; its packages are not checked";
+                      fi;
+                    done;
+                  else
+                    cat /tmp/own-layer-arns.err;
+                    echo "WARNING: could not read the layers of $FUNCTION_NAME; requirements on the packages left out are not checked";
+                  fi;
+                  if python3.12 -I - "$PWD" /tmp/servers.json /tmp/own-layers.txt /tmp/build-warnings.json <<'PY'
+                  import csv, email.parser, json, os, re, shutil, sys, tempfile, urllib.request, zipfile
+                  from pathlib import Path
+
+                  layer, servers_file, urls_file, out_file = (Path(a) for a in sys.argv[1:5])
+                  layer = layer.resolve()
+
+
+                  def norm(name):
+                      return re.sub(r"[-_.]+", "-", name).lower()
+
+
+                  excluded = [norm(n) for n in os.environ["LAYER_EXCLUDED_PACKAGES"].split()]
+
+
+                  def read_dists():
+                      dists = {}
+                      for info in sorted(layer.glob("*.dist-info")):
+                          meta = info / "METADATA"
+                          if meta.is_file():
+                              with open(meta, encoding="utf-8", errors="replace") as fp:
+                                  headers = email.parser.HeaderParser().parse(fp)
+                              if headers.get("Name"):
+                                  dists[norm(headers["Name"])] = (info, headers.get("Version", ""), headers.get_all("Requires-Dist") or [])
+                      return dists
+
+
+                  dists = read_dists()
+
+                  # Remove the excluded distributions: every file their RECORD lists inside
+                  # this layer, their dist-info, and a top-level directory left with no
+                  # module in it (only stale bytecode).
+                  removed = []
+                  for name in excluded:
+                      if name not in dists:
+                          continue
+                      info, version, _ = dists[name]
+                      tops = set()
+                      record = info / "RECORD"
+                      if record.is_file():
+                          for row in csv.reader(record.read_text(encoding="utf-8").splitlines()):
+                              if not row:
+                                  continue
+                              path = (layer / row[0]).resolve()
+                              if path.is_relative_to(layer) and path != layer and not path.is_relative_to(info):
+                                  tops.add(path.relative_to(layer).parts[0])
+                                  if path.is_file() or path.is_symlink():
+                                      path.unlink()
+                      shutil.rmtree(info)
+                      for top in sorted(tops):
+                          top_dir = layer / top
+                          if top_dir.is_dir() and not any(p.suffix in (".py", ".so") for p in top_dir.rglob("*")):
+                              shutil.rmtree(top_dir)
+                      removed.append(f"{name} {version}")
+                  print("Left out of the layer: " + (", ".join(removed) or "none of them were installed"))
+
+                  warnings = {}
+                  try:
+                      from pip._vendor.packaging.requirements import Requirement
+                      from pip._vendor.packaging.version import Version
+
+                      # The versions the function's other layers provide; a later layer's
+                      # copy is the one imported.
+                      provided = {}
+                      urls = [u for u in urls_file.read_text().split() if u != "None"]
+                      if not urls:
+                          raise RuntimeError("no layer of the meeting assistant could be read")
+                      for url in urls:
+                          with tempfile.TemporaryFile() as tmp:
+                              with urllib.request.urlopen(url, timeout=300) as response:
+                                  shutil.copyfileobj(response, tmp)
+                              tmp.seek(0)
+                              with zipfile.ZipFile(tmp) as archive:
+                                  for entry in archive.namelist():
+                                      found = re.fullmatch(r"python/([^/]+)-([^/-]+)\.dist-info/METADATA", entry)
+                                      if found:
+                                          provided[norm(found.group(1))] = found.group(2)
+                      print("The meeting assistant's layers provide: " + (", ".join(f"{n} {provided[n]}" for n in excluded if n in provided) or "none of them"))
+
+                      servers = json.loads(servers_file.read_text()).get("Items", [])
+                      for server in servers:
+                          package_type = server.get("PackageType", {}).get("S")
+                          spec = server.get("NpmPackage", {}).get("S", "")
+                          server_id = server.get("ServerId", {}).get("S", "")
+                          if package_type == "streamable-http" or not spec or not server_id:
+                              continue
+                          top = norm(re.split(r"==|>=|<=|~=", spec)[0])
+                          unmet = []
+                          if top in excluded:
+                              unmet.append(f"{top} is not installed in the MCP layer; the meeting assistant's {provided.get(top, 'own')} is used")
+                          # Every requirement reachable from the server's package through
+                          # the distributions this layer keeps, with the extras asked for.
+                          seen, stack = set(), [(top, frozenset(), top)]
+                          while stack:
+                              name, extras, via = stack.pop()
+                              if (name, extras) in seen or name not in dists or name in excluded:
+                                  continue
+                              seen.add((name, extras))
+                              for text in dists[name][2]:
+                                  try:
+                                      req = Requirement(text)
+                                  except Exception:
+                                      continue
+                                  if req.marker and not any(req.marker.evaluate({"extra": e}) for e in (extras or {""})):
+                                      continue
+                                  dep = norm(req.name)
+                                  if dep not in excluded:
+                                      stack.append((dep, frozenset(req.extras), name))
+                                      continue
+                                  have = provided.get(dep)
+                                  wanted = f"{dep}{req.specifier}"
+                                  if have is None:
+                                      unmet.append(f"{name} requires {wanted}, which the meeting assistant's layers do not provide")
+                                  elif req.specifier and not req.specifier.contains(Version(have), prereleases=True):
+                                      unmet.append(f"{name} requires {wanted}; the meeting assistant provides {dep} {have}")
+                          if unmet:
+                              message = (
+                                  "Installed, but it runs with the meeting assistant's own versions of packages it asks for "
+                                  "other versions of, and may not work: " + "; ".join(sorted(set(unmet))) + "."
+                              )
+                              warnings[server_id] = message
+                              print(f"WARNING: MCP server {spec}: {message}")
+                  except Exception as error:
+                      print(f"WARNING: the requirements on the packages left out were not checked ({type(error).__name__}: {error})")
+                      warnings = None
+
+                  out_file.write_text(json.dumps({"removed": removed, "warnings": warnings}))
+                  PY
+                  then
+                    echo "Step 3 done";
+                  else
+                    echo "ERROR: the packages the meeting assistant's own layers provide could not be left out of the layer";
+                    if [ "$ACTION" = "INSTALL_MCP_SERVER" ] && [ -n "$SERVER_ID" ]; then
+                      aws dynamodb update-item --table-name "$MCP_SERVERS_TABLE" --key "{\"AccountId\":{\"S\":\"$AWS_ACCOUNT_ID\"},\"ServerId\":{\"S\":\"$SERVER_ID\"}}" --update-expression "SET #status = :status, ErrorMessage = :error" --expression-attribute-names '{"#status":"Status"}' --expression-attribute-values "{\":status\":{\"S\":\"FAILED\"},\":error\":{\"S\":\"The MCP servers layer could not be built\"}}" || true;
+                    fi;
+                    if [ -n "$ACTION" ]; then exit 1; fi;
+                  fi
                 - cd ../..
                 - echo "Packaging Lambda layer"
                 - cd layer && zip -r ../mcp-layer.zip . -q && cd ..
@@ -2329,7 +2498,6 @@ Resources:
                     aws lambda publish-layer-version --layer-name "$STACK_NAME-mcp-servers" --description "MCP servers and dependencies" --zip-file fileb://mcp-layer.zip --compatible-runtimes python3.12 --query 'Version' --output text > /tmp/version.txt;
                   fi
                 - echo "Published layer version $(cat /tmp/version.txt)"
-                - FUNCTION_NAME="STRANDS-${LMA_STACK_NAME}-MeetingAssist"
                 - echo "Target Lambda function $FUNCTION_NAME"
                 # Attach the new layer version in place of the earlier one, keeping
                 # every other layer of the function (its boto3, Strands and
@@ -2402,6 +2570,25 @@ Resources:
                     if [ -n "$ACTION" ]; then exit 1; fi;
                     echo "ERROR: the MCP servers layer was not attached to $FUNCTION_NAME, or not recorded (see above). This is the build a stack create or update runs, so it does not fail: that would fail the stack operation, and a rollback would run this build again.";
                   fi
+                # Records on each server with a package what Step 3 found: its
+                # BuildWarning is set when its requirements on the packages left out
+                # are not met and removed otherwise, so the MCP Servers page shows the
+                # current build's result. A server removed meanwhile is not written
+                # back (the condition). When the check did not run, the earlier
+                # warnings are kept.
+                - |
+                  if [ -f /tmp/build-warnings.json ] && [ "$(jq '.warnings != null' /tmp/build-warnings.json)" = "true" ]; then
+                    jq -r '.Items[] | select(.PackageType.S != "streamable-http") | .ServerId.S // empty' /tmp/servers.json > /tmp/packaged-servers.txt;
+                    while IFS= read -r WARNED_SERVER; do
+                      KEY=$(jq -cn --arg account "$AWS_ACCOUNT_ID" --arg server "$WARNED_SERVER" '{AccountId: {S: $account}, ServerId: {S: $server}}');
+                      if jq -e --arg server "$WARNED_SERVER" '.warnings | has($server)' /tmp/build-warnings.json > /dev/null; then
+                        VALUES=$(jq -c --arg server "$WARNED_SERVER" '{":warning": {S: .warnings[$server]}}' /tmp/build-warnings.json);
+                        aws dynamodb update-item --table-name "$MCP_SERVERS_TABLE" --key "$KEY" --update-expression "SET BuildWarning = :warning" --condition-expression "attribute_exists(ServerId)" --expression-attribute-values "$VALUES" || echo "WARNING: could not record the build warning of MCP server $WARNED_SERVER";
+                      else
+                        aws dynamodb update-item --table-name "$MCP_SERVERS_TABLE" --key "$KEY" --update-expression "REMOVE BuildWarning" --condition-expression "attribute_exists(ServerId)" || echo "WARNING: could not clear the build warning of MCP server $WARNED_SERVER";
+                      fi;
+                    done < /tmp/packaged-servers.txt;
+                  fi
                 - |
                   if [ "$ACTION" = "INSTALL_MCP_SERVER" ] && [ -n "$SERVER_ID" ]; then
                     echo "Updating DynamoDB server status to ACTIVE";
@@ -2429,6 +2616,10 @@ Resources:
             Value: !Ref AWS::Partition
           - Name: MCP_LAYER_PARAMETER
             Value: !Ref MCPServersLayerParameter
+          # Distributions the meeting assistant's own layers pin, which the
+          # build leaves out of the MCP layer (Step 3).
+          - Name: LAYER_EXCLUDED_PACKAGES
+            Value: strands-agents boto3 botocore s3transfer
       TimeoutInMinutes: 15
 
   MCPLayerBuildRole:
