@@ -2341,7 +2341,7 @@ Resources:
                 - FUNCTION_NAME="STRANDS-${LMA_STACK_NAME}-MeetingAssist"
                 - echo "Building Lambda layer with Python dependencies"
                 - mkdir -p layer/python && cd layer/python
-                - echo "Step 1 - No base packages: the meeting assistant's own layers provide them"
+                - echo "Step 1 - No base packages, the meeting assistant's own layers provide them"
                 - |
                   if [ "$SERVER_COUNT" -gt "0" ]; then
                     echo "Step 2 - Installing MCP server packages from DynamoDB";
