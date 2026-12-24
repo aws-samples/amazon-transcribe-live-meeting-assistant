@@ -51,6 +51,10 @@ upload whose recorded mode is not the project's own.
 
 ## Using it
 
+The client needs Python 3.10 or later with `boto3` as `python3` on `PATH` (the
+`make` targets call `python3` directly), and the `default` profile set up for the
+account that holds the stack.
+
 ```bash
 # Once per host: record the account and read the stack's outputs.
 python3 scripts/remote_run.py configure --account <dev account id> --region us-west-2
@@ -69,6 +73,11 @@ make remote-deploy STACK=LMA-Dev PREFIX=lma-dev ADMIN_EMAIL=you@example.com
 make remote-deploy STACK=LMA-Dev PREFIX=lma-dev REGION=us-east-1
 python3 scripts/remote_run.py deploy --stack-name LMA-Dev --prefix lma-dev \
   -p InstallDemoMode=true -- --clean-build --fail-if-unchanged
+
+# Deploy mode: deploy another worktree (another branch, an older release) with
+# this checkout's client. Keep stack names to 25 characters, LMA's own limit.
+python3 scripts/remote_run.py deploy --repo ../LMA-staging-wt \
+  --stack-name LMA-Stg-Example --prefix lma-stg-example --admin-email you@example.com
 
 # Deploy mode: any other command with the deploy role.
 python3 scripts/remote_run.py deploy -- \
@@ -299,6 +308,12 @@ React UI, 3411 tests, all passed.
 | Wall-clock at the client, upload and log tail included | 4 min 23 s |
 | CPU time the client used on this host | 6 s |
 
+### Gate mode: the CI tooling tests
+
+`make remote TARGET="test-ci-tooling"` (`pytest scripts/ci`, the step selection's
+and this runner's own tests) on `BUILD_GENERAL1_LARGE`: passed, 1.9 minutes from
+start, billed as 2 minutes ($0.04). Most of it is the setup phases.
+
 ### Gate mode: both container images
 
 `make remote TARGET="docker-build-check-all"`: the WebSocket transcriber image and
@@ -331,15 +346,16 @@ its default. All ran on `BUILD_GENERAL1_XLARGE` (36 vCPU, 72 GB).
 | CloudFormation create of the full default stack set, waited for from the client | 42.4 min, `CREATE_COMPLETE` |
 | Wall-clock at the client, upload to `CREATE_COMPLETE` | 47.9 min |
 | CPU time the client used on this host | 7.5 s |
-| Stack deletion afterwards (`aws cloudformation delete-stack`, from the client) | in progress when this page was written |
+| Stack deletion afterwards (`aws cloudformation delete-stack`, from the client) | about 19 min, `DELETE_COMPLETE` |
 
 What happened to each build, because three of the four did not end in a stack:
 
 - The first create rolled back for a reason that has nothing to do with the
   runner: with the 19-character stack name `LMA-Stg-RemoteProbe`, the AI stack's
   `VirtualParticipantManager` function name is 66 characters, over Lambda's limit
-  of 64. By the arithmetic of that name, stack names of 17 characters or fewer
-  fit (the 15-character `LMA-Stg-RProbe2` deployed). The client reported
+  of 64. That was a limit of `develop` at 45b9a3a43; since #1637 the AI stack names
+  its resources from the root stack's name, and stack names up to LMA's own limit
+  of 25 characters deploy. The client reported
   `ROLLBACK_COMPLETE` after 31.8 minutes and exited 1, as it should.
 - The second build failed in `sam build` with Docker's "port is already
   allocated": SAM CLI picks each build container's host port by test-binding a

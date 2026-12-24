@@ -580,7 +580,7 @@ solution-profile-build: ## Build the solution-profile release tarball, .sha256 a
 test-ci-tooling: ## Unit tests for the CI step selection and the remote runner (scripts/ci; no AWS)
 	@echo "Running CI step-selection tests..."
 	$(PYTHON) -m pytest scripts/ci -q
-	@echo -e "$(GREEN)✅ CI step-selection tests passed!$(NC)"
+	@echo -e "$(GREEN)✅ CI step-selection and remote runner tests passed!$(NC)"
 
 # The built browser extension loaded into headless Chromium with Playwright
 # (lma-browser-extension-stack/e2e). Needs `npm run build` in the extension first.
