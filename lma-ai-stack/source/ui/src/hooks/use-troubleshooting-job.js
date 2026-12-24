@@ -15,8 +15,8 @@
  * being read.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { generateClient } from 'aws-amplify/api';
 import { ConsoleLogger } from 'aws-amplify/utils';
+import { generateClient } from '../api/client-shim';
 
 import { getTroubleshootingJob, startTroubleshooting } from '../graphql/queries/troubleshooting';
 

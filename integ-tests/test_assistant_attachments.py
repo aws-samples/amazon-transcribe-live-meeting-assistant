@@ -201,10 +201,10 @@ def test_an_attached_file_is_found_for_its_uploader_only(deployment, accounts, m
 
 def _ask(deployment, meeting, user, attached) -> str:
     """The meeting assistant's answer to QUESTION for ``user``, naming the attached file."""
-    url, host = _realtime(deployment)
+    url = _realtime(deployment)
 
     async def scenario() -> str:
-        subscriber = Subscriber(url, host, user)
+        subscriber = Subscriber(url, user)
         await subscriber.connect()
         try:
             variables = {

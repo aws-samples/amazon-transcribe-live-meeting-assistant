@@ -36,6 +36,7 @@ from meeting_whiteboards_probe import CONVERSATION, Deployment, Meeting, Probe
 from mcp_api_key_probe import ProbeError
 from mcp_meeting_tools_probe import _claims
 from ws_stream_probe import _mint_tokens
+import ui_browser
 
 GUIDANCE_TITLE = "Ask who owns the launch announcement"
 GUIDANCE_TEXT = "Marketing will write it, but nobody has said who exactly, or by when."
@@ -49,7 +50,7 @@ def _ui(app_url: str, username: str, password: str, call_id: str) -> dict[str, A
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         try:
-            page = browser.new_context(viewport={"width": 1500, "height": 1000}).new_page()
+            page = ui_browser.new_context(browser, viewport={"width": 1500, "height": 1000}).new_page()
             page.goto(f"{app_url.rstrip('/')}/#/calls/{urllib.parse.quote(call_id, safe='')}")
             page.get_by_label(re.compile("^(Username|Email)$")).first.fill(username)
             page.get_by_label("Password", exact=True).fill(password)

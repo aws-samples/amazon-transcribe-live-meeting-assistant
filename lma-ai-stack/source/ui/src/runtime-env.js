@@ -4,7 +4,7 @@
  * See the LICENSE file in the project root for full license information.
  */
 
-// The deployment's configuration (Cognito, AppSync and the rest) is not built
+// The deployment's configuration (Cognito, the LMA API and the rest) is not built
 // into the bundle. The stack writes it to /runtime-config.json in the web bucket
 // at deploy time, under the same VITE_* names Vite reads from .env.local, so one
 // bundle serves every stack and a local dev server keeps working without the file.

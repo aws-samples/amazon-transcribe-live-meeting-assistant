@@ -13,7 +13,7 @@ the template; this file checks that the distribution and the API serve them.
 
 A source missing from the Content-Security-Policy fails silently in the
 browser, so the origins the app cannot work without (the WebSocket
-transcriber, AppSync, Cognito) are checked against this stack's own endpoints.
+transcriber, the REST and realtime APIs, Cognito) are checked against this stack's own endpoints.
 Whether the app works under the policy is shown by the suites that drive the
 UI in Chromium (test_stream_page_audio.py, test_stream_page_video.py,
 test_browser_video.py, test_browser_extension.py).
@@ -94,8 +94,8 @@ def csp(web) -> dict[str, list[str]]:
 def ui_env(outputs) -> dict[str, str]:
     """The UI build's settings, from the LocalUITestingEnv output (KEY=value pairs)."""
     env = dict(part.split("=", 1) for part in outputs.get("LocalUITestingEnv", "").split() if "=" in part)
-    if "VITE_APPSYNC_GRAPHQL_URL" not in env or "VITE_AWS_REGION" not in env:
-        pytest.fail("stack's LocalUITestingEnv output names no VITE_APPSYNC_GRAPHQL_URL / VITE_AWS_REGION")
+    if "VITE_AWS_REGION" not in env:
+        pytest.fail("stack's LocalUITestingEnv output names no VITE_AWS_REGION")
     return env
 
 
@@ -144,10 +144,13 @@ def test_connect_src_admits_the_websocket_transcriber(csp, outputs) -> None:
     )
 
 
-def test_connect_src_admits_appsync(csp, ui_env) -> None:
-    graphql = ui_env["VITE_APPSYNC_GRAPHQL_URL"]
-    realtime = graphql.replace("https://", "wss://", 1).replace(".appsync-api.", ".appsync-realtime-api.", 1)
-    assert _allows(csp["connect-src"], graphql), f"connect-src does not admit {graphql}"
+def test_connect_src_admits_the_rest_and_realtime_apis(csp, outputs) -> None:
+    """The web UI calls the REST API (``ApiBaseUrl``) and holds its live updates
+    on the realtime WebSocket API (``RealtimeUrl``)."""
+    rest, realtime = outputs.get("ApiBaseUrl"), outputs.get("RealtimeUrl")
+    if not rest or not realtime:
+        pytest.fail("stack has no ApiBaseUrl / RealtimeUrl output: it predates the REST and realtime APIs")
+    assert _allows(csp["connect-src"], rest), f"connect-src does not admit {rest}"
     assert _allows(csp["connect-src"], realtime), f"connect-src does not admit {realtime}"
 
 
@@ -159,7 +162,7 @@ def test_connect_src_admits_the_regional_services_the_ui_calls(csp, ui_env, serv
 
 @pytest.mark.parametrize("service", ["states", "sync-states"])
 def test_connect_src_names_no_step_functions_host(csp, ui_env, service) -> None:
-    # A Virtual Participant is launched through AppSync (startVirtualParticipant).
+    # A Virtual Participant is launched through the LMA API (startVirtualParticipant).
     url = f"https://{service}.{ui_env['VITE_AWS_REGION']}.amazonaws.com/"
     assert not _allows(csp["connect-src"], url), f"connect-src admits {url}"
 

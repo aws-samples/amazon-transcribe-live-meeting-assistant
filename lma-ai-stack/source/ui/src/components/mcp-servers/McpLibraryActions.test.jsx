@@ -16,7 +16,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { libraryFileName, parseLibraryFile, serversNeedingCredentials } from './mcp-library';
 
 const { graphql } = vi.hoisted(() => ({ graphql: vi.fn() }));
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql }) }));
 vi.mock('aws-amplify/utils', () => ({
   ConsoleLogger: class {
     /* eslint-disable class-methods-use-this */

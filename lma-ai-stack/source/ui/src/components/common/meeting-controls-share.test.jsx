@@ -16,7 +16,7 @@ import { MemoryRouter } from 'react-router-dom';
 
 const api = vi.hoisted(() => ({ calls: [], answer: null }));
 
-vi.mock('aws-amplify/api', () => ({
+vi.mock('../../api/client-shim', () => ({
   generateClient: () => ({
     graphql: (options) => {
       api.calls.push(options);

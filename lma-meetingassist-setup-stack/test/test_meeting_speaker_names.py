@@ -111,7 +111,7 @@ def test_the_key_frames_tool_names_speakers_the_same_way(meeting, monkeypatch):
     strands = types.ModuleType("strands")
     strands.tool = lambda fn: fn
     monkeypatch.setitem(sys.modules, "strands", strands)
-    monkeypatch.setattr(handler_module, "APPSYNC_GRAPHQL_URL", "")
+    monkeypatch.setattr(handler_module, "LMA_API_CONFIGURED", False)
     monkeypatch.setattr(
         handler_module.meeting_frames,
         "load_keyframes",

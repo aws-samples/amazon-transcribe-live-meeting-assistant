@@ -4,11 +4,12 @@
 """Each person's meeting assistant chat is delivered to them only, on a deployed stack.
 
 Three throwaway users who may all open one throwaway meeting -- its owner (a
-User), a User it is shared with and an Admin -- subscribe over the AppSync
-real-time endpoint as the web UI does: to ``onAddChatToken`` for one message of
+User), a User it is shared with and an Admin -- subscribe over the realtime
+WebSocket API (``RealtimeUrl``) as the web UI does: to ``onAddChatToken`` for one message of
 the meeting and to ``onSendChatMessage`` for the meeting. Then:
 
-* a token is published over IAM, as the meeting assistant publishes them, for
+* a token is published over IAM (the REST API's IAM route), as the meeting
+  assistant publishes them, for
   each of the three in turn as the person who asked; only that person receives
   it, although all three are subscribed to the very same meeting and message;
 * the shared user asks the meeting assistant a question with sendChatMessage;
@@ -25,13 +26,11 @@ The users and the meeting are deleted afterwards, also when a test fails.
 from __future__ import annotations
 
 import asyncio
-import base64
-import json
-import time
 import uuid
 from datetime import datetime, timezone
 
 import pytest
+import realtime_client as rt
 import role_access_probe as rbac
 import security_access_probe as probe
 
@@ -91,72 +90,30 @@ def meeting(deployment: rbac.Deployment, accounts):
 # ── subscribing as the web UI does ──────────────────────────────────────────
 
 
-def _realtime(deployment: rbac.Deployment) -> tuple[str, str]:
-    url = deployment.graphql_url
-    if ".appsync-api." not in url:
-        pytest.skip("the GraphQL endpoint is not an AppSync domain; its real-time endpoint is not derived")
-    return url.replace("https://", "wss://").replace(".appsync-api.", ".appsync-realtime-api."), url.split("/")[2]
+def _realtime(deployment: rbac.Deployment) -> str:
+    """The realtime WebSocket API's URL, which the web UI subscribes on."""
+    if not deployment.realtime_url:
+        pytest.fail("the stack has no RealtimeUrl output: it predates the realtime WebSocket API")
+    return deployment.realtime_url
 
 
-class Subscriber:
-    """One user's real-time connection and what each of its subscriptions received."""
+class Subscriber(rt.Subscriber):
+    """One user's realtime connection, as the web UI holds it."""
 
-    def __init__(self, url: str, host: str, user: rbac.RoleUser):
-        self.url, self.user = url, user
-        self.auth = {"host": host, "Authorization": user.tokens["id"]}
-        self.received: dict[str, list] = {}
-        self.errors: list = []
-        self.ws = None
+    def __init__(self, url: str, user: rbac.RoleUser):
+        super().__init__(url, user.tokens["id"], user.username)
+        self.user = user
 
-    async def connect(self) -> None:
-        import websockets  # pylint: disable=import-outside-toplevel
-
-        header = base64.b64encode(json.dumps(self.auth).encode()).decode()
-        payload = base64.b64encode(b"{}").decode()
-        self.ws = await websockets.connect(
-            f"{self.url}?header={header}&payload={payload}", subprotocols=["graphql-ws"]
-        )
-        await self.ws.send(json.dumps({"type": "connection_init"}))
-        await asyncio.wait_for(self.ws.recv(), timeout=20)
-
-    async def start(self, name: str, query: str, variables: dict) -> None:
-        """Subscribe and wait for AppSync to accept it."""
-        self.received[name] = []
-        start = {"data": json.dumps({"query": query, "variables": variables}), "extensions": {"authorization": self.auth}}
-        await self.ws.send(json.dumps({"id": name, "type": "start", "payload": start}))
-        deadline = time.monotonic() + 20
-        while time.monotonic() < deadline:
-            message = json.loads(await asyncio.wait_for(self.ws.recv(), timeout=20))
-            if message.get("id") == name and message.get("type") == "start_ack":
-                return
-            if message.get("id") == name and message.get("type") == "error":
-                raise probe.ProbeError(f"{self.user.username} could not subscribe to {name}: {message}")
-            self._keep(message)
-        raise probe.ProbeError(f"{name} was not acknowledged for {self.user.username}")
-
-    def _keep(self, message: dict) -> None:
-        if message.get("type") == "data" and message.get("id") in self.received:
-            data = (message.get("payload") or {}).get("data") or {}
-            self.received[message["id"]].append(next(iter(data.values()), None))
-        elif message.get("type") == "error":
-            self.errors.append(message)
-
-    async def listen(self, seconds: float, until=None) -> None:
-        deadline = time.monotonic() + seconds
-        while time.monotonic() < deadline and not (until and until()):
-            try:
-                self._keep(json.loads(await asyncio.wait_for(self.ws.recv(), timeout=1)))
-            except asyncio.TimeoutError:
-                continue
-
-    async def close(self) -> None:
-        if self.ws is not None:
-            await self.ws.close()
+    async def start(self, name: str, query: str, variables: dict) -> None:  # type: ignore[override]
+        try:
+            await super().start(name, query, variables)
+        except rt.SubscriptionRefused as error:
+            raise probe.ProbeError(str(error)) from None
 
 
 async def _subscribers(deployment, accounts) -> dict[str, Subscriber]:
-    url, host = _realtime(deployment)
-    subscribers = {label: Subscriber(url, host, accounts[label]) for label, _ in ACCOUNTS}
+    url = _realtime(deployment)
+    subscribers = {label: Subscriber(url, accounts[label]) for label, _ in ACCOUNTS}
     for subscriber in subscribers.values():
         await subscriber.connect()
     return subscribers

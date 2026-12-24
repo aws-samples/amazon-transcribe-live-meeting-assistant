@@ -44,6 +44,7 @@ from typing import Any
 import meeting_cleanup
 import role_access_probe as probe
 from live_meeting import read_meeting, wait_for
+import ui_browser
 
 PAGE_WAIT_MS = 60000
 MEETING_RECORD_TIMEOUT_S = 90.0
@@ -118,7 +119,7 @@ def _meeting_path(call_id: str, base: str = "/calls") -> str:
 
 
 def _signed_in(browser, app_url: str, user, path: str, **context_args):
-    context = browser.new_context(viewport={"width": 1440, "height": 900}, **context_args)
+    context = ui_browser.new_context(browser, viewport={"width": 1440, "height": 900}, **context_args)
     page = context.new_page()
     page.goto(_url(app_url, path))
     page.get_by_label(re.compile("^(Username|Email)$")).first.fill(user.username)

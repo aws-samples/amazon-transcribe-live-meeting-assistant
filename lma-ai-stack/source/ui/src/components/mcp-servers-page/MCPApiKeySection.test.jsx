@@ -15,7 +15,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MCPApiKeySection, { LEGACY_HINT, lastUsedText, scopeLabel } from './MCPApiKeySection';
 
 const { graphqlMock, state } = vi.hoisted(() => ({ graphqlMock: vi.fn(), state: { keys: [] } }));
-vi.mock('aws-amplify/api', () => ({
+vi.mock('../../api/client-shim', () => ({
   generateClient: () => ({ graphql: graphqlMock }),
 }));
 

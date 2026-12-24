@@ -556,10 +556,24 @@ const errorsOf = (status: number, text: string, what: string): LmaApiError[] => 
 };
 
 /** Whether `text` is the API's own error body, `{"errors": [...]}`. */
-const apiErrorBody = (text: string): boolean => {
+/**
+ * Whether `text` is the API's own error body for a field. API Gateway's
+ * refusals of a request (no or a refused credential) carry an errors body too,
+ * whose every error is `UnauthorizedException`, as AppSync worded them; those
+ * are not a field's error and keep their status.
+ */
+const GATEWAY_REFUSALS: ReadonlySet<string> = new Set(['UnauthorizedException', 'MissingAuthenticationTokenException']);
+
+const apiErrorBody = (text: string, status?: number): boolean => {
     try {
         const body = JSON.parse(text) as Record<string, unknown>;
-        return body !== null && typeof body === 'object' && Array.isArray(body['errors']) && body['errors'].length > 0;
+        if (body === null || typeof body !== 'object' || !Array.isArray(body['errors']) || body['errors'].length === 0) {
+            return false;
+        }
+        const refusedRequest =
+            (status === 401 || status === 403) &&
+            (body['errors'] as Array<Record<string, unknown>>).every((error) => GATEWAY_REFUSALS.has(String(error?.['errorType'])));
+        return !refusedRequest;
     } catch {
         return false;
     }
@@ -647,7 +661,7 @@ export const createLmaApiCaller = (options: LmaApiCallerOptions): LmaApiCaller =
         // with HTTP 200, so it is reported as 200 and a caller reads `errors` as
         // it did; an answer without one (API Gateway refusing the request) keeps
         // its status, as AppSync's refusals of a request did.
-        const answered = apiErrorBody(text);
+        const answered = apiErrorBody(text, status);
         return {
             data: status === 401 || status === 403 ? null : { [root.name]: null },
             errors,

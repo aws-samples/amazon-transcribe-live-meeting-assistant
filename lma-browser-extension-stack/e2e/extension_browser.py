@@ -47,6 +47,7 @@ PANEL_PAGE = "index.html"
 #: that resolve nowhere (RFC 2606), for runs that must not reach a stack.
 OFFLINE_CONFIG: dict[str, str] = {
     "wssEndpoint": "wss://transcriber.example.invalid/api/v1/ws",
+    "apiEndpoint": "https://api.example.invalid/prod",
     "graphqlEndpoint": "https://api.example.invalid/graphql",
     "clientId": "e2e-test-client",
     "cognitoDomain": "https://auth.example.invalid",

@@ -18,7 +18,7 @@ import {
 
 // VirtualParticipantDetails.jsx calls generateClient() / ConsoleLogger at module
 // load; stub aws-amplify so importing the module under test stays side-effect free.
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
 vi.mock('aws-amplify/utils', () => ({ ConsoleLogger: class {} }));
 
 describe('resolveStatusDescription', () => {

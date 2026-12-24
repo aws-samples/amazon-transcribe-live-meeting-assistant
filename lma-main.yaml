@@ -870,7 +870,7 @@ Parameters:
       exclusions yourself. Has no effect when UseExistingVPC is true: exclude your own public
       subnets instead. See docs/infrastructure-and-security.md#vpc-block-public-access.
 
-  # LMA API (REST and WebSocket), deployed alongside AppSync
+  # LMA API (REST and WebSocket)
   ApiEndpointVisibility:
     Type: String
     Default: REGIONAL
@@ -878,11 +878,13 @@ Parameters:
       - REGIONAL
       - PRIVATE
     Description: >-
-      The endpoint of the LMA REST API, which the AI stack deploys alongside
-      AppSync (the web UI and the clients do not use it yet). REGIONAL is
+      The endpoint of the LMA REST API, which the web UI, the browser
+      extension, the Desktop Capture App and the backends call. REGIONAL is
       reachable over the internet, every request authenticated; PRIVATE is
       reachable only through the execute-api interface VPC endpoints in
-      ApiVpcEndpointIds.
+      ApiVpcEndpointIds, so the web UI and the capture clients work only from
+      networks that reach those endpoints, and the web UI polls for live
+      updates (the realtime WebSocket API cannot be private).
 
   ApiVpcEndpointIds:
     Type: String
@@ -902,8 +904,9 @@ Parameters:
     Description: >-
       Comma-separated IPv4 CIDR ranges allowed to call the LMA REST API. Any
       value other than 0.0.0.0/0 creates a REGIONAL AWS WAF web ACL that allows
-      only these ranges and associates it with the REST API. The realtime
-      WebSocket API cannot be associated with AWS WAF.
+      only these ranges and associates it with the REST API, so the web UI and
+      the capture clients work only from those ranges. The realtime WebSocket
+      API cannot be associated with AWS WAF.
 
   EnableApiGatewayAccessLogs:
     Type: String
@@ -1244,7 +1247,7 @@ Metadata:
         Parameters:
           - PermissionsBoundaryArn
       - Label:
-          default: LMA API (REST and WebSocket, alongside AppSync)
+          default: LMA API (REST and WebSocket)
         Parameters:
           - ApiEndpointVisibility
           - ApiVpcEndpointIds
@@ -3483,7 +3486,13 @@ Resources:
         EndOfCallLambdaHookFunctionArn: !Ref EndOfCallLambdaHookFunctionArn
         CloudFrontDomainName: !GetAtt AISTACK.Outputs.CloudFrontDomainName
         AppSyncGraphQLUrl: !GetAtt AISTACK.Outputs.AppSyncGraphQLUrl
-        EventApiHttpUrl: !GetAtt AISTACK.Outputs.AppSyncEventApiHttpUrl
+        # The REST API the assistant sends its requests to, and the realtime
+        # table and endpoint it publishes streamed answers to and queues the
+        # Virtual Participant's browser commands in.
+        LMAApiUrl: !GetAtt AISTACK.Outputs.ApiBaseUrl
+        RealtimeTableName: !GetAtt AISTACK.Outputs.RealtimeTableName
+        RealtimeManagementEndpoint: !GetAtt AISTACK.Outputs.RealtimeManagementEndpoint
+        RealtimePublisherPolicyArn: !GetAtt AISTACK.Outputs.RealtimePublisherPolicyArn
         MCPServersTableName: !GetAtt AISTACK.Outputs.MCPServersTableName
         SkillsTableName: !GetAtt AISTACK.Outputs.SkillsTableName
         FetchTranscriptFunctionArn: !GetAtt AISTACK.Outputs.FetchTranscriptArn
@@ -3617,6 +3626,7 @@ Resources:
         AppSyncGraphQLUrl: !GetAtt AISTACK.Outputs.AppSyncGraphQLUrl
         AppSyncApiId: !GetAtt AISTACK.Outputs.AppSyncApiId
         LMARestApiId: !GetAtt AISTACK.Outputs.RestApiId
+        LMAApiUrl: !GetAtt AISTACK.Outputs.ApiBaseUrl
         # Empty when voice enrollment is off, which is how the transcriber knows
         # not to ask. The AI stack decides that, since the enrollments live there.
         VoiceEnrollmentSeedsFunctionArn: !GetAtt AISTACK.Outputs.VoiceEnrollmentSeedsFunctionArn
@@ -3739,7 +3749,11 @@ Resources:
         UpdateLMASettingsFunctionArn: !GetAtt UpdateLMASettingsFunction.Arn
         CustomerManagedEncryptionKeyArn: !GetAtt CustomerManagedEncryptionKey.Arn
         GraphQLEndpoint: !GetAtt AISTACK.Outputs.AppSyncGraphQLUrl
-        AppSyncEventApiUrl: !GetAtt AISTACK.Outputs.AppSyncEventApiUrl
+        # The REST API the Virtual Participant sends its requests to, and the
+        # realtime table it reads the meeting assistant's browser commands from.
+        LMAApiUrl: !GetAtt AISTACK.Outputs.ApiBaseUrl
+        RealtimeTableName: !GetAtt AISTACK.Outputs.RealtimeTableName
+        RealtimeTableArn: !GetAtt AISTACK.Outputs.RealtimeTableArn
         LMARestApiId: !GetAtt AISTACK.Outputs.RestApiId
         CloudFrontDomainName: !GetAtt AISTACK.Outputs.CloudFrontDomainName
         VPTaskRegistryTableName: !GetAtt AISTACK.Outputs.VPTaskRegistryTableName
@@ -3796,7 +3810,9 @@ Resources:
         CognitoClientId: !GetAtt COGNITOSTACK.Outputs.CognitoClientId
         CognitoLoginUrl: !GetAtt COGNITOSTACK.Outputs.CognitoLoginUrl
         CloudfrontEndpoint: !GetAtt AISTACK.Outputs.CloudfrontEndpoint
-        # For "Continue an existing meeting…" (reopenMeeting).
+        # For "Continue an existing meeting…" (reopenMeeting): the REST API,
+        # and AppSync for builds that predate it.
+        ApiBaseUrl: !GetAtt AISTACK.Outputs.ApiBaseUrl
         AppSyncGraphQLUrl: !GetAtt AISTACK.Outputs.AppSyncGraphQLUrl
         WebAppCloudFrontDistribution: !GetAtt AISTACK.Outputs.CloudFrontDistributionId
         WebAppBucket: !GetAtt AISTACK.Outputs.WebAppBucket
@@ -3818,7 +3834,9 @@ Resources:
         CognitoClientId: !GetAtt COGNITOSTACK.Outputs.CognitoClientId
         Region: !Ref AWS::Region
         CloudfrontEndpoint: !GetAtt AISTACK.Outputs.CloudfrontEndpoint
-        # For "Continue an existing meeting…" (reopenMeeting).
+        # For "Continue an existing meeting…" (reopenMeeting): the REST API,
+        # and AppSync for builds that predate it.
+        ApiBaseUrl: !GetAtt AISTACK.Outputs.ApiBaseUrl
         AppSyncGraphQLUrl: !GetAtt AISTACK.Outputs.AppSyncGraphQLUrl
         WebAppCloudFrontDistribution: !GetAtt AISTACK.Outputs.CloudFrontDistributionId
         WebAppBucket: !GetAtt AISTACK.Outputs.WebAppBucket
@@ -4408,7 +4426,7 @@ Resources:
     Properties:
       AlarmName: !Sub "${AWS::StackName}-realtime-publish-failures"
       AlarmDescription: >-
-        Ten or more results of the LMA REST API (deployed alongside AppSync)
+        Ten or more results of the LMA REST API or of an in-process publisher
         were not delivered live to their WebSocket subscribers in a 5-minute
         window: the publisher ran out of its time budget, could not read the
         subscriptions, or could not close a subscription after a sharing change.
@@ -4801,12 +4819,13 @@ Resources:
               {
                 "type": "metric", "x": 0, "y": 58, "width": 12, "height": 6,
                 "properties": {
-                  "title": "Realtime messages not delivered live by the LMA REST API's publisher (deployed alongside AppSync) — each is kept in the 24-hour journal for clients to catch up from",
+                  "title": "LMA API: realtime messages not delivered live (each is kept in the 24-hour journal for clients to catch up from), and requests and connections the authorizer refused",
                   "region": "${AWS::Region}",
                   "stat": "Sum",
                   "period": 300,
                   "metrics": [
-                    ["${AWS::StackName}", "RealtimePublishFailures", {"label": "Not delivered live"}]
+                    ["${AWS::StackName}", "RealtimePublishFailures", {"label": "Not delivered live"}],
+                    ["${AWS::StackName}", "ApiAuthorizerDenials", {"label": "Refused by the authorizer", "yAxis": "right"}]
                   ],
                   "annotations": {
                     "horizontal": [
@@ -4886,14 +4905,14 @@ Outputs:
 
   ApiBaseUrl:
     Description: >-
-      The LMA REST API (POST <ApiBaseUrl>/op/<field>), deployed alongside
-      AppSync, which the web UI and the clients still use
+      The LMA REST API (POST <ApiBaseUrl>/op/<field>), which the web UI, the
+      browser extension, the Desktop Capture App and the backends call
     Value: !GetAtt AISTACK.Outputs.ApiBaseUrl
 
   RealtimeUrl:
     Description: >-
-      The LMA realtime WebSocket API, deployed alongside AppSync's
-      subscriptions, which the web UI still uses
+      The LMA realtime WebSocket API, where the web UI subscribes to live
+      updates
     Value: !GetAtt AISTACK.Outputs.RealtimeUrl
 
   WebAppCloudFrontDomainName:

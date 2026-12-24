@@ -145,7 +145,9 @@ def test_the_transcript_deletion_can_remove_every_version_of_the_files(ai):
 
 def test_the_call_event_processor_queues_the_summarizer(ai):
     rendered = json.dumps(ai, default=str)
-    assert '"CHAT_ATTACHMENT_SUMMARIZER_ARN": {"Fn::GetAtt": "ChatAttachmentSummarizerFunction.Arn"}' in rendered
+    # By function name, not ARN (the processor's environment is near Lambda's
+    # 4 KB; test_lambda_environment_size.py).
+    assert '"CHAT_ATTACHMENT_SUMMARIZER_ARN": {"Ref": "ChatAttachmentSummarizerFunction"}' in rendered
     assert '"Resource": {"Fn::GetAtt": "ChatAttachmentSummarizerFunction.Arn"}' in rendered
 
 

@@ -954,6 +954,32 @@ type Query @aws_iam {
 	# start of the address; Scope "meeting", "organizer" or "deployment"; State
 	# "active", "expired" or "withdrawn"; ExpiringBefore a date, YYYY-MM-DD.
 	listAllAdvanceConsents(Person: String, Scope: String, State: String, ExpiringBefore: String, Limit: Int, NextToken: String): AdminAdvanceConsentPage @aws_cognito_user_pools(cognito_groups: ["Admin"])
+	# What the realtime API published since a cursor, for a client catching up
+	# after a reconnect or polling instead of holding a WebSocket: a meeting's
+	# messages (CallId), or the caller's list-level messages (Scope "list").
+	# Since is a cursor an earlier answer or a subscription's ack gave; without
+	# it only the current cursor is answered. Fields narrows the subscription
+	# fields answered. Each item is filtered as its live message was. Served by
+	# the REST API only.
+	changesSince(CallId: ID, Scope: String, Since: String, Fields: [String]): ChangesPage @aws_cognito_user_pools(cognito_groups: ["Admin", "User", "Participant"])
+}
+
+# One published message: the subscription field it was published to, its
+# sequence number, and the message (data), or, for a message too large to
+# keep, the keys of the item to read again (stub).
+type ChangeItem @aws_cognito_user_pools {
+	field: String!
+	seq: String!
+	data: AWSJSON
+	stub: AWSJSON
+}
+
+# A page of published messages. cursor is where the next request starts;
+# more says that it should be made at once.
+type ChangesPage @aws_cognito_user_pools {
+	items: [ChangeItem]
+	cursor: String
+	more: Boolean
 }
 
 type ZoomCredentialsStatus @aws_cognito_user_pools {

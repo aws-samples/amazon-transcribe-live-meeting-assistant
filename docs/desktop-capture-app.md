@@ -713,9 +713,10 @@ nothing is recorded:
 | *This meeting was reopened a few minutes ago…* | A Virtual Participant rejoin, or another user, reopened the meeting and that capture has not started. Wait until it has ended, or 15 minutes. Your own earlier **Continue Meeting** does not hold you off: until its session has started, pressing it again answers with the same session. |
 
 **Continue an existing meeting…** is shown only by a download that includes
-LMA's API endpoint (`graphqlEndpoint` in `lma-config.json`), which packages
-built by this release and later do. A copy downloaded from an earlier
-deployment does not show it; download the app again after updating the stack.
+LMA's API endpoint: `apiEndpoint` (the REST API) in `lma-config.json`, or
+`graphqlEndpoint` in packages built by a stack that predates the REST API. A
+copy downloaded from an earlier deployment does not show it, or continues
+meetings through AppSync; download the app again after updating the stack.
 
 Limitations:
 

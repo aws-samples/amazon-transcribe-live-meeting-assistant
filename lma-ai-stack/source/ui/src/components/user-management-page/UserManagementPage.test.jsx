@@ -23,7 +23,7 @@ import UserManagementPage, {
 } from './UserManagementPage';
 
 const { graphqlMock, state } = vi.hoisted(() => ({ graphqlMock: vi.fn(), state: { listUsers: null } }));
-vi.mock('aws-amplify/api', () => ({
+vi.mock('../../api/client-shim', () => ({
   generateClient: () => ({ graphql: graphqlMock }),
 }));
 

@@ -20,7 +20,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const appsync = vi.hoisted(() => ({ graphql: null }));
 
 vi.mock('react-use-websocket', () => ({ default: () => ({ sendMessage: () => undefined }) }));
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: (...args) => appsync.graphql(...args) }) }));
+vi.mock('../../api/client-shim', () => ({
+  generateClient: () => ({ graphql: (...args) => appsync.graphql(...args) }),
+}));
 vi.mock('aws-amplify/auth', () => ({
   fetchUserAttributes: vi.fn().mockResolvedValue({}),
   fetchAuthSession: vi.fn().mockResolvedValue({}),

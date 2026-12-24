@@ -3962,3 +3962,15 @@ def test_an_end_without_a_failure_reason_writes_none(schema):
     message = {"EventType": "END", "CallId": "call-1", "AgentId": "someone@example.com"}
     run(cep.execute_update_call_status_mutation(message=message, appsync_session=session))
     assert "FailureReason:" not in print_ast(session.queries[0])
+
+
+def test_a_follow_up_for_a_function_given_by_name_targets_its_arn(follow_ups, monkeypatch):
+    # The stack gives the invoked functions by name; the scheduler takes an ARN.
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
+    cep.queue_follow_up("stack-LiveGuidanceAnalyzer", "Sprint 42 planning", 90.0)
+    assert [m["Target"]["Arn"] for m in follow_ups.made] == [GUIDANCE_ARN]
+    # An ARN is used as it is; a name with no Region to place it makes none.
+    assert cep.lambda_target_arn(GUIDANCE_ARN) == GUIDANCE_ARN
+    monkeypatch.delenv("AWS_REGION")
+    monkeypatch.delenv("AWS_DEFAULT_REGION", raising=False)
+    assert cep.lambda_target_arn("stack-LiveGuidanceAnalyzer") == ""

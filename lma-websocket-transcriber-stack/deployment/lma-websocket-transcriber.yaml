@@ -307,6 +307,14 @@ Parameters:
       (Optional) The ID of the LMA REST API, whose IAM route the task role may
       call for the same reads and consent mutations.
 
+  LMAApiUrl:
+    Type: String
+    Default: ""
+    Description: >-
+      (Optional) The LMA REST API's base URL. When set, the meeting record
+      reads and consent steps are sent to its IAM route (LMA_API_TRANSPORT
+      rest) instead of the GraphQL endpoint.
+
   AsrDiarizationAvailable:
     Type: String
     Default: "false"
@@ -539,6 +547,7 @@ Conditions:
   HasEventSourcingTable: !Not [!Equals [!Ref EventSourcingTableName, ""]]
   HasConfigurationTable: !Not [!Equals [!Ref ConfigurationTableName, ""]]
   HasLMARestApi: !Not [!Equals [!Ref LMARestApiId, ""]]
+  HasLMAApiUrl: !Not [!Equals [!Ref LMAApiUrl, ""]]
   HasConsentApi: !And
     - !Not [!Equals [!Ref AppSyncGraphQLUrl, ""]]
     - !Not [!Equals [!Ref AppSyncApiId, ""]]
@@ -1435,6 +1444,12 @@ Resources:
             # recordings-bucket folder its evidence images are stored under.
             - Name: GRAPHQL_ENDPOINT
               Value: !If [HasConsentApi, !Ref AppSyncGraphQLUrl, ""]
+            # The REST API's IAM route, when the main stack names it; AppSync,
+            # still deployed, is then not called.
+            - Name: LMA_API_TRANSPORT
+              Value: !If [HasLMAApiUrl, "rest", ""]
+            - Name: LMA_API_URL
+              Value: !Ref LMAApiUrl
             - Name: CONSENT_EVIDENCE_PREFIX
               Value: "lma-consent-evidence/"
             # Voice enrollment. Empty unless the deployment has it switched on,

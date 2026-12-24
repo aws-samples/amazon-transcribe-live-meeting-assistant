@@ -72,7 +72,6 @@ counts, each by its own key. Needs pycognito, graphql-core and websockets
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
 import re
 import time
@@ -226,7 +225,9 @@ def users(deployment, stamp):
             )
             if role == "Participant":
                 cognito.admin_add_user_to_group(
-                    UserPoolId=deployment.pool_id, Username=user.username, GroupName="Participant"
+                    UserPoolId=deployment.pool_id,
+                    Username=user.username,
+                    GroupName="Participant",
                 )
         for user in made:
             probe.sign_in(deployment, user)
@@ -317,20 +318,37 @@ def meeting(deployment, users, stamp):
             ExpressionAttributeValues={
                 ":c": {"S": OWNER_ONLY_CONTEXT},
                 ":l": {
-                    "L": [{"M": {"Key": {"S": "engagement"}, "Value": {"S": "integ-owner-only"}}}]
+                    "L": [
+                        {
+                            "M": {
+                                "Key": {"S": "engagement"},
+                                "Value": {"S": "integ-owner-only"},
+                            }
+                        }
+                    ]
                 },
             },
         )
         _put(
             deployment,
             _segment(
-                call_id, seeded["speech"], "REMOTE", "Integ Speaker", "integ spoken line", 1.0
+                call_id,
+                seeded["speech"],
+                "REMOTE",
+                "Integ Speaker",
+                "integ spoken line",
+                1.0,
             ),
         )
         _put(
             deployment,
             _segment(
-                call_id, seeded["chat"], "MEETING_CHAT", "Integ Listed", "integ chat line", 2.0
+                call_id,
+                seeded["chat"],
+                "MEETING_CHAT",
+                "Integ Listed",
+                "integ chat line",
+                2.0,
             ),
         )
         # A meeting assistant answer, as the event processor stores one: owner-only.
@@ -381,7 +399,8 @@ def shared(deployment, users, meeting):
     listed = users["listed"].username
     result = wait_for(
         lambda: (
-            listed in _shared_with(deployment, call_id)[0] and _shared_with(deployment, call_id)
+            listed in _shared_with(deployment, call_id)[0]
+            and _shared_with(deployment, call_id)
         ),
         timeout=SHARE_TIMEOUT_S,
         interval=4.0,
@@ -407,7 +426,8 @@ def test_the_participant_reads_the_shared_meeting_and_only_the_participant_field
     call_id, _created, seeded = meeting
     listed = users["listed"]
     view = _data(
-        probe.call(deployment, listed, GET_MEETING, {"CallId": call_id}), "getParticipantMeeting"
+        probe.call(deployment, listed, GET_MEETING, {"CallId": call_id}),
+        "getParticipantMeeting",
     )
     assert view["CallId"] == call_id
     assert view["Owner"] == users["owner"].username
@@ -422,14 +442,20 @@ def test_the_participant_reads_the_shared_meeting_and_only_the_participant_field
     ):
         assert hidden not in text, hidden
 
-    # A field outside the view is not in its type, so the query is refused.
-    refused = probe.call(
+    # A field outside the view is not in its type. AppSync refused the document;
+    # the REST API takes no selection set and projects the answer onto the
+    # type, so the field comes back empty. Either way its value never arrives.
+    asked = probe.call(
         deployment,
         listed,
         "query Q($CallId: ID!) { getParticipantMeeting(CallId: $CallId) { MeetingContext } }",
         {"CallId": call_id},
     )
-    assert refused.get("errors"), refused
+    if not asked.get("errors"):
+        assert (asked.get("data") or {}).get("getParticipantMeeting", {}).get(
+            "MeetingContext"
+        ) is None, asked
+    assert OWNER_ONLY_CONTEXT not in json.dumps(asked), asked
 
     def lines():
         page = _data(
@@ -470,42 +496,54 @@ def test_the_participant_reads_the_shared_meeting_and_only_the_participant_field
 
 
 def _realtime_url(deployment) -> str | None:
-    url = deployment.graphql_url
-    if ".appsync-api." not in url:
-        return None
-    return url.replace("https://", "wss://").replace(".appsync-api.", ".appsync-realtime-api.")
+    """The realtime WebSocket API's URL (``RealtimeUrl``), which the page subscribes on."""
+    return deployment.realtime_url or None
+
+
+#: The fields the Participant transcript subscription carries
+#: (participantTranscriptSubscription.js's ALLOWED_FIELDS).
+PARTICIPANT_VIEW_FIELDS = {
+    "CallId",
+    "SegmentId",
+    "StartTime",
+    "EndTime",
+    "Transcript",
+    "IsPartial",
+    "Channel",
+    "Speaker",
+    "LanguageCode",
+    "CreatedAt",
+}
 
 
 async def _subscribe(
-    url: str, http_url: str, token: str, query: str, variables: dict, on_ready
+    url: str, token: str, query: str, variables: dict, on_ready, until=None
 ) -> list:
+    """Frames of one subscription on the realtime WebSocket API: the ``ack`` or
+    ``error`` answering it, then the first message ``until(message)`` accepts
+    (any message when ``until`` is None)."""
+    import lma_api_http  # pylint: disable=import-outside-toplevel
     import websockets  # pylint: disable=import-outside-toplevel
+    from realtime_client import offered  # pylint: disable=import-outside-toplevel
 
-    host = http_url.split("/")[2]
-    auth = {"host": host, "Authorization": token}
-    header = base64.b64encode(json.dumps(auth).encode()).decode()
-    payload = base64.b64encode(b"{}").decode()
+    root = lma_api_http._root(query, variables)  # pylint: disable=protected-access
     received: list = []
     async with websockets.connect(
-        f"{url}?header={header}&payload={payload}", subprotocols=["graphql-ws"]
+        f"{url}?client=ui", subprotocols=offered(token), open_timeout=20
     ) as ws:
-        await ws.send(json.dumps({"type": "connection_init"}))
-        await asyncio.wait_for(ws.recv(), timeout=20)
         await ws.send(
             json.dumps(
                 {
+                    "action": "subscribe",
                     "id": "1",
-                    "type": "start",
-                    "payload": {
-                        "data": json.dumps({"query": query, "variables": variables}),
-                        "extensions": {"authorization": auth},
-                    },
+                    "field": root.name,
+                    "args": root.arguments,
                 }
             )
         )
         while True:
             message = json.loads(await asyncio.wait_for(ws.recv(), timeout=20))
-            if message.get("type") in ("start_ack", "error"):
+            if message.get("id") == "1" and message.get("type") in ("ack", "error"):
                 received.append(message)
                 break
         if received[-1].get("type") == "error":
@@ -517,15 +555,27 @@ async def _subscribe(
                 message = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
             except asyncio.TimeoutError:
                 continue
-            if message.get("type") == "data":
-                received.append(message)
+            if message.get("type") != "data":
+                continue
+            items = (
+                [i.get("data") for i in message["batch"]]
+                if "batch" in message
+                else [message.get("data")]
+            )
+            wanted = [
+                item
+                for item in items
+                if isinstance(item, dict) and (until is None or until(item))
+            ]
+            if wanted:
+                received.append({"type": "data", "data": wanted[0]})
                 break
     return received
 
 
 #: What a Participant's page may ask the API over HTTP: the Participant view,
 #: the meeting's chat attachments and the meeting assistant chat (subscriptions
-#: go over the WebSocket), and the read of their own consents with which the
+#: go over the WebSocket, or are polled with changesSince), and the read of their own consents with which the
 #: sign-in decides whether to open My consents first (SignInLanding.jsx).
 PARTICIPANT_PAGE_OPERATIONS = {
     "listMyAdvanceConsents",
@@ -540,6 +590,9 @@ PARTICIPANT_PAGE_OPERATIONS = {
     # The page asks whether voice enrollment is offered, to show its link
     # (lma-ai-stack/source/ui/src/hooks/use-voice-enrollment-offered.js).
     "voiceEnrollmentTerms",
+    # Live updates read over HTTP: the catch-up after a reconnect, and every
+    # read when the page polls instead of holding a WebSocket.
+    "changesSince",
 }
 
 
@@ -564,78 +617,100 @@ def test_the_participant_page_is_the_meeting_page_without_the_owners_panels(
     except Exception as err:
         # Only a missing browser is a skip; anything else fails the test.
         if "Executable doesn't exist" in str(err):
-            pytest.skip("playwright's Chromium is not installed (python -m playwright install chromium)")
+            pytest.skip(
+                "playwright's Chromium is not installed (python -m playwright install chromium)"
+            )
         raise
-    print(f"participant page: tabs {run.tabs}, operations {sorted(set(run.operations))}, errors {run.errors}")
+    print(
+        f"participant page: tabs {run.tabs}, operations {sorted(set(run.operations))}, errors {run.errors}"
+    )
     assert not run.errors, run.errors
     assert run.lines_shown == ["integ spoken line", "integ chat line"]
     assert run.tabs == ["Summary", "Transcript", "Details"]
     assert "Auto-scroll" in run.switches
     assert run.breadcrumbs[:2] == ["Home", "Shared meetings"]
     if "Assistant" in run.buttons:
-        assert run.assistant_panel, "the Assistant button is shown but the assistant panel is not"
-    for owner_only in ("Share", "Download", "Diagnose", "Name speakers", "Edit labels and audience"):
+        assert run.assistant_panel, (
+            "the Assistant button is shown but the assistant panel is not"
+        )
+    for owner_only in (
+        "Share",
+        "Download",
+        "Diagnose",
+        "Name speakers",
+        "Edit labels and audience",
+    ):
         assert owner_only not in run.buttons, owner_only
     # The Participant page translates the transcript as the owner's does
     # (docs/user-based-access-control.md).
     assert "Translate" in run.switches
-    for hidden in (OWNER_ONLY_CONTEXT, "integ-owner-only", OWNER_ONLY_ANSWER, "Whiteboards"):
+    for hidden in (
+        OWNER_ONLY_CONTEXT,
+        "integ-owner-only",
+        OWNER_ONLY_ANSWER,
+        "Whiteboards",
+    ):
         assert hidden not in run.text, hidden
-    assert set(run.operations) <= PARTICIPANT_PAGE_OPERATIONS, sorted(set(run.operations))
+    assert set(run.operations) <= PARTICIPANT_PAGE_OPERATIONS, sorted(
+        set(run.operations)
+    )
     assert "getParticipantMeeting" in run.operations
     assert not run.refused, run.refused
 
 
-def test_the_participant_follows_the_live_transcript(deployment, users, meeting, shared) -> None:
+def test_the_participant_follows_the_live_transcript(
+    deployment, users, meeting, shared
+) -> None:
+    """A line written while a shared Participant follows the meeting reaches them
+    over the realtime WebSocket API, carrying the Participant view's fields only;
+    a Participant the meeting is not shared with is refused the subscription."""
     pytest.importorskip("websockets")
     call_id, _created, _seeded = meeting
     url = _realtime_url(deployment)
     if not url:
-        pytest.skip(
-            "the GraphQL endpoint is not an AppSync domain; its real-time endpoint is not derived"
+        pytest.fail(
+            "the stack has no RealtimeUrl output: it predates the realtime WebSocket API"
         )
     live_id = f"live-{uuid.uuid4()}"
-    fields = "CallId SegmentId Transcript Channel Speaker IsPartial"
     received = asyncio.run(
         _subscribe(
             url,
-            deployment.graphql_url,
             users["listed"].tokens["id"],
-            SUBSCRIBE % fields,
+            SUBSCRIBE % "CallId SegmentId Transcript Channel Speaker IsPartial",
             {"CallId": call_id},
             lambda: (
                 time.sleep(2),
                 _put(
                     deployment,
-                    _segment(call_id, live_id, "REMOTE", "Integ Speaker", "integ live line", 5.0),
+                    _segment(
+                        call_id,
+                        live_id,
+                        "REMOTE",
+                        "Integ Speaker",
+                        "integ live line",
+                        5.0,
+                    ),
                 ),
             ),
+            until=lambda item: item.get("SegmentId") == live_id,
         )
     )
-    assert received[0].get("type") == "start_ack", received
+    assert received[0].get("type") == "ack", received
     data = [m for m in received if m.get("type") == "data"]
     assert data, "no live line reached the Participant"
-    segment = data[0]["payload"]["data"]["onAddParticipantTranscriptSegment"]
+    segment = data[0]["data"]
     assert segment["SegmentId"] == live_id
-    assert set(segment) == set(fields.split())
-
-    # A selection beyond the view is refused when the subscription is made.
-    refused = asyncio.run(
-        _subscribe(
-            url,
-            deployment.graphql_url,
-            users["listed"].tokens["id"],
-            SUBSCRIBE % "SegmentId SharedWith",
-            {"CallId": call_id},
-            lambda: None,
-        )
+    assert segment["Transcript"] == "integ live line"
+    # The message is projected onto the Participant view, whatever the subscriber asks.
+    beyond = set(segment) - PARTICIPANT_VIEW_FIELDS
+    assert not beyond, (
+        f"the Participant received fields beyond their view: {sorted(beyond)}"
     )
-    assert refused[-1].get("type") == "error", refused
-    # And a Participant the meeting is not shared with is refused it.
+
+    # A Participant the meeting is not shared with is refused it.
     outsider = asyncio.run(
         _subscribe(
             url,
-            deployment.graphql_url,
             users["unlisted"].tokens["id"],
             SUBSCRIBE % "SegmentId",
             {"CallId": call_id},
@@ -680,7 +755,9 @@ def test_a_participant_is_refused_a_meeting_not_shared_with_them(
                 operation,
             )
     # And the owner is refused the Participant view at the field.
-    owner_call = probe.call(deployment, users["owner"], GET_MEETING, {"CallId": call_id})
+    owner_call = probe.call(
+        deployment, users["owner"], GET_MEETING, {"CallId": call_id}
+    )
     assert probe.refused_at_field(owner_call, "Query.getParticipantMeeting"), owner_call
 
 
@@ -713,7 +790,9 @@ ATTACHMENT_TIMEOUT_S = 60.0
 
 def _attachment_folder(call_id: str) -> str:
     """The meeting's attachments folder, named as chat-attachments.ts names it."""
-    name = re.sub(r"_+$", "", re.sub(r"^_+", "", re.sub(r"[^a-zA-Z0-9_.]", "_", call_id)))
+    name = re.sub(
+        r"_+$", "", re.sub(r"^_+", "", re.sub(r"[^a-zA-Z0-9_.]", "_", call_id))
+    )
     return f"lma-chat-attachments/{name}/"
 
 
@@ -773,24 +852,33 @@ def test_the_participant_reads_and_downloads_the_shared_meetings_chat_attachment
             timeout=ATTACHMENT_TIMEOUT_S,
             interval=3.0,
         )
-        assert stored, f"the attachment was not stored within {ATTACHMENT_TIMEOUT_S:.0f}s"
+        assert stored, (
+            f"the attachment was not stored within {ATTACHMENT_TIMEOUT_S:.0f}s"
+        )
 
         listed = users["listed"]
         page = _data(
             probe.call(deployment, listed, GET_ATTACHMENTS, {"callId": call_id}),
             "getChatAttachments",
         )
-        found = [a for a in page["ChatAttachments"] if a["AttachmentId"] == attachment_id]
+        found = [
+            a for a in page["ChatAttachments"] if a["AttachmentId"] == attachment_id
+        ]
         assert len(found) == 1, page
         attachment = found[0]
         assert attachment["FileName"] == ATTACHMENT_NAME
         assert attachment["SegmentId"] == seeded["chat"]
         assert attachment["Status"] == "STORED"
-        assert attachment["SharedWith"] is None and attachment["S3Key"] is None, attachment
+        assert attachment["SharedWith"] is None and attachment["S3Key"] is None, (
+            attachment
+        )
         assert _download(attachment["DownloadUrl"]) == ATTACHMENT_BODY
         one = _data(
             probe.call(
-                deployment, listed, GET_ATTACHMENTS, {"callId": call_id, "attachmentId": attachment_id}
+                deployment,
+                listed,
+                GET_ATTACHMENTS,
+                {"callId": call_id, "attachmentId": attachment_id},
             ),
             "getChatAttachments",
         )["ChatAttachments"]
@@ -798,7 +886,10 @@ def test_the_participant_reads_and_downloads_the_shared_meetings_chat_attachment
         assert _download(one[0]["DownloadUrl"]) == ATTACHMENT_BODY
 
         unlisted = users["unlisted"]
-        for variables in ({"callId": call_id}, {"callId": call_id, "attachmentId": attachment_id}):
+        for variables in (
+            {"callId": call_id},
+            {"callId": call_id, "attachmentId": attachment_id},
+        ):
             refused = probe.call(deployment, unlisted, GET_ATTACHMENTS, variables)
             assert "Unauthorized" in _errors(refused), refused
             assert not (refused.get("data") or {}).get("getChatAttachments"), refused
@@ -819,18 +910,36 @@ def test_the_participant_reads_and_downloads_the_shared_meetings_chat_attachment
                 },
                 "Mutation.addChatAttachment",
             ),
-            (PREPARE_ATTACHMENTS_ARCHIVE, {"CallId": call_id}, "Mutation.prepareMeetingArchive"),
-            (GET_ARCHIVE, {"CallId": call_id, "ArchiveId": "integ"}, "Query.getMeetingArchive"),
+            (
+                PREPARE_ATTACHMENTS_ARCHIVE,
+                {"CallId": call_id},
+                "Mutation.prepareMeetingArchive",
+            ),
+            (
+                GET_ARCHIVE,
+                {"CallId": call_id, "ArchiveId": "integ"},
+                "Query.getMeetingArchive",
+            ),
         ):
             for user in (listed, unlisted):
                 response = probe.call(deployment, user, document, variables)
-                assert probe.refused_at_field(response, operation), (user.username, operation, response)
+                assert probe.refused_at_field(response, operation), (
+                    user.username,
+                    operation,
+                    response,
+                )
     finally:
         paginator = s3.get_paginator("list_object_versions")
-        for listing in paginator.paginate(Bucket=deployment.recordings_bucket, Prefix=folder):
-            for version in listing.get("Versions", []) + listing.get("DeleteMarkers", []):
+        for listing in paginator.paginate(
+            Bucket=deployment.recordings_bucket, Prefix=folder
+        ):
+            for version in listing.get("Versions", []) + listing.get(
+                "DeleteMarkers", []
+            ):
                 s3.delete_object(
-                    Bucket=deployment.recordings_bucket, Key=version["Key"], VersionId=version["VersionId"]
+                    Bucket=deployment.recordings_bucket,
+                    Key=version["Key"],
+                    VersionId=version["VersionId"],
                 )
 
 
@@ -873,7 +982,9 @@ def _transcript_lists(deployment, call_id: str) -> dict:
         page = ddb.query(**kwargs)
         for item in page.get("Items", []):
             shared = item.get("SharedWith")
-            out[item["SK"]["S"]] = _entries(deserializer.deserialize(shared) if shared else None)
+            out[item["SK"]["S"]] = _entries(
+                deserializer.deserialize(shared) if shared else None
+            )
         if not page.get("LastEvaluatedKey"):
             return out
         kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
@@ -920,7 +1031,9 @@ def test_a_share_gives_every_transcript_line_the_new_sharing_list(
             }
         },
     )
-    assert _data(share, "shareMeetings")["Result"] == "Meetings shared successfully", share
+    assert _data(share, "shareMeetings")["Result"] == "Meetings shared successfully", (
+        share
+    )
 
     def finished():
         record = read_meeting(ddb, table, call_id) or {}
@@ -1004,7 +1117,8 @@ def test_taking_someone_off_the_list_removes_only_the_share_meeting_sharing_made
     )
     after = wait_for(
         lambda: (
-            listed not in _shared_with(deployment, call_id)[0] and _shared_with(deployment, call_id)
+            listed not in _shared_with(deployment, call_id)[0]
+            and _shared_with(deployment, call_id)
         ),
         timeout=SHARE_TIMEOUT_S,
         interval=4.0,

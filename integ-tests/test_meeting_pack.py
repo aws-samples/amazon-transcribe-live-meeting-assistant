@@ -75,6 +75,7 @@ import pytest
 from live_meeting import read_meeting, wait_for
 from mcp_api_key_probe import _graphql, _graphql_url
 from ws_stream_probe import _mint_tokens
+import ui_browser
 
 ENABLED = os.environ.get("LMA_TEST_MEETING_PACK", "") not in ("", "0", "false")
 
@@ -374,7 +375,7 @@ def browser(stack):
 def _signed_in(browser, stack, meeting):
     """The meeting's page, signed in as its owner, in a browser context of its own."""
     url = stack.outputs["ApplicationCloudfrontEndpoint"].rstrip("/")
-    context = browser.new_context(
+    context = ui_browser.new_context(browser,
         viewport={"width": 1400, "height": 1000}, accept_downloads=True
     )
     try:
@@ -599,7 +600,9 @@ def test_the_meeting_page_plays_its_recording_through_a_server_issued_link(page,
     requests: list[str] = []
     page.on(
         "request",
-        lambda r: requests.append(r.post_data or "") if r.method == "POST" and "graphql" in r.url else None,
+        lambda r: requests.append(f"{ui_browser.api_operation(r.url, r.post_data)} {r.post_data or ''}")
+        if r.method == "POST" and ui_browser.api_operation(r.url, r.post_data)
+        else None,
     )
     page.reload()
     page.get_by_role("button", name="Download").wait_for(timeout=UI_TIMEOUT_MS)

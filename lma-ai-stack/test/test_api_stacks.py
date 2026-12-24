@@ -4,7 +4,7 @@
 """The REST API and realtime WebSocket API stacks, checked statically (no AWS).
 
 `lma-ai-api.yaml` and `lma-ai-realtime.yaml` are nested in the AI stack and
-deployed alongside AppSync. These tests hold what a reader of the templates
+serve the web UI, the capture clients and the backends. These tests hold what a reader of the templates
 should not have to re-derive:
 
 * every route is authenticated except the CORS preflight: `POST /op/{field}`
@@ -85,7 +85,8 @@ def _resource_paths() -> dict:
     def path(name: str) -> str:
         properties = resources[name]["Properties"]
         parent = properties["ParentId"]
-        prefix = "" if isinstance(parent, dict) and "Fn::GetAtt" in parent else path(parent["Ref"])
+        root = parent == {"Ref": "RestApiRootResourceId"}
+        prefix = "" if root else path(parent["Ref"])
         return f"{prefix}/{properties['PathPart']}"
 
     return {name: path(name) for name in resources}
@@ -151,8 +152,22 @@ def test_gateway_responses_carry_no_detail_beyond_the_error_type() -> None:
         assert json.loads(json_shape)["errors"], name
 
 
+def test_the_rest_api_is_created_by_the_realtime_stack() -> None:
+    """Created before the functions that call it, so they can be given its URL;
+    the API stack adds its routes and stage to it."""
+    assert "RestApi" not in API["Resources"]
+    assert REALTIME["Resources"]["RestApi"]["Type"] == "AWS::ApiGateway::RestApi"
+    parameters = PARENT["Resources"]["ApiStack"]["Properties"]["Parameters"]
+    assert parameters["RestApiId"] == {"Fn::GetAtt": "RealtimeStack.Outputs.RestApiId"}
+    assert parameters["RestApiRootResourceId"] == {
+        "Fn::GetAtt": "RealtimeStack.Outputs.RestApiRootResourceId"
+    }
+    realtime = PARENT["Resources"]["RealtimeStack"]["Properties"]["Parameters"]
+    assert realtime["ApiEndpointVisibility"] == {"Ref": "ApiEndpointVisibility"}
+
+
 def test_a_private_api_admits_only_its_vpc_endpoints() -> None:
-    properties = API["Resources"]["RestApi"]["Properties"]
+    properties = REALTIME["Resources"]["RestApi"]["Properties"]
     condition, policy, otherwise = properties["Policy"]["Fn::If"]
     assert condition == "IsPrivateApi" and otherwise == {"Ref": "AWS::NoValue"}
     deny = [s for s in policy["Statement"] if s["Effect"] == "Deny"]
@@ -161,6 +176,7 @@ def test_a_private_api_admits_only_its_vpc_endpoints() -> None:
     }
     assert properties["EndpointConfiguration"]["Types"] == [{"Ref": "ApiEndpointVisibility"}]
     assert API["Parameters"]["ApiEndpointVisibility"]["AllowedValues"] == ["REGIONAL", "PRIVATE"]
+    assert REALTIME["Parameters"]["ApiEndpointVisibility"]["AllowedValues"] == ["REGIONAL", "PRIVATE"]
     assert "PrivateApiNeedsEndpoints" in API["Rules"]
 
 
@@ -332,7 +348,7 @@ def test_each_invoke_permission_names_its_api(template: dict, name: str) -> None
     assert properties["SourceAccount"] == {"Ref": "AWS::AccountId"}
     source = properties["SourceArn"]["Fn::Sub"]
     assert source.startswith("arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:")
-    assert "${RestApi}/" in source or "${RealtimeWebSocketApi}/" in source
+    assert "${RestApiId}/" in source or "${RealtimeWebSocketApi}/" in source
 
 
 # ── partitions ──────────────────────────────────────────────────────────────

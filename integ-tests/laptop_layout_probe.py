@@ -40,6 +40,7 @@ from mcp_api_key_probe import ProbeError
 from mcp_meeting_tools_probe import _claims
 from meeting_whiteboards_probe import CONVERSATION, Deployment, Meeting
 from ws_stream_probe import _mint_tokens
+import ui_browser
 
 PAGE_WAIT_MS = 60000
 #: A question with a short answer, about the meeting's own transcript.
@@ -140,19 +141,19 @@ def _sizes(pw, app_url, username, password, call_id, rows) -> dict[str, Any]:
     seen: dict[str, Any] = {}
     browser = pw.chromium.launch(headless=True)
     try:
-        first = browser.new_context(viewport={"width": 1440, "height": 900})
+        first = ui_browser.new_context(browser, viewport={"width": 1440, "height": 900})
         _sign_in(first.new_page(), app_url, username, password, call_id)
         state = first.storage_state()
         first.close()
         for width, height in SIZES:
-            context = browser.new_context(viewport={"width": width, "height": height}, storage_state=state)
+            context = ui_browser.new_context(browser, viewport={"width": width, "height": height}, storage_state=state)
             context.add_init_script(LAYOUT_SHIFT_SCRIPT)
             page = context.new_page()
             _open(page, app_url, call_id, rows)
             seen[f"{width}x{height}"] = page.evaluate(MEASURE)
             context.close()
 
-        context = browser.new_context(viewport={"width": 1440, "height": 900}, storage_state=state)
+        context = ui_browser.new_context(browser, viewport={"width": 1440, "height": 900}, storage_state=state)
         page = context.new_page()
         _open(page, app_url, call_id, rows)
         strip = page.get_by_test_id("live-preparation-strip")

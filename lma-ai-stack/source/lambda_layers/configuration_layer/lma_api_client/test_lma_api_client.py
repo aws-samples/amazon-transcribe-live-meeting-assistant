@@ -490,3 +490,21 @@ def test_inprocess_fields_reads_the_environment():
     assert inprocess_fields({"LMA_API_INPROCESS_FIELDS": "getCall"})("getCall")
     assert not inprocess_fields({"LMA_API_INPROCESS_FIELDS": "getCall"})("shareCall")
     assert not inprocess_fields({"LMA_API_INPROCESS_FIELDS": "*,-reopenMeeting"})("reopenMeeting")
+
+
+def test_in_process_dispatcher_reads_the_meeting_table_under_either_name(monkeypatch):
+    import lma_api_client as client_module
+
+    for name in ("EVENT_SOURCING_TABLE", "REALTIME_TABLE", "REALTIME_MANAGEMENT_ENDPOINT"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("LMA_API_TOKEN_SECRET", "test-secret")
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+    monkeypatch.setenv("STATE_DYNAMODB_TABLE_NAME", "meetings-by-state-name")
+    monkeypatch.setenv("VIRTUAL_PARTICIPANT_TABLE", "vps")
+    dispatcher = client_module._dispatcher_from_environment()
+    assert dispatcher.runtime.table("EventSourcingTable") == "meetings-by-state-name"
+    assert dispatcher.runtime.table("VirtualParticipantTable") == "vps"
+    # The dispatcher's own name wins when both are set.
+    monkeypatch.setenv("EVENT_SOURCING_TABLE", "meetings")
+    dispatcher = client_module._dispatcher_from_environment()
+    assert dispatcher.runtime.table("EventSourcingTable") == "meetings"

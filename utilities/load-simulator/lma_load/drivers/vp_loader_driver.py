@@ -3,15 +3,16 @@
 """Virtual Participant driver — API-only load generator.
 
 Drives N concurrent Virtual Participants against the LMA VP scheduler
-using pure AWS API calls (AppSync SigV4 + Step Functions
+using pure AWS API calls (the LMA API, SigV4-signed, + Step Functions
 ``StartSyncExecution``). No browser, no Cognito sign-in — the operator's
 local AWS credentials must have the IAM permissions documented in
 ``README.md``:
 
-* ``appsync:GraphQL`` on the LMA AppSync API
+* ``execute-api:Invoke`` on the LMA REST API's IAM route (``appsync:GraphQL``
+  on AppSync for a stack without it)
 * ``states:StartSyncExecution`` on the VP scheduler state machine
 * ``states:DescribeStateMachine`` (used for ARN resolution fallback)
-* ``cloudformation:DescribeStacks`` (to resolve the AppSync URL)
+* ``cloudformation:DescribeStacks`` (to resolve the API URL)
 
 The driver rotates through a pool of real meeting invitations (Zoom /
 Teams / Chime / Webex) provided via ``--meeting-ids-file meetings.yaml``,
@@ -96,7 +97,7 @@ async def drive_vp(ctx: RunContext, stack: LMAStackInfo, params) -> list[dict]:
     # Warm up — surface config errors (missing IAM perms, wrong stack name)
     # before we fan out into asyncio tasks.
     try:
-        _ = client.appsync.graphql_url
+        _ = client.api.api_url if client.api.transport == "rest" else client.api.graphql_url
         _ = client.vp.scheduler_state_machine_arn
     except LMAError as err:
         raise RuntimeError(

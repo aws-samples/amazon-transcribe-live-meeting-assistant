@@ -6,7 +6,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import PropTypes from 'prop-types';
 import { ConsoleLogger } from 'aws-amplify/utils';
-import { generateClient } from 'aws-amplify/api';
 import {
   Alert,
   Autosuggest,
@@ -25,6 +24,7 @@ import {
   Table,
   TextFilter,
 } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 
 import {
   listUsers,
@@ -32,7 +32,7 @@ import {
   deleteUser,
   setUserRole,
   setUserAccountNames,
-  listInvitableMeetings,
+  readInvitableMeetings,
 } from '../../graphql/queries/userManagementQueries';
 import {
   displayNameProblem,
@@ -396,13 +396,11 @@ const UserManagementPage = () => {
     try {
       const end = new Date();
       const start = new Date(end.getTime() - INVITABLE_MEETING_DAYS * 86400000);
-      const result = await client.graphql({
-        query: listInvitableMeetings,
-        variables: { startDateTime: start.toISOString(), endDateTime: end.toISOString() },
+      const result = await readInvitableMeetings(client, {
+        startDateTime: start.toISOString(),
+        endDateTime: end.toISOString(),
       });
-      setMeetingOptions(
-        invitableMeetingOptions(result?.data?.listVirtualParticipants, result?.data?.listCallsDateRange?.Calls),
-      );
+      setMeetingOptions(invitableMeetingOptions(result.listVirtualParticipants, result.listCallsDateRange?.Calls));
       setMeetingOptionsStatus('finished');
     } catch (err) {
       logger.error('listing the meetings to invite to failed', err);

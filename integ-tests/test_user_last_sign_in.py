@@ -34,8 +34,6 @@ import io
 import json
 import secrets
 import string
-import urllib.error
-import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -77,25 +75,19 @@ def _email_domain(client) -> str:
 
 
 def _graphql_url(outputs: dict) -> str:
-    for part in outputs.get("LocalUITestingEnv", "").split():
-        if part.startswith("VITE_APPSYNC_GRAPHQL_URL="):
-            return part.split("=", 1)[1]
-    raise AssertionError("the stack has no VITE_APPSYNC_GRAPHQL_URL in its LocalUITestingEnv output")
+    """Where the API is called: the REST API on a stack that has it (lma_api_http.api_url)."""
+    from lma_api_http import api_url  # pylint: disable=import-outside-toplevel
+
+    url = api_url(outputs)
+    assert url, "the stack has neither an ApiBaseUrl output nor VITE_APPSYNC_GRAPHQL_URL"
+    return url
 
 
 def _graphql(url: str, token: str, query: str, variables: dict | None = None) -> dict:
-    request = urllib.request.Request(
-        url,
-        data=json.dumps({"query": query, "variables": variables or {}}).encode(),
-        headers={"Content-Type": "application/json", "Authorization": token},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:  # nosec B310 - https stack endpoint
-            body = json.loads(response.read() or b"null")
-    except urllib.error.HTTPError as err:
-        raise AssertionError(f"GraphQL HTTP {err.code}: {err.read()[:400]!r}") from err
-    assert isinstance(body, dict) and not body.get("errors"), f"GraphQL errors: {body}"
+    from lma_api_http import graphql_call  # pylint: disable=import-outside-toplevel
+
+    status, body = graphql_call(url, query, variables, headers={"Authorization": token})
+    assert status == 200 and not body.get("errors"), f"GraphQL HTTP {status}: {body.get('errors')}"
     return body["data"]
 
 

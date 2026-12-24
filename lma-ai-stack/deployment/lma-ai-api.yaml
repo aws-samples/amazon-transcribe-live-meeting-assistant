@@ -4,8 +4,10 @@
 
 ---
 # The REST API of the LMA API: one POST route per GraphQL root field, served by
-# one dispatcher Lambda (lma_api), deployed alongside AppSync, which still
-# serves the web UI and the backends. A nested stack of lma-ai-stack.yaml.
+# one dispatcher Lambda (lma_api). The web UI, the browser extension, the Desktop
+# Capture App and every backend call it; AppSync is still deployed, unused. A
+# nested stack of lma-ai-stack.yaml. The RestApi resource itself is created by
+# lma-ai-realtime.yaml (RestApiId), which is created first.
 #
 #   POST /op/{field}       signed-in users: the Lambda authorizer (an ID token of
 #                          the LMA user pool for the web UI's app client)
@@ -111,6 +113,15 @@ Parameters:
     Type: String
   RealtimeTable:
     Type: String
+  RestApiId:
+    Type: String
+    Description: >-
+      The REST API (lma-ai-realtime.yaml creates it, so that its URL is known
+      before the functions that call it, some of which this stack's dispatcher
+      invokes). This stack adds its routes, authorizer, stage and grants.
+  RestApiRootResourceId:
+    Type: String
+    Description: The REST API's root resource.
   VirtualParticipantTable:
     Type: String
   VirtualParticipantTableArn:
@@ -616,71 +627,40 @@ Resources:
           # main stack's namespace (no cloudwatch:PutMetricData grant needed).
           METRIC_NAMESPACE: !Ref LMAStackName
 
-  # ── the REST API ──────────────────────────────────────────────────────────
-
-  RestApi:
-    Type: AWS::ApiGateway::RestApi
-    # checkov:skip=CKV_AWS_237: "Created once per stack and replaced only by a template change that changes its identity; no create-before-destroy is needed."
-    Properties:
-      Name: !Sub "${AIStackName}-api"
-      Description: LMA API (one route per GraphQL root field)
-      MinimumCompressionSize: 1024
-      EndpointConfiguration:
-        Types:
-          - !Ref ApiEndpointVisibility
-        VpcEndpointIds: !If
-          - IsPrivateApi
-          - !Ref ApiVpcEndpointIds
-          - !Ref AWS::NoValue
-      Policy: !If
-        - IsPrivateApi
-        - Version: "2012-10-17"
-          Statement:
-            - Effect: Deny
-              Principal: "*"
-              Action: execute-api:Invoke
-              Resource: execute-api:/*
-              Condition:
-                StringNotEquals:
-                  aws:SourceVpce: !Ref ApiVpcEndpointIds
-            - Effect: Allow
-              Principal: "*"
-              Action: execute-api:Invoke
-              Resource: execute-api:/*
-        - !Ref AWS::NoValue
+  # ── the REST API's routes (the RestApi is lma-ai-realtime.yaml's) ─────────
 
   OpResource:
     Type: AWS::ApiGateway::Resource
     Properties:
-      RestApiId: !Ref RestApi
-      ParentId: !GetAtt RestApi.RootResourceId
+      RestApiId: !Ref RestApiId
+      ParentId: !Ref RestApiRootResourceId
       PathPart: op
 
   OpFieldResource:
     Type: AWS::ApiGateway::Resource
     Properties:
-      RestApiId: !Ref RestApi
+      RestApiId: !Ref RestApiId
       ParentId: !Ref OpResource
       PathPart: "{field}"
 
   IamResource:
     Type: AWS::ApiGateway::Resource
     Properties:
-      RestApiId: !Ref RestApi
-      ParentId: !GetAtt RestApi.RootResourceId
+      RestApiId: !Ref RestApiId
+      ParentId: !Ref RestApiRootResourceId
       PathPart: iam
 
   IamOpResource:
     Type: AWS::ApiGateway::Resource
     Properties:
-      RestApiId: !Ref RestApi
+      RestApiId: !Ref RestApiId
       ParentId: !Ref IamResource
       PathPart: op
 
   IamOpFieldResource:
     Type: AWS::ApiGateway::Resource
     Properties:
-      RestApiId: !Ref RestApi
+      RestApiId: !Ref RestApiId
       ParentId: !Ref IamOpResource
       PathPart: "{field}"
 
@@ -690,7 +670,7 @@ Resources:
   RestAuthorizer:
     Type: AWS::ApiGateway::Authorizer
     Properties:
-      RestApiId: !Ref RestApi
+      RestApiId: !Ref RestApiId
       Name: id-token
       Type: TOKEN
       IdentitySource: method.request.header.Authorization
@@ -705,12 +685,12 @@ Resources:
       FunctionName: !Ref ApiAuthorizerFunctionArn
       Principal: !Sub "apigateway.${AWS::URLSuffix}"
       SourceAccount: !Ref AWS::AccountId
-      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/authorizers/${RestAuthorizer}"
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/authorizers/${RestAuthorizer}"
 
   OpPostMethod:
     Type: AWS::ApiGateway::Method
     Properties:
-      RestApiId: !Ref RestApi
+      RestApiId: !Ref RestApiId
       ResourceId: !Ref OpFieldResource
       HttpMethod: POST
       AuthorizationType: CUSTOM
@@ -725,7 +705,7 @@ Resources:
   IamOpPostMethod:
     Type: AWS::ApiGateway::Method
     Properties:
-      RestApiId: !Ref RestApi
+      RestApiId: !Ref RestApiId
       ResourceId: !Ref IamOpFieldResource
       HttpMethod: POST
       AuthorizationType: AWS_IAM
@@ -742,7 +722,7 @@ Resources:
     Type: AWS::ApiGateway::Method
     # checkov:skip=CKV_AWS_59: "A CORS preflight is answered without authentication by definition; it is a MOCK integration that returns headers only."
     Properties:
-      RestApiId: !Ref RestApi
+      RestApiId: !Ref RestApiId
       ResourceId: !Ref OpFieldResource
       HttpMethod: OPTIONS
       AuthorizationType: NONE
@@ -782,7 +762,7 @@ Resources:
       FunctionName: !GetAtt ApiDispatcherFunction.Arn
       Principal: !Sub "apigateway.${AWS::URLSuffix}"
       SourceAccount: !Ref AWS::AccountId
-      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/*"
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/*"
 
   # Responses API Gateway gives itself (a refused token, an unsigned IAM call,
   # an unknown route, throttling), in the error shape the dispatcher uses.
@@ -791,7 +771,7 @@ Resources:
   UnauthorizedResponse:
     Type: AWS::ApiGateway::GatewayResponse
     Properties:
-      RestApiId: !Ref RestApi
+      RestApiId: !Ref RestApiId
       ResponseType: UNAUTHORIZED
       StatusCode: "401"
       ResponseParameters:
@@ -805,7 +785,7 @@ Resources:
   AccessDeniedResponse:
     Type: AWS::ApiGateway::GatewayResponse
     Properties:
-      RestApiId: !Ref RestApi
+      RestApiId: !Ref RestApiId
       ResponseType: ACCESS_DENIED
       StatusCode: "403"
       ResponseParameters:
@@ -819,7 +799,7 @@ Resources:
   MissingAuthenticationTokenResponse:
     Type: AWS::ApiGateway::GatewayResponse
     Properties:
-      RestApiId: !Ref RestApi
+      RestApiId: !Ref RestApiId
       ResponseType: MISSING_AUTHENTICATION_TOKEN
       StatusCode: "403"
       ResponseParameters:
@@ -827,13 +807,17 @@ Resources:
         gatewayresponse.header.Cache-Control: "'no-store'"
         gatewayresponse.header.X-Content-Type-Options: "'nosniff'"
         gatewayresponse.header.Strict-Transport-Security: "'max-age=63072000; includeSubDomains'"
+      # API Gateway's own words: it answers this for the IAM route without a
+      # signature and for a path or method the API has no route for. Its own
+      # errorType keeps it apart from a refused token, after which the web UI
+      # renews the token and may sign the user out.
       ResponseTemplates:
-        application/json: '{"errors":[{"message":"You are not authorized to make this call.","errorType":"UnauthorizedException"}]}'
+        application/json: '{"errors":[{"message":"Missing Authentication Token","errorType":"MissingAuthenticationTokenException"}]}'
 
   Default4xxResponse:
     Type: AWS::ApiGateway::GatewayResponse
     Properties:
-      RestApiId: !Ref RestApi
+      RestApiId: !Ref RestApiId
       ResponseType: DEFAULT_4XX
       ResponseParameters:
         gatewayresponse.header.Access-Control-Allow-Origin: "'*'"
@@ -846,7 +830,7 @@ Resources:
   Default5xxResponse:
     Type: AWS::ApiGateway::GatewayResponse
     Properties:
-      RestApiId: !Ref RestApi
+      RestApiId: !Ref RestApiId
       ResponseType: DEFAULT_5XX
       ResponseParameters:
         gatewayresponse.header.Access-Control-Allow-Origin: "'*'"
@@ -861,7 +845,7 @@ Resources:
   # captures (lma-ai-stack/test/test_api_gateway_deployments.py checks and
   # names it). One per endpoint visibility, so that switching
   # ApiEndpointVisibility creates the deployment that applies the new policy.
-  RestApiDeploymentRegional37919179:
+  RestApiDeploymentRegional94af7570:
     Type: AWS::ApiGateway::Deployment
     Condition: IsRegionalApi
     DependsOn:
@@ -869,10 +853,10 @@ Resources:
       - IamOpPostMethod
       - OpOptionsMethod
     Properties:
-      RestApiId: !Ref RestApi
+      RestApiId: !Ref RestApiId
       Description: LMA API routes (REGIONAL)
 
-  RestApiDeploymentPrivate3056b7cb:
+  RestApiDeploymentPrivate5d3290e3:
     Type: AWS::ApiGateway::Deployment
     Condition: IsPrivateApi
     DependsOn:
@@ -880,7 +864,7 @@ Resources:
       - IamOpPostMethod
       - OpOptionsMethod
     Properties:
-      RestApiId: !Ref RestApi
+      RestApiId: !Ref RestApiId
       Description: LMA API routes (PRIVATE)
 
   RestApiAccessLogGroup:
@@ -899,11 +883,11 @@ Resources:
     # checkov:skip=CKV_AWS_120: "No cache: every answer depends on the caller and on data that changes."
     # checkov:skip=CKV_AWS_73: "X-Ray tracing on the stage is off; the functions behind it are traced."
     Properties:
-      RestApiId: !Ref RestApi
+      RestApiId: !Ref RestApiId
       DeploymentId: !If
         - IsPrivateApi
-        - !Ref RestApiDeploymentPrivate3056b7cb
-        - !Ref RestApiDeploymentRegional37919179
+        - !Ref RestApiDeploymentPrivate5d3290e3
+        - !Ref RestApiDeploymentRegional94af7570
       StageName: prod
       Description: LMA API
       TracingEnabled: false
@@ -962,7 +946,7 @@ Resources:
     Type: AWS::WAFv2::WebACLAssociation
     Condition: ShouldAssociateWebAcl
     Properties:
-      ResourceArn: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}::/restapis/${RestApi}/stages/${RestApiStage}"
+      ResourceArn: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}::/restapis/${RestApiId}/stages/${RestApiStage}"
       WebACLArn: !GetAtt ApiWebAcl.Arn
 
   # ── IAM callers ─────────────────────────────────────────────────────────────
@@ -986,18 +970,18 @@ Resources:
           - Effect: Allow
             Action: execute-api:Invoke
             Resource:
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/*"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/*"
           - Effect: Deny
             Action: execute-api:Invoke
             Resource:
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/importMCPServerLibrary"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/rejoinVirtualParticipant"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/reopenMeeting"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/createSkill"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateSkill"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/deleteSkill"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/importSkill"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/importSkillLibrary"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/importMCPServerLibrary"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/rejoinVirtualParticipant"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/reopenMeeting"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/createSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/updateSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/deleteSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/importSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/importSkillLibrary"
   CallEventProcessorApiCallerPolicy:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -1010,18 +994,23 @@ Resources:
           - Effect: Allow
             Action: execute-api:Invoke
             Resource:
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/*"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/*"
           - Effect: Deny
             Action: execute-api:Invoke
             Resource:
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/importMCPServerLibrary"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/rejoinVirtualParticipant"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/reopenMeeting"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/createSkill"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateSkill"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/deleteSkill"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/importSkill"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/importSkillLibrary"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/importMCPServerLibrary"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/rejoinVirtualParticipant"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/reopenMeeting"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/createSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/updateSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/deleteSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/importSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/importSkillLibrary"
+          # In process (LMA_API_TRANSPORT=inprocess) it signs and reads the
+          # pagination tokens of the fields it runs, as the dispatcher does.
+          - Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource: !Ref ApiPageTokenSecret
   MeetingControlsResolverApiCallerPolicy:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -1034,18 +1023,18 @@ Resources:
           - Effect: Allow
             Action: execute-api:Invoke
             Resource:
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/*"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/*"
           - Effect: Deny
             Action: execute-api:Invoke
             Resource:
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/importMCPServerLibrary"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/rejoinVirtualParticipant"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/reopenMeeting"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/createSkill"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateSkill"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/deleteSkill"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/importSkill"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/importSkillLibrary"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/importMCPServerLibrary"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/rejoinVirtualParticipant"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/reopenMeeting"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/createSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/updateSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/deleteSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/importSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/importSkillLibrary"
   SummaryRegeneratorApiCallerPolicy:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -1058,8 +1047,8 @@ Resources:
           - Effect: Allow
             Action: execute-api:Invoke
             Resource:
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallSummaryText"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/publishMeetingNotification"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/updateCallSummaryText"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/publishMeetingNotification"
   MCPServerAnalyticsApiCallerPolicy:
     Type: AWS::IAM::ManagedPolicy
     Condition: HasMCPServerAnalyticsRole
@@ -1073,52 +1062,52 @@ Resources:
           - Effect: Allow
             Action: execute-api:Invoke
             Resource:
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/createVirtualParticipant"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/publishMeetingNotification"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallAgenda"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateScheduledVirtualParticipant"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/endVirtualParticipant"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallMeetingContext"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallChecklist"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallChecklistItem"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallLabels"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallAudience"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallSummaryProfile"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallGuidance"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/requestMeetingDigest"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/createMeetingWhiteboard"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateMeetingWhiteboard"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/exportMCPServerLibrary"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/exportSkill"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/exportSkillLibrary"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getAsrConfig"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getAssistantAttachment"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getCall"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getCallCost"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getCallCount"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getChatAttachments"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getChatButtonConfig"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getMeetingArchive"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getMeetingConsent"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getMeetingConsentDefaults"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getMeetingWhiteboard"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getNovaSonicConfig"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getSkill"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getTranscriptSegments"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getTranscriptSegmentsWithSentiment"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getVideoKeyframes"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getVirtualParticipant"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/getVirtualParticipantVideoRecording"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/listCallsDateRange"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/listMeetingNotifications"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/listMeetingWhiteboardVersions"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/listMeetingWhiteboards"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/listSkills"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/listSummaryProfiles"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/listVirtualParticipants"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/meetingPlaybookOptions"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/parseMeetingInvitation"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/queryKnowledgeBase"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/createVirtualParticipant"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/publishMeetingNotification"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/updateCallAgenda"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/updateScheduledVirtualParticipant"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/endVirtualParticipant"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/updateCallMeetingContext"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/updateCallChecklist"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/updateCallChecklistItem"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/updateCallLabels"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/updateCallAudience"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/updateCallSummaryProfile"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/updateCallGuidance"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/requestMeetingDigest"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/createMeetingWhiteboard"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/updateMeetingWhiteboard"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/exportMCPServerLibrary"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/exportSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/exportSkillLibrary"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/getAsrConfig"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/getAssistantAttachment"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/getCall"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/getCallCost"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/getCallCount"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/getChatAttachments"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/getChatButtonConfig"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/getMeetingArchive"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/getMeetingConsent"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/getMeetingConsentDefaults"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/getMeetingWhiteboard"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/getNovaSonicConfig"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/getSkill"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/getTranscriptSegments"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/getTranscriptSegmentsWithSentiment"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/getVideoKeyframes"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/getVirtualParticipant"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/getVirtualParticipantVideoRecording"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/listCallsDateRange"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/listMeetingNotifications"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/listMeetingWhiteboardVersions"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/listMeetingWhiteboards"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/listSkills"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/listSummaryProfiles"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/listVirtualParticipants"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/meetingPlaybookOptions"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/parseMeetingInvitation"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/queryKnowledgeBase"
   SpeakerNameResolverApiCallerPolicy:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -1131,7 +1120,7 @@ Resources:
           - Effect: Allow
             Action: execute-api:Invoke
             Resource:
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateSpeakerIdentities"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/updateSpeakerIdentities"
   AgendaDeriverApiCallerPolicy:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -1144,7 +1133,7 @@ Resources:
           - Effect: Allow
             Action: execute-api:Invoke
             Resource:
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallAgenda"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/updateCallAgenda"
   LiveGuidanceAnalyzerApiCallerPolicy:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -1157,8 +1146,8 @@ Resources:
           - Effect: Allow
             Action: execute-api:Invoke
             Resource:
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateCallChecklistItem"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/publishMeetingNotification"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/updateCallChecklistItem"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/publishMeetingNotification"
   MeetingWhiteboardsApiCallerPolicy:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -1171,10 +1160,10 @@ Resources:
           - Effect: Allow
             Action: execute-api:Invoke
             Resource:
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/createMeetingWhiteboard"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/updateMeetingWhiteboard"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/deleteMeetingWhiteboard"
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/applyMeetingPlaybook"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/createMeetingWhiteboard"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/updateMeetingWhiteboard"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/deleteMeetingWhiteboard"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/applyMeetingPlaybook"
   AdvanceConsentResolverApiCallerPolicy:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -1187,18 +1176,23 @@ Resources:
           - Effect: Allow
             Action: execute-api:Invoke
             Resource:
-              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod/POST/iam/op/publishMeetingNotification"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod/POST/iam/op/publishMeetingNotification"
 
 Outputs:
   ApiBaseUrl:
     Description: The REST API's base URL (POST <ApiBaseUrl>/op/<field>).
-    Value: !Sub "https://${RestApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/prod"
+    Value: !Sub "https://${RestApiId}.execute-api.${AWS::Region}.${AWS::URLSuffix}/prod"
   RestApiId:
-    Value: !Ref RestApi
+    Value: !Ref RestApiId
+  PageTokenSecretArn:
+    Description: >-
+      The secret that signs pagination tokens, for the functions that run the
+      API's fields in process.
+    Value: !Ref ApiPageTokenSecret
   RestApiArnPrefix:
     Description: >-
       The prefix of the stage's execute-api ARNs; a backend is granted
       execute-api:Invoke on <prefix>/POST/iam/op/<field>.
-    Value: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/prod"
+    Value: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApiId}/prod"
   ApiDispatcherFunctionArn:
     Value: !GetAtt ApiDispatcherFunction.Arn

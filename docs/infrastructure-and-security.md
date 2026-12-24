@@ -459,7 +459,7 @@ Set the `ApiAllowedIPv4Ranges` parameter to a comma-separated list of IPv4 CIDR 
 
 When WAF is enabled, the WebACL is automatically associated with:
 
-- **The LMA REST API** (`ApiBaseUrl`), which the stack deploys alongside AppSync. The realtime WebSocket API (`RealtimeUrl`) cannot be associated with AWS WAF.
+- **The LMA REST API** (`ApiBaseUrl`), which the web UI, the capture clients and the backends call. The realtime WebSocket API (`RealtimeUrl`) cannot be associated with AWS WAF.
 
 The WAF WebACL uses `REGIONAL` scope, making it compatible with API Gateway REST APIs, Application Load Balancers, and AppSync APIs in the same region. Future resources can be associated with the same WebACL by adding additional `AWS::WAFv2::WebACLAssociation` resources.
 
@@ -484,7 +484,7 @@ The MCP API Gateway includes the following security controls regardless of WAF e
 
 ### LMA REST and realtime WebSocket APIs
 
-The stack deploys a REST API (`ApiBaseUrl`) and a realtime WebSocket API (`RealtimeUrl`) alongside AppSync, which the web UI, the clients and the backends still use. Their controls:
+The stack deploys a REST API (`ApiBaseUrl`) and a realtime WebSocket API (`RealtimeUrl`) which the web UI, the browser extension, the Desktop Capture App and the backends use (AppSync is still deployed in this release, and nothing calls it). Their controls:
 
 | Control | Description |
 |---------|-------------|
@@ -495,7 +495,7 @@ The stack deploys a REST API (`ApiBaseUrl`) and a realtime WebSocket API (`Realt
 | **Endpoint type** | `ApiEndpointVisibility`: `REGIONAL`, or `PRIVATE`, reachable only through the interface VPC endpoints in `ApiVpcEndpointIds` |
 | **WAF** | `ApiAllowedIPv4Ranges`, above (REST API only) |
 | **Throttling** | REST: 1,000 requests a second with a burst of 2,000; WebSocket: 1,000 messages a second with a burst of 500 |
-| **Logging** | The dispatcher logs one line per request (field, auth mode, caller's sub or role session ARN, status, duration) and never a header, token or argument. API Gateway access logs, with no header, when `EnableApiGatewayAccessLogs` is `true`, which needs the Region's API Gateway account setting to name a CloudWatch Logs role |
+| **Logging** | The dispatcher logs one line per request (field, auth mode, caller's sub or role session ARN, status, duration) and never a header, token or argument. The authorizer logs one line per decision (allow or refuse, a reason code, the route, the source IP where API Gateway gives one, and the caller's sub once the token has verified), never the token or a header, and counts each refusal in the `ApiAuthorizerDenials` metric. API Gateway access logs, with no header, when `EnableApiGatewayAccessLogs` is `true`, which needs the Region's API Gateway account setting to name a CloudWatch Logs role |
 | **Response headers** | `Cache-Control: no-store`, `Strict-Transport-Security: max-age=63072000; includeSubDomains` and `X-Content-Type-Options: nosniff` on every answer: the dispatcher's, the preflight's and API Gateway's own |
 
 ## CloudFront CDN

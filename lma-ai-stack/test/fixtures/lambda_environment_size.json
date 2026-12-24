@@ -1,0 +1,188 @@
+{
+  "_comment": "Measured from a deployed stack's CallEventProcessorFunction environment (stack name of 13 characters); each variable's value length and how many times the value holds the stack name. Re-measure when the function's environment changes (test_lambda_environment_size.py).",
+  "measured_stack_name_length": 13,
+  "functions": {
+    "CallEventProcessorFunction": {
+      "AGENDA_DERIVER_ARN": {
+        "length": 63,
+        "stack_name": 1
+      },
+      "ASYNC_AGENT_ASSIST_ORCHESTRATOR_ARN": {
+        "length": 63,
+        "stack_name": 1
+      },
+      "ASYNC_TRANSCRIPT_SUMMARY_ORCHESTRATOR_ARN": {
+        "length": 63,
+        "stack_name": 1
+      },
+      "CALL_DATA_STREAM_NAME": {
+        "length": 41,
+        "stack_name": 1
+      },
+      "CHAT_ATTACHMENT_SUMMARIZER_ARN": {
+        "length": 63,
+        "stack_name": 1
+      },
+      "COMPREHEND_LANGUAGE_CODE": {
+        "length": 2,
+        "stack_name": 0
+      },
+      "CONFIGURATION_TABLE_NAME": {
+        "length": 67,
+        "stack_name": 1
+      },
+      "DISCARDED_RECORDS_QUEUE_URL": {
+        "length": 129,
+        "stack_name": 1
+      },
+      "FOLLOW_UP_SCHEDULER_ROLE_ARN": {
+        "length": 95,
+        "stack_name": 1
+      },
+      "FOLLOW_UP_SCHEDULE_GROUP": {
+        "length": 63,
+        "stack_name": 1
+      },
+      "IS_LAMBDA_AGENT_ASSIST_ENABLED": {
+        "length": 4,
+        "stack_name": 0
+      },
+      "IS_SENTIMENT_ANALYSIS_ENABLED": {
+        "length": 5,
+        "stack_name": 0
+      },
+      "IS_TRANSCRIPT_SUMMARY_ENABLED": {
+        "length": 4,
+        "stack_name": 0
+      },
+      "KEYFRAME_TEXT_EXTRACTOR_ARN": {
+        "length": 63,
+        "stack_name": 1
+      },
+      "LIVE_GUIDANCE_ANALYZER_ARN": {
+        "length": 63,
+        "stack_name": 1
+      },
+      "LIVE_PASS_GATE_TABLE_NAME": {
+        "length": 68,
+        "stack_name": 1
+      },
+      "LMA_API_INPROCESS_FIELDS": {
+        "length": 138,
+        "stack_name": 0
+      },
+      "LMA_API_TOKEN_SECRET_ARN": {
+        "length": 91,
+        "stack_name": 0
+      },
+      "LMA_API_TRANSPORT": {
+        "length": 9,
+        "stack_name": 0
+      },
+      "LMA_API_URL": {
+        "length": 59,
+        "stack_name": 0
+      },
+      "LOG_LEVEL": {
+        "length": 4,
+        "stack_name": 0
+      },
+      "MEETING_EVENT_BUS_NAME": {
+        "length": 28,
+        "stack_name": 1
+      },
+      "MEETING_RECORD_EXPIRATION_IN_DAYS": {
+        "length": 2,
+        "stack_name": 0
+      },
+      "MEETING_WHITEBOARDS_ARN": {
+        "length": 63,
+        "stack_name": 1
+      },
+      "METERING_EXPIRATION_DAYS": {
+        "length": 2,
+        "stack_name": 0
+      },
+      "METERING_TABLE_NAME": {
+        "length": 68,
+        "stack_name": 1
+      },
+      "METRIC_NAMESPACE": {
+        "length": 13,
+        "stack_name": 1
+      },
+      "POST_CALL_SUMMARY_LAMBDA_HOOK_FUNCTION_ARN": {
+        "length": 0,
+        "stack_name": 0
+      },
+      "POWERTOOLS_METRICS_NAMESPACE": {
+        "length": 13,
+        "stack_name": 1
+      },
+      "POWERTOOLS_SERVICE_NAME": {
+        "length": 19,
+        "stack_name": 0
+      },
+      "POWERTOOLS_TRACE_DISABLED": {
+        "length": 5,
+        "stack_name": 0
+      },
+      "REALTIME_MANAGEMENT_ENDPOINT": {
+        "length": 59,
+        "stack_name": 0
+      },
+      "REALTIME_TABLE": {
+        "length": 90,
+        "stack_name": 1
+      },
+      "SENTIMENT_NEGATIVE_THRESHOLD": {
+        "length": 3,
+        "stack_name": 0
+      },
+      "SENTIMENT_POSITIVE_THRESHOLD": {
+        "length": 3,
+        "stack_name": 0
+      },
+      "SPEAKER_NAME_RESOLVER_ARN": {
+        "length": 63,
+        "stack_name": 1
+      },
+      "START_OF_CALL_LAMBDA_HOOK_FUNCTION_ARN": {
+        "length": 0,
+        "stack_name": 0
+      },
+      "STATE_DYNAMODB_TABLE_NAME": {
+        "length": 68,
+        "stack_name": 1
+      },
+      "TRANSCRIPTION_RECORD_EXPIRATION_IN_DAYS": {
+        "length": 2,
+        "stack_name": 0
+      },
+      "TRANSCRIPT_DELETION_FUNCTION_ARN": {
+        "length": 63,
+        "stack_name": 1
+      },
+      "TRANSCRIPT_LAMBDA_HOOK_FUNCTION_ARN": {
+        "length": 0,
+        "stack_name": 0
+      },
+      "VIRTUAL_PARTICIPANT_TABLE": {
+        "length": 54,
+        "stack_name": 1
+      },
+      "VITE_AWS_REGION": {
+        "length": 9,
+        "stack_name": 0
+      },
+      "VITE_USER_POOL_ID": {
+        "length": 19,
+        "stack_name": 0
+      },
+      "VOCABULARY_SUGGESTIONS_ARN": {
+        "length": 63,
+        "stack_name": 1
+      }
+    }
+  }
+}

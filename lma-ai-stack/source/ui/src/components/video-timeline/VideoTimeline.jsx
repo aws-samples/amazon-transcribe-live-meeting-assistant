@@ -45,9 +45,9 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
-import { generateClient } from 'aws-amplify/api';
 import { ConsoleLogger } from 'aws-amplify/utils';
 import { Box, Button, Container, Header, SpaceBetween, Spinner, TextFilter } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 
 import getVideoKeyframes from '../../graphql/queries/getVideoKeyframes';
 import onAddVideoKeyframe from '../../graphql/queries/onAddVideoKeyframe';

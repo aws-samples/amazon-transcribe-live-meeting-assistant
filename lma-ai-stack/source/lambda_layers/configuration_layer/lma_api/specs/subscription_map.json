@@ -1,9 +1,7 @@
 {
   "_comment": "GENERATED FILE - do not edit. Every Subscription field, the mutations that feed it and how lma_realtime checks, filters and journals its messages; and, per mutation, the subscriptions it feeds. From schema.graphql and the family table in scripts/api/generate_api_specs.py. Regenerate with python3 scripts/api/generate_api_specs.py.",
   "version": 1,
-  "not_journaled": [
-    "addChatToken"
-  ],
+  "not_journaled": [],
   "subscriptions": {
     "onAddChatToken": {
       "args": [
@@ -26,7 +24,10 @@
         "User"
       ],
       "family": "B",
-      "journal": [],
+      "journal": [
+        "meeting"
+      ],
+      "journal_complete_only": true,
       "required": [
         "CallId",
         "MessageId"

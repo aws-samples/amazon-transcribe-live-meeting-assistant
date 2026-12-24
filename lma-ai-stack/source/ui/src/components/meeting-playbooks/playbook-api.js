@@ -10,7 +10,7 @@
  * every other change to it does. See docs/meeting-playbooks.md.
  */
 import { useEffect, useState } from 'react';
-import { generateClient } from 'aws-amplify/api';
+import { generateClient } from '../../api/client-shim';
 
 export const MEETING_PLAYBOOK_OPTIONS = /* GraphQL */ `
   query MeetingPlaybookOptions($CallId: ID, $Title: String, $Agenda: String, $Invitation: String) {

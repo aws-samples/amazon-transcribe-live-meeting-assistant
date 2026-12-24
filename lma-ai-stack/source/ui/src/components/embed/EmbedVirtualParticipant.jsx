@@ -13,10 +13,10 @@
  *   layout  - Layout: vertical, horizontal, grid
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
-import { generateClient } from 'aws-amplify/api';
 import React, { useEffect, useState, useCallback } from 'react';
 import PropTypes from 'prop-types';
 import { Box, Container, Header, SpaceBetween, Spinner, Alert } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 
 import VNCViewer from '../virtual-participant-layout/VNCViewer';
 import {
@@ -276,7 +276,7 @@ const EmbedVirtualParticipant = ({ params, sendToParent }) => {
     return () => setLiveTranscriptCallId(null);
   }, [effectiveCallId, showCallPanels]);
 
-  // Auto-refresh via AppSync: when the shared calls list updates (driven by
+  // Auto-refresh via the realtime API: when the shared calls list updates (driven by
   // onCreateCall / onUpdateCall subscriptions in useCallsGraphQlApi), either
   // auto-load the call if we didn't have it yet, or refresh it in place.
   useEffect(() => {
@@ -286,7 +286,7 @@ const EmbedVirtualParticipant = ({ params, sendToParent }) => {
     if (!matching) return;
 
     if (!call) {
-      logger.info('Call for VP appeared via AppSync subscription, auto-loading:', effectiveCallId);
+      logger.info('Call for VP appeared via realtime subscription, auto-loading:', effectiveCallId);
       fetchCallForVP(effectiveCallId);
       return;
     }

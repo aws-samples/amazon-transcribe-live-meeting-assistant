@@ -27,7 +27,7 @@ const { graphqlMock, groupsMock } = vi.hoisted(() => ({
   graphqlMock: vi.fn(),
   groupsMock: vi.fn(),
 }));
-vi.mock('aws-amplify/api', () => ({
+vi.mock('../../api/client-shim', () => ({
   generateClient: () => ({ graphql: graphqlMock }),
 }));
 vi.mock('../../hooks/use-user-groups', () => ({ default: () => groupsMock() }));

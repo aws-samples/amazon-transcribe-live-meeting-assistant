@@ -382,14 +382,18 @@ def _dispatcher_from_environment() -> Any:
     dynamodb = boto3.client(
         "dynamodb", config=Config(connect_timeout=2, read_timeout=5, retries={"mode": "standard"})
     )
-    tables = {
-        ref: os.environ[env]
-        for ref, env in (
-            ("EventSourcingTable", "EVENT_SOURCING_TABLE"),
-            ("VirtualParticipantTable", "VIRTUAL_PARTICIPANT_TABLE"),
-        )
-        if os.environ.get(env)
-    }
+    # Each table under the first of its names the function's environment sets.
+    # The call event processor already names the meeting table
+    # STATE_DYNAMODB_TABLE_NAME, and a Lambda environment holds at most 4 KB,
+    # so it is not named twice.
+    tables = {}
+    for ref, names in (
+        ("EventSourcingTable", ("EVENT_SOURCING_TABLE", "STATE_DYNAMODB_TABLE_NAME")),
+        ("VirtualParticipantTable", ("VIRTUAL_PARTICIPANT_TABLE",)),
+    ):
+        value = next((os.environ[name] for name in names if os.environ.get(name)), None)
+        if value:
+            tables[ref] = value
     publisher = None
     table, endpoint = (
         os.environ.get("REALTIME_TABLE"),

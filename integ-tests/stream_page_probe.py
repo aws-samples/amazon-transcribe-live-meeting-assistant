@@ -41,6 +41,7 @@ import re
 import time
 import urllib.parse
 from dataclasses import dataclass, field
+import ui_browser
 
 # The page's route in the web UI (STREAM_AUDIO_PATH in the UI's routes/constants.js).
 STREAM_PAGE_PATH = "/stream"
@@ -115,7 +116,7 @@ def run_stream_page(url: str, username: str, password: str, *, seconds: float, t
     ]
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=headless, args=args)
-        context = browser.new_context(viewport={"width": 1400, "height": 1000}, permissions=["microphone"])
+        context = ui_browser.new_context(browser, viewport={"width": 1400, "height": 1000}, permissions=["microphone"])
         slides = context.new_page()
         slides.set_content(SLIDESHOW_HTML)
         page = context.new_page()
@@ -246,7 +247,7 @@ def run_stream_page_audio(url: str, username: str, password: str, *, seconds: fl
     frames: list = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=headless, args=args)
-        context = browser.new_context(viewport={"width": 1400, "height": 1000}, permissions=["microphone"])
+        context = ui_browser.new_context(browser, viewport={"width": 1400, "height": 1000}, permissions=["microphone"])
         meeting = context.new_page()
         meeting.goto(meeting_url)
         page = context.new_page()

@@ -20,7 +20,6 @@
  * leaves nothing stored.
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
-import { generateClient } from 'aws-amplify/api';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -37,6 +36,7 @@ import {
   StatusIndicator,
   TextContent,
 } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 
 import {
   enrolMyVoice,

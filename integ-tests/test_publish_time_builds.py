@@ -97,6 +97,11 @@ def test_web_ui_serves_its_runtime_config(client, outputs) -> None:
         assert config.get("VITE_APPSYNC_GRAPHQL_URL") == graphql
     assert config.get("VITE_USER_POOL_ID", "").startswith(f"{client.region}_")
     assert all(isinstance(v, str) for v in config.values())
+    # The REST and realtime APIs the web UI calls, and how it receives live updates.
+    if outputs.get("ApiBaseUrl"):
+        assert config.get("VITE_LMA_API_URL", "").rstrip("/") == outputs["ApiBaseUrl"].rstrip("/")
+        assert config.get("VITE_LMA_REALTIME_URL") == outputs.get("RealtimeUrl")
+        assert config.get("VITE_LMA_REALTIME_MODE") in ("websocket", "poll"), config.get("VITE_LMA_REALTIME_MODE")
 
 
 def test_browser_extension_download_carries_the_stack_config(outputs, parameters) -> None:
@@ -106,6 +111,9 @@ def test_browser_extension_download_carries_the_stack_config(outputs, parameters
     assert config["cloudfrontEndpoint"].rstrip("/") == _web_url(outputs)
     assert config["wssEndpoint"].startswith("wss://")
     assert config["clientId"]
+    if outputs.get("ApiBaseUrl"):
+        # "Continue an existing meeting" calls the REST API.
+        assert config.get("apiEndpoint", "").rstrip("/") == outputs["ApiBaseUrl"].rstrip("/")
     for key, parameter in (
         ("recordingMessage", "StartRecordingMessage"),
         ("stopRecordingMessage", "StopRecordingMessage"),
@@ -124,6 +132,8 @@ def test_desktop_app_downloads_carry_the_stack_config(client, outputs) -> None:
         assert config["stackName"] == client.stack_name, url
         assert config["webEndpoint"].rstrip("/") == _web_url(outputs), url
         assert config["userPoolId"].startswith(f"{client.region}_"), url
+        if outputs.get("ApiBaseUrl"):
+            assert config.get("apiEndpoint", "").rstrip("/") == outputs["ApiBaseUrl"].rstrip("/"), url
 
 
 def test_transcriber_runs_the_published_image_by_digest(client, cloudformation, nested) -> None:

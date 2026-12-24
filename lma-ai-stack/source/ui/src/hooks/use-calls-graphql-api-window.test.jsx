@@ -15,7 +15,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({ handlers: {}, getCall: null, listed: [] }));
 
-vi.mock('aws-amplify/api', () => ({
+vi.mock('../api/client-shim', () => ({
   generateClient: () => ({
     graphql: ({ query, variables }) => {
       if (/listCallsDateRange\(/.test(query)) api.listed.push(variables);

@@ -22,6 +22,7 @@ import json
 import re
 import urllib.parse
 from dataclasses import dataclass, field
+import ui_browser
 
 # The page's route in the web UI (SHARED_MEETINGS_PATH in the UI's routes/constants.js).
 SHARED_MEETINGS_PATH = "/shared-meetings"
@@ -36,7 +37,6 @@ _ACCESSIBLE_NAME = """e => {
   return labelled || e.getAttribute('aria-label') || e.labels?.[0]?.textContent || '';
 }"""
 
-_OPERATION = re.compile(r"^\s*(?:query|mutation|subscription)\s+\w*\s*(?:\([^)]*\))?\s*\{\s*(?:\w+\s*:\s*)?(\w+)")
 
 
 @dataclass
@@ -53,14 +53,11 @@ class ParticipantPageRun:
     errors: list = field(default_factory=list)
 
 
-def operation_name(body: str | None) -> str | None:
-    """The first field a GraphQL request body asks for (``getParticipantMeeting``), or None."""
-    try:
-        query = json.loads(body or "").get("query", "")
-    except (ValueError, AttributeError):
-        return None
-    match = _OPERATION.match(query or "")
-    return match.group(1) if match else None
+def operation_name(body: str | None, url: str = "https://example.invalid/graphql") -> str | None:
+    """The field a request from the page calls (``getParticipantMeeting``): the
+    ``<field>`` of ``POST <apiBaseUrl>/op/<field>``, or the first field of a
+    GraphQL body; else None (``ui_browser.api_operation``)."""
+    return ui_browser.api_operation(url, body)
 
 
 def shared_meeting_url(url: str, call_id: str) -> str:
@@ -75,13 +72,13 @@ def read_shared_meeting_page(url: str, username: str, password: str, call_id: st
     run = ParticipantPageRun()
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
-        page = browser.new_context(viewport={"width": 1400, "height": 1000}).new_page()
+        page = ui_browser.new_context(browser, viewport={"width": 1400, "height": 1000}).new_page()
 
         def on_response(response) -> None:
             request = response.request
-            if request.method != "POST" or "graphql" not in request.url:
+            if request.method != "POST":
                 return
-            name = operation_name(request.post_data)
+            name = operation_name(request.post_data, request.url)
             if not name:
                 return
             run.operations.append(name)

@@ -20,7 +20,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { useNavigate } from 'react-router-dom';
-import { generateClient } from 'aws-amplify/api';
+import { generateClient } from '../../api/client-shim';
 import { VIRTUAL_PARTICIPANT_PATH } from '../../routes/constants';
 import { VpAlertsContext } from '../../contexts/vp-alerts';
 

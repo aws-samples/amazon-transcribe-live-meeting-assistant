@@ -35,6 +35,9 @@ class LMAStackInfo:
     cloudfront_endpoint: str | None = None
     ws_endpoint: str | None = None
     appsync_graphql_url: str | None = None
+    #: The REST API's base URL and the realtime WebSocket URL, on a stack with them.
+    api_base_url: str | None = None
+    realtime_url: str | None = None
 
     # Auth (from root-stack Outputs or nested-stack lookup)
     user_pool_id: str | None = None
@@ -73,6 +76,8 @@ _OUTPUT_ALIASES = {
         "AppSyncGraphqlUrl",
         "GraphQLApiURL",
     ],
+    "api_base_url": ["ApiBaseUrl"],
+    "realtime_url": ["RealtimeUrl"],
     "user_pool_id": ["UserPoolId", "CognitoUserPoolId"],
     "user_pool_client_id": ["CognitoUserPoolClientId", "UserPoolClientId"],
     "identity_pool_id": ["IdentityPoolId", "CognitoIdentityPoolId"],

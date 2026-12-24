@@ -29,7 +29,7 @@ const server = vi.hoisted(() => ({ autoAccept: false }));
 const MINT_MS = vi.hoisted(() => 150);
 const CLOSE_MS = vi.hoisted(() => 20);
 
-vi.mock('aws-amplify/api', () => ({
+vi.mock('../../api/client-shim', () => ({
   generateClient: () => ({ graphql }),
 }));
 

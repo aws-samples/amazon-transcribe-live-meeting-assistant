@@ -7,7 +7,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const { graphqlMock } = vi.hoisted(() => ({ graphqlMock: vi.fn() }));
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: graphqlMock }) }));
+vi.mock('../api/client-shim', () => ({ generateClient: () => ({ graphql: graphqlMock }) }));
 vi.mock('aws-amplify/utils', () => ({
   ConsoleLogger: class {
     debug() {} // eslint-disable-line class-methods-use-this

@@ -637,8 +637,8 @@ Parameters:
       - REGIONAL
       - PRIVATE
     Description: >-
-      The LMA REST API's endpoint (lma-ai-api.yaml), deployed alongside AppSync:
-      REGIONAL, or PRIVATE (reachable only through the interface VPC endpoints
+      The LMA REST API's endpoint (lma-ai-api.yaml), which the web UI, the
+      clients and the backends call: REGIONAL, or PRIVATE (reachable only through the interface VPC endpoints
       in ApiVpcEndpointIds).
 
   ApiVpcEndpointIds:
@@ -788,6 +788,9 @@ Metadata:
           Transcript Summary is processed (existing)
 
 Conditions:
+  # A PRIVATE REST API: the web UI polls (changesSince) for live updates, since a
+  # WebSocket API cannot be private.
+  IsPrivateApi: !Equals [!Ref ApiEndpointVisibility, PRIVATE]
   ShouldRetainDataOnDelete: !Equals [!Ref EnableDataRetentionOnDelete, "true"]
   ShouldDeleteDataOnDelete: !Equals [!Ref EnableDataRetentionOnDelete, "false"]
   # Point-in-time recovery of the tables that hold meeting content; 0 turns it off.
@@ -867,17 +870,35 @@ Outputs:
           - !GetAtt WebAppCloudFrontDistribution.DomainName
   ApiBaseUrl:
     Description: >-
-      The LMA REST API (POST <ApiBaseUrl>/op/<field>), deployed alongside
-      AppSync, which the web UI and the backends still use
+      The LMA REST API (POST <ApiBaseUrl>/op/<field>), which the web UI, the
+      browser extension, the Desktop Capture App and the backends call
     Value: !GetAtt ApiStack.Outputs.ApiBaseUrl
   RestApiId:
     Description: The LMA REST API's id
-    Value: !GetAtt ApiStack.Outputs.RestApiId
+    Value: !GetAtt RealtimeStack.Outputs.RestApiId
   RealtimeUrl:
     Description: >-
-      The LMA realtime WebSocket API, deployed alongside AppSync's
-      subscriptions, which the web UI still uses
+      The LMA realtime WebSocket API, where the web UI subscribes to live
+      updates
     Value: !GetAtt RealtimeStack.Outputs.RealtimeUrl
+  RealtimeManagementEndpoint:
+    Description: >-
+      The realtime WebSocket API's management endpoint, where the backends that
+      publish in process post to connections
+    Value: !GetAtt RealtimeStack.Outputs.RealtimeManagementEndpoint
+  RealtimeTableName:
+    Description: >-
+      The realtime table: connections, subscriptions, the journal, revocations
+      and the Virtual Participant command queue
+    Value: !GetAtt RealtimeStack.Outputs.RealtimeTableName
+  RealtimeTableArn:
+    Description: The realtime table's ARN
+    Value: !GetAtt RealtimeStack.Outputs.RealtimeTableArn
+  RealtimePublisherPolicyArn:
+    Description: >-
+      The managed policy that lets a function publish to realtime subscribers
+      (post to and close connections, and use the realtime table)
+    Value: !GetAtt RealtimeStack.Outputs.RealtimePublisherPolicyArn
   ConfigurationTableName:
     Description: >-
       The DynamoDB table holding runtime configuration: the deployment
@@ -998,7 +1019,13 @@ Outputs:
         VITE_MCP_SERVER_CLIENT_ID=${McpServerClientIdValue}
         VITE_MCP_SERVER_USER_POOL_ID=${McpServerUserPoolIdValue}
         VITE_OAUTH_CALLBACK_URL=https://${WebAppDomain}/#/oauth/callback
-      - McpServerEndpointValue: !If [ShouldEnableMCPServer, !GetAtt MCPServerGateway.GatewayUrl, ""]
+        VITE_LMA_API_URL=${ApiBaseUrlValue}
+        VITE_LMA_REALTIME_URL=${RealtimeUrlValue}
+        VITE_LMA_REALTIME_MODE=${RealtimeModeValue}
+      - ApiBaseUrlValue: !GetAtt ApiStack.Outputs.ApiBaseUrl
+        RealtimeUrlValue: !GetAtt RealtimeStack.Outputs.RealtimeUrl
+        RealtimeModeValue: !If [IsPrivateApi, "poll", "websocket"]
+        McpServerEndpointValue: !If [ShouldEnableMCPServer, !GetAtt MCPServerGateway.GatewayUrl, ""]
         McpServerApiKeyEndpointValue: !If [ShouldEnableMCPServer, !Sub "https://${MCPApiKeyRestApi}.execute-api.${AWS::Region}.amazonaws.com/mcp", ""]
         McpServerAuthUrlValue: !If [ShouldEnableMCPServer, !Sub "https://${CognitoUserPoolDomain}.auth.${AWS::Region}.amazoncognito.com/oauth2/authorize", ""]
         McpServerTokenUrlValue: !If [ShouldEnableMCPServer, !Sub "https://${CognitoUserPoolDomain}.auth.${AWS::Region}.amazoncognito.com/oauth2/token", ""]
@@ -2074,11 +2101,14 @@ Resources:
 
   WebUIDeployment:
     Type: Custom::LmaWebUIDeployment
-    # The web UI's GraphQL documents ask for the fields the new schema adds,
-    # which AppSync refuses until that schema is in place; deploying the UI only
-    # after the schema keeps an update from serving a page whose queries fail.
+    # The web UI calls the REST API and subscribes on the realtime WebSocket
+    # API, so it is deployed only once both are in place (the API stack's prod
+    # stage serving the fields the new UI asks for). AppSyncSchema is kept:
+    # AppSync is still deployed until it is removed.
     DependsOn:
       - AppSyncSchema
+      - ApiStack
+      - RealtimeStack
     Properties:
       ServiceToken: !GetAtt WebUIDeployerFunction.Arn
       SourceBucket: !Sub "${BootstrapBucketBaseName}-${AWS::Region}"
@@ -2097,6 +2127,12 @@ Resources:
         VITE_USER_POOL_CLIENT_ID: !Ref CognitoClientId
         VITE_IDENTITY_POOL_ID: !Ref AppIdentityPoolId
         VITE_APPSYNC_GRAPHQL_URL: !GetAtt AppSyncApiEncrypted.GraphQLUrl
+        # The LMA API: queries and mutations (POST <url>/op/<field>), and live
+        # updates on the realtime WebSocket API, or by polling changesSince
+        # where WebSockets cannot reach it (a PRIVATE REST API).
+        VITE_LMA_API_URL: !GetAtt ApiStack.Outputs.ApiBaseUrl
+        VITE_LMA_REALTIME_URL: !GetAtt RealtimeStack.Outputs.RealtimeUrl
+        VITE_LMA_REALTIME_MODE: !If [IsPrivateApi, "poll", "websocket"]
         VITE_AWS_REGION: !Ref AWS::Region
         # The partition's domain suffix, for the Cognito endpoint and token
         # issuer the embeds' token mode checks (src/hooks/embed-token-verify.js).
@@ -2989,7 +3025,10 @@ Resources:
           IS_LAMBDA_AGENT_ASSIST_ENABLED: !Ref IsLambdaAgentAssistEnabled
           LAMBDA_AGENT_ASSIST_FUNCTION_ARN: !Ref AgentAssistExistingLambdaFunctionArn
           DYNAMODB_TABLE_NAME: !Ref EventSourcingTable
-          EVENT_API_HTTP_URL: !GetAtt EventApiDns.HttpUrl
+          # The LMA API through its REST API's IAM route (lma_api_client); AppSync,
+          # still deployed, is not called.
+          LMA_API_TRANSPORT: rest
+          LMA_API_URL: !GetAtt RealtimeStack.Outputs.ApiBaseUrl
           # The meeting assistant's answers are transcript segments, so they
           # expire with the transcript: the Retention section's value, at most
           # this parameter's.
@@ -3107,13 +3146,6 @@ Resources:
                   - !Sub "${AppSyncApiEncrypted.Arn}/types/Mutation/fields/deleteSkill"
                   - !Sub "${AppSyncApiEncrypted.Arn}/types/Mutation/fields/importSkill"
                   - !Sub "${AppSyncApiEncrypted.Arn}/types/Mutation/fields/importSkillLibrary"
-              - Effect: Allow
-                Action:
-                  - appsync:EventConnect
-                  - appsync:EventSubscribe
-                  - appsync:EventPublish
-                Resource:
-                  - !Sub "arn:aws:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncEventApi.ApiId}/*"
               - !If
                 - ShouldEnableLambdaAgentAssist
                 - Effect: Allow
@@ -3329,7 +3361,17 @@ Resources:
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref EventSourcingTable
+        # Publishing its writes to realtime subscribers in process: post to the
+        # WebSocket API's connections and use RealtimeTable.
+        - !GetAtt RealtimeStack.Outputs.RealtimePublisherPolicyArn
         - Statement:
+            # Its in-process Virtual Participant reads and status updates
+            # (getVirtualParticipant, updateVirtualParticipant).
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt VirtualParticipantTable.Arn
             # Read-only, on the shared configuration table: the wake phrase and
             # the transcript hook mode are read from it.
             - Effect: Allow
@@ -3532,7 +3574,21 @@ Resources:
           VITE_USER_POOL_ID: !Ref UserPoolId
           # XXX add trace parameter or map
           POWERTOOLS_TRACE_DISABLED: false
-          APPSYNC_GRAPHQL_URL: !GetAtt AppSyncApiEncrypted.GraphQLUrl
+          # The meeting pipeline's hot path: the LMA API's fields served from DynamoDB
+          # run in this function (lma_api_client in process, lma_api's dispatcher with
+          # the same group floor, validation and projection as the REST API) and are
+          # published to realtime subscribers from here; fields served by a resolver
+          # Lambda go to the REST API's IAM route. LMA_API_INPROCESS_FIELDS is the
+          # fields this function's role may call on that route (CallEventProcessor-
+          # ApiCallerPolicy, lma-ai-api.yaml; test_api_inprocess_fields.py).
+          LMA_API_TRANSPORT: inprocess
+          LMA_API_URL: !GetAtt RealtimeStack.Outputs.ApiBaseUrl
+          LMA_API_INPROCESS_FIELDS: "*,-importMCPServerLibrary,-rejoinVirtualParticipant,-reopenMeeting,-createSkill,-updateSkill,-deleteSkill,-importSkill,-importSkillLibrary"
+          VIRTUAL_PARTICIPANT_TABLE: !Ref VirtualParticipantTable
+          REALTIME_TABLE: !GetAtt RealtimeStack.Outputs.RealtimeTableName
+          REALTIME_MANAGEMENT_ENDPOINT: !GetAtt RealtimeStack.Outputs.RealtimeManagementEndpoint
+          # The secret that signs pagination tokens (read once per container).
+          LMA_API_TOKEN_SECRET_ARN: !GetAtt ApiStack.Outputs.PageTokenSecretArn
           # Meeting Started, Meeting Ended and Summary Ready go to this bus;
           # empty publishes none (docs/meeting-events.md).
           MEETING_EVENT_BUS_NAME: !Ref MeetingEventBusName
@@ -3551,16 +3607,21 @@ Resources:
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
           IS_TRANSCRIPT_SUMMARY_ENABLED:
             !If [IsTranscriptSummaryEnabled, "true", "false"]
-          ASYNC_TRANSCRIPT_SUMMARY_ORCHESTRATOR_ARN: !GetAtt AsyncTranscriptSummaryOrchestrator.Arn
-          SPEAKER_NAME_RESOLVER_ARN: !GetAtt LambdaResolversStack.Outputs.SpeakerNameResolverFunctionArn
-          TRANSCRIPT_DELETION_FUNCTION_ARN: !GetAtt TranscriptDeletionFunction.Arn
-          AGENDA_DERIVER_ARN: !GetAtt LambdaResolversStack.Outputs.AgendaDeriverFunctionArn
+          # The functions this one invokes are given by function name, not ARN
+          # (Invoke takes either in the same account and Region): a Lambda
+          # function's environment holds at most 4 KB, and this one names many
+          # resources whose names carry the stack name
+          # (test_lambda_environment_size.py).
+          ASYNC_TRANSCRIPT_SUMMARY_ORCHESTRATOR_ARN: !Ref AsyncTranscriptSummaryOrchestrator
+          SPEAKER_NAME_RESOLVER_ARN: !Select [6, !Split [":", !GetAtt LambdaResolversStack.Outputs.SpeakerNameResolverFunctionArn]]
+          TRANSCRIPT_DELETION_FUNCTION_ARN: !Ref TranscriptDeletionFunction
+          AGENDA_DERIVER_ARN: !Select [6, !Split [":", !GetAtt LambdaResolversStack.Outputs.AgendaDeriverFunctionArn]]
           # Live guidance runs; see docs/live-guidance.md.
-          LIVE_GUIDANCE_ANALYZER_ARN: !GetAtt LambdaResolversStack.Outputs.LiveGuidanceAnalyzerFunctionArn
+          LIVE_GUIDANCE_ANALYZER_ARN: !Select [6, !Split [":", !GetAtt LambdaResolversStack.Outputs.LiveGuidanceAnalyzerFunctionArn]]
           # The whiteboards' assistant; see docs/meeting-whiteboards.md.
-          MEETING_WHITEBOARDS_ARN: !GetAtt LambdaResolversStack.Outputs.MeetingWhiteboardsFunctionArn
+          MEETING_WHITEBOARDS_ARN: !Select [6, !Split [":", !GetAtt LambdaResolversStack.Outputs.MeetingWhiteboardsFunctionArn]]
           # Custom vocabulary suggestions; see docs/transcription-and-translation.md.
-          VOCABULARY_SUGGESTIONS_ARN: !GetAtt LambdaResolversStack.Outputs.VocabularySuggestionsFunctionArn
+          VOCABULARY_SUGGESTIONS_ARN: !Select [6, !Split [":", !GetAtt LambdaResolversStack.Outputs.VocabularySuggestionsFunctionArn]]
           # Their follow-ups after a pause: one-time schedules in this group.
           FOLLOW_UP_SCHEDULE_GROUP: !GetAtt LambdaResolversStack.Outputs.LivePassFollowUpScheduleGroupName
           FOLLOW_UP_SCHEDULER_ROLE_ARN: !GetAtt LambdaResolversStack.Outputs.LivePassFollowUpSchedulerRoleArn
@@ -3568,10 +3629,10 @@ Resources:
           # counts the same segments: a row in each pass's own partition.
           LIVE_PASS_GATE_TABLE_NAME: !Ref EventSourcingTable
           # Reads the text of each key frame once it is stored.
-          KEYFRAME_TEXT_EXTRACTOR_ARN: !GetAtt KeyframeTextExtractorFunction.Arn
+          KEYFRAME_TEXT_EXTRACTOR_ARN: !Ref KeyframeTextExtractorFunction
           # Gives each stored chat attachment its title and summary.
-          CHAT_ATTACHMENT_SUMMARIZER_ARN: !GetAtt ChatAttachmentSummarizerFunction.Arn
-          ASYNC_AGENT_ASSIST_ORCHESTRATOR_ARN: !GetAtt AsyncAgentAssistOrchestrator.Arn
+          CHAT_ATTACHMENT_SUMMARIZER_ARN: !Ref ChatAttachmentSummarizerFunction
+          ASYNC_AGENT_ASSIST_ORCHESTRATOR_ARN: !Ref AsyncAgentAssistOrchestrator
           CALL_DATA_STREAM_NAME: !Ref CallDataStream
           # Where records that cannot be decoded are copied. Skipping such a
           # record does not fail the invocation, so the event source mapping's
@@ -4068,6 +4129,10 @@ Resources:
           VITE_AWS_REGION: !Ref AWS::Region
           VITE_USER_POOL_ID: !Ref UserPoolId
           APPSYNC_GRAPHQL_URL: !GetAtt AppSyncApiEncrypted.GraphQLUrl
+          # The LMA API through its REST API's IAM route (lma_api_client); AppSync,
+          # still deployed, is not called.
+          LMA_API_TRANSPORT: rest
+          LMA_API_URL: !GetAtt RealtimeStack.Outputs.ApiBaseUrl
           S3_BUCKET_NAME: !Ref S3BucketName
           S3_RECORDINGS_PREFIX: !Ref AudioFilePrefix
           S3_TRANSCRIPTS_PREFIX: !Ref TranscriptFilePrefix
@@ -5496,6 +5561,10 @@ Resources:
         Variables:
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
           APPSYNC_GRAPHQL_URL: !GetAtt AppSyncApiEncrypted.GraphQLUrl
+          # The LMA API through its REST API's IAM route (lma_api_client); AppSync,
+          # still deployed, is not called.
+          LMA_API_TRANSPORT: rest
+          LMA_API_URL: !GetAtt RealtimeStack.Outputs.ApiBaseUrl
           # The same summariser the end-of-meeting orchestrator uses, so a
           # regeneration is a re-run of that path rather than a second one.
           TRANSCRIPT_SUMMARY_FUNCTION_ARN:
@@ -7094,6 +7163,7 @@ Resources:
         AIStackName: !Ref AWS::StackName
         AppSyncApiId: !GetAtt AppSyncApiEncrypted.ApiId
         AppSyncGraphQLUrl: !GetAtt AppSyncApiEncrypted.GraphQLUrl
+        LMAApiUrl: !GetAtt RealtimeStack.Outputs.ApiBaseUrl
         AsyncAgentAssistOrchestratorArn: !GetAtt AsyncAgentAssistOrchestrator.Arn
         AudioRecordingExpirationInDays: !Ref AudioRecordingExpirationInDays
         BedrockKnowledgeBaseID: !Ref BedrockKnowledgeBaseID
@@ -7128,22 +7198,26 @@ Resources:
         VPTaskRegistry: !Ref VPTaskRegistry
         VPTaskRegistryArn: !GetAtt VPTaskRegistry.Arn
 
-  # The LMA API without AppSync, deployed alongside it: nothing reads these two
-  # stacks' endpoints yet, and AppSync still serves the web UI and the backends.
-  # The realtime WebSocket API, its connection handler, the Lambda authorizer
-  # it shares with the REST API, and RealtimeTable (lma-ai-realtime.yaml).
+  # The LMA API: every client and backend calls these two stacks (AppSync is
+  # still deployed, unused). The realtime WebSocket API, its connection
+  # handler, the Lambda authorizer it shares with the REST API, RealtimeTable,
+  # and the REST API resource itself, so that its URL (Outputs.ApiBaseUrl) is
+  # known before the functions that call it (lma-ai-realtime.yaml).
   RealtimeStack:
     Type: AWS::CloudFormation::Stack
     Properties:
       TemplateURL: ../deployment/lma-ai-realtime.yaml
       Parameters:
         AIStackName: !Ref AWS::StackName
+        ApiEndpointVisibility: !Ref ApiEndpointVisibility
+        ApiVpcEndpointIds: !Join [",", !Ref ApiVpcEndpointIds]
         CloudWatchLogsExpirationInDays: !Ref CloudWatchLogsExpirationInDays
         CognitoClientId: !Ref CognitoClientId
         CustomerManagedEncryptionKeyArn: !Ref CustomerManagedEncryptionKeyArn
         EnableApiGatewayAccessLogs: !Ref EnableApiGatewayAccessLogs
         EventSourcingTable: !Ref EventSourcingTable
         EventSourcingTableArn: !GetAtt EventSourcingTable.Arn
+        LMAStackName: !Ref LMAStackName
         LogLevel: !Ref LogLevel
         MeetingDataPointInTimeRecoveryDays: !Ref MeetingDataPointInTimeRecoveryDays
         PermissionsBoundaryArn: !Ref PermissionsBoundaryArn
@@ -7181,6 +7255,8 @@ Resources:
         RealtimeManagementEndpoint: !GetAtt RealtimeStack.Outputs.RealtimeManagementEndpoint
         RealtimePublisherPolicyArn: !GetAtt RealtimeStack.Outputs.RealtimePublisherPolicyArn
         RealtimeTable: !GetAtt RealtimeStack.Outputs.RealtimeTableName
+        RestApiId: !GetAtt RealtimeStack.Outputs.RestApiId
+        RestApiRootResourceId: !GetAtt RealtimeStack.Outputs.RestApiRootResourceId
         VirtualParticipantTable: !Ref VirtualParticipantTable
         VirtualParticipantTableArn: !GetAtt VirtualParticipantTable.Arn
         WAFAllowedIPv4Ranges: !Ref WAFAllowedIPv4Ranges
@@ -12305,6 +12381,13 @@ Resources:
           # Told of each meeting in progress that counted a consent erased
           # with its account.
           MEETING_CONSENT_FUNCTION: !GetAtt MeetingConsentResolverFunction.Arn
+          # A role change or deletion ends the user's sessions: a revocation
+          # record the API's authorizer reads, and their realtime connections
+          # closed. A failure is counted in RealtimePublishFailures (this
+          # namespace), which the main stack alarms on.
+          REALTIME_TABLE: !GetAtt RealtimeStack.Outputs.RealtimeTableName
+          REALTIME_MANAGEMENT_ENDPOINT: !GetAtt RealtimeStack.Outputs.RealtimeManagementEndpoint
+          METRIC_NAMESPACE: !Ref LMAStackName
       LoggingConfig:
         LogGroup: !Sub "/${AWS::StackName}/lambda/UserManagement"
     Metadata:
@@ -12348,6 +12431,9 @@ Resources:
               - "sts:AssumeRole"
       ManagedPolicyArns:
         - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        # Ending a changed or deleted user's sessions: the revocation record
+        # and closing their realtime connections.
+        - !GetAtt RealtimeStack.Outputs.RealtimePublisherPolicyArn
       Policies:
         - PolicyName: !Sub ${AWS::StackName}-UserManagement
           PolicyDocument:
@@ -12797,6 +12883,10 @@ Resources:
           TRANSCRIPTION_RECORD_EXPIRATION_IN_DAYS: !Ref TranscriptionExpirationInDays
           AWS_ACCOUNT_ID: !Ref AWS::AccountId
           APPSYNC_GRAPHQL_URL: !GetAtt AppSyncApiEncrypted.GraphQLUrl
+          # The LMA API through its REST API's IAM route (lma_api_client); AppSync,
+          # still deployed, is not called.
+          LMA_API_TRANSPORT: rest
+          LMA_API_URL: !GetAtt RealtimeStack.Outputs.ApiBaseUrl
           LMA_SETTINGS_PARAMETER: !Ref LMASettingsParameterName
           LMA_WEB_APP_URL: !Sub
             - "https://${WebAppDomain}"
@@ -14490,13 +14580,16 @@ Resources:
             #     the embed view and a Participant's shared meeting page) load
             #     /strands-chat.html from here.
             #   - connect-src: the services the browser calls, by name.
-            #       AppSync: its own GraphQL and real-time hosts.
+            #       The LMA API: the REST API (queries and mutations) and the
+            #         realtime WebSocket API (live updates), each by its own
+            #         execute-api host. AppSync, still deployed until it is
+            #         removed, is not called by the UI, so it is not named.
             #       cognito-idp / cognito-identity: Amplify sign-in and the
             #         identity pool's credentials.
             #       ssm (settings) and translate (transcript translation): the
             #         SDK clients the UI constructs. A Virtual Participant is
-            #         launched through AppSync (startVirtualParticipant), so no
-            #         Step Functions host is named.
+            #         launched through the LMA API (startVirtualParticipant), so
+            #         no Step Functions host is named.
             #         test_web_ui_response_headers.py fails when the UI
             #         constructs a client this list does not name.
             #       S3 (both URL forms above): uploads, keyframe fetches and
@@ -14519,8 +14612,10 @@ Resources:
             #     parameter's MaxLength keeps the whole value within
             #     CloudFront's limit on this header.
             ContentSecurityPolicy: !Sub
-              - "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://${S3BucketName}.s3.${AWS::Region}.${AWS::URLSuffix} https://s3.${AWS::Region}.${AWS::URLSuffix}/${S3BucketName}/; media-src 'self' blob: https://*.s3.${AWS::Region}.${AWS::URLSuffix} https://s3.${AWS::Region}.${AWS::URLSuffix}; font-src 'self' data:; worker-src 'self' blob:; frame-src 'self'; connect-src 'self' https://${AppSyncApiEncrypted.GraphQLDns} wss://${AppSyncApiEncrypted.RealtimeDns} https://cognito-idp.${AWS::Region}.${AWS::URLSuffix} https://cognito-identity.${AWS::Region}.${AWS::URLSuffix} https://ssm.${AWS::Region}.${AWS::URLSuffix} https://translate.${AWS::Region}.${AWS::URLSuffix} https://*.s3.${AWS::Region}.${AWS::URLSuffix} https://s3.${AWS::Region}.${AWS::URLSuffix} https://registry.modelcontextprotocol.io wss://*.cloudfront.net wss://*.lambda-microvm.${AWS::Region}.on.aws; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'${EmbedAncestors}"
-              - EmbedAncestors: !If
+              - "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://${S3BucketName}.s3.${AWS::Region}.${AWS::URLSuffix} https://s3.${AWS::Region}.${AWS::URLSuffix}/${S3BucketName}/; media-src 'self' blob: https://*.s3.${AWS::Region}.${AWS::URLSuffix} https://s3.${AWS::Region}.${AWS::URLSuffix}; font-src 'self' data:; worker-src 'self' blob:; frame-src 'self'; connect-src 'self' https://${RestApiId}.execute-api.${AWS::Region}.${AWS::URLSuffix} wss://${RealtimeApiId}.execute-api.${AWS::Region}.${AWS::URLSuffix} https://cognito-idp.${AWS::Region}.${AWS::URLSuffix} https://cognito-identity.${AWS::Region}.${AWS::URLSuffix} https://ssm.${AWS::Region}.${AWS::URLSuffix} https://translate.${AWS::Region}.${AWS::URLSuffix} https://*.s3.${AWS::Region}.${AWS::URLSuffix} https://s3.${AWS::Region}.${AWS::URLSuffix} https://registry.modelcontextprotocol.io wss://*.cloudfront.net wss://*.lambda-microvm.${AWS::Region}.on.aws; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'${EmbedAncestors}"
+              - RestApiId: !GetAtt RealtimeStack.Outputs.RestApiId
+                RealtimeApiId: !GetAtt RealtimeStack.Outputs.RealtimeApiId
+                EmbedAncestors: !If
                   - ShouldAllowEmbedOrigins
                   - !Join ["", [" ", !Join [" ", !Split [",", !Ref AllowedEmbedOrigins]]]]
                   - ""

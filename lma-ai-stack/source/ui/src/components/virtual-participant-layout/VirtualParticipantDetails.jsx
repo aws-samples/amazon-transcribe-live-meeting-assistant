@@ -4,7 +4,6 @@
  * See the LICENSE file in the project root for full license information.
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
-import { generateClient } from 'aws-amplify/api';
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link as RouterLink } from 'react-router-dom';
 import PropTypes from 'prop-types';
@@ -21,6 +20,7 @@ import {
   Spinner,
   Flashbar,
 } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 import useAppContext from '../../contexts/app';
 import useUserGroups from '../../hooks/use-user-groups';
 import useSettingsContext from '../../contexts/settings';

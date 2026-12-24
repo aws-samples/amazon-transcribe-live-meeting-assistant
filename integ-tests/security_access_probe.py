@@ -6,13 +6,14 @@
 Builds on role_access_probe.py (the role matrix, the throwaway users and the
 GraphQL call builder) and adds what that module does not call:
 
-* AppSync with no credential, with altered and self-made ID tokens
+* the LMA API (the REST API's ``/op`` route; AppSync on a stack without it)
+  with no credential, with altered and self-made ID tokens
   (jwt_tampering.py), with a genuine token issued to another app client of the
   pool (a temporary one, deleted afterwards), and with a genuine ID token after
   it has expired (the web UI app client's ID token lifetime is shortened to
   five minutes for one sign-in and restored at once);
-* AppSync signed with SigV4 by the web UI's identity-pool credentials, for the
-  operations only backend roles may call;
+* the API signed with SigV4 by the web UI's identity-pool credentials (the REST
+  API's ``/iam/op`` route), for the operations only backend roles may call;
 * one throwaway meeting, owned by one throwaway User, shared with a second and
   invisible to a third, with a transcript segment and a key frame, read,
   changed, shared and deleted as each of them;
@@ -48,9 +49,9 @@ import meeting_cleanup
 import role_access_probe as rbac
 import transcriber_auth
 
-SUITE_AUTH = "AppSync authentication"
-SUITE_ROLES = "AppSync role matrix"
-SUITE_BACKEND = "AppSync backend-only operations"
+SUITE_AUTH = "API authentication"
+SUITE_ROLES = "API role matrix"
+SUITE_BACKEND = "API backend-only operations"
 SUITE_MEETING = "Meeting access"
 SUITE_SURFACES = "Other entry points"
 
@@ -77,37 +78,21 @@ def http(method: str, url: str, headers: dict | None = None, body: bytes | None 
 
 
 def graphql_raw(url: str, headers: dict, document: str, variables: dict | None = None) -> tuple[int, dict]:
-    status, _, raw = http(
-        "POST",
-        url,
-        {"Content-Type": "application/json", **headers},
-        json.dumps({"query": document, "variables": variables or {}}).encode(),
-    )
-    try:
-        body = json.loads(raw or b"null")
-    except json.JSONDecodeError:
-        body = None
-    return status, body if isinstance(body, dict) else {}
+    """One document with the given headers (an ID token, or none), on the
+    transport ``url`` names, answered in AppSync's shape
+    (``lma_api_http.graphql_call``)."""
+    from lma_api_http import graphql_call  # pylint: disable=import-outside-toplevel
+
+    return graphql_call(url, document, variables, headers=headers)
 
 
 def sigv4_graphql(session, url: str, document: str, variables: dict | None = None) -> tuple[int, dict]:
-    """A GraphQL call signed with the session's credentials, as the backend roles sign them."""
-    from urllib.parse import urlparse  # pylint: disable=import-outside-toplevel
+    """A GraphQL call signed with the session's credentials, as the backend roles
+    sign them: for ``appsync`` to AppSync, for ``execute-api`` to the REST API's
+    IAM route."""
+    from lma_api_http import graphql_call  # pylint: disable=import-outside-toplevel
 
-    from botocore.auth import SigV4Auth  # pylint: disable=import-outside-toplevel
-    from botocore.awsrequest import AWSRequest  # pylint: disable=import-outside-toplevel
-
-    data = json.dumps({"query": document, "variables": variables or {}}).encode()
-    host = urlparse(url).hostname or ""
-    region = host.split(".")[2] if host.count(".") >= 3 else session.region_name
-    request = AWSRequest(method="POST", url=url, data=data, headers={"Content-Type": "application/json", "Host": host})
-    SigV4Auth(session.get_credentials().get_frozen_credentials(), "appsync", region).add_auth(request)
-    status, _, raw = http("POST", url, dict(request.headers), data)
-    try:
-        body = json.loads(raw or b"null")
-    except json.JSONDecodeError:
-        body = None
-    return status, body if isinstance(body, dict) else {}
+    return graphql_call(url, document, variables, session=session)
 
 
 def error_types(body: dict) -> list[str]:
@@ -119,12 +104,12 @@ def error_text(body: dict) -> str:
 
 
 def refused_at_request(status: int, body: dict) -> bool:
-    """Whether AppSync refused the request before reading the operation (no data at all)."""
+    """Whether the API refused the request before reading the operation (no data at all)."""
     return status in (401, 403) and "data" not in (body or {})
 
 
 def outcome_of(status: int, body: dict, operation: str | None = None) -> str:
-    """``refused`` when AppSync refused the request or the field; else ``answered``."""
+    """``refused`` when the API refused the request or the field; else ``answered``."""
     if refused_at_request(status, body):
         return "refused"
     if operation and rbac.refused_at_field(body, operation):

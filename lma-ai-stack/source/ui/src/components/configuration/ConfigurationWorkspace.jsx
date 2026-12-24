@@ -3,7 +3,6 @@
  * This file is licensed under the MIT-0 License.
  * See the LICENSE file in the project root for full license information.
  */
-import { generateClient } from 'aws-amplify/api';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -18,6 +17,7 @@ import {
   Select,
   SpaceBetween,
 } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 
 import useSettingsContext from '../../contexts/settings';
 import AdminOnly from '../common/AdminOnly';

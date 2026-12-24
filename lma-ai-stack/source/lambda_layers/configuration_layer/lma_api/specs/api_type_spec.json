@@ -40,6 +40,7 @@
     "applyMeetingPlaybook": "Call",
     "askToBeAddedToMeeting": "AskToBeAddedToMeetingOutput",
     "attestMeetingConsent": "MeetingConsentUpdate",
+    "changesSince": "ChangesPage",
     "createAssistantAttachmentUpload": "AssistantAttachmentUpload",
     "createCall": "CreateCallOutput",
     "createConfigurationProfile": "ConfigurationProfileOutput",
@@ -725,6 +726,31 @@
         "SessionNumber": "Int!",
         "OffsetSeconds": "Float",
         "StartedAt": "AWSDateTime"
+      }
+    },
+    "ChangeItem": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "field": "String!",
+        "seq": "String!",
+        "data": "AWSJSON",
+        "stub": "AWSJSON"
+      }
+    },
+    "ChangesPage": {
+      "kind": "object",
+      "auth": {
+        "cognito": true,
+        "iam": false
+      },
+      "fields": {
+        "items": "[ChangeItem]",
+        "cursor": "String",
+        "more": "Boolean"
       }
     },
     "ChatAttachment": {

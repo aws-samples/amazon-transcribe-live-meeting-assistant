@@ -152,15 +152,15 @@ def _validate(stack: LMAStackInfo, params: ConcurrentParams) -> None:
         if not stack.user_pool_id or not stack.user_pool_client_id:
             missing.append("user_pool_id/client_id")
     if params.driver == "upload":
-        if not stack.appsync_graphql_url:
-            missing.append("appsync_graphql_url")
+        if not (stack.api_base_url or stack.appsync_graphql_url):
+            missing.append("api_base_url (or appsync_graphql_url)")
         if not stack.recordings_bucket:
             missing.append("recordings_bucket")
         if not stack.user_pool_id:
             missing.append("user_pool_id")
     if params.driver == "vp":
-        # API-only driver: needs AppSync URL + caller IAM creds, not a
-        # CloudFront origin. The LMAClient resolves AppSync lazily.
+        # API-only driver: needs the API URL + caller IAM creds, not a
+        # CloudFront origin. The LMAClient resolves the URL lazily.
         if not params.meeting_ids_file:
             raise ValueError(
                 "--meeting-ids-file is required for the vp driver "

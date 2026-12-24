@@ -47,8 +47,8 @@ EXPECTED_CSP = {
     "connect-src": " ".join(
         [
             "'self'",
-            "https://${AppSyncApiEncrypted.GraphQLDns}",
-            "wss://${AppSyncApiEncrypted.RealtimeDns}",
+            "https://${RestApiId}.execute-api.${AWS::Region}.${AWS::URLSuffix}",
+            "wss://${RealtimeApiId}.execute-api.${AWS::Region}.${AWS::URLSuffix}",
             "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}",
             "https://cognito-identity.${AWS::Region}.${AWS::URLSuffix}",
             "https://ssm.${AWS::Region}.${AWS::URLSuffix}",
@@ -116,7 +116,7 @@ def evaluate(node, parameters: dict[str, str]):
 
 
 def render_csp(csp_sub: list, origins: str) -> str:
-    """The Fn::Sub template string with EmbedAncestors substituted; AWS and AppSync variables stay."""
+    """The Fn::Sub template string with EmbedAncestors substituted; AWS and API id variables stay."""
     template, variables = csp_sub
     ancestors = evaluate(variables["EmbedAncestors"], {"AllowedEmbedOrigins": origins})
     assert isinstance(ancestors, str)
@@ -146,14 +146,14 @@ def headers_for(policy: dict, csp_sub: list, origins: str) -> dict[str, str]:
 
 
 def _render_long_deployment(csp: str) -> str:
-    """``csp`` for the longest Region name, a China URL suffix, AppSync hosts of the length AppSync
+    """``csp`` for the longest Region name, a China URL suffix, API ids of the length API Gateway
     generates and a recordings bucket name of the longest length S3 allows."""
     return (
         csp.replace("${S3BucketName}", "b" * 63)
         .replace("${AWS::Region}", "ap-southeast-5")
         .replace("${AWS::URLSuffix}", "amazonaws.com.cn")
-        .replace("${AppSyncApiEncrypted.GraphQLDns}", f"{'a' * 26}.appsync-api.ap-southeast-5.amazonaws.com.cn")
-        .replace("${AppSyncApiEncrypted.RealtimeDns}", f"{'a' * 26}.appsync-realtime-api.ap-southeast-5.amazonaws.com.cn")
+        .replace("${RestApiId}", "a" * 10)
+        .replace("${RealtimeApiId}", "a" * 10)
     )
 
 
@@ -178,7 +178,7 @@ def csp_sub(policy) -> list:
 def csp_template(csp_sub) -> str:
     """The policy as deployed with AllowedEmbedOrigins empty."""
     template, variables = csp_sub
-    assert set(variables) == {"EmbedAncestors"}
+    assert set(variables) == {"EmbedAncestors", "RestApiId", "RealtimeApiId"}
     return render_csp(csp_sub, "")
 
 
@@ -234,15 +234,28 @@ def test_connect_src_keeps_the_transcriber_websocket(csp) -> None:
     assert "wss://*.cloudfront.net" in csp["connect-src"].split()
 
 
-def test_connect_src_keeps_appsync_and_cognito(csp) -> None:
+def test_connect_src_names_the_lma_api_and_cognito(csp) -> None:
     sources = csp["connect-src"].split()
     for source in (
-        "https://${AppSyncApiEncrypted.GraphQLDns}",
-        "wss://${AppSyncApiEncrypted.RealtimeDns}",
+        "https://${RestApiId}.execute-api.${AWS::Region}.${AWS::URLSuffix}",
+        "wss://${RealtimeApiId}.execute-api.${AWS::Region}.${AWS::URLSuffix}",
         "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}",
         "https://cognito-identity.${AWS::Region}.${AWS::URLSuffix}",
     ):
-        assert source in sources, f"connect-src lacks {source}: sign-in or the GraphQL API would fail"
+        assert source in sources, f"connect-src lacks {source}: sign-in or the LMA API would fail"
+
+
+def test_connect_src_names_no_appsync_host(csp) -> None:
+    # The UI calls the LMA API on API Gateway; AppSync, still deployed until it
+    # is removed, is not reached from the browser.
+    assert "appsync" not in csp["connect-src"].lower()
+
+
+def test_the_api_hosts_are_the_realtime_stacks_apis(csp_sub) -> None:
+    _template, variables = csp_sub
+    # The nested stacks are flattened into one template here.
+    assert variables["RestApiId"] == {"Ref": "RestApi"}
+    assert variables["RealtimeApiId"] == {"Ref": "RealtimeWebSocketApi"}
 
 
 def test_connect_src_keeps_the_microvm_vnc_endpoint(csp) -> None:
@@ -266,7 +279,7 @@ def test_connect_src_names_every_sdk_client_the_ui_constructs(csp) -> None:
 
 
 def test_the_ui_calls_no_step_functions_host() -> None:
-    # A Virtual Participant is launched through AppSync (startVirtualParticipant),
+    # A Virtual Participant is launched through the LMA API (startVirtualParticipant),
     # so connect-src names no Step Functions host and the UI has no client for one.
     for path in (UI / "src").rglob("*.js*"):
         if ".test." in path.name:

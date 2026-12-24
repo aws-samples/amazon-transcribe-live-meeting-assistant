@@ -12,7 +12,7 @@ import { canManageAll, canManageVirtualParticipant } from './vp-access';
 import { ActionButtons } from './VirtualParticipantDetails';
 import { VpDeleteModal } from './vp-table-config';
 
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
 vi.mock('aws-amplify/utils', () => ({ ConsoleLogger: class {} }));
 
 const OWNER = { username: 'owner@example.com', isAdmin: false };

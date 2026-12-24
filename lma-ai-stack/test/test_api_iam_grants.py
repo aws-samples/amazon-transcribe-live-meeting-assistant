@@ -119,6 +119,10 @@ ROLES = {
         "TroubleshootingAgentFunctionRole",
     ),
     ("vp", "TaskRole"): ("vp", "TaskRole"),
+    ("vp-enhancements", "VirtualParticipantManagerRole"): (
+        "vp-enhancements",
+        "VirtualParticipantManagerRole",
+    ),
     ("transcriber", "TranscriberWebsocketTaskDefTaskRoleDefaultPolicy"): (
         "transcriber",
         "TranscriberWebsocketTaskDefTaskRoleDefaultPolicy",
@@ -129,6 +133,7 @@ TEMPLATES = {
     "lma-ai-stack.yaml": DEPLOYMENT / "lma-ai-stack.yaml",
     "lma-ai-lambda-resolvers.yaml": DEPLOYMENT / "lma-ai-lambda-resolvers.yaml",
     "lma-ai-api.yaml": DEPLOYMENT / "lma-ai-api.yaml",
+    "vp-enhancements": DEPLOYMENT / "virtual-participant-enhancements.yaml",
     "meetingassist": REPO / "lma-meetingassist-setup-stack" / "template.yaml",
     "vp": REPO / "lma-virtual-participant-stack" / "template.yaml",
     "transcriber": REPO
@@ -138,10 +143,10 @@ TEMPLATES = {
 }
 
 #: The IAM route of this deployment's own API, prod stage (the API stack names its
-#: API RestApi; the other stacks are given its id as LMARestApiId).
+#: API RestApiId, created by the realtime stack; the other stacks are given it as LMARestApiId).
 IAM_ROUTE = re.compile(
     r"^arn:\$\{AWS::Partition\}:execute-api:\$\{AWS::Region\}:\$\{AWS::AccountId\}:"
-    r"\$\{(?:RestApi|LMARestApiId)\}/prod/POST/iam/op/(?P<field>\*|[A-Za-z_]+)$"
+    r"\$\{(?:RestApiId|LMARestApiId)\}/prod/POST/iam/op/(?P<field>\*|[A-Za-z_]+)$"
 )
 APPSYNC_FIELD = re.compile(r"/types/(?P<type>Query|Mutation)/(?:fields/(?P<field>[A-Za-z_]+)|\*)$")
 
@@ -225,7 +230,14 @@ def test_the_iam_route_grant_matches_the_appsync_grant(templates, source):
 def test_every_appsync_grant_has_a_counterpart(templates):
     """A role newly given appsync:GraphQL must be listed above (and granted)."""
     found = set()
-    for name in ("lma-ai-stack.yaml", "lma-ai-lambda-resolvers.yaml", "meetingassist", "vp", "transcriber"):
+    for name in (
+        "lma-ai-stack.yaml",
+        "lma-ai-lambda-resolvers.yaml",
+        "meetingassist",
+        "vp",
+        "transcriber",
+        "vp-enhancements",
+    ):
         for logical_id, resource in templates[name]["Resources"].items():
             if any(True for _ in _statements(resource, "appsync:GraphQL")):
                 found.add((name, logical_id))

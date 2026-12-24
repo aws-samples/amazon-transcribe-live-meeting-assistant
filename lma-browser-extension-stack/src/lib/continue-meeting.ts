@@ -8,8 +8,10 @@
  * "Continue an existing meeting…": capture into a meeting that already exists,
  * even one shown as Done in LMA, on the same transcript timeline.
  *
- * Before streaming, the extension asks LMA's AppSync API to reopen the meeting
- * (the `reopenMeeting` mutation), with the signed-in user's Cognito token. The
+ * Before streaming, the extension asks LMA's API to reopen the meeting (the
+ * `reopenMeeting` mutation), with the signed-in user's Cognito ID token: on the
+ * REST API (`POST <apiEndpoint>/op/reopenMeeting`) when the configuration names
+ * it, otherwise on the AppSync endpoint an older stack baked in. The
  * server checks that the user is the meeting's owner or an Admin, that the
  * meeting is not still being captured and that its transcript has not been
  * deleted, and answers with the next capture session's number. The extension
@@ -89,27 +91,79 @@ export function parseReopenResponse(response: unknown, status: number): ReopenRe
   };
 }
 
+/** Where the extension's configuration says LMA's API is. */
+export type ReopenEndpoints = {
+  // The REST API's base URL (POST <apiEndpoint>/op/reopenMeeting).
+  apiEndpoint?: string,
+  // The AppSync endpoint, baked in by stacks that predate the REST API.
+  graphqlEndpoint?: string,
+};
+
+const usable = (endpoint: string | undefined): endpoint is string =>
+  !!endpoint && /^https:\/\//i.test(endpoint) && !endpoint.includes('[placeholder]');
+
 /**
- * Ask LMA to reopen the meeting. `token` is the user's Cognito ID token (the
- * access token works as well).
+ * The request that reopens the meeting: on the REST API when the configuration
+ * names a usable one, otherwise on AppSync; null when neither is usable.
+ */
+export function reopenRequest(
+  endpoints: ReopenEndpoints,
+  callId: string,
+): { url: string, body: string, rest: boolean } | null {
+  const input = { CallId: callId };
+  if (usable(endpoints.apiEndpoint)) {
+    return {
+      url: `${endpoints.apiEndpoint.replace(/\/+$/, '')}/op/reopenMeeting`,
+      body: JSON.stringify({ arguments: { input } }),
+      rest: true,
+    };
+  }
+  if (usable(endpoints.graphqlEndpoint)) {
+    return {
+      url: endpoints.graphqlEndpoint,
+      body: JSON.stringify({ query: REOPEN_MUTATION, variables: { input } }),
+      rest: false,
+    };
+  }
+  return null;
+}
+
+/**
+ * The REST API's answer, read as AppSync's: the body is the field's value, or
+ * `{"errors": [...]}` with the same error types whatever the HTTP status. A
+ * refusal from API Gateway itself (no `errors`) is reported by its status.
+ */
+export function parseRestReopenResponse(response: unknown, status: number): ReopenResult {
+  const body = asObject(response);
+  if (Array.isArray(body?.errors)) return parseReopenResponse(body, status);
+  if (status < 200 || status >= 300) {
+    return status === 401 || status === 403
+      ? { error: `LMA refused the request (HTTP ${status}). Sign in again, then try once more.` }
+      : { error: `LMA answered with HTTP ${status}.` };
+  }
+  return parseReopenResponse({ data: { reopenMeeting: response } }, status);
+}
+
+/**
+ * Ask LMA to reopen the meeting. `token` is the user's Cognito ID token, which
+ * the REST API requires.
  */
 export async function reopenMeeting(
-  endpoint: string | undefined,
+  endpoints: ReopenEndpoints,
   token: string | undefined,
   input: string,
   fetchFn: typeof fetch = fetch,
 ): Promise<ReopenResult> {
-  if (!endpoint || !/^https:\/\//i.test(endpoint) || endpoint.includes('[placeholder]')) {
-    return { error: NOT_CONFIGURED };
-  }
   const callId = meetingIdFrom(input);
+  const request = reopenRequest(endpoints, callId || 'x');
+  if (!request) return { error: NOT_CONFIGURED };
   if (!callId) return { error: INVALID_MEETING_ID };
   let response: Response;
   try {
-    response = await fetchFn(endpoint, {
+    response = await fetchFn(request.url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: token || '' },
-      body: JSON.stringify({ query: REOPEN_MUTATION, variables: { input: { CallId: callId } } }),
+      body: request.body,
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : '';
@@ -121,7 +175,7 @@ export async function reopenMeeting(
   } catch {
     return { error: `LMA answered with HTTP ${response.status}.` };
   }
-  return parseReopenResponse(body, response.status);
+  return request.rest ? parseRestReopenResponse(body, response.status) : parseReopenResponse(body, response.status);
 }
 
 /**

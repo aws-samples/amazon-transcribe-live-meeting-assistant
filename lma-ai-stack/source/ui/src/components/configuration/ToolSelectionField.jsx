@@ -22,9 +22,9 @@
 
 import React, { useContext, useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
-import { generateClient } from 'aws-amplify/api';
 import { ConsoleLogger } from 'aws-amplify/utils';
 import { Badge, Box, Button, FormField, Select, SpaceBetween, Table, Toggle } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 
 import { SectionContext } from './fields';
 import { differsAt, getAt, isObject } from './config-model';

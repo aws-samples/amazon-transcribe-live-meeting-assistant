@@ -20,7 +20,7 @@ const { subscribers, notifications, graphql } = vi.hoisted(() => ({
 // answers the backfill query and hands back a subscription whose `next` the
 // tests below drive directly, which is what lets the sequence of updates a
 // live meeting would produce be replayed in order.
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql }) }));
 vi.mock('aws-amplify/utils', () => ({ ConsoleLogger: class {} }));
 
 // eslint-disable-next-line import/first

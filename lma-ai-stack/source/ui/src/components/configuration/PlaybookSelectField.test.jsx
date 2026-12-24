@@ -21,7 +21,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { SchemaNode, SectionProvider } from './fields';
 import PlaybookSelectField from './PlaybookSelectField';
 
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
 
 const SCHEMA = JSON.parse(
   readFileSync(

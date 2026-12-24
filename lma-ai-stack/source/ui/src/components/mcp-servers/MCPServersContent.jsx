@@ -4,7 +4,6 @@
  * See the LICENSE file in the project root for full license information.
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
-import { generateClient } from 'aws-amplify/api';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import PropTypes from 'prop-types';
 import {
@@ -21,6 +20,7 @@ import {
   StatusIndicator,
   Tabs,
 } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 import PublicRegistryTab from './PublicRegistryTab';
 import CustomServersTab from './CustomServersTab';
 import AuthConfigModal from './AuthConfigModal';
@@ -306,7 +306,7 @@ const MCPServersContent = ({ vpData = null }) => {
 
                 <Box>
                   <Box variant="awsui-key-label">Communication</Box>
-                  <Box>AppSync Event API</Box>
+                  <Box>Meeting command queue</Box>
                 </Box>
 
                 <Box>

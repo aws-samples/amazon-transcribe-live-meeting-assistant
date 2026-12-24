@@ -152,11 +152,13 @@ describe('useStrandsChatBridge', () => {
   });
 
   it('answers the button request with the buttons in force', async () => {
-    const client = fakeClient(async () => ({
-      data: {
-        default: { ChatButtonConfigId: JSON.stringify({ '1#SUMMARIZE': 'Summarize', ChatButtonConfigId: 'x' }) },
-        custom: { ChatButtonConfigId: JSON.stringify({}) },
-      },
+    const records = {
+      DefaultChatButtonConfig: JSON.stringify({ '1#SUMMARIZE': 'Summarize', ChatButtonConfigId: 'x' }),
+      CustomChatButtonConfig: JSON.stringify({}),
+    };
+    // One request per record: the API serves one field per request.
+    const client = fakeClient(async ({ variables }) => ({
+      data: { getChatButtonConfig: { ChatButtonConfigId: records[variables.id] } },
     }));
     const source = { postMessage: vi.fn() };
     hook = renderHook(() => useStrandsChatBridge('c-1', { client }));

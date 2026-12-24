@@ -16,7 +16,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import UserManagementPage from './UserManagementPage';
 
 const { graphqlMock } = vi.hoisted(() => ({ graphqlMock: vi.fn() }));
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: graphqlMock }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql: graphqlMock }) }));
 
 const USERS = [
   {

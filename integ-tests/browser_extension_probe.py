@@ -42,7 +42,6 @@ import asyncio
 import io
 import json
 import os
-import re
 import subprocess
 import sys
 import threading
@@ -53,7 +52,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.request import Request, urlopen
+from urllib.request import urlopen
 
 import boto3
 import transcriber_auth
@@ -88,11 +87,14 @@ class Stack:
 
     @property
     def graphql_url(self) -> str:
-        env = self.outputs.get("LocalUITestingEnv", "")
-        match = re.search(r"VITE_APPSYNC_GRAPHQL_URL=(\S+)", env)
-        if not match:
-            raise RuntimeError("no VITE_APPSYNC_GRAPHQL_URL in the LocalUITestingEnv output")
-        return match.group(1)
+        """Where the API is called: the REST API on a stack that has it
+        (``apiEndpoint`` in the extension's configuration), else AppSync."""
+        from lma_api_http import api_url  # pylint: disable=import-outside-toplevel
+
+        url = api_url(self.outputs)
+        if not url:
+            raise RuntimeError("the stack has neither an ApiBaseUrl output nor VITE_APPSYNC_GRAPHQL_URL")
+        return url
 
 
 def resolve_stack(name: str, region: str | None) -> Stack:
@@ -523,15 +525,14 @@ def user_tokens(stack: Stack, user: dict[str, str]) -> dict[str, str]:
 
 
 def reopen_meeting(stack: Stack, id_token: str, call_id: str) -> dict[str, Any]:
-    body = json.dumps({"query": REOPEN_MUTATION, "variables": {"input": {"CallId": call_id}}})
-    request = Request(
-        stack.graphql_url,
-        data=body.encode(),
-        method="POST",
-        headers={"Content-Type": "application/json", "Authorization": id_token},
+    """reopenMeeting as the extension sends it: ``POST <apiEndpoint>/op/reopenMeeting``
+    on a stack with the REST API (answered here in AppSync's shape), else AppSync."""
+    from lma_api_http import graphql_call  # pylint: disable=import-outside-toplevel
+
+    _status, body = graphql_call(
+        stack.graphql_url, REOPEN_MUTATION, {"input": {"CallId": call_id}}, headers={"Authorization": id_token}
     )
-    with urlopen(request, timeout=30) as response:  # noqa: S310 - the stack's AppSync URL
-        return json.loads(response.read())
+    return body
 
 
 def stream_session(

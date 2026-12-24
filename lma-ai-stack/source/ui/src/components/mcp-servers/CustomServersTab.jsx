@@ -4,7 +4,6 @@
  * See the LICENSE file in the project root for full license information.
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
-import { generateClient } from 'aws-amplify/api';
 import React, { useState } from 'react';
 import PropTypes from 'prop-types';
 import {
@@ -20,6 +19,7 @@ import {
   SpaceBetween,
   Textarea,
 } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 import AuthConfigModal from './AuthConfigModal';
 
 const client = generateClient();

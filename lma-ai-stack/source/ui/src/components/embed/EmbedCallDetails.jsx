@@ -15,7 +15,6 @@
  * When show is a subset (e.g., just 'chat'), renders only that specific panel.
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
-import { generateClient } from 'aws-amplify/api';
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import PropTypes from 'prop-types';
 import ReactMarkdown from 'react-markdown';
@@ -35,6 +34,7 @@ import {
   Toggle,
   Link,
 } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 
 import markdownRehypePlugins from '../common/markdown-plugins';
 import useSettingsContext from '../../contexts/settings';
@@ -598,7 +598,7 @@ const EmbedCallDetails = ({ params, sendToParent }) => {
   // If the meeting isn't found yet (e.g. the parent UI just started the
   // stream and this iframe raced the backend's onCreateCall event), we do
   // NOT hard-error. We enter a "waiting for meeting" state and let the
-  // onCreateCall / onUpdateCall AppSync subscriptions below auto-load it
+  // onCreateCall / onUpdateCall realtime subscriptions below auto-load it
   // once it appears.
   useEffect(() => {
     if (!callId) {
@@ -653,7 +653,7 @@ const EmbedCallDetails = ({ params, sendToParent }) => {
     if (!matching) return;
 
     if (waitingForMeeting && !call) {
-      logger.info('Meeting appeared via AppSync subscription, auto-loading:', callId);
+      logger.info('Meeting appeared via realtime subscription, auto-loading:', callId);
       loadCall({ notifyParent: true }).catch((err) => {
         logger.error('Auto-load on subscription event failed:', err);
       });
@@ -694,7 +694,7 @@ const EmbedCallDetails = ({ params, sendToParent }) => {
     }
   }, [calls, callId, waitingForMeeting, call]);
 
-  // Dedicated AppSync subscriptions scoped to THIS embed instance.
+  // Dedicated realtime subscriptions scoped to THIS embed instance.
   // Even though useCallsGraphQlApi already subscribes, it only reacts when
   // the event falls into its currently-loaded "period" window. For robustness
   // in the embed (which is often loaded in parallel with a meeting start),
@@ -793,7 +793,7 @@ const EmbedCallDetails = ({ params, sendToParent }) => {
   }
 
   // No call yet: either actively waiting for the meeting to be created
-  // (auto-refresh via AppSync subscription), or genuinely not found.
+  // (auto-refresh via realtime subscription), or genuinely not found.
   if (!call) {
     if (waitingForMeeting) {
       return (

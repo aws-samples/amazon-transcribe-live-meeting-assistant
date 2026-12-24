@@ -1239,3 +1239,125 @@ def _no_sign_in(result: dict) -> dict:
     assert result.pop("lastSignInAt") is None
     assert result.pop("lastActiveAt") is None
     return result
+
+
+# ---------------------------------------------------------------------------
+# Ending a changed or deleted user's sessions (lma_realtime)
+# ---------------------------------------------------------------------------
+
+
+class _RecordingPublisher:
+    def __init__(self, fail_times: int = 0) -> None:
+        self.revoked: list = []
+        self.failures: list = []
+        self.fail_times = fail_times
+
+    def revoke_user(self, username: str) -> list:
+        if self.fail_times:
+            self.fail_times -= 1
+            raise RuntimeError("the realtime table is unavailable")
+        self.revoked.append(username)
+        return []
+
+    def count_failures(self, failures: int = 1) -> None:
+        self.failures.append(failures)
+
+
+@pytest.fixture
+def realtime(monkeypatch: pytest.MonkeyPatch) -> _RecordingPublisher:
+    publisher = _RecordingPublisher()
+    monkeypatch.setattr(index, "_realtime_publisher", lambda: publisher)
+    monkeypatch.setattr(index.time, "sleep", lambda _seconds: None)
+    return publisher
+
+
+def test_a_role_change_ends_the_users_sessions(
+    cognito: FakeCognito, realtime: _RecordingPublisher
+) -> None:
+    cognito.admins = [CALLER, "other-admin@example.com"]
+    cognito.get_user_result = cognito_user("someone@example.com")
+
+    index.handler(
+        admin_event("setUserRole", role_input("someone@example.com", "Participant")), None
+    )
+
+    assert realtime.revoked == ["someone@example.com"]
+
+
+def test_setting_the_role_a_user_already_has_keeps_their_sessions(
+    cognito: FakeCognito, realtime: _RecordingPublisher
+) -> None:
+    cognito.admins = [CALLER, "other-admin@example.com"]
+    cognito.get_user_result = cognito_user("someone@example.com")
+
+    index.handler(admin_event("setUserRole", role_input("someone@example.com", "User")), None)
+
+    assert realtime.revoked == []
+
+
+def test_a_deleted_user_s_sessions_are_ended(
+    cognito: FakeCognito, realtime: _RecordingPublisher
+) -> None:
+    cognito.get_user_result = cognito_user("gone@example.com", email="gone@example.com")
+
+    index.handler(admin_event("deleteUser", {"input": {"username": "gone@example.com"}}), None)
+
+    assert cognito.kwargs_for("admin_delete_user")
+    assert realtime.revoked == ["gone@example.com"]
+
+
+def test_a_refused_deletion_ends_no_sessions(
+    cognito: FakeCognito, realtime: _RecordingPublisher
+) -> None:
+    with pytest.raises(Exception):
+        index.handler(admin_event("deleteUser", {"input": {"username": CALLER}}), None)
+
+    assert realtime.revoked == []
+
+
+def test_ending_sessions_is_tried_twice_and_a_failure_is_counted_not_raised(
+    cognito: FakeCognito, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publisher = _RecordingPublisher(fail_times=2)
+    monkeypatch.setattr(index, "_realtime_publisher", lambda: publisher)
+    monkeypatch.setattr(index.time, "sleep", lambda _seconds: None)
+    cognito.admins = [CALLER, "other-admin@example.com"]
+    cognito.get_user_result = cognito_user("someone@example.com")
+
+    result = index.handler(
+        admin_event("setUserRole", role_input("someone@example.com", "Participant")), None
+    )
+
+    assert result["role"] == "Participant"
+    assert publisher.failures == [1]
+
+    retried = _RecordingPublisher(fail_times=1)
+    monkeypatch.setattr(index, "_realtime_publisher", lambda: retried)
+    assert index._end_sessions("someone@example.com") is True
+    assert retried.revoked == ["someone@example.com"] and retried.failures == []
+
+
+def test_a_publisher_that_cannot_be_built_is_counted_not_raised(
+    cognito: FakeCognito, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken():
+        raise RuntimeError("the realtime table cannot be reached")
+
+    counted = []
+    monkeypatch.setattr(index, "_realtime_publisher", broken)
+    monkeypatch.setattr(index, "_count_revocation_failure", lambda: counted.append(1))
+    cognito.admins = [CALLER, "other-admin@example.com"]
+    cognito.get_user_result = cognito_user("someone@example.com")
+
+    result = index.handler(
+        admin_event("setUserRole", role_input("someone@example.com", "Participant")), None
+    )
+
+    assert result["role"] == "Participant" and counted == [1]
+
+
+def test_without_the_realtime_table_nothing_is_revoked(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(index, "REALTIME_TABLE", "")
+    index._REALTIME.clear()
+    assert index._realtime_publisher() is None
+    assert index._end_sessions("someone@example.com") is False

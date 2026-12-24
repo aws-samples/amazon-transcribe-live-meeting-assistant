@@ -33,7 +33,7 @@ import jwt
 #: puts exactly one of them in ``cognito:groups`` and in ``lma_role``).
 ROLES = ("Admin", "User", "Participant")
 
-LEEWAY_SECONDS = 60
+LEEWAY_SECONDS = 5
 MIN_KEY_BITS = 2048
 JWKS_REFRESH_SECONDS = 60
 JWKS_TIMEOUT_SECONDS = 3

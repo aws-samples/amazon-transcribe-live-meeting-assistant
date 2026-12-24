@@ -2288,3 +2288,43 @@ def test_the_startup_read_projects_what_the_task_role_allows() -> None:
     source = (TEMPLATE.parent / "backend" / "src" / "startup-meeting-password.ts").read_text()
     assert "ProjectionExpression: '#id, #pw'" in source
     assert "ExpressionAttributeNames: { '#id': 'id', '#pw': 'meetingPassword' }" in source
+
+
+# ── the LMA API and the browser command queue ───────────────────────────────
+
+
+def _container_environment(template: dict) -> dict:
+    [container] = template["Resources"]["TaskDefinition"]["Properties"]["ContainerDefinitions"]
+    return {entry["Name"]: entry["Value"] for entry in container["Environment"]}
+
+
+def test_the_container_sends_api_requests_to_the_rest_api_when_given_its_url(template: dict) -> None:
+    env = _container_environment(template)
+    assert env["LMA_API_TRANSPORT"] == {"Fn::If": ["HasLMAApiUrl", "rest", "appsync"]}
+    assert env["LMA_API_URL"] == {"Ref": "LMAApiUrl"}
+    assert env["REALTIME_TABLE"] == {"Ref": "RealtimeTableName"}
+    assert "APPSYNC_EVENTS_URL" not in env
+    assert "AppSyncEventApiUrl" not in template["Parameters"]
+
+
+def test_the_command_queue_grant_reads_and_deletes_only_vpcmd_partitions(template: dict) -> None:
+    policies = template["Resources"]["TaskRole"]["Properties"]["Policies"]
+    [queue] = [
+        p["Fn::If"][1]
+        for p in policies
+        if isinstance(p, dict) and "Fn::If" in p and p["Fn::If"][1].get("PolicyName") == "BrowserCommandQueuePolicy"
+    ]
+    assert [p["Fn::If"][0] for p in policies if isinstance(p, dict) and "Fn::If" in p and p["Fn::If"][1] is queue] == [
+        "HasRealtimeTable"
+    ]
+    table, key = queue["PolicyDocument"]["Statement"]
+    assert sorted(table["Action"]) == ["dynamodb:DeleteItem", "dynamodb:Query"]
+    assert table["Resource"] == {"Ref": "RealtimeTableArn"}
+    assert table["Condition"] == {"ForAllValues:StringLike": {"dynamodb:LeadingKeys": ["vpcmd#*"]}}
+    assert key["Action"] == "kms:Decrypt"
+    assert "kms:ViaService" in key["Condition"]["StringEquals"]
+
+
+def test_the_task_role_has_no_events_api_grant(raw: str) -> None:
+    for action in ("appsync:EventConnect", "appsync:EventSubscribe", "appsync:EventPublish"):
+        assert f'"{action}"' not in raw

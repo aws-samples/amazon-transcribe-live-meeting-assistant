@@ -367,7 +367,11 @@ def test_the_deriver_writes_the_record_only_for_its_claim_its_count_and_metering
 def test_the_event_processor_queues_the_automatic_pass(resources: dict) -> None:
     function = resources["CallEventProcessorFunction"]["Properties"]
     env = function["Environment"]["Variables"]
-    assert env["AGENDA_DERIVER_ARN"] == {"Fn::GetAtt": "AgendaDeriverFunction.Arn"}
+    # The function's name, read from its ARN (the processor's environment is
+    # near Lambda's 4 KB; test_lambda_environment_size.py).
+    assert env["AGENDA_DERIVER_ARN"] == {
+        "Fn::Select": [6, {"Fn::Split": [":", {"Fn::GetAtt": "AgendaDeriverFunction.Arn"}]}]
+    }
     # No stack parameter backs the setting any more: a reader that cannot read
     # the configuration uses the shipped default instead.
     assert "AGENDA_DERIVATION_AFTER_SECONDS" not in env

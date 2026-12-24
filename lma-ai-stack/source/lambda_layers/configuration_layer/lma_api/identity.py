@@ -23,8 +23,9 @@ The body is ``{"arguments": {...}}``. A body naming anything else -- an
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from . import errors
 
@@ -154,7 +155,12 @@ def _headers(event: Mapping[str, Any]) -> dict:
     return {str(k).lower(): v for k, v in headers.items() if isinstance(v, str)}
 
 
-def normalize(event: Mapping[str, Any]) -> Request:
+#: Seconds past a token's expiry during which a request is still served (the
+#: authorizer verifies expiry with the same allowance).
+EXPIRY_LEEWAY_SECONDS = 5
+
+
+def normalize(event: Mapping[str, Any], clock: Callable[[], float] = time.time) -> Request:
     """The request an API Gateway (REST, proxy integration) event carries.
 
     Raises ``ApiError`` (403) when the event carries no identity API Gateway
@@ -193,6 +199,13 @@ def normalize(event: Mapping[str, Any]) -> Request:
         # writes cognito:groups. The group floor and the resolvers' Admin
         # checks then read the same value.
         groups = [role, *(g for g in _split(verified.get("groups")) if g not in ROLES)]
+        # API Gateway reuses the authorizer's answer for a token for a while
+        # (AuthorizerResultTtlInSeconds), which can outlast the token itself; the
+        # token's expiry, which the authorizer verified and passed on, is held
+        # here for each request, as AppSync held it.
+        exp = _int(verified.get("exp"))
+        if exp is None or exp + EXPIRY_LEEWAY_SECONDS < clock():
+            raise errors.ApiError("Token has expired.", "UnauthorizedException", status=401)
         identity = cognito_identity(
             username=username,
             sub=sub,
@@ -201,7 +214,7 @@ def normalize(event: Mapping[str, Any]) -> Request:
             email=verified.get("email") or None,
             role=role,
             source_ip=source_ip,
-            exp=_int(verified.get("exp")),
+            exp=exp,
             iat=_int(verified.get("iat")),
         )
         return Request(field_name, arguments, identity, COGNITO, role, headers, source_ip)

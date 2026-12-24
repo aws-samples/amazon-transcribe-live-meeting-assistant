@@ -5,9 +5,9 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
-import { generateClient } from 'aws-amplify/api';
 import { ConsoleLogger } from 'aws-amplify/utils';
 import { Alert, Box, Button, Checkbox, Form, FormField, Modal, SpaceBetween } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 
 import useMeetingConsentDefaults from '../../hooks/use-meeting-consent-defaults';
 import useVpVideoRecordingSetting from '../../hooks/use-vp-video-recording-setting';

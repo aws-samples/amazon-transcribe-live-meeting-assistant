@@ -22,6 +22,13 @@ Parameters:
   AppSyncApiId:
     Type: String
     Description: AppSync API ID from main LMA stack
+
+  LMARestApiId:
+    Type: String
+    Description: >-
+      The LMA REST API's id from the main LMA stack (its RestApiId output);
+      empty for a stack that predates it
+    Default: ""
   
   VirtualParticipantTableName:
     Type: String
@@ -44,6 +51,9 @@ Parameters:
   CustomerManagedEncryptionKeyArn:
     Type: String
     Description: ARN of the customer managed KMS key for encryption
+
+Conditions:
+  HasLMARestApi: !Not [!Equals [!Ref LMARestApiId, ""]]
 
 Resources:
   ##########################################################################
@@ -149,6 +159,29 @@ Resources:
                   - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/deleteSkill"
                   - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/importSkill"
                   - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/importSkillLibrary"
+              # The same fields on the LMA REST API's IAM route.
+              - !If
+                - HasLMARestApi
+                - Effect: Allow
+                  Action:
+                    - execute-api:Invoke
+                  Resource: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/*"
+                - !Ref AWS::NoValue
+              - !If
+                - HasLMARestApi
+                - Effect: Deny
+                  Action:
+                    - execute-api:Invoke
+                  Resource:
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/importMCPServerLibrary"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/rejoinVirtualParticipant"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/reopenMeeting"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/createSkill"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/updateSkill"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/deleteSkill"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/importSkill"
+                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/importSkillLibrary"
+                - !Ref AWS::NoValue
               - Effect: Allow
                 Action:
                   - ecs:ListTasks

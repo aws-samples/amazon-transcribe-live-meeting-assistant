@@ -14,7 +14,6 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
-import { generateClient } from 'aws-amplify/api';
 import { ConsoleLogger } from 'aws-amplify/utils';
 import {
   Alert,
@@ -32,6 +31,7 @@ import {
   Table,
   Textarea,
 } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 
 import {
   deleteAdvanceConsentRecords,

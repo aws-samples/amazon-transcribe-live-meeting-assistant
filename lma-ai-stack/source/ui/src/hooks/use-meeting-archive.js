@@ -13,7 +13,7 @@
  *
  * `Contents` is EVERYTHING, KEY_FRAMES, CHAT_ATTACHMENTS or EXPORT (the meeting export, one JSON file).
  */
-import { generateClient } from 'aws-amplify/api';
+import { generateClient } from '../api/client-shim';
 
 import prepareMeetingArchive from '../graphql/queries/prepareMeetingArchive';
 import getMeetingArchive from '../graphql/queries/getMeetingArchive';

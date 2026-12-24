@@ -347,7 +347,7 @@ def test_the_expiry_check_is_the_last_live_test_that_calls_the_stack() -> None:
     """The five-minute wait overlaps every test before it only if it comes last."""
     tree = ast.parse((HERE / "test_security_access.py").read_text())
     names = [n.name for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith("test_")]
-    assert names[-2:] == ["test_appsync_refuses_a_genuine_id_token_after_it_expires", "test_every_check_was_recorded_to_the_report"]
+    assert names[-2:] == ["test_api_refuses_a_genuine_id_token_after_it_expires", "test_every_check_was_recorded_to_the_report"]
 
 
 def test_the_meeting_is_deleted_only_after_every_test_that_reads_it() -> None:

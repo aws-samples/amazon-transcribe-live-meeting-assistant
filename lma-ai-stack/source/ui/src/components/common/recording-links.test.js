@@ -12,7 +12,7 @@
 import { describe, it, expect, vi } from 'vitest';
 
 const graphql = vi.hoisted(() => vi.fn());
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql }) }));
 
 // eslint-disable-next-line import/first
 import getMeetingRecordingLinks from '../../graphql/queries/getMeetingRecordingLinks';

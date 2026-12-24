@@ -6,10 +6,12 @@
 test_role_access.py holds each role to the role matrix at every operation. This
 module adds what a role check alone does not establish:
 
-* AppSync admits only a genuine, unexpired ID token of this user pool: every
+* the LMA API (the REST API's ``/op`` route, or AppSync on a stack without it)
+  admits only a genuine, unexpired ID token of this pool's web UI client: every
   operation is refused with no credential, and a token whose claims or
   signature were changed, that is unsigned, signed by another key or naming
-  another issuer, or that has expired, is refused;
+  another issuer, or that has expired, is refused; the ``/iam/op`` route
+  refuses any request that is not SigV4-signed;
 * the operations only backend roles may call are refused to a request signed
   with the web UI's identity-pool credentials, for every role;
 * a meeting is read by its owner, the users it is shared with and Admins, and
@@ -183,7 +185,7 @@ def meeting(deployment: rbac.Deployment, accounts):
         created.cleanup()
 
 
-# ── AppSync authentication ─────────────────────────────────────────────────
+# ── API authentication ─────────────────────────────────────────────────────
 
 
 def _operations() -> list[str]:
@@ -191,7 +193,7 @@ def _operations() -> list[str]:
     return sorted(op for op in roles if not op.startswith("Subscription."))
 
 
-def test_appsync_refuses_every_operation_without_a_credential(deployment, recorded) -> None:
+def test_api_refuses_every_operation_without_a_credential(deployment, recorded) -> None:
     schema = rbac.load_schema()
     for operation in _operations():
         document, variables = rbac.build_operation(schema, operation)
@@ -206,7 +208,7 @@ def test_appsync_refuses_every_operation_without_a_credential(deployment, record
         )
 
 
-def test_appsync_refuses_altered_unsigned_and_foreign_id_tokens(deployment, accounts, short_lived, recorded) -> None:
+def test_api_refuses_altered_unsigned_and_foreign_id_tokens(deployment, accounts, short_lived, recorded) -> None:
     schema = rbac.load_schema()
     genuine = accounts["sec-other"].tokens["id"]
     claims = jwt.split(genuine)[1]
@@ -269,14 +271,46 @@ def test_appsync_refuses_altered_unsigned_and_foreign_id_tokens(deployment, acco
     )
 
 
+def test_the_iam_route_refuses_requests_without_a_signature(deployment, accounts, recorded) -> None:
+    """``POST <ApiBaseUrl>/iam/op/<field>`` admits SigV4-signed requests only: one
+    with no credential, and one carrying a genuine ID token instead of a
+    signature, are refused by API Gateway before the dispatcher runs."""
+    import lma_api_http  # pylint: disable=import-outside-toplevel
+
+    if not deployment.api_base_url:
+        pytest.skip("the stack has no REST API (no ApiBaseUrl output)")
+    genuine = accounts["sec-admin"].tokens["id"]
+    for operation in ("Query.getCallCount", "Query.listUsers", "Mutation.deleteMeetings"):
+        field_name = operation.split(".", 1)[1]
+        for label, headers in (
+            ("no credential", {}),
+            ("an Admin's ID token in place of a signature", {"Authorization": genuine}),
+        ):
+            status, _, raw = lma_api_http.http(
+                "POST",
+                f"{deployment.api_base_url}/iam/op/{field_name}",
+                {"Content-Type": "application/json", **headers},
+                b'{"arguments": {}}',
+            )
+            REPORT.record(
+                probe.SUITE_AUTH,
+                f"{operation} on the IAM route with {label}",
+                "unauthenticated",
+                "refused",
+                "refused" if status in (401, 403) else "answered",
+                f"HTTP {status} {raw[:120]!r}",
+            )
+
+
 # ── backend-only operations and the web UI's credentials ───────────────────
 
 
 def test_iam_operations_refuse_the_web_ui_identity_pool_credentials(deployment, accounts, recorded) -> None:
     """The operations a backend role may call, signed with SigV4 by each role's identity-pool credentials.
 
-    AppSync judges a SigV4 request by the caller's IAM permissions, not by the
-    role matrix, so these must hold no appsync:GraphQL grant for the API.
+    The IAM route (as AppSync did) judges a SigV4 request by the caller's IAM
+    permissions, not by the role matrix, so these must hold no
+    execute-api:Invoke (or appsync:GraphQL) grant for the API.
     """
     matrix = rbac.load_matrix()
     schema = rbac.load_schema()
@@ -290,7 +324,7 @@ def test_iam_operations_refuse_the_web_ui_identity_pool_credentials(deployment, 
         session = probe.identity_session(deployment, accounts[label])
         caller = f"{label} identity-pool credentials"
         if session is None:
-            REPORT.record(probe.SUITE_BACKEND, "identity-pool credentials", caller, "no AppSync access", "no AppSync access", "the identity pool issued no credentials")
+            REPORT.record(probe.SUITE_BACKEND, "identity-pool credentials", caller, "no API access", "no API access", "the identity pool issued no credentials")
             continue
         for operation in operations:
             document, variables = rbac.build_operation(schema, operation)
@@ -928,7 +962,7 @@ def test_the_stack_has_no_function_url_and_no_rest_method_without_an_authorizer(
 # ── last, so the wait overlaps the tests above ─────────────────────────────
 
 
-def test_appsync_refuses_a_genuine_id_token_after_it_expires(deployment, short_lived, recorded, request) -> None:
+def test_api_refuses_a_genuine_id_token_after_it_expires(deployment, short_lived, recorded, request) -> None:
     if short_lived is None:
         # Not run on request (recorded as such in the report), which --no-skips allows.
         request.node.add_marker(pytest.mark.optional_feature)

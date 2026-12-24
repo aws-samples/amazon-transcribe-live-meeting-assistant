@@ -352,6 +352,19 @@ def follow_up_schedule(
     }
 
 
+def lambda_target_arn(function: str) -> str:
+    """The ARN EventBridge Scheduler needs for ``function``, which the stack gives
+    by name (this function's environment is near Lambda's 4 KB): in this Region,
+    and in the partition and account of the follow-up scheduler role."""
+    if not function or function.startswith("arn:"):
+        return function
+    parts = FOLLOW_UP_SCHEDULER_ROLE_ARN.split(":")
+    region = getenv("AWS_REGION") or getenv("AWS_DEFAULT_REGION") or ""
+    if len(parts) < 5 or not (parts[1] and parts[4] and region):
+        return ""
+    return f"arn:{parts[1]}:lambda:{region}:{parts[4]}:function:{function}"
+
+
 def queue_follow_up(function_arn: str, call_id: str, delay_seconds: float) -> None:
     """Make a pass's follow-up for a meeting, run ``delay_seconds`` from now.
 
@@ -360,6 +373,12 @@ def queue_follow_up(function_arn: str, call_id: str, delay_seconds: float) -> No
     processed regardless, as queue_guidance_run's is.
     """
     if not (function_arn and FOLLOW_UP_SCHEDULE_GROUP and FOLLOW_UP_SCHEDULER_ROLE_ARN):
+        return
+    function_arn = lambda_target_arn(function_arn)
+    if not function_arn:
+        LOGGER.warning(
+            "No ARN for the follow-up's function; no follow-up", extra=dict(call_id=call_id)
+        )
         return
     try:
         scheduler_client().create_schedule(

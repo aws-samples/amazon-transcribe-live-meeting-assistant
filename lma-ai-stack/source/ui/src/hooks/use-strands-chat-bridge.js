@@ -26,8 +26,8 @@
  * the frame that asked.
  */
 import { useEffect, useRef } from 'react';
-import { generateClient } from 'aws-amplify/api';
 import { ConsoleLogger } from 'aws-amplify/utils';
+import { generateClient } from '../api/client-shim';
 
 import useAppContext from '../contexts/app';
 import useUserGroups from './use-user-groups';
@@ -38,21 +38,11 @@ import {
   attachmentRefusal,
   attachmentType,
 } from '../components/call-panel/assistant-attachments';
+import { readChatButtonConfigs } from '../graphql/queries/chatButtonConfig';
 
 const logger = new ConsoleLogger('useStrandsChatBridge');
 
 export const CHAT_FRAME_SELECTOR = 'iframe[src*="strands-chat.html"]';
-
-const GET_CHAT_BUTTON_CONFIG = `
-  query GetChatButtonConfig($defaultId: ID!, $customId: ID!) {
-    default: getChatButtonConfig(ChatButtonConfigId: $defaultId) {
-      ChatButtonConfigId
-    }
-    custom: getChatButtonConfig(ChatButtonConfigId: $customId) {
-      ChatButtonConfigId
-    }
-  }
-`;
 
 const UPDATE_CHAT_BUTTON_CONFIG = `
   mutation UpdateChatButtonConfig($input: UpdateChatButtonConfigInput!) {
@@ -309,10 +299,7 @@ const useStrandsChatBridge = (callId, { client, onAnswerComplete, onQuestion } =
         });
       } else if (data.type === 'STRANDS_BUTTON_CONFIG_REQUEST') {
         try {
-          const result = await gql.graphql({
-            query: GET_CHAT_BUTTON_CONFIG,
-            variables: { defaultId: 'DefaultChatButtonConfig', customId: 'CustomChatButtonConfig' },
-          });
+          const result = await readChatButtonConfigs(gql);
           reply({
             type: 'STRANDS_BUTTON_CONFIG_RESPONSE',
             requestId: data.requestId,

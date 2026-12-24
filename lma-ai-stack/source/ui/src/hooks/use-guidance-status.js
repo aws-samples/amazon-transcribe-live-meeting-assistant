@@ -13,8 +13,8 @@
  * database reads and no model call. See docs/live-guidance.md.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { generateClient } from 'aws-amplify/api';
 import { ConsoleLogger } from 'aws-amplify/utils';
+import { generateClient } from '../api/client-shim';
 
 import meetingGuidanceStatus from '../graphql/queries/meetingGuidanceStatus';
 

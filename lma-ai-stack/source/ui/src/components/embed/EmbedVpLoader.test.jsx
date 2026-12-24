@@ -16,7 +16,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ graphql: vi.fn() }));
 
-vi.mock('aws-amplify/api', () => ({ generateClient: () => api }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => api }));
 vi.mock('../../contexts/app', () => ({
   default: () => ({ currentCredentials: {}, currentSession: {}, user: { username: 'ana' } }),
 }));

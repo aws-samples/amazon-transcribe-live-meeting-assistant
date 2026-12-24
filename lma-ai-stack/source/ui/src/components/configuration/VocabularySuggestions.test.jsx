@@ -20,7 +20,7 @@ import VocabularySuggestions from './VocabularySuggestions';
 import { acceptInput } from './vocabulary-suggestions-api';
 
 const { graphqlMock } = vi.hoisted(() => ({ graphqlMock: vi.fn() }));
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: graphqlMock }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql: graphqlMock }) }));
 
 const KUBE = {
   SuggestionId: 'en-US#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',

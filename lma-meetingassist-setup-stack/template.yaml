@@ -74,10 +74,34 @@ Parameters:
     Type: String
     Description: The AppSync GraphQL API URL
 
-  EventApiHttpUrl:
+  LMAApiUrl:
     Type: String
     Default: ""
-    Description: The AppSync Event API HTTP URL for MCP browser control
+    Description: >-
+      (Optional) The LMA REST API's base URL (the AI stack's ApiBaseUrl). When
+      supplied, the meeting assistant and the troubleshooting agent send their
+      API requests to the REST API's IAM route instead of the GraphQL endpoint.
+
+  RealtimeTableName:
+    Type: String
+    Default: ""
+    Description: >-
+      (Optional) The AI stack's realtime table. With RealtimeManagementEndpoint
+      and RealtimePublisherPolicyArn, the meeting assistant publishes its
+      streamed answer tokens to the realtime WebSocket API from the function
+      itself, and queues the Virtual Participant's browser commands there.
+
+  RealtimeManagementEndpoint:
+    Type: String
+    Default: ""
+    Description: (Optional) The realtime WebSocket API's management endpoint.
+
+  RealtimePublisherPolicyArn:
+    Type: String
+    Default: ""
+    Description: >-
+      (Optional) The managed policy that lets a function post to realtime
+      connections and use the realtime table.
 
   MCPServersTableName:
     Type: String
@@ -281,6 +305,17 @@ Conditions:
   # own log group.
   HasAppSyncApiId: !Not [!Equals [!Ref AppSyncApiId, ""]]
   HasLMARestApi: !Not [!Equals [!Ref LMARestApiId, ""]]
+  HasLMAApiUrl: !Not [!Equals [!Ref LMAApiUrl, ""]]
+  # The meeting assistant streams its answer in process (LMA_API_TRANSPORT
+  # inprocess): the REST API for its Lambda-backed fields, and the realtime
+  # table, endpoint and publisher policy for the tokens it publishes itself.
+  # In-process fields need the configuration layer, which holds lma_api.
+  ShouldPublishInProcess: !And
+    - !Condition HasLMAApiUrl
+    - !Condition HasConfiguration
+    - !Not [!Equals [!Ref RealtimeTableName, ""]]
+    - !Not [!Equals [!Ref RealtimeManagementEndpoint, ""]]
+    - !Not [!Equals [!Ref RealtimePublisherPolicyArn, ""]]
   # Metering for the meeting cost estimate is written only when the meeting
   # table is named; a standalone deployment of this template meters nothing.
   HasEventSourcingTable: !Not [!Equals [!Ref EventSourcingTableName, ""]]
@@ -351,6 +386,10 @@ Resources:
             Action: sts:AssumeRole
       ManagedPolicyArns:
         - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+        # Publishing streamed answer tokens to realtime subscribers, and
+        # queueing the Virtual Participant's browser commands, in the realtime
+        # table (see ShouldPublishInProcess).
+        - !If [ShouldPublishInProcess, !Ref RealtimePublisherPolicyArn, !Ref AWS::NoValue]
       PermissionsBoundary: !If
         - HasPermissionsBoundary
         - !Ref PermissionsBoundaryArn
@@ -499,15 +538,6 @@ Resources:
                   - !Sub
                     - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Mutation/fields/toggleVNCPreview"
                     - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
-                  - !Sub
-                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Mutation/fields/executeMCPCommand"
-                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
-                  - !Sub
-                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Mutation/fields/publishMCPResult"
-                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
-                  - !Sub
-                    - "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${ApiId}/types/Query/fields/getMCPCommand"
-                    - ApiId: !If [HasAppSyncApiId, !Ref AppSyncApiId, "*"]
                   # get_meeting_frames: the meeting's key frames, with signed
                   # links to their images (docs/meeting-video.md).
                   - !Sub
@@ -546,9 +576,6 @@ Resources:
                   Resource:
                     - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/addChatToken"
                     - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/toggleVNCPreview"
-                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/executeMCPCommand"
-                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/publishMCPResult"
-                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/getMCPCommand"
                     - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/getVideoKeyframes"
                     - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/getChatAttachments"
                     - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/getAssistantAttachment"
@@ -557,11 +584,6 @@ Resources:
                     - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/createMeetingWhiteboard"
                     - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/updateMeetingWhiteboard"
                 - !Ref AWS::NoValue
-              - Effect: Allow
-                Action:
-                  - "appsync:EventPublish"
-                Resource:
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/channelNamespace/mcp-commands"
           PolicyName: AppSyncGraphQLPolicy
         - PolicyName: InlinePolicy
           PolicyDocument:
@@ -586,6 +608,23 @@ Resources:
                     ForAllValues:StringLike:
                       "dynamodb:LeadingKeys":
                         - "mtr#*"
+          - !Ref AWS::NoValue
+        # toggleVNCPreview, run in this function when it publishes in process
+        # (ShouldPublishInProcess): the record of the preview being opened or
+        # closed, PutItem only and only under the vnc# partitions.
+        - !If
+          - ShouldPublishInProcess
+          - PolicyName: VNCPreviewRecordPolicy
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action: "dynamodb:PutItem"
+                  Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${EventSourcingTableName}"
+                  Condition:
+                    ForAllValues:StringLike:
+                      "dynamodb:LeadingKeys":
+                        - "vnc#*"
           - !Ref AWS::NoValue
         # The per-meeting count of chat attachment reads (read_chat_attachment):
         # UpdateItem only, and only under the atr# partitions of the meeting
@@ -654,7 +693,23 @@ Resources:
           # the execution environment.
           TAVILY_API_KEY_SECRET_ARN: !Ref TavilyApiKeySecretArn
           APPSYNC_GRAPHQL_URL: !Ref AppSyncGraphQLUrl
-          EVENT_API_HTTP_URL: !Ref EventApiHttpUrl
+          # The LMA API (asst_gql_client, lma_api_client). In process, the
+          # chat tokens (addChatToken) and VNC preview records
+          # (toggleVNCPreview) are written and published here; the other
+          # fields go to the REST API's IAM route. LMA_API_INPROCESS_FIELDS is
+          # the fields this role is granted there (StrandsMeetingAssistFunctionRole).
+          LMA_API_TRANSPORT: !If
+            - ShouldPublishInProcess
+            - "inprocess"
+            - !If [HasLMAApiUrl, "rest", "appsync"]
+          LMA_API_URL: !Ref LMAApiUrl
+          LMA_API_INPROCESS_FIELDS: "addChatToken,toggleVNCPreview,getVideoKeyframes,getChatAttachments,getAssistantAttachment,listMeetingWhiteboards,getMeetingWhiteboard,createMeetingWhiteboard,updateMeetingWhiteboard"
+          EVENT_SOURCING_TABLE: !Ref EventSourcingTableName
+          # Where answer tokens are published from, and where the browser
+          # control tool queues the Virtual Participant's commands
+          # (lma_realtime.vp_commands).
+          REALTIME_TABLE: !If [ShouldPublishInProcess, !Ref RealtimeTableName, ""]
+          REALTIME_MANAGEMENT_ENDPOINT: !If [ShouldPublishInProcess, !Ref RealtimeManagementEndpoint, ""]
           ENABLE_STREAMING: "true"
           MCP_SERVERS_TABLE: !Ref MCPServersTableName
           SKILLS_TABLE: !Ref SkillsTableName
@@ -1008,6 +1063,10 @@ Resources:
           VIRTUAL_PARTICIPANT_TABLE_NAME: !Ref VirtualParticipantTableName
           LLM_PROMPT_TEMPLATE_TABLE_NAME: !Ref LLMPromptTemplateTableName
           APPSYNC_GRAPHQL_URL: !Ref AppSyncGraphQLUrl
+          # Its narration (addChatToken) goes to the REST API's IAM route when
+          # the parent stack passes the API's URL.
+          LMA_API_TRANSPORT: !If [HasLMAApiUrl, "rest", "appsync"]
+          LMA_API_URL: !Ref LMAApiUrl
           # Names the service-managed AppSync log group, and is the same
           # value the IAM grant for that group is scoped to, so the two
           # cannot disagree.

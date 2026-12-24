@@ -48,7 +48,7 @@ pip install -e utilities/load-simulator
 # Add the extras for other drivers:
 pip install -e 'utilities/load-simulator[websocket]'   # --driver websocket
 pip install -e 'utilities/load-simulator[upload]'      # --driver upload
-# `--driver vp` needs no extras — it talks to AppSync + Step Functions
+# `--driver vp` needs no extras — it talks to the LMA API + Step Functions
 # directly using your AWS credentials (SigV4) via `lma-sdk`.
 pip install -e 'utilities/load-simulator[all]'         # everything
 ```
@@ -123,7 +123,7 @@ lma load concurrent
 No audio, no Transcribe. Emits START → ADD_TRANSCRIPT_SEGMENT* → END
 events onto `CallDataStream`, with real-time pacing so the meeting
 appears "live" in the UI. Used to smoke-test the event processor,
-DynamoDB, AppSync subscription fanout and the Bedrock summary
+DynamoDB, realtime WebSocket fan-out and the Bedrock summary
 orchestrator at volume.
 
 ```bash
@@ -165,7 +165,7 @@ lma load concurrent --driver websocket --meetings 200 --duration 10m \
 #### `--driver vp` (Virtual Participant at scale)
 
 Creates N Virtual Participants against the deployed LMA stack using
-**IAM-signed AWS API calls** — `createVirtualParticipant` via AppSync
+**IAM-signed AWS API calls** — `createVirtualParticipant` via the LMA REST API's IAM route
 (SigV4) and `StartSyncExecution` on the VP scheduler Step Function.
 No browser, no Cognito sign-in; your local AWS credentials are used
 directly.
@@ -198,10 +198,10 @@ run. If the end call fails, the error is captured in
 
 **Required IAM for the caller** (in addition to stack-info read):
 
-* `appsync:GraphQL` on the LMA AppSync API
+* `execute-api:Invoke` on the LMA REST API's IAM route (`POST /iam/op/*`), or `appsync:GraphQL` on AppSync for a stack without the REST API
 * `states:StartSyncExecution` + `states:DescribeStateMachine` on the
   `<stack-name>-LMAVirtualParticipantScheduler` state machine
-* `cloudformation:DescribeStacks` (to resolve AppSync URL)
+* `cloudformation:DescribeStacks` (to resolve the API URL)
 
 **Single-VP smoke test** using the new `lma vp` sub-commands:
 
@@ -497,10 +497,10 @@ Each scenario also saves per-run artifacts to `./results/<runId>/`:
 
 | Driver | Direct LMA touch-point |
 |---|---|
-| `kinesis`   | `CallDataStream` (Kinesis) → `call_event_processor` Lambda → AppSync mutations |
+| `kinesis`   | `CallDataStream` (Kinesis) → `call_event_processor` Lambda → meeting writes and realtime publishes |
 | `upload`    | `createUploadMeeting` GraphQL → presigned S3 PUT → `upload_meeting_processor` → batch Transcribe → `upload_meeting_finalizer` |
 | `websocket` | LMA WSS transcriber endpoint → real streaming Transcribe → event pipeline |
-| `vp`        | `createVirtualParticipant` (AppSync, SigV4) → `StartSyncExecution` on the VP scheduler Step Function → ECS task places scribe → scribe joins the real meeting and writes status callbacks to AppSync |
+| `vp`        | `createVirtualParticipant` (LMA API, SigV4) → `StartSyncExecution` on the VP scheduler Step Function → ECS task places scribe → scribe joins the real meeting and writes status callbacks to the LMA API |
 
 ### Why the Kinesis injector is the default for backfill
 
@@ -512,12 +512,12 @@ events produces 500 proper past meetings at near-zero cost.
 
 ## Troubleshooting
 
-### `--driver vp` — `AccessDeniedException` on AppSync or Step Functions
+### `--driver vp` — `AccessDeniedException` on the LMA API or Step Functions
 
 The API-only VP driver calls two services with the caller's IAM
 credentials (no Cognito). Make sure your role has:
 
-* `appsync:GraphQL` on the LMA AppSync API
+* `execute-api:Invoke` on the LMA REST API's IAM route (`POST /iam/op/*`), or `appsync:GraphQL` on AppSync for a stack without the REST API
 * `states:StartSyncExecution` + `states:DescribeStateMachine` on
   `arn:aws:states:<region>:<account>:stateMachine:<stack>-LMAVirtualParticipantScheduler`
 * `cloudformation:DescribeStacks` on the LMA root stack

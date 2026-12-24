@@ -3,7 +3,6 @@
  * This file is licensed under the MIT-0 License.
  * See the LICENSE file in the project root for full license information.
  */
-import { generateClient } from 'aws-amplify/api';
 import React, { useState, useEffect, useRef } from 'react';
 import PropTypes from 'prop-types';
 import {
@@ -17,6 +16,7 @@ import {
   SpaceBetween,
   Textarea,
 } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 import { initOAuthFlow } from '../../graphql/mutations';
 
 const client = generateClient();

@@ -3,7 +3,6 @@
  * This file is licensed under the MIT-0 License.
  * See the LICENSE file in the project root for full license information.
  */
-import { generateClient } from 'aws-amplify/api';
 import React, { useCallback, useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
 import {
@@ -19,6 +18,7 @@ import {
   Table,
   Textarea,
 } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 
 import { isConflict } from '../common/config-conflict';
 import {

@@ -19,7 +19,7 @@ import LiveGuidancePanel, {
 } from './LiveGuidancePanel';
 import { PREPARATION_MUTATIONS } from '../../hooks/use-calls-graphql-api';
 
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql: vi.fn() }) }));
 
 const ITEM = { callId: 'm1', guidanceEnabled: false };
 

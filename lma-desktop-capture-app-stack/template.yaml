@@ -46,6 +46,14 @@ Parameters:
     Type: String
     Description: Cloudfront Endpoint for the web app
 
+  ApiBaseUrl:
+    Type: String
+    Description: >-
+      LMA's REST API base URL, baked into the configuration as apiEndpoint so
+      the app can continue an existing meeting (POST <apiEndpoint>/op/reopenMeeting).
+      Empty leaves the app on graphqlEndpoint.
+    Default: ""
+
   AppSyncGraphQLUrl:
     Type: String
     Description: >-
@@ -214,6 +222,7 @@ Resources:
       Config:
         wssEndpoint: !Ref WebSocketEndpoint
         webEndpoint: !Ref CloudfrontEndpoint
+        apiEndpoint: !Ref ApiBaseUrl
         graphqlEndpoint: !Ref AppSyncGraphQLUrl
         userPoolId: !Ref CognitoUserPoolId
         clientId: !Ref CognitoClientId

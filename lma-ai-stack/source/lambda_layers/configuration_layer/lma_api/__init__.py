@@ -32,8 +32,9 @@ time by ``scripts/api/generate_api_specs.py`` into the JSON files in ``specs/``.
 Status: the REST API (``lma-ai-api.yaml``: the ``api_dispatcher`` function) and
 its authorizer (``api_authorizer``, in ``lma-ai-realtime.yaml``, which verifies
 ID tokens with PyJWT in its own ``id_tokens`` module) use this package
-and are deployed alongside AppSync, which still serves the web UI and every
-backend. The in-process transport for the hot-path publishers, and the clients'
-move to the REST API, come in later changes, which is why this package is held
-to AppSync's recorded behaviour field by field before anything switches to it.
+serve the web UI, the capture clients and the backends; the call event
+processor and the meeting assistant run it in process (``lma_api_client``,
+``inprocess``). AppSync is still deployed but nothing calls it; this package is
+held to AppSync's recorded behaviour field by field
+(``integ-tests/test_transport_parity.py``) until AppSync is removed.
 """

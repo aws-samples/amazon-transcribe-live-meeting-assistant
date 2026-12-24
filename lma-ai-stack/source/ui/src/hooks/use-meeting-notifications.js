@@ -4,8 +4,8 @@
  * See the LICENSE file in the project root for full license information.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { generateClient } from 'aws-amplify/api';
 import { ConsoleLogger } from 'aws-amplify/utils';
+import { generateClient } from '../api/client-shim';
 import listMeetingNotifications from '../graphql/queries/listMeetingNotifications';
 import onMeetingNotification from '../graphql/queries/onMeetingNotification';
 import {

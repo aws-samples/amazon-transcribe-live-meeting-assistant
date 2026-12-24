@@ -12,7 +12,7 @@ import createWrapper from '@cloudscape-design/components/test-utils/dom';
 import MeetingParticipants from './MeetingParticipants';
 
 const { graphqlMock } = vi.hoisted(() => ({ graphqlMock: vi.fn() }));
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: graphqlMock }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql: graphqlMock }) }));
 vi.mock('aws-amplify/utils', () => ({
   ConsoleLogger: class {
     error() {} // eslint-disable-line class-methods-use-this

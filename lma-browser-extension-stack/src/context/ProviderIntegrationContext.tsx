@@ -503,7 +503,11 @@ function IntegrationProvider({ children }: any) {
           const continueMeeting = continueMeetingRef.current;
           continueMeetingRef.current = undefined;
           if (continueMeeting !== undefined) {
-            const result = await reopenMeeting(settings.graphqlEndpoint, user.id_token, continueMeeting);
+            const result = await reopenMeeting(
+              { apiEndpoint: settings.apiEndpoint, graphqlEndpoint: settings.graphqlEndpoint },
+              user.id_token,
+              continueMeeting,
+            );
             if (captureRef.current !== capture) return;
             if (result.error !== undefined) {
               setStartError(result.error);

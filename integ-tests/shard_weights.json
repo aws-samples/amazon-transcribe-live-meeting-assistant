@@ -28,6 +28,7 @@
   "test_hosting_presets.py": 36,
   "test_laptop_layout.py": 0,
   "test_live_guidance.py": 124,
+  "test_live_meeting_ui.py": 0,
   "test_live_panel.py": 0,
   "test_live_pass_cadence.py": 246,
   "test_lma_integration.py": 125,

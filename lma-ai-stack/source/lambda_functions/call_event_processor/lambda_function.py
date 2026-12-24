@@ -47,7 +47,9 @@ else:
     ComprehendClient = object
     SQSClient = object
 
-APPSYNC_GRAPHQL_URL = environ["APPSYNC_GRAPHQL_URL"]
+# Read by the appsync transport only; the stack runs this function in process
+# (LMA_API_TRANSPORT=inprocess), which does not use it.
+APPSYNC_GRAPHQL_URL = environ.get("APPSYNC_GRAPHQL_URL", "")
 APPSYNC_CLIENT = AppsyncAioGqlClient(url=APPSYNC_GRAPHQL_URL, fetch_schema_from_transport=True)
 
 BOTO3_SESSION: Boto3Session = boto3.Session()

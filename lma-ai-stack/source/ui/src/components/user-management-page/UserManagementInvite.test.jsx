@@ -17,7 +17,7 @@ import UserManagementPage from './UserManagementPage';
 import { invitableMeetingOptions, meetingRefFromText } from './invite-meeting';
 
 const { graphqlMock } = vi.hoisted(() => ({ graphqlMock: vi.fn() }));
-vi.mock('aws-amplify/api', () => ({ generateClient: () => ({ graphql: graphqlMock }) }));
+vi.mock('../../api/client-shim', () => ({ generateClient: () => ({ graphql: graphqlMock }) }));
 
 const VPS = [
   { id: 'vp-1', CallId: '', meetingName: 'Planning', status: 'SCHEDULED', scheduledFor: '2026-11-26T10:00:00Z' },
@@ -38,8 +38,11 @@ beforeEach(() => {
     if (query.includes('query ListUsers')) {
       return Promise.resolve({ data: { listUsers: { users: [], lastSignInAvailable: true } } });
     }
-    if (query.includes('query ListInvitableMeetings')) {
-      return Promise.resolve({ data: { listVirtualParticipants: VPS, listCallsDateRange: { Calls: CALLS } } });
+    if (query.includes('query ListInvitableVirtualParticipants')) {
+      return Promise.resolve({ data: { listVirtualParticipants: VPS } });
+    }
+    if (query.includes('query ListInvitableCalls')) {
+      return Promise.resolve({ data: { listCallsDateRange: { Calls: CALLS } } });
     }
     if (query.includes('mutation CreateUser')) {
       return Promise.resolve({ data: { createUser: { username: 'new@example.com', email: 'new@example.com' } } });
@@ -71,8 +74,8 @@ describe('Create user: the meeting to invite them to', () => {
 
   it('lists the meetings to choose from when the form opens', async () => {
     await openForm();
-    await waitFor(() => expect(calls('query ListInvitableMeetings')).toHaveLength(1));
-    const { variables } = calls('query ListInvitableMeetings')[0];
+    await waitFor(() => expect(calls('query ListInvitableCalls')).toHaveLength(1));
+    const { variables } = calls('query ListInvitableCalls')[0];
     expect(new Date(variables.endDateTime) > new Date(variables.startDateTime)).toBe(true);
   });
 

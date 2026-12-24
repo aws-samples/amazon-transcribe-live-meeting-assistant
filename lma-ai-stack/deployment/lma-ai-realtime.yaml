@@ -6,9 +6,14 @@
 # The realtime WebSocket API of the LMA API: the WebSocket API itself, its
 # connection handler, the Lambda authorizer it shares with the REST API
 # (lma-ai-api.yaml), and RealtimeTable, which holds the connections, the
-# subscriptions, the 24-hour journal and the user revocations. A nested stack of
-# lma-ai-stack.yaml, deployed alongside AppSync, which still serves the web UI
-# and the backends; nothing reads this stack's outputs yet except the API stack.
+# subscriptions, the 24-hour journal, the user revocations and the Virtual
+# Participant command queue. A nested stack of lma-ai-stack.yaml; the web UI,
+# the browser extension and the Desktop Capture App subscribe here.
+#
+# The REST API (AWS::ApiGateway::RestApi) is created here too, with nothing on
+# it: this stack is created before the functions that call the REST API, so
+# they can be given its URL, while its routes, stage and dispatcher are added
+# by lma-ai-api.yaml, which needs those functions' ARNs.
 #
 # Access: a connection is opened only with a valid ID token of the LMA user
 # pool for the web UI's app client, offered as the Sec-WebSocket-Protocol value
@@ -34,6 +39,19 @@ Parameters:
     Description: >-
       The AI stack's own name. Prefixes this stack's log groups
       (/<AI stack name>/realtime/...).
+  ApiEndpointVisibility:
+    Type: String
+    Default: REGIONAL
+    AllowedValues:
+      - REGIONAL
+      - PRIVATE
+    Description: >-
+      The REST API's endpoint type: REGIONAL, or PRIVATE (reachable only
+      through the interface VPC endpoints in ApiVpcEndpointIds).
+  ApiVpcEndpointIds:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: The execute-api interface VPC endpoints a PRIVATE REST API is reachable through.
   CloudWatchLogsExpirationInDays:
     Type: Number
   CognitoClientId:
@@ -58,6 +76,12 @@ Parameters:
     Type: String
   EventSourcingTableArn:
     Type: String
+  LMAStackName:
+    Type: String
+    Description: >-
+      The main stack's name: the namespace of the metrics this stack's
+      functions publish (ApiAuthorizerDenials), which the main stack's
+      dashboard reads.
   LogLevel:
     Type: String
     Default: INFO
@@ -122,6 +146,7 @@ Parameters:
 
 Conditions:
   HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, ""]]
+  IsPrivateApi: !Equals [!Ref ApiEndpointVisibility, PRIVATE]
   HasMeetingDataPointInTimeRecovery: !Not [!Equals [!Ref MeetingDataPointInTimeRecoveryDays, "0"]]
   ShouldWriteAccessLogs: !Equals [!Ref EnableApiGatewayAccessLogs, "true"]
 
@@ -308,6 +333,9 @@ Resources:
           USER_POOL_ISSUER: !Sub "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${UserPoolId}"
           ALLOWED_CLIENT_IDS: !Ref CognitoClientId
           REALTIME_TABLE: !Ref RealtimeTable
+          # ApiAuthorizerDenials is an embedded-metric record on stdout, in the
+          # main stack's namespace (no cloudwatch:PutMetricData grant needed).
+          METRIC_NAMESPACE: !Ref LMAStackName
 
   # ── the WebSocket API ─────────────────────────────────────────────────────
 
@@ -541,7 +569,49 @@ Resources:
           Format: '{"requestId":"$context.requestId","connectionId":"$context.connectionId","routeKey":"$context.routeKey","eventType":"$context.eventType","status":"$context.status","sourceIp":"$context.identity.sourceIp","principalId":"$context.authorizer.principalId","authorizerError":"$context.authorizer.error","integrationLatency":"$context.integrationLatency","requestTimeEpoch":"$context.requestTimeEpoch"}'
         - !Ref AWS::NoValue
 
+  # ── the REST API (its routes and stage are lma-ai-api.yaml's) ────────────
+
+  RestApi:
+    Type: AWS::ApiGateway::RestApi
+    # checkov:skip=CKV_AWS_237: "Created once per stack and replaced only by a template change that changes its identity; no create-before-destroy is needed."
+    Properties:
+      Name: !Sub "${AIStackName}-api"
+      Description: LMA API (one route per GraphQL root field)
+      MinimumCompressionSize: 1024
+      EndpointConfiguration:
+        Types:
+          - !Ref ApiEndpointVisibility
+        VpcEndpointIds: !If
+          - IsPrivateApi
+          - !Ref ApiVpcEndpointIds
+          - !Ref AWS::NoValue
+      Policy: !If
+        - IsPrivateApi
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Deny
+              Principal: "*"
+              Action: execute-api:Invoke
+              Resource: execute-api:/*
+              Condition:
+                StringNotEquals:
+                  aws:SourceVpce: !Ref ApiVpcEndpointIds
+            - Effect: Allow
+              Principal: "*"
+              Action: execute-api:Invoke
+              Resource: execute-api:/*
+        - !Ref AWS::NoValue
+
 Outputs:
+  ApiBaseUrl:
+    Description: >-
+      The REST API's base URL (POST <ApiBaseUrl>/op/<field>); its prod stage is
+      deployed by lma-ai-api.yaml.
+    Value: !Sub "https://${RestApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/prod"
+  RestApiId:
+    Value: !Ref RestApi
+  RestApiRootResourceId:
+    Value: !GetAtt RestApi.RootResourceId
   RealtimeUrl:
     Description: The realtime WebSocket API's URL.
     Value: !Sub "wss://${RealtimeWebSocketApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/live"

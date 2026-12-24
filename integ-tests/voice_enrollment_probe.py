@@ -70,11 +70,10 @@ EMPTY_HASH = hashlib.sha256(b"").hexdigest()
 
 
 def _graphql_url(outputs):
-    return [
-        part.split("=", 1)[1]
-        for part in outputs["LocalUITestingEnv"].split()
-        if part.startswith("VITE_APPSYNC_GRAPHQL_URL=")
-    ][0]
+    """Where the API is called: the REST API on a stack that has it (lma_api_http.api_url)."""
+    from lma_api_http import api_url
+
+    return api_url(outputs)
 
 
 def _tokens(outputs, username, password, region):
@@ -93,17 +92,9 @@ def _tokens(outputs, username, password, region):
 
 
 def _call(url, token, query, variables=None):
-    # Imported here so the module, and its stack checks, load without it: the
-    # plumbing tests import this file in an environment that has no requests.
-    import requests
+    from lma_api_http import graphql_call
 
-    response = requests.post(
-        url,
-        headers={"Authorization": token, "Content-Type": "application/json"},
-        json={"query": query, "variables": variables or {}},
-        timeout=60,
-    )
-    body = response.json()
+    _status, body = graphql_call(url, query, variables, headers={"Authorization": token})
     if body.get("errors"):
         raise RuntimeError(f"GraphQL error: {json.dumps(body['errors'])[:400]}")
     return body["data"]

@@ -5,8 +5,8 @@
  */
 import React, { useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
-import { generateClient } from 'aws-amplify/api';
 import { ConsoleLogger } from 'aws-amplify/utils';
+import { generateClient } from '../../api/client-shim';
 
 import MeetingParticipants from '../call-panel/MeetingParticipants';
 import {

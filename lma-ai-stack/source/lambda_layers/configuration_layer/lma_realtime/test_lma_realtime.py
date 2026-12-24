@@ -285,12 +285,58 @@ def test_partials_are_coalesced_and_not_journaled() -> None:
     ] == ["done"]
 
 
-def test_chat_tokens_are_not_journaled() -> None:
+def test_chat_tokens_are_not_journaled_until_the_completion_marker() -> None:
     store = MemoryStore()
     publisher(store).publish(
         "addChatToken", {"CallId": "c1", "MessageId": "m1", "Token": "x", "Requester": OWNER}
     )
     assert not [k for k in store.items if k[0].startswith("j#")]
+
+
+def test_the_completion_marker_is_journaled_for_the_person_who_asked_only() -> None:
+    store, clock = MemoryStore(), Clock()
+    pub = publisher(store, clock=clock)
+    start = {
+        user: journal.changes_since(
+            store,
+            identity(user, "User"),
+            "User",
+            call_id="c1",
+            since=None,
+            read_meeting=_reader(MEETING),
+            clock=clock,
+        )["cursor"]
+        for user in (OWNER, LISTED)
+    }
+    clock.now += 10
+    marker = {
+        "CallId": "c1",
+        "MessageId": "m1",
+        "Token": "The whole answer.",
+        "IsComplete": True,
+        "Sequence": 3,
+        "Requester": OWNER,
+    }
+    pub.publish("addChatToken", {**marker, "Token": "The", "IsComplete": False, "Sequence": 1})
+    pub.publish("addChatToken", marker)
+
+    def read(user):
+        return journal.changes_since(
+            store,
+            identity(user, "User"),
+            "User",
+            call_id="c1",
+            since=start[user],
+            fields=["onAddChatToken"],
+            read_meeting=_reader(MEETING),
+            clock=clock,
+        )["items"]
+
+    assert [(i["field"], i["data"]["Token"], i["data"]["IsComplete"]) for i in read(OWNER)] == [
+        ("onAddChatToken", "The whole answer.", True)
+    ]
+    # A meeting reader who did not ask gets nothing of someone else's chat.
+    assert read(LISTED) == []
 
 
 def test_the_participant_transcript_carries_only_its_allowed_fields() -> None:

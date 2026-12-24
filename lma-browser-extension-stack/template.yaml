@@ -50,6 +50,14 @@ Parameters:
     Type: String
     Description: Cloudfront Endpoint
 
+  ApiBaseUrl:
+    Type: String
+    Description: >-
+      LMA's REST API base URL, baked into the configuration as apiEndpoint so
+      the extension can continue an existing meeting (POST <apiEndpoint>/op/reopenMeeting).
+      Empty leaves the extension on graphqlEndpoint.
+    Default: ""
+
   AppSyncGraphQLUrl:
     Type: String
     Description: >-
@@ -193,6 +201,7 @@ Resources:
         clientId: !Ref CognitoClientId
         cognitoDomain: !Ref CognitoLoginUrl
         cloudfrontEndpoint: !Ref CloudfrontEndpoint
+        apiEndpoint: !Ref ApiBaseUrl
         graphqlEndpoint: !Ref AppSyncGraphQLUrl
         recordingDisclaimer: !Ref RecordingDisclaimer
         recordingMessage: !Ref StartRecordingMessage

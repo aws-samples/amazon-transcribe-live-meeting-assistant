@@ -33,20 +33,6 @@ import graphql_documents  # noqa: E402
 #: (path, operation name) -> why the document does not select one root field.
 KNOWN_EXCEPTIONS = {
     (
-        "lma-ai-stack/source/ui/src/components/call-panel/MeetingAssistantPanel.jsx",
-        "GetChatButtonConfig",
-    ): "reads the default and the custom button configuration under two aliases; "
-    "split into two requests when the UI moves to the REST client",
-    (
-        "lma-ai-stack/source/ui/src/hooks/use-strands-chat-bridge.js",
-        "GetChatButtonConfig",
-    ): "the same two-alias read as MeetingAssistantPanel.jsx",
-    (
-        "lma-ai-stack/source/ui/src/graphql/queries/userManagementQueries.js",
-        "ListInvitableMeetings",
-    ): "reads the Virtual Participants and the recent meetings in one request; "
-    "split into two when the UI moves to the REST client",
-    (
         "integ-tests/test_ci_plumbing.py",
         "Q",
     ): "a sample document for the operation-name parser's own test, aliased on purpose",

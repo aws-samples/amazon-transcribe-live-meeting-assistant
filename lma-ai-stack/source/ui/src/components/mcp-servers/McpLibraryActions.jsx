@@ -10,9 +10,9 @@
 
 import React, { useRef, useState } from 'react';
 import PropTypes from 'prop-types';
-import { generateClient } from 'aws-amplify/api';
 import { ConsoleLogger } from 'aws-amplify/utils';
 import { Alert, Box, Button, SpaceBetween } from '@cloudscape-design/components';
+import { generateClient } from '../../api/client-shim';
 
 import {
   exportedLibrary,

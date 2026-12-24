@@ -128,7 +128,7 @@ def tool(monkeypatch):
     gql = types.ModuleType("gql")
     gql.gql = lambda document: document
     monkeypatch.setitem(sys.modules, "gql", gql)
-    monkeypatch.setattr(handler_module, "APPSYNC_GRAPHQL_URL", "https://appsync.example.com/graphql")
+    monkeypatch.setattr(handler_module, "LMA_API_CONFIGURED", True)
     monkeypatch.setattr(handler_module, "send_thinking_step_to_appsync", lambda *_a, **_kw: None)
     capture = {"on": True}
     monkeypatch.setattr(

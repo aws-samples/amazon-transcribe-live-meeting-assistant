@@ -243,6 +243,7 @@ def clients(strands_module, monkeypatch) -> FakeClientFactory:
     factory = FakeClientFactory()
     monkeypatch.setattr(strands_module, "new_appsync_client", factory)
     monkeypatch.setattr(strands_module, "APPSYNC_GRAPHQL_URL", APPSYNC_URL)
+    monkeypatch.setattr(strands_module, "LMA_API_CONFIGURED", True)
     # The answer the tests below publish directly is for REQUESTER.
     strands_module.register_answer_requester("chat-0b7f", REQUESTER)
     return factory
@@ -438,13 +439,13 @@ def _invoke(strands_module, strands_stub, monkeypatch, segment_args: dict, chunk
     """
     monkeypatch.setattr(strands_module, "MCP_LOADER_AVAILABLE", False)
     monkeypatch.setattr(strands_module, "ENABLE_STREAMING", True)
-    monkeypatch.setattr(strands_module, "EVENT_API_HTTP_URL", "")
+    monkeypatch.setattr(strands_module, "VP_COMMAND_TABLE", "")
     monkeypatch.setenv("KB_ID", "")
     monkeypatch.setenv("TRANSCRIPT_KB_ID", "")
     entry_points = _stub_agent(strands_stub, monkeypatch, chunks)
 
     assert strands_module.ENABLE_STREAMING, "streaming must be on for these tests to mean anything"
-    assert strands_module.APPSYNC_GRAPHQL_URL, "an AppSync endpoint must be configured"
+    assert strands_module.LMA_API_CONFIGURED, "the LMA API must be configured"
 
     event = {
         "userInput": "summarise this meeting",
