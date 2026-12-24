@@ -375,6 +375,22 @@ Waiting for CloudFormation inside the build (`--remote-wait`) would have added
 the 42.4 minutes to the billed time: 48 minutes on `XLARGE` is $3.83, against
 $0.40 when the client waits.
 
+### Deploy mode: a `staging` head whose publish builds the container images
+
+On 2026-12-24, `staging` at afff84255 (whose publish builds the transcriber and
+Virtual Participant images with `docker buildx`) was deployed as the throwaway
+stack `LMA-Stg-RPStg` with `python3 scripts/remote_run.py deploy --repo
+<staging worktree> --stack-name LMA-Stg-RPStg --prefix lma-stg-rpstg
+--admin-email <email>`, then deleted.
+
+| | Value |
+|---|---|
+| Compute type | `BUILD_GENERAL1_XLARGE` |
+| The command up to the create call (the Virtual Participant image build 447 s) | 657 s |
+| Build time, billed | 12.8 min, billed as 13 min: $1.04 |
+| CloudFormation create, waited for from the client | 36.3 min, `CREATE_COMPLETE` |
+| Wall-clock at the client | 49.3 min |
+
 ### Cost summary
 
 | Run | Compute type | Billed minutes | Cost |
@@ -382,7 +398,8 @@ $0.40 when the client waits.
 | UI test suite (`test-ui-force`) | `LARGE` | 4 | $0.08 |
 | CI tooling tests (`test-ci-tooling`) | `LARGE` | 2 | $0.04 |
 | Both container images (`docker-build-check-all`) | `LARGE` | 10 | $0.20 |
-| A from-code deploy, client waits for the stack | `XLARGE` | 5 | $0.40 |
+| A from-code deploy of `develop`, client waits for the stack | `XLARGE` | 5 | $0.40 |
+| A from-code deploy of `staging` (builds the container images) | `XLARGE` | 13 | $1.04 |
 | The same with `--remote-wait` (estimate from the measured times) | `XLARGE` | 48 | $3.83 |
 
 The stack itself costs what any LMA stack costs; the runner adds nothing to it.
