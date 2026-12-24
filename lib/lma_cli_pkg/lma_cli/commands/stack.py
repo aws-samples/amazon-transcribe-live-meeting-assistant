@@ -457,8 +457,9 @@ def _prepare_microvm_image_retry(
 )
 @click.option(
     "--microvm-image-retries",
-    # Measured on this image: about one build in four fails this way, so a
-    # single retry still left roughly one deployment in sixteen failing.
+    # Measured on the ASR image: between about one build in eight (through
+    # CloudFormation) and one in four (direct builds) fails this way, so a
+    # single retry would leave up to about one deployment in sixteen failing.
     default=2,
     type=click.IntRange(0, 3),
     show_default=True,

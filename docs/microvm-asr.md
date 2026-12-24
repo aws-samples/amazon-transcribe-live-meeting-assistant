@@ -1309,8 +1309,8 @@ completed, the stream shows `ready warm=True` and the `/ready` 200, which is whe
 takes the snapshot, then, from the MicroVM restored from that snapshot, `resumed after
 about <n>s paused`, `validate requested (request 1)` and `validate workloadExercised=True`,
 or, when the replay is slower than the request's wait, `answering 200 while the replay is
-still running`. In a failed build, one generation's stream ends at its `/ready` 200: the
-MicroVM restored from its snapshot never ran the image's code, and Lambda marks the whole
+still running`. In a failed build, one or both generations' streams end at their `/ready` 200:
+the MicroVM restored from that snapshot never ran the image's code, and Lambda marks the whole
 image version failed with this message. A stream that shows `resumed after` but no
 `validate requested` would mean the validation request never reached it; no build
 recorded so far has failed that way.
