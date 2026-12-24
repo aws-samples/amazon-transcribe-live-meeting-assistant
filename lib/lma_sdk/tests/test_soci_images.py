@@ -103,6 +103,16 @@ def test_soci_runs_in_a_container_on_another_host(tmp_path, monkeypatch):
     command = images.soci_command(tmp_path / "tools", lambda argv: (0, "arm64\n"))
     assert command[:3] == ["docker", "run", "--rm"] and images.SOCI_RUNNER_IMAGE in command
     assert command[-1].endswith("soci-arm64")
+    # The layout directory is mounted at its own resolved path, and the build's
+    # scratch files (and the tool) are under it.
+    root = str(tmp_path.resolve())
+    assert f"{root}:{root}" in command and command[-1].startswith(root)
+
+
+def test_soci_on_windows_points_at_wsl_or_the_remote_builder(tmp_path, monkeypatch):
+    monkeypatch.setattr(images.host_platform, "system", lambda: "Windows")
+    with pytest.raises(images.ImageBuildError, match="WSL"):
+        images.soci_command(tmp_path / "tools", lambda argv: (0, "amd64"))
 
 
 def test_soci_without_linux_or_docker_points_at_the_remote_builder(tmp_path, monkeypatch):

@@ -756,14 +756,22 @@ def soci_download(tools_dir: Path, architecture: str, opener: Callable = urllib.
 def soci_command(tools_dir: Path, run: Runner, opener: Callable = urllib.request.urlopen) -> list:
     """The argv prefix that runs ``soci``: natively on Linux, in a container elsewhere.
 
-    A host that is not Linux (macOS, Windows) runs the static Linux binary in
-    :data:`SOCI_RUNNER_IMAGE` on its Docker, with ``tools_dir`` and the build's
-    scratch directory mounted at the same paths; without Docker it cannot add the
-    index (build with ``--image-builder remote``, which adds it in CodeBuild).
+    macOS runs the static Linux binary in :data:`SOCI_RUNNER_IMAGE` on its Docker,
+    with the layout directory (``tools_dir``'s parent, which holds the build's
+    scratch files) mounted at the same path. Windows, and a macOS host without
+    Docker, are refused: build with ``--image-builder remote``, which adds the
+    index in CodeBuild.
     """
     tools_dir = Path(tools_dir).resolve()
     if host_platform.system() == "Linux":
         return [str(soci_download(tools_dir, _soci_architecture(), opener))]
+    if host_platform.system() == "Windows":
+        # Windows paths cannot be mounted or run as they are in a Linux container.
+        raise ImageBuildError(
+            "adding the Virtual Participant image's SOCI index needs the soci CLI, which "
+            "runs on Linux only. On Windows, publish from WSL, or with --image-builder "
+            "remote (the index is then added in CodeBuild)"
+        )
     code, output = run(["docker", "version", "--format", "{{.Server.Arch}}"])
     architecture = _arch(output.strip().splitlines()[-1] if code == 0 and output.strip() else "")
     if code != 0 or architecture not in SOCI_TARBALL_SHA256:
@@ -834,7 +842,8 @@ def build_images(
     not; by default the local ``docker buildx`` (through ``runner``) does.
     ``resolver`` resolves each base image to its current digest for the cache key.
     """
-    layout_dir = Path(layout_dir)
+    # Resolved, so the paths soci sees in a container match the mount.
+    layout_dir = Path(layout_dir).resolve()
     store = Store(layout_dir / "oci")
     store.init()
     cache_dir = layout_dir / "cache"

@@ -1411,11 +1411,13 @@ def garbage_collect(
         return result
     # Indexes first: ECR may refuse to delete a manifest an index still lists.
     indexes = set(_indexes_among(copier, candidates))
-    ordered = [d for d in candidates if d in indexes] + [d for d in candidates if d not in indexes]
     batches = [
-        chunk[start : start + _ECR_BATCH]
-        for chunk in ([d for d in ordered if d in indexes], [d for d in ordered if d not in indexes])
-        for start in range(0, len(chunk), _ECR_BATCH)
+        group[start : start + _ECR_BATCH]
+        for group in (
+            [d for d in candidates if d in indexes],
+            [d for d in candidates if d not in indexes],
+        )
+        for start in range(0, len(group), _ECR_BATCH)
     ]
     for chunk in batches:
         response = copier._ecr(
