@@ -12,8 +12,10 @@ web UI, the integration probes and the backends read ``errors[0].message`` and
 * An error a resolver raises keeps its message and its type: for a Lambda, the
   exception class it raised (``data.errorType`` of the invoke response); for a
   port of a template, the type its ``$util.error`` names.
-* A message passed through has ARNs and twelve-digit account IDs replaced, so
-  an AWS error text does not carry them to the client.
+* A message passed through has ARNs, and twelve-digit numbers named as an
+  account (``account 123456789012``, ``AccountId: ...``), replaced, so an AWS
+  error text does not carry them to the client. Other twelve-digit numbers (a
+  phone number, an id) are left as they are.
 
 The HTTP status follows the type (403 for refusals, 400 for invalid input, 404
 for something absent, 409 for a conflict, 504 for a timeout, 500 otherwise).
@@ -57,14 +59,14 @@ CONFLICT_TYPES = frozenset({"Conflict", "ConflictError", "SharingListChanged"})
 TIMEOUT_TYPES = frozenset({"Timeout", "ResolverTimeout"})
 
 _ARN = re.compile(r"\barn:aws[a-zA-Z-]*:[a-z0-9-]*:[a-z0-9-]*:\d{12}:[^\s\"',)]+")
-_ACCOUNT = re.compile(r"(?<!\d)\d{12}(?!\d)")
+_ACCOUNT = re.compile(r"(?i)(\baccount(?:[ _-]?id)?\b[\"'\s:=#]*)\d{12}(?!\d)")
 
 
 def redact(message: object) -> str:
     """``message`` as text with ARNs and account IDs replaced."""
     text = "" if message is None else str(message)
     text = _ARN.sub("<arn>", text)
-    return _ACCOUNT.sub("<account>", text)
+    return _ACCOUNT.sub(lambda match: match.group(1) + "<account>", text)
 
 
 def status_for(error_type: str | None) -> int:

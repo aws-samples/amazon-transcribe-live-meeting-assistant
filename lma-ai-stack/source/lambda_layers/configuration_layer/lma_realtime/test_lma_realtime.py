@@ -416,6 +416,70 @@ def test_changes_since_reads_the_callers_own_list() -> None:
     assert [i["field"] for i in listed["items"]] == ["onCreateCall"]
 
 
+def test_changes_since_pages_through_more_than_a_page_within_the_overlap() -> None:
+    """Many entries within five seconds: each page continues after the last one
+    read, so the client reaches the end and sees every entry once."""
+    store, clock = MemoryStore(), Clock()
+    pub = publisher(store, clock=clock)
+    start = journal.changes_since(
+        store,
+        identity(OWNER, "User"),
+        "User",
+        call_id="c1",
+        since=None,
+        read_meeting=_reader(MEETING),
+        clock=clock,
+    )
+    for i in range(23):
+        pub.publish("updateCallStatus", {"CallId": "c1", "Owner": OWNER, "Status": f"S{i}"})
+    seen, cursor, pages = [], start["cursor"], 0
+    while True:
+        page = journal.changes_since(
+            store,
+            identity(OWNER, "User"),
+            "User",
+            call_id="c1",
+            since=cursor,
+            fields=["onUpdateCall"],
+            read_meeting=_reader(MEETING),
+            limit=5,
+            clock=clock,
+        )
+        seen += [item["data"]["Status"] for item in page["items"]]
+        cursor, pages = page["cursor"], pages + 1
+        assert pages < 10, "paging did not advance"
+        if not page["more"]:
+            break
+    assert seen == [f"S{i}" for i in range(23)]
+
+
+def test_a_slow_connection_does_not_hold_the_write_past_its_budget() -> None:
+    import threading
+    import time as real_time
+
+    release = threading.Event()
+
+    class Slow(RecordingSender):
+        def post(self, connection_id, data):
+            if connection_id == "k-slow":
+                release.wait(5)
+            super().post(connection_id, data)
+
+    store, sender = MemoryStore(), Slow()
+    for i in range(40):
+        subscriber(store, f"k{i}", "s1", "onUpdateCall", OWNER, "User")
+    subscriber(store, "k-slow", "s1", "onUpdateCall", OWNER, "User")
+    pub = Publisher(
+        store, sender, sequence=keys.SequenceSource("w1"), workers=1, budget_seconds=0.2
+    )
+    began = real_time.monotonic()
+    report = pub.publish("updateCallStatus", {"CallId": "c1", "Owner": OWNER})
+    elapsed = real_time.monotonic() - began
+    release.set()
+    assert elapsed < 2, elapsed
+    assert report.over_budget
+
+
 # ── revocation ──────────────────────────────────────────────────────────────
 
 

@@ -11,8 +11,9 @@ Python functions of a ``Context``, and a resolver is one step (``Unit``) or a
 one with AppSync's semantics:
 
 * the request renders a data source request; ``EarlyReturn`` (``#return``,
-  ``runtime.earlyReturn``) skips the data source (and, in a unit resolver, the
-  response);
+  ``runtime.earlyReturn``) skips the data source and the response, and its
+  value is the step's result (in a pipeline, the next step's
+  ``ctx.prev.result``);
 * a DynamoDB request runs against the step's table (``lma_api.dynamodb``); a
   Lambda request invokes the step's function with the rendered payload; a NONE
   request's payload is its result;
@@ -127,7 +128,7 @@ def _data_source(step: Step, request: Any, runtime: Runtime) -> Any:
     raise AppSyncError(f"Unknown data source {kind}", "InternalError")
 
 
-def run_step(step: Step, ctx: Context, runtime: Runtime, *, unit: bool) -> Any:
+def run_step(step: Step, ctx: Context, runtime: Runtime) -> Any:
     """One step: request, data source, response."""
     ctx.error = None
     try:
@@ -160,13 +161,13 @@ def run(resolver: Unit | Pipeline, ctx: Context, runtime: Runtime) -> Any:
     """The field's value, or ``AppSyncError``."""
     ctx.env = {**runtime.config, **runtime.tables, **ctx.env}
     if isinstance(resolver, Unit):
-        return run_step(resolver.step, ctx, runtime, unit=True)
+        return run_step(resolver.step, ctx, runtime)
     try:
         ctx.prev = {"result": resolver.before(ctx)}
     except EarlyReturn as early:
         return early.value
     for step in resolver.steps:
-        value = run_step(step, ctx, runtime, unit=False)
+        value = run_step(step, ctx, runtime)
         ctx.prev = {"result": value}
     ctx.result = ctx.prev.get("result")
     ctx.error = None

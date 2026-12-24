@@ -330,3 +330,58 @@ def test_the_fixed_clock_is_what_the_normalizer_reads_as_a_clock_value() -> None
     assert normalize(int(FIXED_NOW), set()) == "<epoch-seconds>"
     assert normalize(util.epoch_millis_to_iso(int(FIXED_NOW * 1000)), set()) == "<iso8601>"
     assert normalize("c1", {"c1"}) == "c1"
+
+
+DYNAMODB_OPERATIONS = (
+    "GetItem",
+    "PutItem",
+    "UpdateItem",
+    "DeleteItem",
+    "Query",
+    "Scan",
+    "TransactWriteItems",
+    "BatchGetItem",
+)
+
+
+def test_every_recorded_dynamodb_request_is_a_valid_dynamodb_call() -> None:
+    """Each DynamoDB request AppSync rendered, run through lma_api.dynamodb,
+    becomes a call DynamoDB's API model accepts (checked by botocore's
+    parameter validator; nothing is sent)."""
+    import boto3
+    from botocore.validate import ParamValidator
+    from lma_api.dynamodb import DataSourceError, execute
+
+    model = boto3.client("dynamodb", region_name="us-east-1").meta.service_model
+    validator = ParamValidator()
+    problems: list = []
+
+    class Validating:
+        def __getattr__(self, name):
+            operation = model.operation_model("".join(p.capitalize() for p in name.split("_")))
+
+            def call(**params):
+                report = validator.validate(params, operation.input_shape)
+                if report.has_errors():
+                    problems.append((name, report.generate_report()))
+                return {}
+
+            return call
+
+    checked = 0
+    for _, case in CASES:
+        output = case["evaluated"].get("output")
+        if case["function"] != "request" or not isinstance(output, dict):
+            continue
+        if output.get("operation") not in DYNAMODB_OPERATIONS:
+            continue
+        if output.get("nextToken"):
+            # A cursor of the case's own making, not one this API issued.
+            output = {**output, "nextToken": None}
+        try:
+            execute(output, "Table", Validating())
+        except DataSourceError as error:
+            problems.append((case["id"], str(error)))
+        checked += 1
+    assert checked >= 400, checked
+    assert not problems, problems[:5]

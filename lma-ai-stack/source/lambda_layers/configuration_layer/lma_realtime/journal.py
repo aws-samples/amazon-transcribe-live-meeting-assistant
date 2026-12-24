@@ -17,6 +17,11 @@ each requested field the caller's role may subscribe to. ``since`` is opaque
 to the client; entries from five seconds before it are read again, to allow
 for clock differences between writers, and the client drops the sequence
 numbers it has already seen. ``since=None`` answers only the current cursor.
+
+A page that stops short (``more``) answers a continuation cursor
+(``CONTINUE_PREFIX`` + the last sequence number read), from which the next page
+reads strictly after that entry, without the overlap: otherwise more than a
+page of entries within five seconds would be read again page after page.
 """
 
 from __future__ import annotations
@@ -33,6 +38,7 @@ from .filters import matches
 
 OVERLAP_MILLIS = 5_000
 PAGE_LIMIT = 500
+CONTINUE_PREFIX = "after:"
 
 
 def _head(store, partition: str, now: float) -> str:
@@ -76,12 +82,14 @@ def changes_since(
     now = clock()
     if since is None:
         return {"items": [], "cursor": _head(store, partition, now), "more": False}
-    millis = keys.seq_millis(since)
+    continuing = since.startswith(CONTINUE_PREFIX)
+    last_read = since[len(CONTINUE_PREFIX) :] if continuing else since
+    millis = keys.seq_millis(last_read)
     if millis is None:
         raise errors.ApiError(
             "Since is not a cursor this API issued", "ValidationError", status=400
         )
-    after = keys.seq_floor(millis - OVERLAP_MILLIS)
+    after = last_read if continuing else keys.seq_floor(millis - OVERLAP_MILLIS)
     entries = store.journal(partition, after, limit + 1)
     more = len(entries) > limit
     entries = entries[:limit]
@@ -120,5 +128,8 @@ def changes_since(
                 }
                 if matches(plans[name], subscriber, summary):
                     items.append({"field": name, "seq": entry["SK"], "stub": stub[name]})
-    cursor = entries[-1]["SK"] if entries else since
+    if more:
+        cursor = CONTINUE_PREFIX + entries[-1]["SK"]
+    else:
+        cursor = entries[-1]["SK"] if entries else last_read
     return {"items": items, "cursor": cursor, "more": more}

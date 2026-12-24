@@ -312,12 +312,21 @@ def test_a_missing_non_null_field_is_left_out_and_strict_mode_nulls_the_parent()
 
 def test_messages_passed_through_lose_arns_and_account_ids() -> None:
     error = errors.ApiError(
-        "User: arn:aws:sts::123456789012:assumed-role/R/s is not authorized on 210987654321",
+        "User: arn:aws:sts::123456789012:assumed-role/R/s is not authorized in account 210987654321",
         "AccessDenied",
     )
     message = error.body()["errors"][0]["message"]
     assert "123456789012" not in message and "210987654321" not in message
+    assert message.endswith("in account <account>")
     assert error.status == 403
+
+
+def test_other_twelve_digit_numbers_are_kept() -> None:
+    message = errors.ApiError("No participant answers +441234567890 or 123456789012", "NotFound")
+    assert (
+        message.body()["errors"][0]["message"]
+        == "No participant answers +441234567890 or 123456789012"
+    )
 
 
 @pytest.mark.parametrize(

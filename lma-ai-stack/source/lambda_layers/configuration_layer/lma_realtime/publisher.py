@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
@@ -60,7 +61,7 @@ STUB_KEYS = ("CallId", "SegmentId", "WhiteboardId", "MessageId", "NotificationId
 
 @dataclass
 class Report:
-    """What one publish did."""
+    """What one publish did. Updated from the sending threads under ``lock``."""
 
     sent: int = 0
     journaled: int = 0
@@ -68,6 +69,11 @@ class Report:
     gone: list = field(default_factory=list)
     reauth: list = field(default_factory=list)
     over_budget: bool = False
+    lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
+
+    def add(self, name: str, amount: int = 1) -> None:
+        with self.lock:
+            setattr(self, name, getattr(self, name) + amount)
 
 
 def _dumps(value: Any) -> bytes:
@@ -180,7 +186,7 @@ class Publisher:
             self._publish(mutation, coalesce(mutation, list(results)), report, started)
         except Exception:  # noqa: BLE001 - never fail the write that preceded
             LOGGER.exception("realtime publish of %s failed", mutation)
-            report.failures += 1
+            report.add("failures")
         if report.failures:
             self._metric(report.failures)
         return report
@@ -254,12 +260,13 @@ class Publisher:
     def _send_frame(self, connection: str, frame: dict, report: Report) -> None:
         try:
             self.sender.post(connection, _dumps(frame))
-            report.sent += 1
+            report.add("sent")
         except ConnectionGone:
-            report.gone.append(connection)
+            with report.lock:
+                report.gone.append(connection)
         except Exception:  # noqa: BLE001
             LOGGER.exception("realtime post to a connection failed")
-            report.failures += 1
+            report.add("failures")
 
     def _send_all(self, outgoing: dict, report: Report, started: float) -> None:
         if not outgoing:
@@ -273,12 +280,20 @@ class Publisher:
                 self._send_frame(connection, frame, report)
 
         remaining = max(self.budget_seconds - (self.clock() - started), 0.05)
-        with ThreadPoolExecutor(max_workers=min(self.workers, len(by_connection))) as pool:
-            futures = [pool.submit(send, c, f) for c, f in by_connection.items()]
-            done, pending = wait(futures, timeout=remaining)
-            if pending:
-                report.over_budget = True
-                report.failures += len(pending)
+        # Not a `with` block: leaving one waits for every send, which would hold
+        # the write past its budget. Sends not started by the deadline are
+        # cancelled and counted as failures; ones already running finish on
+        # their own and count for themselves.
+        pool = ThreadPoolExecutor(max_workers=min(self.workers, len(by_connection)))
+        futures = [pool.submit(send, c, f) for c, f in by_connection.items()]
+        _, pending = wait(futures, timeout=remaining)
+        pool.shutdown(wait=False, cancel_futures=True)
+        if pending:
+            report.over_budget = True
+            cancelled = sum(1 for future in pending if future.cancelled())
+            if cancelled:
+                report.add("failures", cancelled)
+                LOGGER.warning("realtime publish: %d sends cancelled at the time budget", cancelled)
         for connection in set(report.gone):
             try:
                 self.store.delete_connection(connection)
