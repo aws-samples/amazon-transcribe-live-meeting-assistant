@@ -37,10 +37,13 @@ def _resource_id(cfn, stack: str, logical_id: str) -> str:
 
 
 def _layers(stack_name: str, region: str | None) -> list[str]:
-    session = boto3.Session(region_name=region)
-    config = session.client("lambda").get_function_configuration(
-        FunctionName=f"STRANDS-{stack_name}-MeetingAssist"
-    )
+    client = boto3.Session(region_name=region).client("lambda")
+    try:
+        config = client.get_function_configuration(
+            FunctionName=f"STRANDS-{stack_name}-MeetingAssist"
+        )
+    except client.exceptions.ResourceNotFoundException:
+        pytest.skip("this stack has no Strands meeting assistant function")
     return [layer["Arn"] for layer in config.get("Layers", [])]
 
 

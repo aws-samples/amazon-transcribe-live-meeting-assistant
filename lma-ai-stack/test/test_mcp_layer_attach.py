@@ -75,7 +75,13 @@ def record(entry):
 
 service, op = args[0], args[1]
 if (service, op) == ("lambda", "get-function"):
-    sys.exit(0 if state["function_exists"] else 254)
+    if state.get("fail_lookup"):
+        sys.stderr.write("An error occurred (TooManyRequestsException)\n")
+        sys.exit(254)
+    if not state["function_exists"]:
+        sys.stderr.write("An error occurred (ResourceNotFoundException)\n")
+        sys.exit(254)
+    sys.exit(0)
 if (service, op) == ("lambda", "get-function-configuration"):
     if state.get("fail_read"):
         sys.stderr.write("An error occurred (AccessDeniedException)\n")
@@ -92,6 +98,11 @@ if (service, op) == ("lambda", "update-function-configuration"):
     record({"call": "update-function-configuration", "layers": layers})
     if state.get("fail_update"):
         sys.stderr.write("An error occurred (AccessDeniedException)\n")
+        sys.exit(254)
+    if state.get("conflicts", 0) > 0:
+        state["conflicts"] -= 1
+        json.dump(state, open(os.path.join(here, "state.json"), "w"))
+        sys.stderr.write("An error occurred (ResourceConflictException)\n")
         sys.exit(254)
     print("InProgress")
     sys.exit(0)
@@ -139,6 +150,10 @@ def run_attach(attach_step: str, tmp_path: Path):
     stub = bin_dir / "aws"
     stub.write_text(f"#!{sys.executable}\n{STUB}")
     stub.chmod(0o755)
+    # The step's retry pauses need not be waited out here.
+    pause = bin_dir / "sleep"
+    pause.write_text("#!/bin/sh\nexit 0\n")
+    pause.chmod(0o755)
     work = tmp_path / "work"
     work.mkdir()
     # The step reads the build's earlier output from /tmp; give it its own copy.
@@ -255,14 +270,30 @@ def test_the_layers_are_applied_before_the_layer_is_recorded(run_attach):
     code, calls = run_attach(_configuration(BOTO3, STRANDS, CONFIG), [PYPI_SERVER])
     assert code == 0
     order = [c["call"] for c in calls]
-    assert order == ["update-function-configuration", "wait", "put-parameter"]
-    assert calls[1]["waiter"] == "function-updated-v2"
+    # Waits for any earlier change first, and for its own change before recording.
+    assert order == ["wait", "update-function-configuration", "wait", "put-parameter"]
+    assert calls[0]["waiter"] == calls[2]["waiter"] == "function-updated-v2"
 
 
 def test_the_build_fails_when_the_layers_are_not_applied(run_attach):
     code, calls = run_attach(_configuration(BOTO3, STRANDS, CONFIG), [PYPI_SERVER], fail_wait=True)
     assert code != 0
     assert _recorded(calls) == []
+
+
+def test_setting_the_layers_is_retried_while_the_function_applies_another_change(run_attach):
+    code, calls = run_attach(_configuration(BOTO3, STRANDS, CONFIG), [PYPI_SERVER], conflicts=2)
+    assert code == 0
+    assert len(_layers_set(calls)) == 3
+    assert _recorded(calls) == [(PARAMETER, NEW_MCP)]
+
+
+def test_the_build_fails_when_the_function_cannot_be_looked_up(run_attach):
+    code, calls = run_attach(
+        _configuration(BOTO3, STRANDS, CONFIG), [PYPI_SERVER], fail_lookup=True
+    )
+    assert code != 0
+    assert calls == []
 
 
 def test_the_build_fails_when_it_cannot_record_the_layer(run_attach):
@@ -348,8 +379,8 @@ def test_a_release_update_records_the_layer_before_the_meeting_assistant_reads_i
     main = load(MAIN_TEMPLATE)["Resources"]["MEETINGASSISTSETUP"]
     passed = main["Properties"]["Parameters"]["MCPServersLayerArn"]
     assert passed == {"Fn::GetAtt": "AISTACK.Outputs.MCPServersLayerParameterName"}
-    # The meeting assistant's stack is updated after the AI stack, whose outputs it reads.
-    assert "AISTACK.Outputs" in json.dumps(main["Properties"]["Parameters"])
+    # The Fn::GetAtt on the AI stack's output is also what makes CloudFormation
+    # update the meeting assistant's stack after the AI stack.
 
 
 def test_the_meeting_assistant_lists_the_recorded_mcp_layer_last(resources):
