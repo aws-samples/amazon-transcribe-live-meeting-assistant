@@ -96,6 +96,7 @@ CFN_TEMPLATES := \
 	$(AI_STACK_DIR)/deployment/lma-ai-realtime.yaml \
 	$(AI_STACK_DIR)/deployment/lma-ai-api.yaml \
 	$(AI_STACK_DIR)/deployment/lma-ai-meeting-events.yaml \
+	$(AI_STACK_DIR)/deployment/lma-ai-aws-context.yaml \
 	$(ASR_DIR)/template.yaml \
 	lma-bedrockagent-stack/template.yaml \
 	lma-bedrockkb-stack/template.yaml \

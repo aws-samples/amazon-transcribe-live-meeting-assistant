@@ -1,7 +1,7 @@
 {
  "measured": "2026-12-24",
  "stack": "LMA-Stg-WS2a (us-west-2), staging 6e5b1d2b (#1642), default parameters, EnableVoiceEnrollment=true from round 3",
- "method": "Each round is an in-place update of the stack, through the remote runner's deploy mode, from staging with lambda_tree.py changed only to compile every .py with a different debug path (the importer replaces it with the real path when it loads the .pyc), so every module's bytecode, in every function and layer tree, is bytes no function had run before, as a release that changes the code is. Right after UPDATE_COMPLETE every image function is invoked once with {} (RequestResponse, no retries) and the REPORT line of that request read from its log tail. wall_ms is the client's time for the Invoke call. A function whose own schedule ran first is recorded from that run, with wall_ms as init + duration. Third-party native libraries were the same bytes in every round. create-ws2 is the first invocation after the stack was created (WS2); create-3 the first after the function was created.",
+ "method": "Each round is an in-place update of the stack, through the remote runner's deploy mode, from staging with lambda_tree.py changed only to compile every .py with a different debug path (the importer replaces it with the real path when it loads the .pyc), so every module's bytecode, in every function and layer tree, is bytes no function had run before, as a release that changes the code is. Right after UPDATE_COMPLETE every image function is invoked once with {} (RequestResponse, no retries) and the REPORT line of that request read from its log tail. wall_ms is the client's time for the Invoke call. A function whose own schedule ran first is recorded from that run, with wall_ms as init + duration. Third-party native libraries were the same bytes in every round. create-ws2 is the first invocation after the stack was created (WS2); create-3 the first after the function was created. create-ctx is the first invocation after the function was created, on LMA-Stg-CtxA (us-west-2, feature/aws-context, EnableAwsContext=true), invoked with {} before any stream record reached it.",
  "margin_floor_seconds": 5,
  "functions": {
   "lma-ai-lambda-resolvers.yaml:AdvanceConsentResolverFunction": {
@@ -2562,6 +2562,22 @@
     }
    ],
    "slowest_wall_ms": 1380
+  },
+  "lma-ai-aws-context.yaml:AwsContextPublisherFunction": {
+   "timeout_s": 300,
+   "architecture": "arm64",
+   "memory_mb": 256,
+   "samples": [
+    {
+     "round": "create-ctx",
+     "wall_ms": 10414,
+     "init_ms": 5497,
+     "duration_ms": 4474,
+     "init_timed_out": false,
+     "timed_out": false
+    }
+   ],
+   "slowest_wall_ms": 10414
   }
  },
  "init_past_limit_seen": [

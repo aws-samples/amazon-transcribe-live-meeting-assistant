@@ -422,3 +422,60 @@ def test_the_named_id_form_is_the_one_the_mcp_tool_makes():
         assert bool(pattern.match(candidate)) == bool(
             orchestrator.ANSWER_SEGMENT_ID.match(candidate)
         ), candidate
+
+
+CREDENTIALS = {
+    "AccessKeyId": "ASIAEXAMPLE",
+    "SecretAccessKey": "secret-value",
+    "SessionToken": "session-value",
+    "Expiration": "2026-12-24T12:15:00+00:00",
+}
+
+
+def test_a_chat_questions_aws_context_credentials_reach_the_meeting_assistant_only(written):
+    segments = written(
+        {**CHAT_QUESTION, "Requester": "sam@example.com", "ContextCredentials": CREDENTIALS},
+        _meeting(0),
+    )
+    (request,) = REQUESTS
+    assert request["context_credentials"] == CREDENTIALS
+    assert "ContextCredentials" not in request["transcript_segment_args"]
+    assert segments and not any("secret-value" in json.dumps(s) for s in segments)
+
+
+def test_aws_context_credentials_are_passed_for_no_other_request(written):
+    written(
+        {**PARTICIPANT_QUESTION, "Requester": "pat@example.com", "ContextCredentials": CREDENTIALS},
+        _meeting(1_000),
+    )
+    assert "context_credentials" not in REQUESTS[0]
+    spoken = {
+        "Channel": "AGENT_ASSISTANT",
+        "StartTime": 1.0,
+        "EndTime": 2.0,
+        "ContextCredentials": CREDENTIALS,
+    }
+    written(spoken, _meeting(0))
+    assert "context_credentials" not in REQUESTS[0]
+
+
+def test_aws_context_credentials_are_kept_out_of_the_debug_log(monkeypatch):
+    logged = []
+    monkeypatch.setattr(orchestrator.LOGGER, "debug", lambda *a, **k: logged.append((a, k)))
+    seen = []
+    monkeypatch.setattr(orchestrator, "IS_LAMBDA_AGENT_ASSIST_ENABLED", True)
+    monkeypatch.setattr(
+        orchestrator,
+        "publish_lambda_agent_assist_transcript_segment",
+        lambda data: seen.append(data) or {},
+    )
+    orchestrator.handler({**CHAT_QUESTION, "ContextCredentials": CREDENTIALS}, _LambdaContext())
+    assert seen[0]["ContextCredentials"] == CREDENTIALS
+    assert "secret-value" not in json.dumps(logged, default=str)
+
+
+class _LambdaContext:
+    function_name = "orchestrator"
+    memory_limit_in_mb = 128
+    invoked_function_arn = "arn:aws:lambda:us-east-1:123456789012:function:orchestrator"
+    aws_request_id = "req-1"

@@ -61,6 +61,7 @@ def _project(tmp_path: Path) -> Path:
         "lma-ai-lambda-images.yaml",
         "lma-ai-lambda-resolvers.yaml",
         "lma-ai-meeting-events.yaml",
+        "lma-ai-aws-context.yaml",
         "lma-ai-realtime.yaml",
         "lma-ai-api.yaml",
     ):

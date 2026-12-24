@@ -1,0 +1,3 @@
+# The python3.12 runtime's boto3 predates the Managed Knowledge Base document
+# APIs (IngestKnowledgeBaseDocuments with an inline access control list).
+boto3==1.45.8

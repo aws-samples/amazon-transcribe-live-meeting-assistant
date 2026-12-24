@@ -98,6 +98,9 @@ OTHER_TABLES = {
         # CSS selectors of meeting-platform pages.
         "DomSelectorCache",
     },
+    # What the AWS Context knowledge base holds of each meeting: its CallId, a
+    # digest of its readers and text, and when it was published.
+    "lma-ai-stack/deployment/lma-ai-aws-context.yaml": {"AwsContextPublishedTable"},
     "lma-asr-microvm-stack/template.yaml": {"AsrConfigTable"},
     "lma-chat-button-config-stack/deployment/chat-button-config.yaml": {"ChatButtonConfigTable"},
     "lma-llm-template-setup-stack/deployment/llm-template-setup.yaml": {"LLMPromptTemplateTable"},

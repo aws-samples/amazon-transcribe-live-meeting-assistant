@@ -33,6 +33,7 @@ from bedrock_compat import (
 )
 import tavily_secret
 from configuration_settings import base_model_id, model_arn, read_setting, resolve_model_id
+import business_context
 import call_metering
 import guidance_research
 import meeting_agenda
@@ -752,6 +753,41 @@ def with_cited_sources(result: str, response: Dict[str, Any]) -> str:
         for source in kb_citation_sources(response)
     ]
     return quoted_source_lines(result) + ('\n\n' + '\n'.join(lines) if lines else '')
+
+
+def create_business_context_tool(credentials: Dict[str, str], call_id: str = None, message_id: str = None):
+    """The business_context tool for one question, signed with the asker's credentials."""
+    from strands import tool
+
+    def on_call(question: str, context_name: str) -> None:
+        if call_id and message_id and LMA_API_CONFIGURED:
+            send_thinking_step_to_appsync(call_id, message_id, {
+                'type': 'tool_use',
+                'tool_name': 'business_context',
+                'tool_input': {'question': question, 'context_name': context_name},
+                'timestamp': datetime.utcnow().isoformat(),
+            }, 0)
+        # One AgenticRetrieve, for the meeting cost estimate (agent units are
+        # not reported per request, so the count is recorded).
+        call_metering.record(
+            call_id, 'MeetingAssistant', 'context/agentic-retrieve', {'requests': 1},
+            source='strands-meeting-assist',
+        )
+
+    def on_result(result: str, success: bool) -> None:
+        if call_id and message_id and LMA_API_CONFIGURED:
+            send_thinking_step_to_appsync(call_id, message_id, {
+                'type': 'tool_result',
+                'tool_name': 'business_context',
+                'result': result[:200],
+                'success': success,
+                'timestamp': datetime.utcnow().isoformat(),
+            }, 1)
+
+    function = business_context.make_business_context(
+        business_context.registered_contexts(), credentials, on_call=on_call, on_result=on_result
+    )
+    return tool(function)
 
 
 def create_document_search_tool(kb_id: str, kb_region: str, kb_account_id: str, kb_model_id: str,
@@ -3657,6 +3693,9 @@ def handler(event, context):
     # The person whose request this answers, for the metering records' RequestedBy:
     # set afresh on every invocation, so nothing carries over from the last one.
     call_metering.set_requested_by(requested_by_of(event))
+    # The asker's short-lived AWS Context credentials (business_context.py),
+    # taken out of the event before anything logs it.
+    context_credentials = event.pop('context_credentials', None) if isinstance(event, dict) else None
     try:
         # ============================================================
         # Warmup handler: short-circuit for keep-alive pings
@@ -3908,6 +3947,15 @@ def handler(event, context):
                 offered_groups.add(TOOL_GROUP_DOCUMENT_SEARCH)
                 logger.info(f"Document retrieval tool enabled (KB model: {kb_model_id})")
         
+        # AWS Context (business_context.py): only for a question from the meeting
+        # page's own chat, which alone comes with the asker's own credentials.
+        if business_context.offered(request_scope.tool_scope, context_credentials):
+            try:
+                tools.append(create_business_context_tool(context_credentials, call_id, message_id))
+                logger.info("Business context tool enabled")
+            except Exception as e:
+                logger.warning(f"Could not enable the business context tool: {type(e).__name__}")
+
         # Add recent meetings list tool if DynamoDB table and transcript KB configured
         if (
             dynamodb_table_name

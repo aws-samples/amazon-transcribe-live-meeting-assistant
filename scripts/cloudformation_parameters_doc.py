@@ -297,6 +297,19 @@ CLASSIFICATION: Dict[str, Classification] = {
         RESOURCE,
         "Decides whether the meeting event bus and its publishing grants exist.",
     ),
+    # AWS Context Integration
+    "EnableAwsContext": _c(
+        RESOURCE,
+        "Decides whether the AWS Context nested stack exists (the OIDC provider, the knowledge base, the Agent Context, the publisher and the user role), in a Region where AWS Context is offered.",
+    ),
+    "AwsContextIncludeParticipants": _c(
+        RUNTIME,
+        "Read by the AWS Context publisher for each meeting it publishes; a meeting already published keeps its readers until its record changes.",
+    ),
+    "AwsContextAgentContextArns": _c(
+        RESOURCE,
+        "Sets the Agent Contexts the user role may query and the meeting assistant may describe.",
+    ),
     # Amazon CloudFront Configuration
     "CloudFrontPriceClass": _c(
         RESOURCE,
