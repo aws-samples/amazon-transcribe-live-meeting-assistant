@@ -1103,9 +1103,8 @@ srt-seed: ## Restore .srt/issues.json from the tracked decisions (no-op if it ex
 		echo -e "$(YELLOW)No $(SRT_SUPPRESSIONS) found — scanning without prior decisions.$(NC)"; \
 	fi
 
-srt-save-suppressions: ## Refresh .srt/suppressions.json from .srt/issues.json after triage (then commit it)
-	@test -f $(SRT_ISSUES) || { echo -e "$(RED)ERROR: $(SRT_ISSUES) not found. Run 'make srt-scan' first.$(NC)"; exit 1; }
-	@$(PYTHON) -c "import json; p='$(SRT_ISSUES)'; q='$(SRT_SUPPRESSIONS)'; d=json.load(open(p)); k=sorted([i for i in d if i.get('status')=='suppressed'], key=lambda i: (str(i.get('source')), str(i.get('check_id')), str(i.get('path')), str(i.get('line')))); f=open(q,'w'); json.dump(k,f,indent=2); f.write('\n'); f.close(); print('Wrote %d decisions to %s (from %d entries in %s)' % (len(k), q, len(d), p))"
+srt-save-suppressions: ## Refresh .srt/suppressions.json from .srt/issues.json after triage, in a stable order (then commit it)
+	@$(PYTHON) scripts/srt/save_suppressions.py --issues $(SRT_ISSUES) --out $(SRT_SUPPRESSIONS)
 
 srt-fix: ## Open the SRT dashboard for interactive triage
 	$(PYTHON) scripts/srt/fix.py
