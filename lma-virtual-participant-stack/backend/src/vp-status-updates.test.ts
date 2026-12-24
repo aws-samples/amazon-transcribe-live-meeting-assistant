@@ -261,6 +261,18 @@ test('a stored detail line has registered credentials replaced, as the log does'
   }
 });
 
+test('a manual-action prompt has registered credentials replaced, as the log does', async () => {
+  const secret = 'endpoint=https://example.communication.azure.com/;accesskey=c2VjcmV0LWZvci10ZXN0cw==';
+  registerSecretValue(secret);
+  try {
+    const { manager, sent } = harness({ id: VP_ID, status: VP_STATUS.JOINING });
+    await manager.setManualActionRequired('LOGIN', `Sign in again (${secret})`, 180);
+    assert.equal(onlyMutationInput(sent).manualActionMessage, `Sign in again (${REDACTED})`);
+  } finally {
+    clearSecretValuesForTest();
+  }
+});
+
 // ---------------------------------------------------------------------------
 // The structured exit trigger
 // ---------------------------------------------------------------------------

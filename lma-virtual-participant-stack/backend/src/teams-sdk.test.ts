@@ -1,7 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { CommunicationIdentityClient } from '@azure/communication-identity';
 import { INVALID_CONNECTION_STRING_MESSAGE, endpointFromConnectionString, resolveTeamsLocator } from './teams-sdk.js';
 import { resolveJoinMethod } from './details.js';
 
@@ -85,17 +84,18 @@ test('resolveJoinMethod falls back to credential presence', () => {
 });
 
 test('a connection string the ACS client cannot read fails with a fixed message that names none of it', () => {
-    // The client's own error repeats the string it was given, which is why
-    // teams-sdk.ts replaces it.
-    const unreadable = 'endpoint=https://r.communication.azure.com/;acesskey=c2VjcmV0';
-    assert.throws(
-        () => new CommunicationIdentityClient(unreadable),
-        (error: Error) => error.message.includes(unreadable),
-    );
+    // teams-sdk.ts replaces the ACS client's own error for a string it cannot
+    // read, because that error repeats the string (true of
+    // @azure/communication-identity when this was written). The test checks
+    // only LMA's side, so an SDK release that words its error differently does
+    // not fail it.
     assert.doesNotMatch(INVALID_CONNECTION_STRING_MESSAGE, /c2VjcmV0|communication\.azure\.com/);
     const sdk = readFileSync(new URL('./teams-sdk.ts', import.meta.url).pathname.replace('/dist/', '/src/'), 'utf8');
     assert.match(
         sdk,
-        /identityClient = new CommunicationIdentityClient\(connectionString\);\s*\} catch \{\s*throw new Error\(INVALID_CONNECTION_STRING_MESSAGE\);/,
+        /identityClient = new CommunicationIdentityClient\(connectionString\);\s*\} catch \(error\) \{[\s\S]{0,300}?log\.warn\([^;]*\(error as Error\)\?\.name[^;]*;\s*throw new Error\(INVALID_CONNECTION_STRING_MESSAGE\);/,
     );
+    // The warning logs the error's name and never its message.
+    const handler = sdk.slice(sdk.indexOf('} catch (error) {', sdk.indexOf('new CommunicationIdentityClient(connectionString)')));
+    assert.doesNotMatch(handler.slice(0, handler.indexOf('throw new Error(INVALID_CONNECTION_STRING_MESSAGE)')), /error as Error\)\??\.message/);
 });
