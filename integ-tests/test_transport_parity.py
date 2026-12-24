@@ -35,9 +35,11 @@ refuse, except the meeting's sharing, which sets up the fixture.
 
 from __future__ import annotations
 
+import json
 import re
 import time
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import jwt_tampering
 import lma_api_http as api
@@ -127,6 +129,19 @@ def _text(message: str | None) -> str:
 #: Fields a resolver computes afresh on every call (the time of the
 #: computation), which two calls a second apart answer differently.
 VOLATILE_FIELDS = {"ComputedAt"}
+
+#: Fields only the REST API serves (route ``native`` in api_routes.json), which
+#: AppSync answers null by design: there is nothing to compare.
+REST_ONLY_FIELDS = {
+    name
+    for name, route in json.loads(
+        (
+            Path(__file__).resolve().parents[1]
+            / "lma-ai-stack/source/lambda_layers/configuration_layer/lma_api/specs/api_routes.json"
+        ).read_text()
+    )["fields"].items()
+    if route.get("route") == "native"
+}
 
 
 def _comparable(value):
@@ -285,7 +300,7 @@ def test_every_admitted_query_is_answered_alike_on_both(
     error or an empty value: their type and wording must agree."""
     matrix, wrong = rbac.load_matrix(), []
     for operation, role, expect_refused in rbac.plan_calls(matrix, schema).calls:
-        if expect_refused:
+        if expect_refused or operation.split(".", 1)[1] in REST_ONLY_FIELDS:
             continue
         _, variables = rbac.build_operation(schema, operation)
         appsync, rest = _both(
