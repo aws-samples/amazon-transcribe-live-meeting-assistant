@@ -42,12 +42,12 @@ You need the following installed on your machine:
 lma-main.yaml                    # Main CloudFormation orchestration template
 publish.sh                        # Build and publish script
 VERSION                           # Current version (0.3.0)
-lma-ai-stack/                     # Core: Lambdas, AppSync, DynamoDB, UI
+lma-ai-stack/                     # Core: Lambdas, the LMA API, DynamoDB, UI
   ├── deployment/                 # CloudFormation templates
   ├── source/
   │   ├── lambda_functions/       # 19 Python Lambda functions
   │   ├── lambda_layers/          # Shared Python/Node layers
-  │   ├── appsync/                # GraphQL schema and 39 resolvers
+  │   ├── api/                    # The LMA API's GraphQL schema and role matrix
   │   └── ui/                     # React web application
   ├── Makefile                    # Build orchestration
   └── config.mk                  # Build configuration
@@ -278,7 +278,7 @@ make test-lambdas                            # Lambda unit suites (each dir isol
 make lint-ui-force && make test-ui-force     # React UI eslint + vitest
 make lint-typescript                         # tsc + eslint (transcriber, Virtual Participant, websocket-client)
 make test-vp && make test-vp-template        # Virtual Participant unit + template tests
-make test-ai-stack                           # AppSync contract + AI stack CFN invariants
+make test-ai-stack                           # LMA API contract + AI stack CFN invariants
 make test-integ-plumbing                     # Scheduled integ-run machinery (no AWS)
 make test-asr                                # ASR MicroVM runtime tests + ruff
 cd lma-websocket-transcriber-stack/source/app && npm ci && npm test && npm run smoke
@@ -289,9 +289,8 @@ None of these need AWS credentials or Docker. The Python unit-test roots also
 refuse to reach AWS: the `conftest.py` of each one loads
 `scripts/testing/no_real_aws.py`, which replaces the credentials with fake ones
 and fails any test that sends a request through botocore, even when the code
-under test catches the error. A test that has to call AWS for real (the AppSync
-template evaluations run with `LMA_EVALUATE_APPSYNC=1`) carries
-`@pytest.mark.real_aws`; tests using botocore's `Stubber` or moto need nothing.
+under test catches the error. A test that has to call AWS for real carries
+`@pytest.mark.real_aws` and runs only when the variable `no_real_aws.py` names is set; tests using botocore's `Stubber` or moto need nothing.
 Tests of the meeting assistant and the troubleshooting agent stand the Strands
 SDK in with `scripts/testing/strands_stand_in.py`, which is held equal to every
 name the code imports from `strands`. The local image builds

@@ -14,35 +14,29 @@ least one of them; see docs/meeting-consent.md.
 
 from __future__ import annotations
 
-import json
-import re
 from pathlib import Path
 
-from ai_stack_templates import flattened
+from port_evaluate import port
 
-
-def _resolver(field: str) -> dict:
-    resolvers = [
-        resource["Properties"]
-        for resource in flattened()["Resources"].values()
-        if resource.get("Type") == "AWS::AppSync::Resolver"
-        and resource["Properties"].get("TypeName") == "Query"
-        and resource["Properties"].get("FieldName") == field
-    ]
-    assert len(resolvers) == 1, f"expected one Query.{field} resolver, found {len(resolvers)}"
-    return resolvers[0]
-
-
-def _request(properties: dict) -> dict:
-    template = properties["RequestMappingTemplate"]
-    # The one VTL expression in it, replaced so the rest parses as JSON.
-    return json.loads(re.sub(r"\$util\.dynamodb\.toDynamoDBJson\([^)]*\)", '"id"', template))
+DYNAMODB = (
+    Path(__file__).resolve().parents[1]
+    / "source"
+    / "lambda_layers"
+    / "configuration_layer"
+    / "lma_api"
+    / "dynamodb.py"
+)
 
 
 def test_get_virtual_participant_is_a_consistent_get_item() -> None:
-    request = _request(_resolver("getVirtualParticipant"))
+    """The dispatcher's port of the read asks for a consistent GetItem, and the
+    executor passes the flag to DynamoDB."""
+    from lma_api.appsync import Context  # noqa: PLC0415  (port_evaluate puts the layer on the path)
+
+    request = port("virtual_participants", "get_vp_request")(Context({"id": "vp-1"}, {}))
     assert request["operation"] == "GetItem"
     assert request["consistentRead"] is True
+    assert 'params["ConsistentRead"] = True' in DYNAMODB.read_text(encoding="utf-8")
 
 
 def test_the_call_event_processor_reads_the_row_through_get_virtual_participant() -> None:

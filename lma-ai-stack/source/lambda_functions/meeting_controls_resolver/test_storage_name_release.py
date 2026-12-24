@@ -23,7 +23,7 @@ from botocore.exceptions import ClientError, EndpointConnectionError
 HERE = Path(__file__).resolve().parent
 
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-1")
-os.environ.setdefault("APPSYNC_GRAPHQL_URL", "https://example.invalid/graphql")
+os.environ.setdefault("LMA_API_URL", "https://r3st4p1.execute-api.us-east-1.amazonaws.com/prod")
 os.environ.setdefault("LCA_CALL_EVENTS_TABLE", "calls")
 os.environ.setdefault("S3_BUCKET_NAME", "bucket")
 os.environ.setdefault("S3_RECORDINGS_PREFIX", "rec/")

@@ -328,7 +328,7 @@ test('/run fetches staged config from the registry using the vpId pointer', asyn
     // carries only the vpId and the real config comes from the registry.
     const h = harness({
         staged: {
-            GRAPHQL_ENDPOINT: 'https://gql.example.com/graphql',
+            LMA_API_URL: 'https://api.example.com/prod',
             RECORDINGS_BUCKET_NAME: 'bucket',
             MEETING_ID: 'from-registry',
         },
@@ -340,7 +340,7 @@ test('/run fetches staged config from the registry using the vpId pointer', asyn
         }),
     );
     assert.deepEqual(h.fetchCalls, ['vp-42']);
-    assert.equal(h.env.GRAPHQL_ENDPOINT, 'https://gql.example.com/graphql');
+    assert.equal(h.env.LMA_API_URL, 'https://api.example.com/prod');
     assert.equal(h.env.RECORDINGS_BUCKET_NAME, 'bucket');
     assert.equal(h.env.MEETING_ID, 'from-registry');
     assert.equal(h.spawned.length, 1);

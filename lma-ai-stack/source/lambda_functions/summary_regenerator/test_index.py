@@ -28,14 +28,14 @@ from botocore.credentials import Credentials
 from botocore.exceptions import ClientError
 
 TABLE = "lma-call-events"
-APPSYNC_URL = "https://example.appsync-api.us-east-1.amazonaws.com/graphql"
+API_URL = "https://r3st4p1.execute-api.us-east-1.amazonaws.com/prod"
 SUMMARY_ARN = "arn:aws:lambda:us-east-1:123456789012:function:test-BedrockSummaryLambda"
 SELF_ARN = "arn:aws:lambda:us-east-1:123456789012:function:test-SummaryRegenerator"
 
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-1")
 os.environ.setdefault("AWS_REGION", "us-east-1")
 os.environ.setdefault("EVENT_SOURCING_TABLE", TABLE)
-os.environ.setdefault("APPSYNC_GRAPHQL_URL", APPSYNC_URL)
+os.environ.setdefault("LMA_API_URL", API_URL)
 os.environ.setdefault("TRANSCRIPT_SUMMARY_FUNCTION_ARN", SUMMARY_ARN)
 
 HERE = Path(__file__).resolve().parent
@@ -829,16 +829,28 @@ def static_signing_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setattr(index, "signing_session", StaticCredentialSession())
     # The backoff is real time, and these tests drive it to its limit.
-    monkeypatch.setattr(index, "APPSYNC_WRITE_BACKOFF_SECONDS", 0)
+    monkeypatch.setattr(index, "API_WRITE_BACKOFF_SECONDS", 0)
 
 
 def _send_through(monkeypatch: pytest.MonkeyPatch, fake_post) -> None:
     """Answer the API client's requests with ``fake_post(url, data, headers,
-    timeout)``, a stand-in written in the shape of ``requests.post``."""
+    timeout)``, a stand-in written in the shape of ``requests.post``.
+
+
+    The stand-in speaks GraphQL's envelope: it is given the field's arguments
+    as ``variables`` and answers ``{"data": {field: ...}}`` or
+    ``{"errors": [...]}``, which this turns into the REST API's answer (the
+    field's value, or the errors with a 400).
+    """
 
     def send(method, url, body, headers, timeout):  # noqa: ARG001
-        response = fake_post(url, data=body.decode("utf-8"), headers=headers, timeout=timeout)
-        return 200, json.dumps(response.json()).encode("utf-8")
+        field = url.rsplit("/", 1)[-1]
+        arguments = json.loads(body.decode("utf-8")).get("arguments") or {}
+        envelope = json.dumps({"field": field, "variables": arguments})
+        answer = fake_post(url, data=envelope, headers=headers, timeout=timeout).json()
+        if answer.get("errors"):
+            return 400, json.dumps({"errors": answer["errors"]}).encode("utf-8")
+        return 200, json.dumps((answer.get("data") or {}).get(field)).encode("utf-8")
 
     monkeypatch.setattr(index.lma_api_client, "_urllib3_send", send)
 
@@ -856,7 +868,7 @@ def test_signing_needs_no_ambient_credentials() -> None:
     assert "lma_api_client.Client(session=signing_session" in source
 
 
-def test_the_result_is_written_through_appsync(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_result_is_written_through_the_api(monkeypatch: pytest.MonkeyPatch) -> None:
     """Writing to DynamoDB directly would skip the onUpdateCall publish, and
     every open meeting page would keep showing the old summary until it was
     reloaded."""
@@ -875,8 +887,8 @@ def test_the_result_is_written_through_appsync(monkeypatch: pytest.MonkeyPatch) 
     _send_through(monkeypatch, fake_post)
     index.write_summary(CALL_ID, text="text", state={"status": index.STATUS_IDLE})
 
-    assert posted["url"] == APPSYNC_URL
-    assert "updateCallSummaryText" in posted["body"]["query"]
+    assert posted["url"] == f"{API_URL}/iam/op/updateCallSummaryText"
+    assert posted["body"]["field"] == "updateCallSummaryText"
     assert posted["body"]["variables"]["input"]["CallSummaryText"] == "text"
     assert json.loads(posted["body"]["variables"]["input"]["CallSummaryState"]) == {
         "status": index.STATUS_IDLE
@@ -927,7 +939,7 @@ def test_the_write_selects_every_field_the_subscription_does(
     assert missing == []
 
 
-def test_an_appsync_error_is_raised_rather_than_ignored(
+def test_an_api_error_is_raised_rather_than_ignored(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class FakeResponse:
@@ -974,19 +986,19 @@ def test_an_unreachable_endpoint_is_retried_before_the_summary_is_given_up_on(
 
     def fake_post(*args, **kwargs):
         attempts.append(1)
-        if len(attempts) < index.APPSYNC_WRITE_ATTEMPTS:
+        if len(attempts) < index.API_WRITE_ATTEMPTS:
             raise OSError("connection reset")
         return FakeResponse()
 
     _send_through(monkeypatch, fake_post)
     index.write_summary(CALL_ID, text="text")
-    assert len(attempts) == index.APPSYNC_WRITE_ATTEMPTS
+    assert len(attempts) == index.API_WRITE_ATTEMPTS
 
 
 def test_an_answer_that_is_not_the_apis_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
     """A gateway's error page (not JSON) means the API was not reached, as
     before, when the body could not be read as JSON."""
-    answers = [(502, b"<html>Bad Gateway</html>"), (200, b'{"data": {}}')]
+    answers = [(502, b"<html>Bad Gateway</html>"), (200, b'{"CallId": "c"}')]
     sent = []
 
     def send(method, url, body, headers, timeout):  # noqa: ARG001
@@ -1010,13 +1022,13 @@ def test_every_attempt_is_signed_afresh(monkeypatch: pytest.MonkeyPatch) -> None
 
     def fake_post(url, data=None, headers=None, timeout=None):
         signatures.append(headers["Authorization"])
-        if len(signatures) < index.APPSYNC_WRITE_ATTEMPTS:
+        if len(signatures) < index.API_WRITE_ATTEMPTS:
             raise OSError("connection reset")
         return FakeResponse()
 
     _send_through(monkeypatch, fake_post)
     index.write_summary(CALL_ID, text="text")
-    assert len(signatures) == index.APPSYNC_WRITE_ATTEMPTS
+    assert len(signatures) == index.API_WRITE_ATTEMPTS
     # Signed, and signed with the credentials injected here rather than
     # whatever the process could find.
     assert all("test-access-key-id" in signature for signature in signatures)
@@ -1036,7 +1048,7 @@ def test_each_attempt_waits_only_as_long_as_the_configured_timeout(
     _send_through(monkeypatch, fake_post)
     with pytest.raises(RuntimeError):
         index.write_summary(CALL_ID, text="text")
-    assert timeouts == [index.APPSYNC_WRITE_TIMEOUT_SECONDS] * index.APPSYNC_WRITE_ATTEMPTS
+    assert timeouts == [index.API_WRITE_TIMEOUT_SECONDS] * index.API_WRITE_ATTEMPTS
 
 
 def test_the_backoff_doubles_and_does_not_follow_the_last_attempt(
@@ -1048,7 +1060,7 @@ def test_the_backoff_doubles_and_does_not_follow_the_last_attempt(
     def never_answers(*args, **kwargs):
         raise OSError("connection reset")
 
-    monkeypatch.setattr(index, "APPSYNC_WRITE_BACKOFF_SECONDS", 1)
+    monkeypatch.setattr(index, "API_WRITE_BACKOFF_SECONDS", 1)
     monkeypatch.setattr(index.time, "sleep", slept.append)
     _send_through(monkeypatch, never_answers)
     with pytest.raises(RuntimeError):
@@ -1068,7 +1080,7 @@ def test_an_endpoint_that_never_answers_eventually_raises(
     _send_through(monkeypatch, fake_post)
     with pytest.raises(RuntimeError) as raised:
         index.write_summary(CALL_ID, text="text")
-    assert len(attempts) == index.APPSYNC_WRITE_ATTEMPTS
+    assert len(attempts) == index.API_WRITE_ATTEMPTS
     # The last transport error is carried out, so the log says what went wrong
     # rather than only that something did.
     assert "connection reset" in str(raised.value)

@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Amazon.com
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
-"""The role matrix (lma-ai-stack/source/appsync/role-matrix.json) and the doc table made from it.
+"""The role matrix (lma-ai-stack/source/api/role-matrix.json) and the doc table made from it.
 
 test_role_matrix.py holds the schema, the Cognito template and the role table in
 docs/user-based-access-control.md to the matrix. After changing the matrix,
@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-MATRIX_PATH = REPO_ROOT / "lma-ai-stack" / "source" / "appsync" / "role-matrix.json"
+MATRIX_PATH = REPO_ROOT / "lma-ai-stack" / "source" / "api" / "role-matrix.json"
 DOC_PATH = REPO_ROOT / "docs" / "user-based-access-control.md"
 TABLE_START = "<!-- role-table:start -->"
 TABLE_END = "<!-- role-table:end -->"

@@ -30,14 +30,11 @@ operator typed. Four independent reasons, all of them live in the current tree:
   rebuild — wrote to the older one. Either name searched alone reports
   "no logs" for some participants, and would be believed. See
   ``MICROVM_LOG_GENERATIONS``.
-* AppSync's group is created by the service, named after the API id rather
-  than the stack.
 
 So the only reliable name is one CloudWatch has just told us about. The
 prefix-pagination approach below is the one already used by
 ``lma_sdk._core.stack.LMAStack.get_log_groups``; this adds the two
-``/aws/``-rooted namespaces that one misses, the AppSync group, and the
-component labelling the agent needs in order to pick a group to query.
+``/aws/``-rooted namespaces that one misses, and the component labelling the agent needs in order to pick a group to query.
 
 ON ``stored_bytes``
 -------------------
@@ -75,7 +72,7 @@ WEBSOCKET_TRANSCRIBER = "websocket-transcriber"
 ASR_MICROVM = "asr-microvm"
 TRANSCRIPT_PIPELINE = "transcript-pipeline"
 MEETING_ASSISTANT = "meeting-assistant"
-GRAPHQL_API = "graphql-api"
+LMA_API = "lma-api"
 AUTH = "auth"
 VOICE_ENROLLMENT = "voice-enrollment"
 DEPLOYMENT = "deployment"
@@ -91,7 +88,13 @@ _COMPONENT_PATTERNS: Sequence[tuple[str, str]] = (
     # launch attempt happened, because an EXPRESS execution has no
     # execution-history API to query afterwards.
     (r"/aws/vendedlogs/states/", VP_LAUNCH_STATE_MACHINE),
-    (r"/aws/appsync/apis/", GRAPHQL_API),
+    # The REST API and the realtime WebSocket API: their access logs, the
+    # dispatcher, the authorizer and the realtime handler.
+    (
+        r"/(api|realtime)/(apigateway/\w+|lambda/(ApiDispatcherFunction"
+        r"|ApiAuthorizerFunction|RealtimeHandlerFunction))$",
+        LMA_API,
+    ),
     (r"/fargate/VirtualParticipant$", VIRTUAL_PARTICIPANT),
     (r"/fargate/TranscriberWebsocket$", WEBSOCKET_TRANSCRIBER),
     (r"/lambda/Asr(Launcher|ImageSource|MicrovmImagePruner)", ASR_MICROVM),
@@ -128,7 +131,7 @@ _COMPONENT_PATTERNS: Sequence[tuple[str, str]] = (
         r"|\w*Cleanup\w*|\w*Delete\w*|SetupFunction|GetDomainLambda"
         r"|UploadManifestLambda|Backfill\w+|KMSKeyMonitoringFunction"
         r"|Update\w+ResolverFunction|GetCloudFrontPrefixListFunction"
-        r"|GetEventApiDnsFunction|GetS3VectorBucketNameFunction)",
+        r"|GetS3VectorBucketNameFunction)",
         DEPLOYMENT,
     ),
 )
@@ -170,7 +173,7 @@ COMPONENT_NOTES: Dict[str, str] = {
         "source is on Amazon Transcribe, the default."
     ),
     TRANSCRIPT_PIPELINE: (
-        "Kinesis -> DynamoDB -> AppSync. 'reporting Kinesis batch item "
+        "Kinesis -> DynamoDB -> realtime API. 'reporting Kinesis batch item "
         "failures' means records will be redelivered; 'skipped Kinesis records "
         "that could not be decoded' means they were discarded to the "
         "discarded-records queue and will not be."
@@ -179,9 +182,9 @@ COMPONENT_NOTES: Dict[str, str] = {
         "Bedrock calls, Strands tool use, MCP servers, summarization. Bedrock "
         "throttling and guardrail interventions surface here."
     ),
-    GRAPHQL_API: (
-        "AppSync request and resolver logs. Useful for authorization failures "
-        "and for confirming whether a mutation the UI sent ever arrived."
+    LMA_API: (
+        "REST and realtime API logs. Useful for refused requests and for "
+        "confirming whether a request the UI sent ever arrived."
     ),
     AUTH: "Sign-up, sign-in, email-domain checks and OAuth flows.",
     VOICE_ENROLLMENT: "Voiceprint enrollment, consent and retention.",
@@ -314,36 +317,6 @@ class LogGroupInfo:
         return out
 
 
-def appsync_log_group_candidate(api_id: str) -> Optional[str]:
-    """The AppSync log group name for `api_id`, as a candidate to verify.
-
-    AppSync's log group is service-managed and named
-    ``/aws/appsync/apis/<apiId>``, which is not derivable from the stack name.
-    The id therefore has to come from the deployment: it is passed to this
-    function as an environment variable, set from the ``AppSyncApiId``
-    CloudFormation parameter — the same value the IAM grant for this group is
-    scoped to, so the two cannot disagree.
-
-    Taking it from the stack rather than reading it out of the GraphQL
-    endpoint host is deliberate: the host's first label happens to be the api
-    id, but "happens to be" is not worth building on when the deployment
-    already knows the answer, and the cost of being wrong is a log group name
-    the agent cannot query.
-
-    This returns a *candidate*. The caller confirms it against
-    ``describe_log_groups`` before reporting it, so a deployment with AppSync
-    logging switched off does not get a group name the agent will then fail to
-    search. Deriving a candidate and verifying it is not the same thing as
-    constructing a name and trusting it.
-    """
-    api_id = (api_id or "").strip()
-    # AppSync api ids are lowercase base32. Anything else is not one, and a
-    # value interpolated into a log group name is worth checking.
-    if not re.fullmatch(r"[a-z0-9]{10,64}", api_id):
-        return None
-    return f"/aws/appsync/apis/{api_id}"
-
-
 def stack_log_group_prefixes(
     stack_name: str, nested_stack_names: Optional[Sequence[str]] = None
 ) -> List[str]:
@@ -457,7 +430,6 @@ def discover_log_groups(
     stack_name: str,
     *,
     max_log_groups: int,
-    appsync_api_id: str = "",
     nested_stack_names: Optional[Sequence[str]] = None,
 ) -> DiscoveryResult:
     """Page `describe_log_groups` over every namespace this deployment uses.
@@ -470,8 +442,6 @@ def discover_log_groups(
         logs_client: A CloudWatch Logs client.
         stack_name: The LMA parent stack name.
         max_log_groups: Hard cap on the number returned.
-        appsync_api_id: This deployment's AppSync API id, used to look for
-            the service-managed AppSync group. Optional.
         nested_stack_names: This deployment's nested stacks' physical names.
             Supplying them is what makes the match exact rather than by prefix.
 
@@ -486,14 +456,6 @@ def discover_log_groups(
 
     prefixes = stack_log_group_prefixes(stack_name, nested_stack_names)
     microvm_names = microvm_log_group_names(stack_name)
-    candidate = appsync_log_group_candidate(appsync_api_id)
-    if candidate:
-        # A full group name is also a valid prefix, which is how the candidate
-        # gets verified rather than assumed. Inserted at the front with the
-        # other narrow prefixes rather than appended: appending would make it
-        # the first group a cap drops, which is the ordering rule
-        # stack_log_group_prefixes exists to state.
-        prefixes.insert(0, candidate)
 
     paginator = logs_client.get_paginator("describe_log_groups")
     for prefix in prefixes:

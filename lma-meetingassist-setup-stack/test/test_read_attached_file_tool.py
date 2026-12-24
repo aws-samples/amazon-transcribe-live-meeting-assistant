@@ -140,7 +140,7 @@ def tool(monkeypatch):
 
     def make(stored, files=(("att1", "plan.pdf"),), model_id=CLAUDE, requester=OWNER):
         appsync = FakeAppSync(stored)
-        monkeypatch.setattr(handler_module, "new_appsync_client", lambda _url: appsync)
+        monkeypatch.setattr(handler_module, "new_appsync_client", lambda: appsync)
         attached = conversation_attachments.from_event(event_files(*files))
         read = handler_module.create_read_attached_file_tool(
             call_id="m-1", model_id=model_id, requester=requester, attached=attached, message_id="msg-1"

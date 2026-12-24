@@ -1,6 +1,6 @@
 # Copyright (c) 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: MIT-0
-"""Offline tests of zap_scan.py: the GraphQL seed, the MCP seed, the rules file and the report parsing."""
+"""Offline tests of zap_scan.py: the MCP seed, the rules file and the report parsing."""
 
 from __future__ import annotations
 
@@ -12,100 +12,6 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import zap_scan  # noqa: E402
-
-graphql = pytest.importorskip("graphql")
-
-APPSYNC_PRELUDE = (
-    "\n".join(f"scalar {name}" for name in zap_scan.AWS_SCALARS)
-    + """
-directive @aws_subscribe(mutations: [String!]!) on FIELD_DEFINITION
-directive @aws_auth(cognito_groups: [String!]) on FIELD_DEFINITION
-directive @aws_cognito_user_pools(cognito_groups: [String!]) on OBJECT | FIELD_DEFINITION
-directive @aws_iam on OBJECT | FIELD_DEFINITION
-directive @aws_api_key on OBJECT | FIELD_DEFINITION
-directive @aws_oidc on OBJECT | FIELD_DEFINITION
-directive @aws_lambda on OBJECT | FIELD_DEFINITION
-"""
-)
-
-
-@pytest.fixture(scope="module")
-def appsync_schema():
-    text = zap_scan.SCHEMA_PATH.read_text(encoding="utf-8")
-    return graphql.build_ast_schema(graphql.parse(APPSYNC_PRELUDE + text), assume_valid_sdl=True)
-
-
-@pytest.fixture(scope="module", params=[False, True], ids=["passive", "active"])
-def seed(request):
-    text = zap_scan.zap_sdl(
-        zap_scan.SCHEMA_PATH.read_text(encoding="utf-8"), include_mutations=request.param
-    )
-    return request.param, text, graphql.build_ast_schema(graphql.parse(text))
-
-
-# ── the GraphQL seed ───────────────────────────────────────────────────────
-
-
-def test_the_seed_is_plain_sdl_that_builds_without_appsyncs_definitions(seed) -> None:
-    _, text, schema = seed
-    assert "@aws_" not in text and "directive @" not in text
-    assert schema.query_type is not None
-    assert graphql.validate_schema(schema) == []
-
-
-def test_the_seed_declares_every_aws_scalar_the_schema_uses(seed) -> None:
-    _, _, schema = seed
-    used = {name for name in zap_scan.AWS_SCALARS if name in zap_scan.SCHEMA_PATH.read_text()}
-    assert used and all(isinstance(schema.get_type(n), graphql.GraphQLScalarType) for n in used)
-
-
-def test_the_seed_never_holds_subscriptions_or_the_fields_no_scan_sends(seed) -> None:
-    _, _, schema = seed
-    assert schema.subscription_type is None
-    for operation in zap_scan.NEVER_SCANNED:
-        type_name, field_name = operation.split(".")
-        root = schema.get_type(type_name)
-        assert root is None or field_name not in root.fields, operation
-
-
-def test_a_passive_seed_holds_the_queries_only(seed, appsync_schema) -> None:
-    active, _, schema = seed
-    queries = set(appsync_schema.query_type.fields)
-    expected = {q for q in queries if f"Query.{q}" not in zap_scan.NEVER_SCANNED}
-    assert set(schema.query_type.fields) == expected
-    if active:
-        mutations = {
-            m
-            for m in appsync_schema.mutation_type.fields
-            if f"Mutation.{m}" not in zap_scan.NEVER_SCANNED
-        }
-        assert set(schema.mutation_type.fields) == mutations
-    else:
-        assert schema.mutation_type is None
-
-
-def test_every_field_no_scan_sends_is_a_field_of_the_schema(appsync_schema) -> None:
-    """A rename would otherwise drop a field from the list silently, and the scan would send it."""
-    for operation in zap_scan.NEVER_SCANNED:
-        type_name, field_name = operation.split(".")
-        assert field_name in appsync_schema.get_type(type_name).fields, operation
-
-
-def test_the_queries_that_call_a_model_are_never_scanned() -> None:
-    """The role matrix names them for the role probe; the ZAP scan leaves out the same ones."""
-    matrix = json.loads(zap_scan.MATRIX_PATH.read_text(encoding="utf-8"))
-    assert set(matrix["probe"]["skipAllowed"]) <= zap_scan.NEVER_SCANNED
-
-
-def test_the_seed_keeps_argument_and_field_types(seed, appsync_schema) -> None:
-    _, _, schema = seed
-    original = appsync_schema.query_type.fields["getCall"]
-    stripped = schema.query_type.fields["getCall"]
-    assert str(stripped.type) == str(original.type)
-    assert {n: str(a.type) for n, a in stripped.args.items()} == {
-        n: str(a.type) for n, a in original.args.items()
-    }
-
 
 # ── the MCP seed and the options file ──────────────────────────────────────
 
@@ -121,17 +27,12 @@ def test_the_mcp_seed_is_one_post_on_the_endpoint_path() -> None:
 
 
 def test_the_options_file_sets_the_header_with_a_replacer_rule() -> None:
-    text = zap_scan.options_file("Authorization", "eyJ.token.sig", {"graphql.argsType": "BOTH"})
+    text = zap_scan.options_file("x-api-key", "key-value", {"some.option": "BOTH"})
     lines = text.splitlines()
     assert "replacer.full_list(0).matchtype=REQ_HEADER" in lines
-    assert "replacer.full_list(0).matchstr=Authorization" in lines
-    assert "replacer.full_list(0).replacement=eyJ.token.sig" in lines
-    assert "graphql.argsType=BOTH" in lines
-
-
-def test_the_graphql_options_post_json_one_root_field_at_a_time() -> None:
-    assert zap_scan.GRAPHQL_OPTIONS["graphql.requestMethod"] == "POST_JSON"
-    assert zap_scan.GRAPHQL_OPTIONS["graphql.querySplitType"] == "ROOT_FIELD"
+    assert "replacer.full_list(0).matchstr=x-api-key" in lines
+    assert "replacer.full_list(0).replacement=key-value" in lines
+    assert "some.option=BOTH" in lines
 
 
 # ── the rules file ─────────────────────────────────────────────────────────
@@ -161,7 +62,7 @@ def test_ignored_plugins_are_read_from_the_rules_file() -> None:
     assert zap_scan.ignored_plugins("# 1\tIGNORE\n2\tWARN\t(x)\n3\tignore\t(y)\n") == {"3"}
 
 
-APPSYNC = "https://abc123.appsync-api.us-east-1.amazonaws.com"
+OTHER = "https://other.example.invalid"
 WEB_UI = "https://d111111abcdef8.cloudfront.net"
 MCP = "https://abc123.execute-api.us-east-1.amazonaws.com"
 
@@ -176,7 +77,7 @@ def _header_report(*sites: str, plugin: str = "10035") -> dict:
                         "pluginid": plugin,
                         "alert": "Header",
                         "riskcode": "1",
-                        "instances": [{"uri": f"{site}/graphql"}, {"uri": f"{site}/"}],
+                        "instances": [{"uri": f"{site}/path"}, {"uri": f"{site}/"}],
                     }
                 ],
             }
@@ -185,26 +86,22 @@ def _header_report(*sites: str, plugin: str = "10035") -> dict:
     }
 
 
-def test_the_appsync_host_is_out_of_scope_for_the_transport_header_rule_only() -> None:
-    rules = zap_scan.out_of_scope_rules(zap_scan.RULES_PATH.read_text())
-    assert set(rules) == {"10035"}
-    assert any(p.match(f"{APPSYNC}/graphql") for p in rules["10035"])
-    for url in (f"{WEB_UI}/", f"{MCP}/prod/mcp", "https://appsync-api.example.com/graphql"):
-        assert not any(p.match(url) for p in rules["10035"]), url
-
-
-def test_an_out_of_scope_rule_drops_the_appsync_alert_and_keeps_the_web_ui_one() -> None:
-    rules = zap_scan.out_of_scope_rules(zap_scan.RULES_PATH.read_text())
-    counts, alerts = zap_scan.parse_report(_header_report(APPSYNC, WEB_UI, MCP), set(), rules)
+def test_an_out_of_scope_rule_drops_the_alert_on_its_host_only() -> None:
+    rules = zap_scan.out_of_scope_rules(f"10035\tOUTOFSCOPE\t{OTHER}/\n")
+    counts, alerts = zap_scan.parse_report(_header_report(OTHER, WEB_UI, MCP), set(), rules)
     assert counts["Low"] == 2
-    assert sorted(a["sampleUrls"][0] for a in alerts) == [f"{MCP}/graphql", f"{WEB_UI}/graphql"]
+    assert sorted(a["sampleUrls"][0] for a in alerts) == [f"{MCP}/path", f"{WEB_UI}/path"]
     assert all(a["instances"] == 2 for a in alerts)
-    # Another plugin on the AppSync host is still reported.
-    counts, _ = zap_scan.parse_report(_header_report(APPSYNC, plugin="10021"), set(), rules)
+    # Another plugin on that host is still reported.
+    counts, _ = zap_scan.parse_report(_header_report(OTHER, plugin="10021"), set(), rules)
     assert counts["Low"] == 1
     # Without the rules nothing is dropped.
-    counts, _ = zap_scan.parse_report(_header_report(APPSYNC, WEB_UI))
+    counts, _ = zap_scan.parse_report(_header_report(OTHER, WEB_UI))
     assert counts["Low"] == 2
+
+
+def test_the_shipped_rules_put_no_host_out_of_scope() -> None:
+    assert zap_scan.out_of_scope_rules(zap_scan.RULES_PATH.read_text()) == {}
 
 
 def test_out_of_scope_lines_are_read_by_plugin_and_for_every_plugin() -> None:
@@ -305,7 +202,7 @@ def test_alerts_are_counted_by_risk_with_the_ignored_plugins_left_out() -> None:
 
 def test_the_summary_shows_counts_and_names_alerts_only_when_asked() -> None:
     ran = zap_scan.ScanResult(
-        "graphql",
+        "web",
         "https://x",
         "passive",
         ran=True,
@@ -315,7 +212,7 @@ def test_the_summary_shows_counts_and_names_alerts_only_when_asked() -> None:
     ran.alerts = [{"risk": "Medium", "name": "Header A", "pluginid": "10038", "instances": 2}]
     skipped = zap_scan.ScanResult("mcp", "", "passive", skipped="the stack has no MCP server")
     text = zap_scan.summary_markdown("LMA-x", [ran, skipped], "now")
-    assert "| graphql | passive | 0 | 2 | 0 | 0 | 90 | graphql-report.html |" in text
+    assert "| web | passive | 0 | 2 | 0 | 0 | 90 | web-report.html |" in text
     assert "not run: the stack has no MCP server" in text
     assert "Header A" in text
     assert "Header A" not in zap_scan.summary_markdown(
@@ -324,8 +221,8 @@ def test_the_summary_shows_counts_and_names_alerts_only_when_asked() -> None:
 
 
 def test_a_passive_scan_passes_zaps_safe_mode_flag_and_an_active_one_does_not() -> None:
-    assert "-S" in zap_scan.common_args("graphql", active=False)
-    assert "-S" not in zap_scan.common_args("graphql", active=True)
+    assert "-S" in zap_scan.common_args("mcp", active=False)
+    assert "-S" not in zap_scan.common_args("mcp", active=True)
     # -I: warnings do not fail ZAP's exit status.
     assert "-I" in zap_scan.common_args("web", active=False)
     # zap-baseline.py is passive and refuses -S.
@@ -362,7 +259,7 @@ def test_the_ci_job_installs_pinned_packages() -> None:
 
 def test_unknown_targets_are_refused(capsys) -> None:
     with pytest.raises(SystemExit):
-        zap_scan.main(["--stack-name", "x", "--targets", "graphql,nope"])
+        zap_scan.main(["--stack-name", "x", "--targets", "graphql,web"])
     assert "unknown targets" in capsys.readouterr().err
 
 
@@ -379,11 +276,9 @@ def test_the_targets_are_plain_strings_read_before_any_credential() -> None:
         "ApplicationCloudfrontEndpoint": "https://d.example.invalid/",
         "MCPServerApiKeyEndpoint": None,
     }
-    endpoints = zap_scan.endpoints_of("https://api.example.invalid/graphql", outputs)
-    assert endpoints == zap_scan.Endpoints(
-        "https://api.example.invalid/graphql", "https://d.example.invalid/", ""
-    )
-    assert zap_scan.host_of(endpoints.graphql) == "api.example.invalid"
+    endpoints = zap_scan.endpoints_of(outputs)
+    assert endpoints == zap_scan.Endpoints("https://d.example.invalid/", "")
+    assert zap_scan.host_of(endpoints.web) == "d.example.invalid"
 
 
 def test_the_seed_writers_take_only_the_endpoint(tmp_path) -> None:

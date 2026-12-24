@@ -97,7 +97,7 @@ export class MCPCommandHandler {
             
             // Create MCP client
             this.mcpClient = new Client({
-                name: 'lma-vp-appsync',
+                name: 'lma-vp',
                 version: '1.0.0'
             }, {
                 capabilities: {}

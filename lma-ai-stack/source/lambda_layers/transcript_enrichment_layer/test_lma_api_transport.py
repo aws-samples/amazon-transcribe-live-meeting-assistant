@@ -3,8 +3,8 @@
 # See the LICENSE file in the project root for full license information.
 """The appsync_utils gql clients on each LMA_API_TRANSPORT.
 
-With the default transport they are the gql clients they were (AIOHTTP and
-requests transports to AppSync). With ``rest`` a gql DSL document built from
+Both are built on ``lma_api_client``'s transports. With ``rest`` (the default)
+a gql DSL document built from
 the bundled schema reaches the REST API's IAM route as one field with its
 arguments, and its answer, or its error, comes back as gql gives it. No AWS:
 the HTTP send is replaced and the credentials are static.
@@ -14,8 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import sys
-from unittest import mock
 
 import lma_api_client
 import pytest
@@ -26,22 +24,13 @@ try:
 except ModuleNotFoundError as exc:  # pragma: no cover - depends on the environment
     pytest.skip(f"needs gql; {exc.name} is not installed.", allow_module_level=True)
 
-# gql's HTTP transports pull in optional extras (aiohttp, requests_toolbelt)
-# that the lint/test environment does not install (see test_execute_query.py);
-# with the default transport the clients are built on these stand-ins.
-AIOHTTP = mock.MagicMock(name="gql.transport.aiohttp")
-REQUESTS = mock.MagicMock(name="gql.transport.requests")
-with mock.patch.dict(
-    sys.modules, {"gql.transport.aiohttp": AIOHTTP, "gql.transport.requests": REQUESTS}
-):
-    from appsync_utils import AppsyncAioGqlClient, AppsyncRequestsGqlClient  # noqa: E402
-    from appsync_utils.lma_api_transport import (  # noqa: E402
-        LmaApiAsyncTransport,
-        LmaApiSyncTransport,
-        schema_sdl,
-    )
+from appsync_utils import AppsyncAioGqlClient, AppsyncRequestsGqlClient  # noqa: E402
+from appsync_utils.lma_api_transport import (  # noqa: E402
+    LmaApiAsyncTransport,
+    LmaApiSyncTransport,
+    schema_sdl,
+)
 
-APPSYNC_URL = "https://abc123.appsync-api.us-east-1.amazonaws.com/graphql"
 API_URL = "https://r3st4p1.execute-api.us-east-1.amazonaws.com/prod"
 
 
@@ -68,16 +57,19 @@ def _sent(monkeypatch):
     return sent
 
 
-def test_default_transport_is_appsync(monkeypatch):
+def test_default_transport_is_rest(monkeypatch, sent):
     monkeypatch.delenv("LMA_API_TRANSPORT", raising=False)
-    aio = AppsyncAioGqlClient(url=APPSYNC_URL, fetch_schema_from_transport=True)
-    assert aio.transport is AIOHTTP.AIOHTTPTransport.return_value
-    assert AIOHTTP.AIOHTTPTransport.call_args.kwargs["url"] == APPSYNC_URL
-    assert aio.fetch_schema_from_transport is True
-    sync = AppsyncRequestsGqlClient(url=APPSYNC_URL, fetch_schema_from_transport=True)
-    assert sync.transport is REQUESTS.RequestsHTTPTransport.return_value
-    assert REQUESTS.RequestsHTTPTransport.call_args.kwargs["url"] == APPSYNC_URL
-    assert aio.lma_api_transport == sync.lma_api_transport == "appsync"
+    aio = AppsyncAioGqlClient(fetch_schema_from_transport=True)
+    assert isinstance(aio.transport, LmaApiAsyncTransport)
+    sync = AppsyncRequestsGqlClient(fetch_schema_from_transport=True)
+    assert isinstance(sync.transport, LmaApiSyncTransport)
+    assert aio.lma_api_transport == sync.lma_api_transport == "rest"
+
+
+def test_appsync_transport_is_refused(monkeypatch):
+    monkeypatch.setenv("LMA_API_TRANSPORT", "appsync")
+    with pytest.raises(ValueError):
+        AppsyncRequestsGqlClient()
 
 
 def test_bundled_schema_builds_with_gql():
@@ -91,7 +83,7 @@ def test_bundled_schema_builds_with_gql():
 
 def test_sync_client_sends_a_dsl_mutation_to_the_iam_route(monkeypatch, sent):
     monkeypatch.setenv("LMA_API_TRANSPORT", "rest")
-    client = AppsyncRequestsGqlClient(url=APPSYNC_URL, fetch_schema_from_transport=True)
+    client = AppsyncRequestsGqlClient(fetch_schema_from_transport=True)
     assert isinstance(client.transport, LmaApiSyncTransport)
     assert client.schema is not None and client.fetch_schema_from_transport is False
     sent.answers = [(200, {"CallId": "c1", "Status": "ENDED", "Owner": "o"})]
@@ -113,7 +105,7 @@ def test_sync_client_sends_a_dsl_mutation_to_the_iam_route(monkeypatch, sent):
 
 def test_sync_client_raises_gql_error_for_an_api_error(monkeypatch, sent):
     monkeypatch.setenv("LMA_API_TRANSPORT", "rest")
-    client = AppsyncRequestsGqlClient(url=APPSYNC_URL, fetch_schema_from_transport=True)
+    client = AppsyncRequestsGqlClient(fetch_schema_from_transport=True)
     sent.answers = [
         (
             400,
@@ -138,7 +130,7 @@ def test_sync_client_raises_gql_error_for_an_api_error(monkeypatch, sent):
 
 def test_async_client_sends_through_the_rest_api(monkeypatch, sent):
     monkeypatch.setenv("LMA_API_TRANSPORT", "rest")
-    client = AppsyncAioGqlClient(url=APPSYNC_URL, fetch_schema_from_transport=True)
+    client = AppsyncAioGqlClient(fetch_schema_from_transport=True)
     assert isinstance(client.transport, LmaApiAsyncTransport)
     sent.answers = [(200, {"CallId": "c1"}), (200, {"CallId": "c2"})]
 
@@ -157,6 +149,6 @@ def test_async_client_sends_through_the_rest_api(monkeypatch, sent):
 
 
 def test_explicit_transport_overrides_the_environment(monkeypatch, sent):
-    monkeypatch.setenv("LMA_API_TRANSPORT", "appsync")
-    client = AppsyncRequestsGqlClient(url=APPSYNC_URL, api_transport="rest")
+    monkeypatch.setenv("LMA_API_TRANSPORT", "inprocess")
+    client = AppsyncRequestsGqlClient(api_transport="rest")
     assert isinstance(client.transport, LmaApiSyncTransport)

@@ -29,7 +29,7 @@ type Matrix = {
 };
 
 const matrix = JSON.parse(
-    fs.readFileSync(path.join(REPO, 'lma-ai-stack/source/appsync/role-matrix.json'), 'utf8')
+    fs.readFileSync(path.join(REPO, 'lma-ai-stack/source/api/role-matrix.json'), 'utf8')
 ) as Matrix;
 
 test('the role rule matches the role matrix', () => {

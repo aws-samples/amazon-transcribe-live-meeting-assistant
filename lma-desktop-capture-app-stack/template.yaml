@@ -51,15 +51,7 @@ Parameters:
     Description: >-
       LMA's REST API base URL, baked into the configuration as apiEndpoint so
       the app can continue an existing meeting (POST <apiEndpoint>/op/reopenMeeting).
-      Empty leaves the app on graphqlEndpoint.
-    Default: ""
-
-  AppSyncGraphQLUrl:
-    Type: String
-    Description: >-
-      LMA's AppSync GraphQL endpoint, baked into lma-config.json as
-      graphqlEndpoint so the app can continue an existing meeting
-      (reopenMeeting). Empty leaves that option out of the app.
+      Empty leaves that option out of the app.
     Default: ""
 
   WebAppCloudFrontDistribution:
@@ -223,14 +215,16 @@ Resources:
         wssEndpoint: !Ref WebSocketEndpoint
         webEndpoint: !Ref CloudfrontEndpoint
         apiEndpoint: !Ref ApiBaseUrl
-        graphqlEndpoint: !Ref AppSyncGraphQLUrl
+        # Kept, empty, for builds that read it before apiEndpoint: the stack no
+        # longer has a GraphQL endpoint, so such a build cannot reopen a meeting
+        # and must be downloaded again.
+        graphqlEndpoint: ""
         userPoolId: !Ref CognitoUserPoolId
         clientId: !Ref CognitoClientId
         region: !Ref Region
         recordingDisclaimer: !Ref RecordingDisclaimer
         stackName: !Ref LMAStackName
         appVersion: <VERSION_TOKEN>
-
 
 Outputs:
   DesktopCaptureAppDownloadLocation:

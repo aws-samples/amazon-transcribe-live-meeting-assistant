@@ -610,6 +610,11 @@ Outputs:
     Value: !Sub "https://${RestApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/prod"
   RestApiId:
     Value: !Ref RestApi
+  RestApiName:
+    Description: >-
+      The REST API's name (RestApi's Name, which CloudFormation does not return
+      as an attribute): the ApiName dimension of its AWS/ApiGateway metrics.
+    Value: !Sub "${AIStackName}-api"
   RestApiRootResourceId:
     Value: !GetAtt RestApi.RootResourceId
   RealtimeUrl:

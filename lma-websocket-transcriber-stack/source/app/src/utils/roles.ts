@@ -5,7 +5,7 @@
  */
 
 /**
- * The LMA roles, as lma-ai-stack/source/appsync/role-matrix.json defines them.
+ * The LMA roles, as lma-ai-stack/source/api/role-matrix.json defines them.
  *
  * A caller's role comes from their Cognito groups: Admin when they include
  * Admin, otherwise Participant when they include Participant, otherwise User.

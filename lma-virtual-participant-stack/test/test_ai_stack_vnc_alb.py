@@ -268,7 +268,11 @@ DEPLOYER_INDEX = (
 MINTER_INDEX = (
     TEMPLATE.parents[1] / "source" / "lambda_functions" / "vnc_edge_token" / "index.py"
 )
-SCHEMA = TEMPLATE.parents[1] / "source" / "appsync" / "schema.graphql"
+SCHEMA = TEMPLATE.parents[1] / "source" / "api" / "schema.graphql"
+ROUTES = (
+    TEMPLATE.parents[1]
+    / "source/lambda_layers/configuration_layer/lma_api/specs/api_routes.json"
+)
 
 
 @pytest.fixture(scope="module")
@@ -299,7 +303,6 @@ def test_the_token_resources_are_not_gated_on_the_alb_condition(template: dict) 
         "VncEdgeTokenSigningSecret",
         "VncEdgeTokenFunction",
         "VncEdgeTokenFunctionRole",
-        "CreateVncEdgeTokenResolver",
     ):
         assert "Condition" not in template["Resources"][name], f"{name} must be unconditional"
 
@@ -363,13 +366,16 @@ def test_the_edge_function_logs_neither_the_token_nor_the_request_uri(edge_code:
         assert "uri" not in printed.lower(), printed
 
 
-def test_the_resolver_field_matches_the_schema(template: dict) -> None:
-    resolver = template["Resources"]["CreateVncEdgeTokenResolver"]["Properties"]
-    assert resolver["TypeName"] == "Mutation"
-    field = resolver["FieldName"]
+def test_the_resolver_field_matches_the_schema() -> None:
+    """The REST API routes createVncEdgeToken to the token function, and the
+    schema declares it on Mutation."""
+    routes = json.loads(ROUTES.read_text())["fields"]
+    route = routes["createVncEdgeToken"]
+    assert route["type"] == "Mutation"
+    assert route["function"] == "VncEdgeTokenFunction"
     schema = SCHEMA.read_text()
-    assert re.search(rf"^\s*{field}\(vpId: ID!\)", schema, re.M), (
-        f"{field} should be declared on Mutation"
+    assert re.search(r"^\s*createVncEdgeToken\(vpId: ID!\)", schema, re.M), (
+        "createVncEdgeToken should be declared on Mutation"
     )
 
 

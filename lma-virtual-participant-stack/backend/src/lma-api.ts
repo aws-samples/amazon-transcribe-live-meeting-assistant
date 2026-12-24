@@ -14,19 +14,13 @@
  * both. It imports only packages both have.
  *
  * `createLmaApiCaller()` returns a `LmaApiCaller`: `(query, variables)` to the
- * response in AppSync's shape, `{ data, errors }`, whichever transport carries
- * it, plus the HTTP status. The transport is `LMA_API_TRANSPORT`:
- *
- * - `appsync` (the default): the document is posted unchanged to the AppSync
- *   GraphQL endpoint (`GRAPHQL_ENDPOINT`), signed for the `appsync` service;
- * - `rest`: the root field and its arguments are read from the document and
- *   posted to the REST API's IAM route, `POST <LMA_API_URL>/iam/op/<field>`
- *   with `{"arguments": {...}}`, signed for `execute-api`; the answer (the
- *   field's value) is reduced to the document's selection set, as AppSync
- *   answered.
- *
- * With `rest` the request does not reach AppSync, so AppSync subscribers are
- * not told of a mutation it makes. A task has no in-process transport.
+ * response in the GraphQL shape, `{ data, errors }`, plus the HTTP status. The
+ * root field and its arguments are read from the document and posted to the
+ * REST API's IAM route, `POST <LMA_API_URL>/iam/op/<field>` with
+ * `{"arguments": {...}}`, signed for `execute-api`; the answer (the field's
+ * value) is reduced to the document's selection set. `LMA_API_TRANSPORT` may
+ * be unset or `rest` (the only transport a task has); any other value is
+ * refused.
  */
 import { createHash, createHmac } from 'node:crypto';
 
@@ -43,8 +37,8 @@ export interface LmaApiResponse {
     readonly data?: Record<string, unknown> | null;
     readonly errors?: readonly LmaApiError[];
     /**
-     * The HTTP status as AppSync would have answered: 200 for an answer that
-     * carries the API's errors (a field's error), the real status otherwise.
+     * The HTTP status as callers read it: 200 for an answer that carries the
+     * API's errors (a field's error), the real status otherwise.
      */
     readonly httpStatus?: number;
 }
@@ -52,10 +46,9 @@ export interface LmaApiResponse {
 /** Sends one GraphQL operation. Injected in tests. */
 export type LmaApiCaller = (query: string, variables: Record<string, unknown>) => Promise<LmaApiResponse>;
 
-export type LmaApiTransport = 'appsync' | 'rest';
+export type LmaApiTransport = 'rest';
 
 export const TRANSPORT_ENV = 'LMA_API_TRANSPORT';
-export const APPSYNC_URL_ENV = 'GRAPHQL_ENDPOINT';
 export const API_URL_ENV = 'LMA_API_URL';
 export const DEFAULT_TIMEOUT_MS = 30_000;
 
@@ -65,10 +58,8 @@ type CredentialProvider = () => Promise<Credentials>;
 export interface LmaApiCallerOptions {
     /** The region to sign for when the URL does not name one. */
     readonly region: string;
-    /** `appsync` or `rest`; `LMA_API_TRANSPORT` when absent, else `appsync`. */
+    /** `rest`; `LMA_API_TRANSPORT` when absent, else `rest`. */
     readonly transport?: string;
-    /** The AppSync GraphQL endpoint; `GRAPHQL_ENDPOINT` when absent. */
-    readonly appsyncUrl?: string;
     /** The REST API's base URL; `LMA_API_URL` when absent. */
     readonly apiUrl?: string;
     /** Abandons a request not answered by then. */
@@ -78,20 +69,21 @@ export interface LmaApiCallerOptions {
     readonly fetchImpl?: typeof fetch;
 }
 
-/** The transport named by `value`, else `LMA_API_TRANSPORT`, else `appsync`. */
+/** The transport named by `value`, else `LMA_API_TRANSPORT`, else `rest`. */
 export const transportName = (value?: string): LmaApiTransport => {
-    const name = (value ?? process.env[TRANSPORT_ENV] ?? '').trim().toLowerCase() || 'appsync';
-    if (name !== 'appsync' && name !== 'rest') {
-        throw new Error(`${TRANSPORT_ENV}=${JSON.stringify(name)} is not one of appsync, rest`);
+    const name = (value ?? process.env[TRANSPORT_ENV] ?? '').trim().toLowerCase() || 'rest';
+    if (name !== 'rest') {
+        const reason = name === 'appsync' ? ' (the LMA API is served by its REST API only)' : '';
+        throw new Error(`${TRANSPORT_ENV}=${JSON.stringify(name)} is not rest${reason}`);
     }
     return name;
 };
 
-/** The URL the configured transport sends to, or '' when it is not configured. */
-export const lmaApiUrl = (options: { transport?: string; appsyncUrl?: string; apiUrl?: string } = {}): string =>
-    transportName(options.transport) === 'rest'
-        ? options.apiUrl ?? process.env[API_URL_ENV] ?? ''
-        : options.appsyncUrl ?? process.env[APPSYNC_URL_ENV] ?? '';
+/** The REST API's base URL, or '' when it is not configured. */
+export const lmaApiUrl = (options: { transport?: string; apiUrl?: string } = {}): string => {
+    transportName(options.transport);
+    return options.apiUrl ?? process.env[API_URL_ENV] ?? '';
+};
 
 // ── the document ────────────────────────────────────────────────────────────
 
@@ -463,8 +455,8 @@ export const parseRootField = (query: string, variables: Record<string, unknown>
 };
 
 /**
- * `value` reduced to the fields `selections` names, under their aliases, as
- * AppSync answered; a selected field the value lacks is null.
+ * `value` reduced to the fields `selections` names, under their aliases; a
+ * selected field the value lacks is null.
  */
 export const selectFields = (value: unknown, selections: readonly SelectedField[]): unknown => {
     if (value === null || value === undefined || selections.length === 0) {
@@ -528,10 +520,10 @@ class NodeSha256 {
     }
 }
 
-/** `<id>.execute-api.<region>.<suffix>` and `<id>.appsync-api.<region>.<suffix>` name their region. */
+/** `<id>.execute-api.<region>.<suffix>` names its region. */
 const regionOf = (url: URL, fallback: string): string => {
     const parts = url.hostname.split('.');
-    return parts.length > 3 && (parts[1] === 'execute-api' || parts[1] === 'appsync-api') ? parts[2] : fallback;
+    return parts.length > 3 && parts[1] === 'execute-api' ? parts[2] : fallback;
 };
 
 const errorsOf = (status: number, text: string, what: string): LmaApiError[] => {
@@ -559,7 +551,7 @@ const errorsOf = (status: number, text: string, what: string): LmaApiError[] => 
 /**
  * Whether `text` is the API's own error body for a field. API Gateway's
  * refusals of a request (no or a refused credential) carry an errors body too,
- * whose every error is `UnauthorizedException`, as AppSync worded them; those
+ * whose every error is `UnauthorizedException`; those
  * are not a field's error and keep their status.
  */
 const GATEWAY_REFUSALS: ReadonlySet<string> = new Set(['UnauthorizedException', 'MissingAuthenticationTokenException']);
@@ -580,14 +572,13 @@ const apiErrorBody = (text: string, status?: number): boolean => {
 };
 
 /**
- * A `LmaApiCaller` signing each request with this task's credentials, on the
- * configured transport. Throws when that transport's URL is not https.
+ * A `LmaApiCaller` signing each request with this task's credentials. Throws
+ * when the REST API's URL is not https.
  */
 export const createLmaApiCaller = (options: LmaApiCallerOptions): LmaApiCaller => {
-    const transport = transportName(options.transport);
-    const target = lmaApiUrl({ transport, appsyncUrl: options.appsyncUrl, apiUrl: options.apiUrl });
+    const target = lmaApiUrl({ transport: options.transport, apiUrl: options.apiUrl });
     if (!target.startsWith('https://')) {
-        throw new Error(`${transport === 'rest' ? API_URL_ENV : APPSYNC_URL_ENV} is not set to the LMA API`);
+        throw new Error(`${API_URL_ENV} is not set to the LMA API`);
     }
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const send = options.fetchImpl ?? fetch;
@@ -625,21 +616,6 @@ export const createLmaApiCaller = (options: LmaApiCallerOptions): LmaApiCaller =
         return { status: response.status, text: await response.text() };
     };
 
-    if (transport === 'appsync') {
-        return async (query, variables = {}) => {
-            const { status, text } = await post(target, 'appsync', JSON.stringify({ query, variables }));
-            try {
-                const answer = JSON.parse(text) as Record<string, unknown>;
-                if (answer !== null && typeof answer === 'object' && ('data' in answer || 'errors' in answer)) {
-                    return { ...(answer as LmaApiResponse), httpStatus: status };
-                }
-            } catch {
-                // not JSON: answered below
-            }
-            return { data: null, errors: errorsOf(status, text, 'the AppSync API'), httpStatus: status };
-        };
-    }
-
     const base = target.replace(/\/+$/, '');
     return async (query, variables = {}) => {
         const root = parseRootField(query, variables);
@@ -657,10 +633,9 @@ export const createLmaApiCaller = (options: LmaApiCallerOptions): LmaApiCaller =
             return { data: { [root.name]: selectFields(value, root.selections) }, httpStatus: status };
         }
         const errors = errorsOf(status, text, 'the LMA API').map((error) => ({ ...error, path: error.path ?? [root.name] }));
-        // The API's own error body is a field's error, which AppSync answered
-        // with HTTP 200, so it is reported as 200 and a caller reads `errors` as
-        // it did; an answer without one (API Gateway refusing the request) keeps
-        // its status, as AppSync's refusals of a request did.
+        // The API's own error body is a field's error, reported as 200 so a
+        // caller reads `errors` for it; an answer without one (API Gateway
+        // refusing the request) keeps its status.
         const answered = apiErrorBody(text, status);
         return {
             data: status === 401 || status === 403 ? null : { [root.name]: null },

@@ -1,12 +1,12 @@
 # Copyright (c) 2025 Amazon.com
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
-"""MCP API keys in the logs: the authorizer, the REST dispatcher and AppSync never record a key.
+"""MCP API keys in the logs: the authorizer and the REST dispatcher never record a key.
 
 One probe run (mcp_api_key_probe.py) generates a key as the Cognito test user,
 calls the API-key MCP endpoint with it and with an unknown key, revokes it, and
-reads back the authorizer's, the REST API dispatcher's and the AppSync API's log
-entries for those calls.
+reads back the authorizer's and the REST API dispatcher's log entries for those
+calls.
 Each test asserts one property of what it observed. The probe returns counts
 and flags only, so no assertion here can show a key.
 
@@ -95,32 +95,10 @@ def test_authorizer_log_omits_unknown_api_key(observed) -> None:
     assert hits == 0, f"{hits} authorizer log entries contain the full unknown API key"
 
 
-def test_appsync_logging_excludes_verbose_content(observed) -> None:
-    assert observed["appsync_exclude_verbose_content"], (
-        f"AppSync logConfig.excludeVerboseContent is false (fieldLogLevel "
-        f"{observed['appsync_field_log_level']}); the stack's AppSyncFieldLogLevel is set to a "
-        f"diagnostic level (DEBUG or ALL), which logs request content"
-    )
-
-
 def test_rest_dispatcher_log_omits_generated_api_key(observed) -> None:
     """The REST API's dispatcher writes one access line per request (field, caller,
     status) and never an argument or a value, so the generated key is in none."""
-    if not observed.get("rest"):
-        pytest.skip("the stack has no REST API; its calls go to AppSync")
     assert observed["dispatcher_generate_entries"] >= 1, "no dispatcher log entry for generateMCPApiKey arrived"
     assert observed["dispatcher_entries_with_key"] == 0, (
         f"{observed['dispatcher_entries_with_key']} dispatcher log entries contain the generated API key"
-    )
-
-
-def test_appsync_log_omits_generated_api_key(observed) -> None:
-    # At the default field log level a successful call writes no entry, so the
-    # count of generateMCPApiKey entries may be zero; any that exist are checked.
-    hits = observed["appsync_entries_with_key"]
-    assert hits == 0, f"{hits} AppSync log entries contain the generated API key"
-    templated = observed["appsync_generate_entries_with_template"]
-    assert templated == 0, (
-        f"{templated} of {observed['appsync_generate_entries']} generateMCPApiKey log entries "
-        f"carry the resolver context or template"
     )

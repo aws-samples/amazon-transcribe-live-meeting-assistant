@@ -8,8 +8,7 @@ using pure AWS API calls (the LMA API, SigV4-signed, + Step Functions
 local AWS credentials must have the IAM permissions documented in
 ``README.md``:
 
-* ``execute-api:Invoke`` on the LMA REST API's IAM route (``appsync:GraphQL``
-  on AppSync for a stack without it)
+* ``execute-api:Invoke`` on the LMA REST API's IAM route
 * ``states:StartSyncExecution`` on the VP scheduler state machine
 * ``states:DescribeStateMachine`` (used for ARN resolution fallback)
 * ``cloudformation:DescribeStacks`` (to resolve the API URL)

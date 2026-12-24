@@ -55,7 +55,7 @@ from lma_config import (
 from lma_consent.account_names import pool_name as account_pool_name
 from lma_metering import bedrock_service
 from lma_metering.pricing import prices_for_region
-from lma_notifications import NotificationError, appsync_graphql
+from lma_notifications import NotificationError, api_graphql
 from lma_playbooks import rules as playbook_rules
 from lma_whiteboards import rules as board_rules
 
@@ -437,7 +437,7 @@ def _remove_boards(call_id: str, record: Mapping[str, Any], notes: List[str]) ->
             kept += 1
             continue
         try:
-            appsync_graphql(
+            api_graphql(
                 _DELETE_MUTATION,
                 {"input": {"CallId": call_id, "WhiteboardId": board["WhiteboardId"]}},
             )
@@ -491,9 +491,7 @@ def _remove_default_boards(call_id: str, ids: frozenset) -> None:
     """Delete the default whiteboards default_boards_replaced named."""
     for board_id in sorted(ids):
         try:
-            appsync_graphql(
-                _DELETE_MUTATION, {"input": {"CallId": call_id, "WhiteboardId": board_id}}
-            )
+            api_graphql(_DELETE_MUTATION, {"input": {"CallId": call_id, "WhiteboardId": board_id}})
             LOGGER.info("Default whiteboard %s removed for a playbook", board_id)
         except NotificationError as error:
             LOGGER.warning("Could not delete whiteboard %s: %s", board_id, error)
@@ -543,7 +541,7 @@ def _create_boards(
                 shortfalls.append(f"the whiteboard “{board['title']}” was not made")
             continue
         try:
-            data = appsync_graphql(
+            data = api_graphql(
                 wb.CREATE_MUTATION,
                 {
                     "input": {
@@ -1120,9 +1118,7 @@ def _remove_made(call_id: str, boards: List[Dict[str, Any]], own: set) -> None:
         if not board_id or board.get("Reused") or board_id in own:
             continue
         try:
-            appsync_graphql(
-                _DELETE_MUTATION, {"input": {"CallId": call_id, "WhiteboardId": board_id}}
-            )
+            api_graphql(_DELETE_MUTATION, {"input": {"CallId": call_id, "WhiteboardId": board_id}})
         except NotificationError as error:
             LOGGER.warning("Could not delete whiteboard %s: %s", board_id, error)
 
@@ -1161,7 +1157,7 @@ def apply_at_start(event: Mapping[str, Any]) -> Dict[str, Any]:
     # A whiteboards run meanwhile does not make the default whiteboard.
     wb.note_playbook_pending(call_id, meeting)
     try:
-        appsync_graphql(
+        api_graphql(
             _APPLY_MUTATION_HEAD + wb.SUBSCRIBED_CALL_FIELDS + "}\n}",
             {
                 "input": {

@@ -10,10 +10,8 @@ type Settings = {
   clientId: string,
   cognitoDomain: string,
   cloudfrontEndpoint: string,
-  // For "Continue an existing meeting…" (reopenMeeting): LMA's REST API base
-  // URL, and the AppSync endpoint that stacks predating it bake in instead.
+  // For "Continue an existing meeting…" (reopenMeeting): LMA's REST API base URL.
   apiEndpoint?: string,
-  graphqlEndpoint?: string,
   recordingDisclaimer: string,
   recordingMessage: string,
   stopRecordingMessage: string

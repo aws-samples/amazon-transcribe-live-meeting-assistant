@@ -79,7 +79,7 @@ def _graphql_url(outputs: dict) -> str:
     from lma_api_http import api_url  # pylint: disable=import-outside-toplevel
 
     url = api_url(outputs)
-    assert url, "the stack has neither an ApiBaseUrl output nor VITE_APPSYNC_GRAPHQL_URL"
+    assert url, "the stack has no ApiBaseUrl output"
     return url
 
 

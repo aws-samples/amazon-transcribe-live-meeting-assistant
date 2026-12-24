@@ -188,8 +188,10 @@ stack's CloudWatch logs. Failures with a known remedy are listed under "If an
 Update Rolls Back" in `docs/stack-updates-and-upgrades.md` and in
 `docs/troubleshooting.md`. Some recurring causes:
 
-- An `AWS::AppSync::GraphQLSchema` that "did not stabilize": AppSync refuses a
-  schema that graphql-core accepts, for example a `#` comment inside an `enum`.
+- On an update from a release that still deployed AppSync (0.4.2 and earlier):
+  the AppSync resources are deleted in the cleanup phase, by the stack's role;
+  a role without `appsync:` delete permissions fails there, after the new
+  resources are in place.
 - A build custom resource (a CodeBuild image build) that fails: look at the
   CodeBuild log for an upstream artifact that changed under an unpinned
   dependency before suspecting the change itself.

@@ -22,7 +22,7 @@ import pytest
 from botocore.exceptions import ClientError
 
 HERE = Path(__file__).resolve().parent
-ROLE_MATRIX = HERE.parents[2] / "lma-ai-stack" / "source" / "appsync" / "role-matrix.json"
+ROLE_MATRIX = HERE.parents[2] / "lma-ai-stack" / "source" / "api" / "role-matrix.json"
 
 
 def _load_index():

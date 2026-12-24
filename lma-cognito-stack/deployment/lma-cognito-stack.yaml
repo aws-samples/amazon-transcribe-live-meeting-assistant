@@ -620,7 +620,7 @@ Resources:
   #
   # Puts exactly one role -- Admin, Participant or User -- in each token's
   # cognito:groups claim, keeping any other group, and the same role in the ID
-  # token's lma_role claim. AppSync fields name the roles they admit, and the
+  # token's lma_role claim. LMA API fields name the roles they admit, and the
   # identity pool chooses its role from lma_role. A user in no group is a User.
   # Event version 1: its group override applies to ID and access tokens, and it
   # runs on every sign-in flow and on token refresh.

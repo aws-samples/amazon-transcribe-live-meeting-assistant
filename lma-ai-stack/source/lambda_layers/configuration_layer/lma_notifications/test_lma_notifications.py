@@ -250,11 +250,9 @@ def test_an_unreadable_retention_leaves_the_meeting_expiry(monkeypatch):
     assert notifications.transcript_expires_after(now=1000) is None
 
 
-def _answer(monkeypatch, payload):
+def _answer(monkeypatch, payload, status=200):
     """Stand in for the signed HTTPS request with a fixed answer."""
-    monkeypatch.setenv(
-        "APPSYNC_GRAPHQL_URL", "https://example.appsync-api.us-east-1.amazonaws.com/graphql"
-    )
+    monkeypatch.setenv("LMA_API_URL", "https://r3st4p1.execute-api.us-east-1.amazonaws.com/prod")
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
@@ -263,19 +261,21 @@ def _answer(monkeypatch, payload):
 
     def send(method, url, body, headers, timeout):
         sent.append({"url": url, "body": body, "headers": headers})
-        return 200, json.dumps(payload).encode("utf-8")
+        return status, json.dumps(payload).encode("utf-8")
 
     monkeypatch.setattr(lma_api_client, "_urllib3_send", send)
     return sent
 
 
-def test_the_request_is_signed_for_appsync(monkeypatch):
-    sent = _answer(monkeypatch, {"data": {"publishMeetingNotification": {"NotificationId": "n"}}})
+def test_the_request_is_signed_for_the_rest_api_iam_route(monkeypatch):
+    sent = _answer(monkeypatch, {"NotificationId": "n"})
     stored = _publish(None)
-    assert stored == {"NotificationId": "n"}
+    assert stored["NotificationId"] == "n"
     headers = {key.lower(): value for key, value in sent[0]["headers"].items()}
-    assert "/appsync/aws4_request" in headers["authorization"]
-    assert sent[0]["url"] == "https://example.appsync-api.us-east-1.amazonaws.com/graphql"
+    assert "/execute-api/aws4_request" in headers["authorization"]
+    assert sent[0]["url"] == (
+        "https://r3st4p1.execute-api.us-east-1.amazonaws.com/prod/iam/op/publishMeetingNotification"
+    )
 
 
 @pytest.mark.parametrize(
@@ -288,14 +288,15 @@ def test_the_request_is_signed_for_appsync(monkeypatch):
     ],
 )
 def test_api_errors_are_raised_by_type(monkeypatch, error_type, raised):
-    _answer(monkeypatch, {"errors": [{"message": "no", "errorType": error_type}]})
+    _answer(monkeypatch, {"errors": [{"message": "no", "errorType": error_type}]}, status=400)
     with pytest.raises(raised) as caught:
         _publish(None)
     assert caught.value.error_type == error_type
 
 
 def test_refuses_an_endpoint_that_is_not_https(monkeypatch):
-    monkeypatch.setenv("APPSYNC_GRAPHQL_URL", "http://example.com/graphql")
+    monkeypatch.setenv("LMA_API_URL", "http://example.com/prod")
+    monkeypatch.delenv("LMA_API_TRANSPORT", raising=False)
     with pytest.raises(notifications.NotificationError):
         _publish(None)
 

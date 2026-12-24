@@ -358,7 +358,7 @@ are rewritten or expire (see
 | **Participant account and lookup counts**: for each User, per UTC day, how many Participant accounts they created from their meetings' participant lists, and a hash of each address whose account status they looked up (never the address itself), so that the daily limits can be applied | The meetings table, under the user (`usr#<username>`), one item per kind per day | 2 days, by the table's time to live | None; Admins are not counted. See [Participant accounts for a meeting](user-management.md#participant-accounts-for-a-meeting) | Not affected |
 | **Last sign-in times**: when each user last signed in with their password, for user access reviews | The Cognito stack's sign-in table, one item per user keyed by Cognito sub | Until the user is deleted on the User Management page; each sign-in replaces the time | None. Deleting a user on the User Management page deletes their item; a user deleted directly in Cognito (the console or `admin-delete-user`) leaves it until the table is deleted. The table is kept with the user pool when `EnableDataRetentionOnDelete` is `true`. See [Last sign-in](user-management.md#last-sign-in) | Not affected |
 | **Last active times**: when each user was last active (their latest sign-in, token renewal or MCP API key use, to within 15 minutes), for user access reviews, and when each MCP API key was last used | The Cognito stack's sign-in table (the user's time, in the same item as the last sign-in) and the MCP API key table (the key's time, on the key's item) | The user's time as for the last sign-in; the key's time until the key is revoked. Each time is overwritten, at most once every 15 minutes, by the next activity; no history is kept | None. Deleting a user on the User Management page deletes their sign-in item; revoking a key deletes its item. See [Last active](user-management.md#last-active) | Not affected |
-| **CloudWatch logs** of the Lambda functions, containers, MicroVMs and the GraphQL API | CloudWatch Logs log groups | 90 days (7 for the scheduler state machine) | `CloudWatchLogsExpirationInDays`; `LogLevel` and `AppSyncFieldLogLevel` decide whether meeting content is logged (see [Logging](#logging)) | Not affected |
+| **CloudWatch logs** of the Lambda functions, containers, MicroVMs and the API Gateway APIs | CloudWatch Logs log groups | 90 days (7 for the scheduler state machine) | `CloudWatchLogsExpirationInDays`; `LogLevel` decides whether meeting content is logged (see [Logging](#logging)) | Not affected |
 | **Access logs**: the S3 server access logs of the stack's buckets, which name the objects read and written, and so the file names derived from meeting IDs; and the access logs of the web app's and the WebSocket transcriber's CloudFront distributions, which record each request's client address, path and query string | The stack's logging bucket, encrypted with Amazon S3 managed keys | 180 days, then deleted within about two more days. See [Earlier versions in the logging bucket](#earlier-versions-in-the-logging-bucket) | Fixed lifecycle rules (`DeleteOldLogs`, `ExpireNoncurrentVersions`) | Not affected |
 | **Virtual Participant browser profiles** (meeting-platform cookies, per user) | The Virtual Participant profiles bucket | 365 days after the profile was last saved | Removed when the user removes their Zoom credentials. See [Persistent Chromium profile per user](zoom-credentials-and-join-reliability.md#persistent-chromium-profile-per-user) | Not affected |
 | **Downloads**: transcript, summary, slide and whiteboard exports, the meeting pack and email drafts | Produced in the user's browser and saved on the user's device | Outside LMA | Outside LMA. See [Transcript Downloads](web-ui-guide.md#transcript-downloads) | Not affected |
@@ -707,9 +707,10 @@ the parameter says. The resources that do not follow these rules are listed in
 - Kept whatever the parameter says: the voice enrollment table and the voice
   consent log (with `EnableVoiceEnrollment=true`); the log groups of the WebSocket
   transcriber's and the Virtual Participant's containers and of the scheduled
-  Virtual Participant state machine; and the GraphQL API's log group, which
-  AppSync creates and the stack does not own. The log groups go on expiring their
-  entries under their retention periods.
+  Virtual Participant state machine; and, on a stack updated from a release
+  before AppSync was removed (0.4.2 and earlier), the GraphQL API's log group
+  (`/aws/appsync/apis/<api id>`), which AppSync created and the stack does not
+  own. The log groups go on expiring their entries under their retention periods.
 - Kept only with `true`: the MicroVM log groups of the Virtual Participant and of
   the ASR MicroVM speech engine.
 - A deployment upgraded from a version before 0.4.0 may also have older log groups
@@ -791,10 +792,9 @@ The `LogLevel` stack parameter sets the Lambda functions' and containers' loggin
 At `INFO` (the default) and above, log lines record identifiers, sizes and
 outcomes rather than meeting content. At `DEBUG` they also record meeting content:
 the summary prompt with its transcript, meeting assistant requests and answers,
-and the voice assistants' heard and spoken text. The `AppSyncFieldLogLevel`
-parameter sets what the GraphQL API logs: `ERROR` (the default) and `NONE` log no
-request content, while `DEBUG` and `ALL` log each request's content, transcript
-segments included. Use either `DEBUG` setting only while diagnosing a problem. At `INFO`
+and the voice assistants' heard and spoken text. Use `DEBUG` only while
+diagnosing a problem. The `AppSyncFieldLogLevel` parameter has no effect: the
+stack no longer deploys an AppSync GraphQL API. A stack updated from a release before AppSync was removed (0.4.2 and earlier) keeps the GraphQL API's log group, `/aws/appsync/apis/<api id>`, which the update leaves in place with the retention it had; delete it once you no longer need its entries. At `INFO`
 and above, nothing a Virtual Participant hears while waiting for consent is
 logged; at `DEBUG` it logs the text of a spoken result that is close to a consent
 reply or objection but was not read as one, cut to 200 characters (see
@@ -872,7 +872,6 @@ regulated posture sets them when it deploys or updates the stack:
 | Parameter | Default | For a regulated deployment |
 |---|---|---|
 | `LogLevel` | `INFO` | Keep `INFO` or `WARN`; `DEBUG` logs meeting content, including the text of spoken results close to a consent reply |
-| `AppSyncFieldLogLevel` | `ERROR` | Keep `ERROR` or `NONE` |
 | `MeetingRecordExpirationInDays` | 90 | The longest meeting records, summaries, consent records and their evidence images are kept, and how long Virtual Participant records are kept |
 | `TranscriptionExpirationInDays` | 90 | The longest transcript segments are kept, and how long transcript and summary files and key-frame images stay in the recordings bucket |
 | `AudioRecordingExpirationInDays` | 90 | How long audio and video recordings are kept, unless **Delete the recordings after the summary** deletes them sooner |
@@ -901,8 +900,7 @@ backstop for existing images while older meeting records keep their expiry; see
    Desktop Capture App and the Webex join will not capture meetings.
 4. Set `EnableVideoRecording` to `false`, unless meeting video is wanted and its
    retention is acceptable.
-5. Keep `LogLevel` at `INFO` or `WARN` and `AppSyncFieldLogLevel` at `ERROR` or
-   `NONE`.
+5. Keep `LogLevel` at `INFO` or `WARN`.
 6. Set `MeetingRecordExpirationInDays`, `TranscriptionExpirationInDays`,
    `AudioRecordingExpirationInDays` and `CloudWatchLogsExpirationInDays` to the
    periods your policy allows, bearing in mind that evidence images and the
@@ -1048,8 +1046,9 @@ With the preset active, these can still hold such information:
 - **Consents given in advance**, which name the person and the organizer and
   are kept under the person's address, not with the meeting, until
   `MeetingRecordExpirationInDays` days after they stop counting.
-- **Copies outside the meeting**: logs at `LogLevel` `DEBUG` or
-  `AppSyncFieldLogLevel` `DEBUG`/`ALL`, Amazon Bedrock model invocation logging
+- **Copies outside the meeting**: logs at `LogLevel` `DEBUG` (and, on a stack
+  updated from 0.4.2 or earlier, the entries of the GraphQL API's old log
+  group until they expire), Amazon Bedrock model invocation logging
   if the account has it on, the meetings table's point-in-time recovery window,
   and the recordings bucket's noncurrent object versions (see
   [Copies that follow their own lifetime](#copies-that-follow-their-own-lifetime)).

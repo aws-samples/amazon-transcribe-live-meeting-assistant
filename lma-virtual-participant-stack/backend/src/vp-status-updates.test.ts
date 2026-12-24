@@ -48,7 +48,7 @@ interface SentRequest {
  * recorded and answered with an opaque success.
  */
 const harness = (current: Record<string, unknown> = { id: VP_ID, status: VP_STATUS.JOINING }) => {
-  process.env.GRAPHQL_ENDPOINT = 'https://example.invalid/graphql';
+  process.env.LMA_API_URL = 'https://example.invalid/prod';
   const manager: any = new VirtualParticipantStatusManager(VP_ID);
   const sent: SentRequest[] = [];
   manager.signAndSendGraphQLRequest = async (query: string, variables: any) => {
@@ -121,15 +121,19 @@ test('healthy and terminal statuses are drawn from the declared set', () => {
 // Clearing the status detail
 // ---------------------------------------------------------------------------
 
-test('the resolver and the container agree on which statuses are terminal', () => {
-  // The resolver conditions only non-terminal writes on the row's end, so a
-  // status terminal to one and not the other would be treated differently.
-  const template = readFileSync(
-    new URL('../../../lma-ai-stack/deployment/lma-ai-stack.yaml', new URL('.', import.meta.url)),
+test('the API and the container agree on which statuses are terminal', () => {
+  // updateVirtualParticipant (lma_api.ops.virtual_participants) conditions only
+  // non-terminal writes on the row's end, so a status terminal to one and not
+  // the other would be treated differently.
+  const port = readFileSync(
+    new URL(
+      '../../../lma-ai-stack/source/lambda_layers/configuration_layer/lma_api/ops/virtual_participants.py',
+      new URL('.', import.meta.url),
+    ),
     'utf8',
   );
-  const declared = template.match(/#set\( \$terminalStatuses = \[([^\]]*)\] \)/);
-  assert.ok(declared, '$terminalStatuses was not found in the resolver');
+  const declared = port.match(/^TERMINAL_STATUSES = \(([^)]*)\)/m);
+  assert.ok(declared, 'TERMINAL_STATUSES was not found in the API\'s port');
   const inResolver = [...declared[1].matchAll(/"(\w+)"/g)].map((match) => match[1]);
   assert.deepEqual([...inResolver].sort(), [...TERMINAL_VP_STATUSES].sort());
 });
@@ -337,7 +341,7 @@ test('a VP that stopped prompting mid-clear keeps the status that overtook it', 
   // row still prompting (see the resolver). DynamoDB declining it is the
   // expected outcome, not a fault: something more current than this read has
   // already written a status.
-  process.env.GRAPHQL_ENDPOINT = 'https://example.invalid/graphql';
+  process.env.LMA_API_URL = 'https://example.invalid/prod';
   const manager: any = new VirtualParticipantStatusManager(VP_ID);
   manager.signAndSendGraphQLRequest = async (query: string) => {
     if (query.includes('query GetVirtualParticipant')) {
@@ -362,7 +366,7 @@ test('a VP that started prompting mid-clear keeps its prompt', async () => {
   // that read and the write, removing its description would leave a row
   // reporting a prompt that nothing can describe — so the resolver's converse
   // condition declines the write, and that is the expected outcome here too.
-  process.env.GRAPHQL_ENDPOINT = 'https://example.invalid/graphql';
+  process.env.LMA_API_URL = 'https://example.invalid/prod';
   const manager: any = new VirtualParticipantStatusManager(VP_ID);
   let sentInput: any;
   manager.signAndSendGraphQLRequest = async (query: string, variables: any) => {

@@ -6,18 +6,14 @@ Available as ``client.api`` (and, for existing callers, as ``client.appsync``,
 the same object). Every field the schema marks ``@aws_iam`` can be called this
 way, including the whole Virtual Participant surface.
 
-Two transports, chosen by ``transport=``, else ``LMA_API_TRANSPORT``, else
-by the stack: ``rest`` when ``LMA_API_URL`` is set or the stack has the
-``ApiBaseUrl`` output (every release with the REST API), ``appsync`` for an
-older stack:
-
-* ``appsync``: the GraphQL operation is posted to the stack's AppSync
-  endpoint, signed for ``appsync``;
-* ``rest``: the root field and its arguments are read from the document and
-  posted to the REST API's IAM route, ``POST <ApiBaseUrl>/iam/op/<field>``
-  with ``{"arguments": {...}}``, signed for ``execute-api``; the answer is
-  reduced to the document's selection set, as AppSync answered. The base URL
-  is the stack's ``ApiBaseUrl`` output, or ``LMA_API_URL``.
+The request goes to the stack's REST API: the root field and its arguments
+are read from the document and posted to the REST API's IAM route,
+``POST <ApiBaseUrl>/iam/op/<field>`` with ``{"arguments": {...}}``, signed for
+``execute-api``; the answer is reduced to the document's selection set. The
+base URL is ``LMA_API_URL``, else the stack's ``ApiBaseUrl`` output. A stack
+without that output predates the REST API and is refused with a message
+saying so. ``LMA_API_TRANSPORT`` may be unset or ``rest``; any other value is
+refused.
 
 Usage::
 
@@ -59,25 +55,18 @@ logger = logging.getLogger(__name__)
 
 TRANSPORT_ENV = "LMA_API_TRANSPORT"
 API_URL_ENV = "LMA_API_URL"
-APPSYNC = "appsync"
 REST = "rest"
 #: The SDK runs outside the stack, so it has no in-process transport.
-TRANSPORTS = (APPSYNC, REST)
-
-_APPSYNC_ALIASES = (
-    "GraphqlApiUrl",
-    "AppSyncGraphqlUrl",
-    "GraphQLApiURL",
-    "GraphQLApiUrl",
-)
+TRANSPORTS = (REST,)
 
 
-def transport_name(value: str | None = None, default: str = APPSYNC) -> str:
+def transport_name(value: str | None = None, default: str = REST) -> str:
     """The transport: ``value``, else ``LMA_API_TRANSPORT``, else ``default``."""
     name = (value or os.environ.get(TRANSPORT_ENV) or "").strip().lower() or default
     if name not in TRANSPORTS:
+        reason = " (the LMA API is served by its REST API only)" if name == "appsync" else ""
         raise LMAConfigurationError(
-            f"{TRANSPORT_ENV}={name!r} is not one of {', '.join(TRANSPORTS)}"
+            f"{TRANSPORT_ENV}={name!r} is not one of {', '.join(TRANSPORTS)}{reason}"
         )
     return name
 
@@ -88,28 +77,11 @@ class ApiOperations:
     def __init__(self, client: LMAClient, transport: str | None = None) -> None:
         self._client = client
         self._transport = transport
-        self._graphql_url: str | None = None
         self._api_url: str | None = None
-        self._detected: str | None = None
 
     @property
     def transport(self) -> str:
-        return transport_name(self._transport, default=self._stack_transport())
-
-    def _stack_transport(self) -> str:
-        """``rest`` for a stack with the REST API (or with ``LMA_API_URL`` set),
-        ``appsync`` for an older one. Read once from the stack's outputs."""
-        if (self._transport or os.environ.get(TRANSPORT_ENV) or "").strip():
-            return APPSYNC  # not used: an explicit choice wins
-        if os.environ.get(API_URL_ENV):
-            return REST
-        if self._detected is None:
-            try:
-                outputs = self._outputs("transport")
-            except LMAConfigurationError:
-                outputs = {}
-            self._detected = REST if outputs.get("ApiBaseUrl") else APPSYNC
-        return self._detected
+        return transport_name(self._transport)
 
     # ── URL resolution ────────────────────────────────────────
 
@@ -121,27 +93,6 @@ class ApiOperations:
         return {k: o.value for k, o in outputs.items()}
 
     @property
-    def graphql_url(self) -> str:
-        """The stack's AppSync GraphQL URL, from its CloudFormation outputs.
-
-        Searches ``GraphqlApiUrl`` / ``AppSyncGraphqlUrl`` / ``GraphQLApiURL``
-        and the space-separated ``LocalUITestingEnv`` output
-        (``VITE_APPSYNC_GRAPHQL_URL=<url>``), the most reliable in current
-        LMA versions.
-        """
-        if self._graphql_url:
-            return self._graphql_url
-        url = _extract_appsync_url(self._outputs("AppSync URL"))
-        if not url:
-            raise LMAConfigurationError(
-                "Could not determine AppSync GraphQL URL from stack outputs. "
-                "Expected one of: GraphqlApiUrl, AppSyncGraphqlUrl, or "
-                "LocalUITestingEnv with VITE_APPSYNC_GRAPHQL_URL=<url>."
-            )
-        self._graphql_url = url
-        return url
-
-    @property
     def api_url(self) -> str:
         """The REST API's base URL: ``LMA_API_URL``, else the stack's
         ``ApiBaseUrl`` output."""
@@ -150,8 +101,9 @@ class ApiOperations:
         url = os.environ.get(API_URL_ENV) or self._outputs("LMA REST API URL").get("ApiBaseUrl")
         if not url:
             raise LMAConfigurationError(
-                "The stack has no ApiBaseUrl output (its release has no REST API); "
-                f"set {API_URL_ENV}, or use {TRANSPORT_ENV}=appsync."
+                "The stack has no ApiBaseUrl output: it predates the LMA REST API, "
+                "which this SDK calls. Update the stack to a release with the REST "
+                f"API, or set {API_URL_ENV}."
             )
         self._api_url = url.rstrip("/")
         return self._api_url
@@ -170,63 +122,33 @@ class ApiOperations:
         Args:
             query: GraphQL document.
             variables: Its variables.
-            operation_name: For a document with several operations (AppSync
-                only: the REST API serves one root field per request).
+            operation_name: Accepted for existing callers and not used: the
+                REST API serves one root field per request.
             timeout_s: HTTP read timeout.
 
         Raises:
             LMAApiError: The API answered with errors, or a non-2xx status.
             LMAConfigurationError: No URL or no credentials.
         """
-        if self.transport == REST:
-            try:
-                root = parse_root_field(query, variables)
-            except DocumentError as err:
-                raise LMAConfigurationError(f"The REST API cannot serve this document: {err}") from err
-            if root.operation == "subscription":
-                raise LMAConfigurationError("Subscriptions are not sent through client.api")
-            value = self._rest(root.name, root.arguments, timeout_s)
-            return {root.name: select(value, root.selections)}
-        return self._appsync(query, variables, operation_name, timeout_s)
+        del operation_name
+        transport_name(self._transport)
+        try:
+            root = parse_root_field(query, variables)
+        except DocumentError as err:
+            raise LMAConfigurationError(f"The REST API cannot serve this document: {err}") from err
+        if root.operation == "subscription":
+            raise LMAConfigurationError("Subscriptions are not sent through client.api")
+        value = self._rest(root.name, root.arguments, timeout_s)
+        return {root.name: select(value, root.selections)}
 
     def call(
         self, field: str, arguments: dict[str, Any] | None = None, timeout_s: float = 30.0
     ) -> Any:
-        """One root field through the REST API, whichever transport is
-        configured; the field's value with every field of its return type."""
+        """One root field through the REST API; the field's value with every
+        field of its return type."""
         return self._rest(field, dict(arguments or {}), timeout_s)
 
     # ── transports ────────────────────────────────────────────
-
-    def _appsync(
-        self,
-        query: str,
-        variables: dict[str, Any] | None,
-        operation_name: str | None,
-        timeout_s: float,
-    ) -> dict[str, Any]:
-        url = self.graphql_url
-        body: dict[str, Any] = {"query": query}
-        if variables is not None:
-            body["variables"] = variables
-        if operation_name:
-            body["operationName"] = operation_name
-        logger.debug("AppSync POST %s (op=%s)", url, operation_name or "<inline>")
-        status, text = self._post(url, body, "appsync", timeout_s)
-        if status >= 400:
-            raise LMAApiError(
-                f"AppSync HTTP {status}: {text}",
-                details={"status": status, "body": text, "url": url},
-            )
-        try:
-            payload = json.loads(text) if text else {}
-        except json.JSONDecodeError as err:
-            raise LMAApiError(f"AppSync returned non-JSON response: {text[:500]}") from err
-        errors = payload.get("errors") if isinstance(payload, dict) else None
-        if errors:
-            raise _errors(errors, url, "AppSync GraphQL error")
-        data = payload.get("data") if isinstance(payload, dict) else None
-        return data if isinstance(data, dict) else {}
 
     def _rest(self, field: str, arguments: dict[str, Any], timeout_s: float) -> Any:
         url = f"{self.api_url}/iam/op/{field}"
@@ -273,11 +195,11 @@ class ApiOperations:
 
 
 def _region_of(host: str, fallback: str) -> str:
-    """The Region an API host names (``<id>.execute-api.<region>.<suffix>``,
-    ``<id>.appsync-api.<region>.<suffix>``) in any partition, else ``fallback``:
-    the stack's Region when the caller's default differs."""
+    """The Region an API host names (``<id>.execute-api.<region>.<suffix>``)
+    in any partition, else ``fallback``: the stack's Region when the caller's
+    default differs."""
     parts = host.split(".")
-    if len(parts) > 3 and parts[1] in ("execute-api", "appsync-api"):
+    if len(parts) > 3 and parts[1] == "execute-api":
         return parts[2]
     return fallback
 
@@ -290,19 +212,3 @@ def _errors(errors: list, url: str, prefix: str, status: int | None = None) -> L
     if status is not None:
         details["status"] = status
     return LMAApiError(f"{prefix}: {messages}", details=details)
-
-
-def _extract_appsync_url(raw_outputs: dict[str, str]) -> str | None:
-    """Find the AppSync GraphQL URL in a dict of CFN outputs."""
-    for key in _APPSYNC_ALIASES:
-        val = raw_outputs.get(key)
-        if val:
-            return val
-    local_env = raw_outputs.get("LocalUITestingEnv") or ""
-    for pair in local_env.split():
-        if "=" not in pair:
-            continue
-        k, v = pair.split("=", 1)
-        if k == "VITE_APPSYNC_GRAPHQL_URL" and v.strip():
-            return v.strip()
-    return None

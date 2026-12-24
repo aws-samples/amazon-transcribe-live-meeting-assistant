@@ -198,7 +198,7 @@ run. If the end call fails, the error is captured in
 
 **Required IAM for the caller** (in addition to stack-info read):
 
-* `execute-api:Invoke` on the LMA REST API's IAM route (`POST /iam/op/*`), or `appsync:GraphQL` on AppSync for a stack without the REST API
+* `execute-api:Invoke` on the LMA REST API's IAM route (`POST /iam/op/*`)
 * `states:StartSyncExecution` + `states:DescribeStateMachine` on the
   `<stack-name>-LMAVirtualParticipantScheduler` state machine
 * `cloudformation:DescribeStacks` (to resolve the API URL)
@@ -413,8 +413,8 @@ AI_STACK=$(aws cloudformation describe-stack-resource \
 CEP_FUNCTION=$(aws cloudformation describe-stacks --stack-name "$AI_STACK" \
     --query "Stacks[0].Outputs[?OutputKey=='CallEventProcessorFunctionName'].OutputValue" \
     --output text)
-APPSYNC_API_ID=$(aws cloudformation describe-stacks --stack-name "$AI_STACK" \
-    --query "Stacks[0].Outputs[?OutputKey=='AppSyncApiId'].OutputValue" --output text)
+REST_API_NAME=$(aws cloudformation describe-stacks --stack-name "$AI_STACK" \
+    --query "Stacks[0].Outputs[?OutputKey=='RestApiName'].OutputValue" --output text)
 
 VP_STACK=$(aws cloudformation describe-stack-resource \
     --stack-name "$LMA_STACK_NAME" --logical-resource-id VIRTUALPARTICIPANTSTACK \
@@ -428,7 +428,7 @@ CALL_DATA_STREAM=$(lma load stack-info | awk '/call_data_stream/{print $2}')
 sed "s/\${region}/$AWS_DEFAULT_REGION/g; \
      s/\${call_data_stream}/$CALL_DATA_STREAM/g; \
      s/\${cep_function}/$CEP_FUNCTION/g; \
-     s/\${appsync_api_id}/$APPSYNC_API_ID/g; \
+     s/\${rest_api_name}/$REST_API_NAME/g; \
      s/\${vp_cluster}/$VP_CLUSTER/g" \
      utilities/load-simulator/lma_load/observability/cloudwatch_dashboard.json \
     > /tmp/dash.json
@@ -448,7 +448,7 @@ The dashboard covers:
 * Call Event Processor Lambda concurrency / duration / errors / throttles
 * Bedrock invocations / throttles / client errors
 * ECS VP cluster `TaskCount` — the cluster-wide metric, because `RunningTaskCount` is published per service and Virtual Participant tasks are started per meeting by `RunTask` rather than by a service
-* AppSync 4xx/5xx + Latency
+* LMA REST API 4xx/5xx + Latency
 
 Each scenario also saves per-run artifacts to `./results/<runId>/`:
 
@@ -517,7 +517,7 @@ events produces 500 proper past meetings at near-zero cost.
 The API-only VP driver calls two services with the caller's IAM
 credentials (no Cognito). Make sure your role has:
 
-* `execute-api:Invoke` on the LMA REST API's IAM route (`POST /iam/op/*`), or `appsync:GraphQL` on AppSync for a stack without the REST API
+* `execute-api:Invoke` on the LMA REST API's IAM route (`POST /iam/op/*`)
 * `states:StartSyncExecution` + `states:DescribeStateMachine` on
   `arn:aws:states:<region>:<account>:stateMachine:<stack>-LMAVirtualParticipantScheduler`
 * `cloudformation:DescribeStacks` on the LMA root stack

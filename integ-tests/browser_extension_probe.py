@@ -87,13 +87,13 @@ class Stack:
 
     @property
     def graphql_url(self) -> str:
-        """Where the API is called: the REST API on a stack that has it
-        (``apiEndpoint`` in the extension's configuration), else AppSync."""
+        """Where the API is called: the REST API (``apiEndpoint`` in the
+        extension's configuration)."""
         from lma_api_http import api_url  # pylint: disable=import-outside-toplevel
 
         url = api_url(self.outputs)
         if not url:
-            raise RuntimeError("the stack has neither an ApiBaseUrl output nor VITE_APPSYNC_GRAPHQL_URL")
+            raise RuntimeError("the stack has no ApiBaseUrl output")
         return url
 
 
@@ -526,7 +526,7 @@ def user_tokens(stack: Stack, user: dict[str, str]) -> dict[str, str]:
 
 def reopen_meeting(stack: Stack, id_token: str, call_id: str) -> dict[str, Any]:
     """reopenMeeting as the extension sends it: ``POST <apiEndpoint>/op/reopenMeeting``
-    on a stack with the REST API (answered here in AppSync's shape), else AppSync."""
+    (answered here in the GraphQL response shape)."""
     from lma_api_http import graphql_call  # pylint: disable=import-outside-toplevel
 
     _status, body = graphql_call(

@@ -107,7 +107,7 @@ from lma_notifications import (
     NotificationError,
     NotificationRateLimited,
     NotificationTranscriptDeleted,
-    appsync_graphql,
+    api_graphql,
     publish_meeting_notification,
     transcript_expires_after,
 )
@@ -633,7 +633,7 @@ def call_model(  # pylint: disable=too-many-arguments
 def write_change(call_id: str, change: pure.ChecklistChange) -> bool:
     """One checklist change through AppSync; False when the API refused it."""
     try:
-        appsync_graphql(
+        api_graphql(
             UPDATE_CHECKLIST_ITEM,
             {
                 "input": {

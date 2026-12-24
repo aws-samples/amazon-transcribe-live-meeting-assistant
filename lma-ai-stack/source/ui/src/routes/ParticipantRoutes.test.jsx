@@ -54,7 +54,7 @@ import ParticipantRoutes, { afterSignIn, participantMeetingPath } from './Partic
 import AuthRoutes from './AuthRoutes';
 /* eslint-enable import/first */
 
-const MATRIX = JSON.parse(readFileSync(path.join(__dirname, '../../../appsync/role-matrix.json'), 'utf-8'));
+const MATRIX = JSON.parse(readFileSync(path.join(__dirname, '../../../api/role-matrix.json'), 'utf-8'));
 
 const routesFor = (allowed) =>
   MATRIX.capabilities.flatMap((capability) =>

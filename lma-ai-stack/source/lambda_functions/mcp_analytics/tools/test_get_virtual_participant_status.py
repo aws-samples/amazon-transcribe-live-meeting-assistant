@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-os.environ.setdefault("APPSYNC_GRAPHQL_URL", "https://example.invalid/graphql")
+os.environ.setdefault("LMA_API_URL", "https://r3st4p1.execute-api.us-east-1.amazonaws.com/prod")
 os.environ.setdefault("LMA_WEB_APP_URL", "https://example.invalid")
 
 HERE = Path(__file__).resolve().parent

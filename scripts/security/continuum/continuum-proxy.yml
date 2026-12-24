@@ -4,8 +4,8 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   Disposable harness for `make stacktest-continuum`. One CloudFront distribution
-  that puts a test LMA stack's web UI, AppSync GraphQL API, transcriber WebSocket
-  server and MCP endpoints under a single *.cloudfront.net host, and serves the
+  that puts a test LMA stack's web UI, REST API, realtime WebSocket API,
+  transcriber WebSocket server and MCP endpoints under a single *.cloudfront.net host, and serves the
   AWS Security Agent (aws securityagent) domain-verification token from a
   CloudFront Function. Every origin keeps its own authentication; the proxy adds
   no route the stack does not already serve. Delete it with the test stack.
@@ -16,17 +16,28 @@ Parameters:
     Description: >-
       The test stack's web UI CloudFront domain (WebAppCloudFrontDomainName), no
       scheme or path. Served at /.
-  GraphqlHost:
+  ApiHost:
     Type: String
     Description: >-
-      The AppSync GraphQL API host (<id>.appsync-api.<region>.amazonaws.com).
-      Served at /graphql.
+      The LMA REST API host (<id>.execute-api.<region>.amazonaws.com, from
+      ApiBaseUrl). Served at <ApiStagePath>/*, unchanged.
+  ApiStagePath:
+    Type: String
+    Default: /prod
+    AllowedPattern: "^/[A-Za-z0-9_-]+$"
+    Description: The REST API's stage path (the path of ApiBaseUrl).
   RealtimeHost:
     Type: String
     Default: ""
     Description: >-
-      The AppSync real-time host (<id>.appsync-realtime-api.<region>.amazonaws.com).
-      Served at /realtime/graphql. Empty leaves the path out.
+      The realtime WebSocket API host (<id>.execute-api.<region>.amazonaws.com,
+      from RealtimeUrl). Served at <RealtimeStagePath>, unchanged. Empty leaves
+      the path out.
+  RealtimeStagePath:
+    Type: String
+    Default: /live
+    AllowedPattern: "^/[A-Za-z0-9_-]+$"
+    Description: The realtime WebSocket API's stage path (the path of RealtimeUrl).
   TranscriberHost:
     Type: String
     Default: ""
@@ -78,9 +89,7 @@ Resources:
               body: '{"tokens":["${VerificationToken}"]}'
             };
           }
-          if (u === '/realtime/graphql' || u.indexOf('/realtime/graphql/') === 0) {
-            r.uri = u.substring('/realtime'.length);
-          } else if (u === '/gateway' || u.indexOf('/gateway/') === 0) {
+          if (u === '/gateway' || u.indexOf('/gateway/') === 0) {
             r.uri = u.substring('/gateway'.length) || '/';
           }
           return r;
@@ -110,8 +119,8 @@ Resources:
             CustomOriginConfig:
               OriginProtocolPolicy: https-only
               OriginSSLProtocols: [TLSv1.2]
-          - Id: graphql
-            DomainName: !Ref GraphqlHost
+          - Id: api
+            DomainName: !Ref ApiHost
             CustomOriginConfig:
               OriginProtocolPolicy: https-only
               OriginSSLProtocols: [TLSv1.2]
@@ -164,8 +173,8 @@ Resources:
             - EventType: viewer-request
               FunctionARN: !GetAtt RouterFunction.FunctionMetadata.FunctionARN
         CacheBehaviors:
-          - PathPattern: /graphql
-            TargetOriginId: graphql
+          - PathPattern: !Sub "${ApiStagePath}/*"
+            TargetOriginId: api
             ViewerProtocolPolicy: https-only
             AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
             CachedMethods: [GET, HEAD]
@@ -174,7 +183,7 @@ Resources:
             OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
           - !If
             - HasRealtime
-            - PathPattern: /realtime/graphql*
+            - PathPattern: !Ref RealtimeStagePath
               TargetOriginId: realtime
               ViewerProtocolPolicy: https-only
               AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
@@ -182,9 +191,6 @@ Resources:
               Compress: false
               CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
               OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
-              FunctionAssociations:
-                - EventType: viewer-request
-                  FunctionARN: !GetAtt RouterFunction.FunctionMetadata.FunctionARN
             - !Ref AWS::NoValue
           - !If
             - HasTranscriber

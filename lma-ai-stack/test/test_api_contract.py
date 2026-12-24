@@ -1,36 +1,30 @@
 # Copyright (c) 2025 Amazon.com
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
-"""Static contract tests for the AppSync API (no AWS).
+"""Static contract tests for the LMA API (no AWS).
 
-The GraphQL surface is defined in three places that have to agree:
+The GraphQL surface is defined in places that have to agree:
 
-1. `source/appsync/schema.graphql` — the SDL that `AppSyncSchema` uploads.
-2. `deployment/lma-ai-stack.yaml` — 74 `AWS::AppSync::Resolver` resources, each
-   naming a `TypeName` / `FieldName` pair and (usually) a mapping-template file.
-3. `source/ui/src/graphql/` and the UI components — the operations the React app
-   actually sends.
+1. `source/api/schema.graphql` -- the API's definition: its fields, their
+   arguments and types, and which roles may call each one.
+2. `lma_api/specs/api_routes.json` (configuration layer) -- how the REST
+   dispatcher serves each Query and Mutation field.
+3. `source/ui/src/graphql/`, the UI components and the hosted MCP server's
+   tools -- the operations they send.
 
-Nothing checks that they agree. A resolver attached to a field that the schema
-does not declare fails at deploy time; a UI operation selecting a field the
-schema does not declare fails at run time, per request, with an error the user
-sees but CI never does. The integration suite's `test_appsync_reachable` proves
-the endpoint answers, not that any particular field resolves.
-
-These tests parse all three and assert the invariants. They need no AWS, no
-credentials and no deployed stack, and run in under a second.
-
-Run via `make test-appsync` or pytest directly.
+A client operation selecting a field the schema does not declare fails at run
+time, per request, with an error the user sees but CI never does. These tests
+parse all of them and assert the invariants. They need no AWS, no credentials
+and no deployed stack.
 """
 
 from __future__ import annotations
 
+import json
 import re
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from ai_stack_templates import all_template_paths, flattened
 
 # graphql-core is a dev dependency of lib/lma_sdk, installed by
 # `make setup-cli-dev`. Imported unconditionally on purpose: skipping the whole
@@ -52,17 +46,12 @@ from graphql.language.ast import (
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 AI_STACK = REPO_ROOT / "lma-ai-stack"
-TEMPLATE = AI_STACK / "deployment" / "lma-ai-stack.yaml"
-# Every AI stack template file, the nested ones included; see ai_stack_templates.
-_ALL_TEMPLATES_TEXT = "\n".join(path.read_text() for path in all_template_paths())
-APPSYNC_DIR = AI_STACK / "source" / "appsync"
-SCHEMA = APPSYNC_DIR / "schema.graphql"
+SCHEMA = AI_STACK / "source" / "api" / "schema.graphql"
 UI_SRC = AI_STACK / "source" / "ui" / "src"
 
-# AppSync supplies these scalars and auth directives implicitly, so the SDL in
-# the repo never declares them and graphql-core cannot build it as-is. Declaring
-# them here is the whole shim: nothing else about the schema is altered, so a
-# field name or type that graphql-core resolves is one AppSync resolves too.
+# The schema uses AppSync's scalars and auth directives without declaring them,
+# so graphql-core cannot build it as-is. Declaring them here is the whole shim:
+# nothing else about the schema is altered.
 APPSYNC_PRELUDE = """
 scalar AWSDate
 scalar AWSTime
@@ -164,7 +153,7 @@ ADMIN_ONLY_FIELDS = [
     # The MCP server library. Both fields also accept IAM-signed callers (the
     # LMA SDK and CLI): the export as getNovaSonicConfig does, since it carries
     # no credentials; the import by design, for an operator's principal granted
-    # appsync:GraphQL on the deployment's API (who may call it is documented in
+    # execute-api:Invoke on the API's IAM route (who may call it is documented in
     # docs/mcp-servers.md, "Exporting and Importing the Server Library"). The
     # stack's own roles with broad grants are denied it;
     # test_mcp_library_import_scope.py holds that.
@@ -573,117 +562,16 @@ def test_no_field_is_classified_twice() -> None:
 # Resource blocks are indented two spaces under `Resources:`; splitting on that
 # boundary is enough to attribute properties to the right logical ID without
 # needing the CloudFormation intrinsic-tolerant YAML loader.
-_RESOURCE_SPLIT = re.compile(r"\n  (?=\w+:\n)")
-
-
-@dataclass(frozen=True)
-class Resolver:
-    """One `AWS::AppSync::Resolver` as declared in the template."""
-
-    logical_id: str
-    type_name: str
-    field_name: str
-    files: tuple[str, ...]
-    block: str
-
-    def __repr__(self) -> str:  # shows up in pytest parametrize IDs
-        return f"{self.type_name}.{self.field_name}"
-
-    @property
-    def mapping_source(self) -> str:
-        """Everything this resolver's mapping templates contain.
-
-        Inline templates live in the template block; the rest are separate files
-        under `source/appsync/`, named by `*S3Location` and uploaded at package
-        time. Both are read, because a field name is as easy to get wrong in one
-        as in the other.
-        """
-        parts = [self.block]
-        for location in self.files:
-            path = (TEMPLATE.parent / location).resolve()
-            if path.is_file():
-                parts.append(path.read_text())
-        return "\n".join(parts)
-
-    @property
-    def input_references(self) -> set[str]:
-        """Input field names this resolver's mapping templates read.
-
-        Two things that look like field reads are not. A name followed by `(` is
-        a method call on the input map itself -- `put(...)`, `entrySet()`,
-        `keySet()`, `get(...)` -- excluded by the lookahead; `\\b` before it
-        stops the name matching short of the parenthesis. And a name the
-        template puts into the map itself is readable from it afterwards without
-        being part of the input type.
-        """
-        source = self.mapping_source
-        references = set(re.findall(r"\$ctx\.args\.input\.(\w+)\b(?!\s*\()", source))
-        return references - set(re.findall(r'\$ctx\.args\.input\.put\(\s*"(\w+)"', source))
-
-
-def _load_resolvers() -> list[Resolver]:
-    resolvers: list[Resolver] = []
-    for block in _RESOURCE_SPLIT.split(_ALL_TEMPLATES_TEXT):
-        if "Type: AWS::AppSync::Resolver" not in block:
-            continue
-        logical_id = block.split(":", 1)[0].strip()
-        type_name = re.search(r"^      TypeName: (\S+)", block, re.M)
-        field_name = re.search(r"^      FieldName: (\S+)", block, re.M)
-        assert type_name and field_name, f"{logical_id} is missing TypeName/FieldName"
-        files = tuple(re.findall(r"^      \w*S3Location: (\S+)", block, re.M))
-        resolvers.append(
-            Resolver(logical_id, type_name.group(1), field_name.group(1), files, block)
-        )
-    return resolvers
-
-
-RESOLVERS = _load_resolvers()
-RESOLVERS_READING_INPUT = [resolver for resolver in RESOLVERS if resolver.input_references]
-
-
-def _resolver(type_name: str, field_name: str) -> Resolver:
-    matches = [r for r in RESOLVERS if (r.type_name, r.field_name) == (type_name, field_name)]
-    assert len(matches) == 1, f"expected exactly one resolver on {type_name}.{field_name}"
-    return matches[0]
-
-
-def test_template_declares_the_expected_resolver_count() -> None:
-    """Guards the parser itself.
-
-    Every other resolver test is parametrized over `RESOLVERS`, so a regex that
-    silently stops matching would turn this file green by collecting nothing.
-    """
-    assert len(RESOLVERS) >= 70, f"only parsed {len(RESOLVERS)} resolvers from {TEMPLATE.name}"
-
-
-@pytest.mark.parametrize("resolver", RESOLVERS, ids=repr)
-def test_resolver_field_is_declared_in_the_schema(
-    resolver: Resolver, schema_fields: dict[str, set[str]]
-) -> None:
-    """A resolver on an undeclared field is rejected when the stack deploys."""
-    assert resolver.type_name in schema_fields, (
-        f"{resolver.logical_id} attaches to type {resolver.type_name!r}, "
-        f"which {SCHEMA.name} does not declare"
-    )
-    assert resolver.field_name in schema_fields[resolver.type_name], (
-        f"{resolver.logical_id} attaches to "
-        f"{resolver.type_name}.{resolver.field_name}, which {SCHEMA.name} "
-        f"does not declare"
-    )
-
-
-@pytest.mark.parametrize("resolver", RESOLVERS, ids=repr)
-def test_resolver_mapping_template_files_exist(resolver: Resolver) -> None:
-    """`*S3Location` paths are relative to the template and resolved at package time."""
-    for location in resolver.files:
-        path = (TEMPLATE.parent / location).resolve()
-        assert path.is_file(), f"{resolver.logical_id} references missing file {location}"
+LAYER = AI_STACK / "source" / "lambda_layers" / "configuration_layer"
+ROUTES = json.loads((LAYER / "lma_api" / "specs" / "api_routes.json").read_text(encoding="utf-8"))[
+    "fields"
+]
 
 
 #: Fields served by a Lambda whose result holds an AWSJSON value, and the test
 #: that runs the handler and checks each such value reaches the client encoded
-#: once. AppSync serializes an AWSJSON value as JSON whatever it is, so a handler
-#: that returns the value's JSON text, under `$util.toJson($ctx.result)`, has it
+#: once. The API serializes an AWSJSON value as JSON whatever it is, so a handler
+#: that returns the value's JSON text has it
 #: arrive encoded twice: the client's one parse gives text, not the object.
 LAMBDA_AWSJSON_FIELDS = {
     ("Query", "exportMCPServerLibrary"): "mcp_server_manager/test_awsjson_encoding.py",
@@ -700,52 +588,6 @@ LAMBDA_AWSJSON_FIELDS = {
 }
 
 
-# Read with the AI stack's nested templates inlined, so a resolver whose data
-# source is declared in one (named through `!GetAtt <Stack>.Outputs.<Name>`)
-# resolves to that data source; see ai_stack_templates.
-_FLAT_RESOURCES = flattened()["Resources"]
-
-
-def _getatt_target(value) -> str | None:
-    target = value.get("Fn::GetAtt") if isinstance(value, dict) else None
-    if isinstance(target, list):
-        return str(target[0])
-    if isinstance(target, str):
-        return target.split(".", 1)[0]
-    return None
-
-
-def _lambda_backed(resolver: Resolver) -> bool:
-    """Whether a Lambda data source serves the resolver, directly or in its pipeline."""
-    properties = _FLAT_RESOURCES[resolver.logical_id].get("Properties") or {}
-    pipeline = (properties.get("PipelineConfig") or {}).get("Functions") or []
-    candidates = [properties] + [
-        _FLAT_RESOURCES[function_id].get("Properties") or {}
-        for function_id in map(_getatt_target, pipeline)
-        if function_id in _FLAT_RESOURCES
-    ]
-    return any(
-        ((_FLAT_RESOURCES.get(_getatt_target(c.get("DataSourceName"))) or {}).get("Properties") or {})
-        .get("Type")
-        == "AWS_LAMBDA"
-        for c in candidates
-    )
-
-
-def test_lambda_backed_detection_sees_data_sources_in_nested_templates() -> None:
-    """Guards the selector below, which must find a Lambda data source wherever it is declared.
-
-    getAsrConfig's data source is declared in a nested template. The resolver of
-    a meeting preparation field such as updateCallLabels is in the AI stack's own
-    template, but its data source (the meeting preparation Lambda's) is in the
-    nested one. listInstalledMCPServers is the control: its resolver and its data
-    source are both in the AI stack's own template. All three are Lambda-backed.
-    """
-    assert _lambda_backed(_resolver("Query", "getAsrConfig"))
-    assert _lambda_backed(_resolver("Mutation", "updateCallLabels"))
-    assert _lambda_backed(_resolver("Query", "listInstalledMCPServers"))
-
-
 def _holds_awsjson(graphql_type, seen: tuple[str, ...] = ()) -> bool:
     named = get_named_type(graphql_type)
     if isinstance(named, GraphQLScalarType):
@@ -758,19 +600,19 @@ def _holds_awsjson(graphql_type, seen: tuple[str, ...] = ()) -> bool:
 
 
 def test_every_lambda_backed_awsjson_field_has_an_encoding_test(schema) -> None:
-    """A Lambda field whose result holds AWSJSON is run through its template in a test.
+    """A Lambda field whose result holds AWSJSON is run through its handler in a test.
 
     The static view cannot tell an object from its JSON text in a handler's
     return value, so the check is the evaluated one named here; this test makes
     sure a new field of that kind gets one.
     """
     found = {
-        (resolver.type_name, resolver.field_name)
-        for resolver in RESOLVERS
-        if _lambda_backed(resolver)
-        and _holds_awsjson(schema.type_map[resolver.type_name].fields[resolver.field_name].type)
+        (route["type"], field)
+        for field, route in ROUTES.items()
+        if route["route"] == "lambda"
+        and _holds_awsjson(schema.type_map[route["type"]].fields[field].type)
     }
-    assert found, "found no Lambda field holding AWSJSON; the data source parser is broken"
+    assert found, "found no Lambda field holding AWSJSON; the route reader is broken"
     assert found == set(LAMBDA_AWSJSON_FIELDS), (
         "for a new Lambda field whose result holds AWSJSON, add a test that runs the "
         "handler and parses each AWSJSON value once (as in "
@@ -784,230 +626,23 @@ def test_every_lambda_backed_awsjson_field_has_an_encoding_test(schema) -> None:
         )
 
 
-def test_resolvers_reading_the_input_argument_were_found() -> None:
-    """Guards the inline-template extractor, as the resolver-count test does."""
-    assert len(RESOLVERS_READING_INPUT) >= 5, (
-        f"only found {len(RESOLVERS_READING_INPUT)} resolvers reading $ctx.args.input"
-    )
+def test_the_prompt_template_fields_reach_their_function_with_the_field_name() -> None:
+    """One Lambda answers both the read and the write, and dispatches on the field name.
 
-
-@pytest.mark.parametrize("resolver", RESOLVERS_READING_INPUT, ids=repr)
-def test_resolver_reads_only_declared_input_fields(resolver: Resolver, schema) -> None:
-    """A mapping template reading an undeclared input field reads null forever.
-
-    The field can never arrive -- AppSync rejects an operation that sends it --
-    so the attribute the template meant to write is silently never written, with
-    no error anywhere. A rename on either side lands here instead.
+    The function refuses a request that names no field rather than inferring
+    one from the argument shape, so a route whose payload stopped carrying the
+    field name would fail every call.
     """
-    root = {"Mutation": schema.mutation_type, "Query": schema.query_type}[resolver.type_name]
-    argument = root.fields[resolver.field_name].args["input"]
-    input_type = argument.type
-    while hasattr(input_type, "of_type"):
-        input_type = input_type.of_type
-    declared = set(input_type.fields)
-    undeclared = resolver.input_references - declared
-    assert not undeclared, (
-        f"{resolver.logical_id} reads {sorted(undeclared)} from "
-        f"{input_type.name}, which {SCHEMA.name} does not declare"
-    )
-
-
-def test_update_virtual_participant_writes_status_only_when_one_is_supplied() -> None:
-    """A caller updating one unrelated field must leave the lifecycle status alone.
-
-    `status` is optional on the input for exactly this reason: a caller that owns
-    only the CallId, or only the manual-action prompt, sends that field by itself
-    and the row keeps whatever status the VP's own lifecycle last wrote.
-    """
-    resolver = _resolver("Mutation", "updateVirtualParticipant")
-    status_set = re.search(
-        r"#if\( !\$util\.isNullOrBlank\(\$ctx\.args\.input\.status\) \)\s*\n\s*"
-        r'\$util\.qr\( \$expSet\.put\("#status", ":status"\) \)',
-        resolver.block,
-    )
-    assert status_set, "the #status SET is not guarded on status being supplied"
-
-
-def test_update_virtual_participant_clear_flags_remove_their_attributes() -> None:
-    """Clearing has to be expressible, and distinguishable from omission.
-
-    An omitted input field means "leave this attribute as it is", so a detail
-    written during one phase of a VP's life can only be taken off the row again
-    through an explicit flag that maps to a DynamoDB REMOVE.
-    """
-    resolver = _resolver("Mutation", "updateVirtualParticipant")
-    assert "REMOVE" in resolver.block, "the resolver builds no REMOVE clause"
-    for flag, attributes in (
-        ("clearErrorMessage", ["errorMessage"]),
-        (
-            "clearManualAction",
-            [
-                "manualActionType",
-                "manualActionMessage",
-                "manualActionTimeoutSeconds",
-                "manualActionStartTime",
-                # The status the prompt interrupted is bookkeeping for the
-                # prompt, so it goes when the prompt goes.
-                "statusBeforeManualAction",
-            ],
-        ),
+    for field in (
+        "getLLMPromptTemplate",
+        "updateLLMPromptTemplate",
+        "getCallCost",
+        "getCallPricing",
+        "updateCallPricing",
     ):
-        branch = re.search(
-            r"#if\( \$util\.defaultIfNull\(\$ctx\.args\.input\."
-            + flag
-            + r", false\) == true \)(.*?)#(?:else|end)",
-            resolver.block,
-            re.S,
-        )
-        assert branch, f"{flag} does not gate a branch of the mapping template"
-        for attribute in attributes:
-            assert f'$expRemove.add("#{attribute}")' in branch.group(1), (
-                f"{flag} does not remove {attribute}"
-            )
-
-
-def test_clearing_a_prompt_is_conditional_on_the_row_the_caller_read() -> None:
-    """Both forms of the clear decide what to do from a read, so both are guarded.
-
-    With a status the caller is restoring the status a prompt interrupted, which
-    holds only while that prompt is still current. Without one it is clearing
-    opportunistically, having seen a row that was not prompting — so the
-    condition is the converse, and a prompt raised since does not have its
-    description removed from under it. Either way the writer with current
-    information wins.
-    """
-    resolver = _resolver("Mutation", "updateVirtualParticipant")
-    # `clearManualAction` gates two blocks: the REMOVE clause earlier in the
-    # template, and the condition. Both are wanted elsewhere, so select by
-    # content rather than by position.
-    gates = re.findall(
-        r"#if\(\s*\$util\.defaultIfNull\(\$ctx\.args\.input\.clearManualAction, false\)"
-        r" == true\s*\)(.*?)\n        #end",
-        resolver.block,
-        re.S,
-    )
-    bodies = [gate for gate in gates if "$conditions.add" in gate]
-    assert len(bodies) == 1, "expected exactly one clearManualAction-gated condition block"
-    body = bodies[0]
-    assert "MANUAL_ACTION_REQUIRED" in body, "the condition does not name the prompting status"
-    # The condition's expression names are a separate block from the update's, so
-    # a name shared between them would be undeclared in one of the two.
-    assert '$conditionNames.put("#conditionStatus", "status")' in body
-
-    resume, opportunistic = (
-        re.search(
-            r"#if\( !\$util\.isNullOrBlank\(\$ctx\.args\.input\.status\) \)\s*\n\s*"
-            r"\$util\.qr\( \$conditions\.add\(\"([^\"]+)\"\) \)",
-            body,
-        ),
-        re.search(
-            r"#else\s*\n\s*\$util\.qr\( \$conditions\.add\(\"([^\"]+)\"\) \)",
-            body,
-        ),
-    )
-    assert resume and opportunistic, "the two condition expressions are not both set"
-    assert resume.group(1) == "#conditionStatus = :promptingStatus"
-    # Parenthesised, because it is ANDed with any other condition on the write.
-    assert opportunistic.group(1) == (
-        "(attribute_not_exists(#conditionStatus) OR #conditionStatus <> :promptingStatus)"
-    )
-
-
-def test_progress_status_is_conditional_on_the_row_not_having_been_ended() -> None:
-    """A progress status does not land on a row whose end has been recorded.
-
-    The end request writes `endReason` and stops the task, so a non-terminal
-    status arriving afterwards (a write already in flight when the stop came)
-    would otherwise leave an ended participant showing as in progress. Terminal
-    statuses stay unconditioned, so the participant can still record how it
-    ended, and the condition keys on `endReason` rather than on a terminal
-    status, so a FAILED written by the launcher or the task reaper — which do
-    not write `endReason` — does not stop a running participant reporting.
-    """
-    resolver = _resolver("Mutation", "updateVirtualParticipant")
-    guard = re.search(
-        r"#set\( \$terminalStatuses = \[([^\]]*)\] \)\s*\n\s*"
-        r"#if\( !\$util\.isNullOrBlank\(\$ctx\.args\.input\.status\) && "
-        r"!\$terminalStatuses\.contains\(\$ctx\.args\.input\.status\) \)(.*?)#end",
-        resolver.block,
-        re.S,
-    )
-    assert guard, "the progress-status condition is not gated on a non-terminal status"
-    terminal = set(re.findall(r'"(\w+)"', guard.group(1)))
-    assert terminal == {"COMPLETED", "FAILED", "ENDED", "CANCELLED"}
-    assert '$conditionNames.put("#conditionEndReason", "endReason")' in guard.group(2)
-    assert '$conditions.add("attribute_not_exists(#conditionEndReason)")' in guard.group(2)
-
-    # The end request is the one writer of endReason. The launcher state
-    # machine's and the task reaper's FAILED writes, in the VP stack template,
-    # do not carry it: none of that template's update expressions names it,
-    # either directly or through an expression attribute name.
-    manager = (
-        TEMPLATE.parent.parent / "source/lambda_functions/virtual_participant_manager/index.py"
-    ).read_text()
-    assert "endReason = :end_reason" in manager
-    vp_template = (
-        TEMPLATE.parent.parent.parent / "lma-virtual-participant-stack/template.yaml"
-    ).read_text()
-    update_expressions = re.findall(r"UpdateExpression[\"']?\s*[:=]\s*\(?\s*([^\n]+)", vp_template)
-    assert len(update_expressions) >= 3, "the VP stack's status writes were not found"
-    for expression in update_expressions:
-        assert "endReason" not in expression, expression
-    assert not re.search(r"[\"']endReason[\"']", vp_template), (
-        "the VP stack template maps an expression attribute name to endReason"
-    )
-
-    # Every condition is emitted, ANDed, in the one condition block.
-    assert "${conditionExpression} AND " in resolver.block
-    assert re.search(
-        r"#if\( !\$conditions\.isEmpty\(\) \)\s*\n\s*,\"condition\": \{\s*\n\s*"
-        r"\"expression\": \"\$conditionExpression\"",
-        resolver.block,
-    ), "the condition block does not carry the combined expression"
-
-
-def test_the_prompt_template_resolvers_both_name_the_field_they_serve() -> None:
-    """One Lambda answers both the read and the write, and dispatches on this.
-
-    The read moved off a DynamoDB data source because the shared configuration
-    table stores a record's body compressed and an AppSync JavaScript resolver
-    cannot decompress one. The function refuses a request that names no field
-    rather than inferring one from the argument shape, so a resolver that
-    stopped forwarding `ctx.info.fieldName` would fail every call -- which is
-    better than a read being treated as a write, and is what this pins.
-    """
-    for type_name, field_name in (
-        ("Query", "getLLMPromptTemplate"),
-        ("Mutation", "updateLLMPromptTemplate"),
-        ("Query", "getCallCost"),
-        ("Query", "getCallPricing"),
-        ("Mutation", "updateCallPricing"),
-    ):
-        resolver = _resolver(type_name, field_name)
-        assert "ctx.info.fieldName" in resolver.mapping_source, (
-            f"{resolver.logical_id} does not forward ctx.info.fieldName, which the "
-            "function it invokes requires"
-        )
-        assert "operation: 'Invoke'" in resolver.mapping_source, (
-            f"{resolver.logical_id} is no longer a Lambda invocation"
-        )
-
-
-# Files in appsync/ that are not resolver code and are never deployed.
-NOT_DEPLOYED = {
-    # Who may call each field; read by the tests that hold the schema to it.
-    "role-matrix.json",
-}
-
-
-def test_every_appsync_source_file_is_referenced_by_the_template() -> None:
-    """An unreferenced resolver file is never uploaded, so it silently does nothing."""
-    referenced = set(re.findall(r"\.\./source/appsync/([\w.\-]+)", _ALL_TEMPLATES_TEXT))
-    on_disk = {path.name for path in APPSYNC_DIR.iterdir() if path.is_file()} - NOT_DEPLOYED
-    assert not (on_disk - referenced), (
-        f"files in {APPSYNC_DIR.name}/ that no template resource references: "
-        f"{sorted(on_disk - referenced)}"
-    )
+        route = ROUTES[field]
+        assert route["route"] == "lambda", field
+        assert route["payload"] != "args_identity", field
 
 
 def test_subscriptions_are_wired_to_declared_mutations(schema_sdl: str) -> None:
@@ -1077,7 +712,7 @@ UI_OPERATIONS = _ui_operations()
 
 
 def test_ui_operations_were_found() -> None:
-    """Guards the extractor, for the same reason as the resolver-count test."""
+    """Guards the extractor: a regex that stopped matching would collect nothing."""
     assert len(UI_OPERATIONS) >= 90, f"only extracted {len(UI_OPERATIONS)} UI operations"
 
 
@@ -1095,7 +730,7 @@ def test_ui_operation_validates_against_the_schema(body: str, schema) -> None:
 MCP_TOOLS_DIR = AI_STACK / "source" / "lambda_functions" / "mcp_analytics" / "tools"
 
 # A triple-quoted Python string whose content opens with an operation keyword
-# and a name: the GraphQL documents the MCP tools send to AppSync.
+# and a name: the GraphQL documents the MCP tools send to the API.
 _PY_OPERATION = re.compile(r'"""\s*((?:query|mutation)\s+\w+\s*[({].*?)"""', re.S)
 
 
@@ -1165,13 +800,11 @@ def test_mcp_operation_validates_against_the_schema(body: str, schema) -> None:
 
 
 def test_mcp_signed_mutations_are_the_ones_its_role_may_call() -> None:
-    """Every mutation an MCP tool sends is named in the function's appsync:GraphQL grant."""
-    block = next(
-        b
-        for b in _RESOURCE_SPLIT.split(_ALL_TEMPLATES_TEXT)
-        if b.startswith("MCPServerAnalyticsFunction:")
+    """Every mutation an MCP tool sends is named in its role's IAM route grant."""
+    grants = json.loads(
+        (Path(__file__).resolve().parent / "fixtures" / "api_iam_grants.json").read_text()
     )
-    granted = set(re.findall(r"/types/Mutation/fields/(\w+)", block))
+    granted = set(grants["lma-ai-api.yaml:MCPServerAnalyticsApiCallerPolicy"]["allowed"])
     sent = set()
     for _, body in MCP_OPERATIONS:
         if body.lstrip().startswith("mutation"):
@@ -1182,11 +815,23 @@ def test_mcp_signed_mutations_are_the_ones_its_role_may_call() -> None:
 
 # ── meeting notifications reach the meeting page as the meeting's messages do ──
 
+SUBSCRIPTIONS = json.loads(
+    (LAYER / "lma_api" / "specs" / "subscription_map.json").read_text(encoding="utf-8")
+)["subscriptions"]
+NOTIFICATIONS_PORT = LAYER / "lma_api" / "ops" / "notifications.py"
+
+
+def _notifications_port():
+    import importlib
+    import sys
+
+    sys.path.insert(0, str(LAYER))
+    return importlib.import_module("lma_api.ops.notifications")
+
 
 def test_meeting_notifications_are_filtered_on_owner_and_shared_with() -> None:
-    """onMeetingNotification uses subscription.js, and the page selects both fields."""
-    subscription = _resolver("Subscription", "onMeetingNotification")
-    assert "CodeS3Location: ../source/appsync/subscription.js" in subscription.block
+    """onMeetingNotification is filtered on the meeting's sharing, and the page selects both fields."""
+    assert SUBSCRIPTIONS["onMeetingNotification"]["family"] == "A"
     page = (UI_SRC / "graphql" / "queries" / "onMeetingNotification.js").read_text()
     selection = page[page.index("onMeetingNotification(") :]
     assert re.search(r"\bOwner\b", selection) and re.search(r"\bSharedWith\b", selection)
@@ -1198,41 +843,9 @@ def test_meeting_notifications_are_published_by_backend_roles_only(field_nodes) 
     assert _cognito_groups(field_nodes[("Mutation", "publishMeetingNotification")]) is None
 
 
-def test_the_publish_pipeline_reads_the_meeting_first_and_writes_last() -> None:
-    resolver = _resolver("Mutation", "publishMeetingNotification")
-    order = re.findall(r"!GetAtt (\w+)AppSyncFunction\.FunctionId", resolver.block)
-    assert order == [
-        "NotificationPublishMeeting",
-        "NotificationPublishRate",
-        "NotificationPublishDedup",
-        "NotificationPublishWrite",
-    ]
-
-
-@pytest.mark.parametrize(
-    "type_name, field",
-    [
-        ("Query", "listMeetingNotifications"),
-        ("Query", "getMyMeetingNotificationState"),
-        ("Mutation", "updateMyMeetingNotificationState"),
-    ],
-)
-def test_a_meetings_notifications_are_read_after_its_access_check(type_name, field) -> None:
-    """meetingAccess.js decides from the meeting as it is now, before any read or write."""
-    resolver = _resolver(type_name, field)
-    order = re.findall(r"!GetAtt (\w+)\.FunctionId", resolver.block)
-    assert order[0] == "MeetingAccessAppSyncFunction", order
-
-
 def test_the_published_recipients_come_from_the_meeting_and_are_never_stored() -> None:
-    meeting = (APPSYNC_DIR / "notificationPublishMeeting.js").read_text()
-    write = (APPSYNC_DIR / "notificationPublishWrite.js").read_text()
-    # The meeting row is read, and its access stashed for the answer.
-    assert "key: util.dynamodb.toMapValues({ PK: key, SK: key })" in meeting
-    assert "Owner: meeting.Owner" in meeting
-    # The write stores the publisher's fields only.
-    fields = re.search(r"REQUIRED_FIELDS = \[(.*?)\];.*?OPTIONAL_FIELDS = \[(.*?)\];", write, re.S)
-    stored = fields.group(1) + fields.group(2)
+    port = _notifications_port()
+    stored = set(port.REQUIRED_FIELDS) | set(port.OPTIONAL_FIELDS)
     assert "Owner" not in stored and "SharedWith" not in stored
     # And the input type offers no way to name them.
     sdl = SCHEMA.read_text()
@@ -1247,54 +860,26 @@ def _block_between(text: str, begin: str, end: str) -> str:
 
 def test_mutation_actions_are_the_same_on_the_server_and_in_the_page() -> None:
     """A MUTATION button names an action both sides know, or the publish is refused."""
-    server = _block_between(
-        (APPSYNC_DIR / "notificationPublishMeeting.js").read_text(),
-        "// BEGIN notificationMutationActions",
-        "// END notificationMutationActions",
-    )
     page = _block_between(
         (UI_SRC / "components" / "meeting-notifications" / "notification-actions.js").read_text(),
         "// BEGIN notificationMutationActions",
         "// END notificationMutationActions",
     )
-    # The top-level keys of each object: four spaces in the resolver, two in the page.
-    server_names = re.findall(r"^    (\w+): \[", server, re.M)
     page_names = re.findall(r"^  (\w+): \{", page, re.M)
-    assert server_names, "no action found in the resolver's list"
+    server_names = list(_notifications_port().MUTATION_ACTIONS)
+    assert server_names, "no action found in the server's list"
     assert sorted(server_names) == sorted(page_names)
-    # A name inherited by every object is never taken for an action.
-    assert (
-        "Object.keys(MUTATION_ACTIONS).includes(name)"
-        in (APPSYNC_DIR / "notificationPublishMeeting.js").read_text()
-    )
-
-
-def test_the_user_view_is_keyed_by_the_callers_identity() -> None:
-    for name in ("myMeetingNotificationState.js", "myNotificationPreferences.js"):
-        text = (APPSYNC_DIR / name).read_text()
-        assert "ctx.identity && ctx.identity.username" in text, name
-        assert "args.Username" not in text and "input.Username" not in text, name
-
-
-def test_the_notifications_read_stays_inside_the_notification_rows() -> None:
-    text = (APPSYNC_DIR / "listMeetingNotifications.js").read_text()
-    assert "begins_with(SK, :prefix)" in text and "':prefix': 'n#'" in text
-
-
-def test_enum_bodies_carry_no_comments(schema_sdl: str) -> None:
-    """AppSync rejects a # comment inside an enum body that graphql-core accepts."""
-    for match in re.finditer(r"^enum (\w+)\s*\{(.*?)^\}", schema_sdl, re.M | re.S):
-        assert "#" not in match.group(2), f"enum {match.group(1)} has a comment in its body"
 
 
 def test_transcript_bound_categories_are_the_publish_helpers() -> None:
-    """The resolver refuses, and keeps the expiry of, the categories the helper and the transcript deletion treat as quoting the transcript."""
+    """The API refuses, and keeps the expiry of, the categories the helper and the transcript deletion treat as quoting the transcript."""
     import importlib.util
 
-    text = (APPSYNC_DIR / "notificationPublishMeeting.js").read_text()
-    block = _block_between(text, "// BEGIN transcriptBoundCategories", "// END transcriptBoundCategories")
-    in_resolver = set(re.findall(r"'([a-z][a-z0-9_-]*)'", block))
-    spec = importlib.util.spec_from_file_location("lma_notifications_for_contract", NOTIFICATIONS_HELPER)
+    spec = importlib.util.spec_from_file_location(
+        "lma_notifications_for_contract", NOTIFICATIONS_HELPER
+    )
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
-    assert in_resolver == set(helper.TRANSCRIPT_BOUND_CATEGORIES)
+    assert set(_notifications_port().TRANSCRIPT_BOUND_CATEGORIES) == set(
+        helper.TRANSCRIPT_BOUND_CATEGORIES
+    )

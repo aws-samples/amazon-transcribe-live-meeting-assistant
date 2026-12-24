@@ -77,7 +77,7 @@ or finished. **Run again** starts a new one.
 
 ### How the web UI runs a diagnosis
 
-A diagnosis takes longer than an AppSync request is allowed to, so the web UI
+A diagnosis takes longer than a REST API request is allowed to (29 seconds), so the web UI
 runs it as a job through two GraphQL fields:
 
 | Field | What it does |
@@ -237,9 +237,9 @@ Two design points worth knowing, because they are what make the answers
 trustworthy:
 
 **Log group names are discovered, never constructed.** An LMA deployment's log
-groups sit in four different namespaces: most are named after the *generated*
-nested-stack name, a few after the parent stack, the MicroVM groups live under
-`/aws/lambda-microvms/`, and AppSync's group is named after the API id. The
+groups sit in three different namespaces: most are named after the *generated*
+nested-stack name, a few after the parent stack, and the MicroVM groups live
+under `/aws/lambda-microvms/`. The
 agent refuses to query a name that `discover_log_groups` did not return, because
 a guessed name produces an empty result that reads exactly like an absence of
 evidence. On a stack upgraded from a release before v0.4.0 it also finds the

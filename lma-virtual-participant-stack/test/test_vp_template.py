@@ -2298,9 +2298,11 @@ def _container_environment(template: dict) -> dict:
     return {entry["Name"]: entry["Value"] for entry in container["Environment"]}
 
 
-def test_the_container_sends_api_requests_to_the_rest_api_when_given_its_url(template: dict) -> None:
+def test_the_container_sends_api_requests_to_the_rest_api(template: dict) -> None:
     env = _container_environment(template)
-    assert env["LMA_API_TRANSPORT"] == {"Fn::If": ["HasLMAApiUrl", "rest", "appsync"]}
+    assert env["LMA_API_TRANSPORT"] == "rest"
+    assert "GRAPHQL_ENDPOINT" not in env
+    assert "GraphQLEndpoint" not in template["Parameters"]
     assert env["LMA_API_URL"] == {"Ref": "LMAApiUrl"}
     assert env["REALTIME_TABLE"] == {"Ref": "RealtimeTableName"}
     assert "APPSYNC_EVENTS_URL" not in env

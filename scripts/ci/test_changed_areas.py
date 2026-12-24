@@ -458,13 +458,13 @@ def test_docs_only_refuses_an_instruction_path_whatever_its_rule() -> None:
         # The VP static tests read the README's Launch Stack table and these Lambdas.
         ("README.md", "vp_template"),
         ("lma-ai-stack/source/lambda_functions/vnc_edge_token/index.py", "vp_template"),
-        ("lma-ai-stack/source/appsync/schema.graphql", "vp_template"),
+        ("lma-ai-stack/source/api/schema.graphql", "vp_template"),
         # The role matrix and the suites that hold their copies of the role rule to it.
-        ("lma-ai-stack/source/appsync/role-matrix.json", "ui"),
-        ("lma-ai-stack/source/appsync/role-matrix.json", "transcriber"),
-        ("lma-ai-stack/source/appsync/role-matrix.json", "lambdas"),
-        ("lma-ai-stack/source/appsync/role-matrix.json", "integ_plumbing"),
-        ("lma-ai-stack/source/appsync/schema.graphql", "integ_plumbing"),
+        ("lma-ai-stack/source/api/role-matrix.json", "ui"),
+        ("lma-ai-stack/source/api/role-matrix.json", "transcriber"),
+        ("lma-ai-stack/source/api/role-matrix.json", "lambdas"),
+        ("lma-ai-stack/source/api/role-matrix.json", "integ_plumbing"),
+        ("lma-ai-stack/source/api/schema.graphql", "integ_plumbing"),
         # The security tests' helper tests read these.
         ("docs/user-based-access-control.md", "integ_plumbing"),
         (
@@ -501,7 +501,7 @@ def test_docs_only_refuses_an_instruction_path_whatever_its_rule() -> None:
             "lma-ai-stack/source/lambda_functions/meeting_controls_resolver/index.py",
             "demo_recorder",
         ),
-        ("lma-ai-stack/source/appsync/schema.graphql", "demo_recorder"),
+        ("lma-ai-stack/source/api/schema.graphql", "demo_recorder"),
         (
             "lma-ai-stack/source/lambda_layers/configuration_layer/lma_channels/__init__.py",
             "demo_recorder",

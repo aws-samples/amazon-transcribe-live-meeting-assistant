@@ -356,9 +356,12 @@ CLASSIFICATION: Dict[str, Classification] = {
     "EnableDataRetentionOnDelete": _c(
         RESOURCE, "Sets the deletion policy of the stack's tables, buckets, user pool and keys."
     ),
-    # AppSync Configuration
-    "EnableAppSyncApiCache": _c(RESOURCE, "Decides whether the AppSync API cache exists."),
-    "AppSyncApiCacheInstanceType": _c(RESOURCE, "Sets the instance type of the AppSync API cache."),
+    # Deprecated (ignored): the stack no longer deploys AppSync.
+    "EnableAppSyncApiCache": _c(NO_EFFECT, "The stack no longer deploys an AppSync API to cache."),
+    "AppSyncApiCacheInstanceType": _c(
+        NO_EFFECT, "The stack no longer deploys an AppSync API to cache."
+    ),
+    "AppSyncFieldLogLevel": _c(NO_EFFECT, "The stack no longer deploys an AppSync GraphQL API."),
     # VPC Configuration
     "UseExistingVPC": _c(RESOURCE, "Decides whether the stack creates its own VPC."),
     "VPC": _c(RESOURCE, "The VPC the load balancers, security groups and tasks are placed in."),
@@ -379,10 +382,6 @@ CLASSIFICATION: Dict[str, Classification] = {
     "TranscribeConcurrentStreamAlarmThreshold": _c(
         RESOURCE,
         "Sets the threshold of the concurrent-stream alarm and the dashboard line drawn at it.",
-    ),
-    "AppSyncFieldLogLevel": _c(
-        RESOURCE,
-        "Sets the GraphQL API's log level and whether its log entries carry request content.",
     ),
     "LogLevel": _c(
         RUNTIME,

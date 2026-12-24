@@ -466,7 +466,7 @@ def test_a_lambda_field_receives_its_profiles_payload() -> None:
 
 def test_a_lambda_error_is_answered_as_appsync_types_it_with_the_status_of_its_class() -> None:
     """AppSync reports every error a resolver Lambda raises as Lambda:Unhandled
-    (measured by integ-tests/test_transport_parity.py); the class still decides
+    (measured against AppSync before it was removed); the class still decides
     the HTTP status."""
 
     def handler(event, context):

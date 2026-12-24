@@ -95,16 +95,12 @@ Parameters:
     Type: String
     Description: Update LMA Settings Lambda function ARN
 
-  GraphQLEndpoint:
-    Type: String
-    Description: AppSync GraphQL endpoint URL for Virtual Participant status updates
-
   LMARestApiId:
     Type: String
     Default: ""
     Description: >-
       (Optional) The ID of the LMA REST API, whose IAM route the Virtual
-      Participant may call as it calls the GraphQL API.
+      Participant calls for its status updates and meeting reads.
 
   LMAApiUrl:
     Type: String
@@ -112,7 +108,7 @@ Parameters:
     Description: >-
       (Optional) The LMA REST API's base URL (the AI stack's ApiBaseUrl). When
       supplied, the Virtual Participant sends its API requests to the REST
-      API's IAM route instead of the GraphQL endpoint.
+      API's IAM route.
 
   RealtimeTableName:
     Type: String
@@ -195,7 +191,6 @@ Parameters:
   VirtualParticipantTableStreamArn:
     Type: String
     Description: ARN of the VirtualParticipant DynamoDB table stream from AI stack
-
 
   ArtifactBucket:
     Type: String
@@ -474,7 +469,6 @@ Parameters:
     Description: >-
       The Name of Kinesis Data Stream to write the call data to.
 
-
   IsContentRedactionEnabled:
     Type: String
     Default: "false"
@@ -687,10 +681,8 @@ Parameters:
       Logging level for ECS containers and Lambda functions. Set to DEBUG for
       troubleshooting, INFO for normal operation.
 
-
 Conditions:
   HasLMARestApi: !Not [!Equals [!Ref LMARestApiId, ""]]
-  HasLMAApiUrl: !Not [!Equals [!Ref LMAApiUrl, ""]]
   HasRealtimeTable: !And
     - !Not [!Equals [!Ref RealtimeTableName, ""]]
     - !Not [!Equals [!Ref RealtimeTableArn, ""]]
@@ -1041,7 +1033,7 @@ Resources:
               # where this same role is the MicroVM execution role. Sharing one
               # role is deliberate: a separate hand-written MicroVM role drifted
               # from this one and the VP failed at run time on missing
-              # appsync:EventConnect, the VP profiles bucket, Bedrock, Secrets
+              # command-channel permissions, the VP profiles bucket, Bedrock, Secrets
               # Manager and more. One role means the MicroVM path automatically
               # inherits every permission the VP application needs.
               Service:
@@ -1136,31 +1128,9 @@ Resources:
                 Action:
                   - "comprehend:DetectPiiEntities"
                 Resource: "*"
-        - PolicyName: AppSyncPolicy
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action:
-                  - "appsync:GraphQL"
-                Resource: "*"
-              # The MCP server library import and the skill writes are for
-              # administrators, not for the Virtual Participant.
-              # So are rejoinVirtualParticipant and reopenMeeting over IAM (the CLI and SDK).
-              - Effect: Deny
-                Action:
-                  - "appsync:GraphQL"
-                Resource:
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Mutation/fields/importMCPServerLibrary"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Mutation/fields/rejoinVirtualParticipant"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Mutation/fields/reopenMeeting"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Mutation/fields/createSkill"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Mutation/fields/updateSkill"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Mutation/fields/deleteSkill"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Mutation/fields/importSkill"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/types/Mutation/fields/importSkillLibrary"
-        # The same, on the LMA REST API's IAM route: every field, less the same
-        # administrator mutations.
+        # The LMA REST API's IAM route: every field, less the administrator
+        # mutations (the MCP server library import, the skill writes, and
+        # rejoinVirtualParticipant and reopenMeeting, which are for operators).
         - !If
           - HasLMARestApi
           - PolicyName: LMARestApiPolicy
@@ -2674,12 +2644,10 @@ Resources:
               Value: !Ref StopRecordingMessage
             - Name: EXIT_MESSAGE
               Value: !Ref ExitMessage
-            - Name: GRAPHQL_ENDPOINT
-              Value: !Ref GraphQLEndpoint
             # Where the API requests go (backend/src/lma-api.ts): the REST
-            # API's IAM route when the parent stack passes its URL.
+            # API's IAM route.
             - Name: LMA_API_TRANSPORT
-              Value: !If [HasLMAApiUrl, "rest", "appsync"]
+              Value: rest
             - Name: LMA_API_URL
               Value: !Ref LMAApiUrl
             # The table the meeting assistant queues browser commands in.
@@ -3784,7 +3752,6 @@ Resources:
           scheduler_client = boto3.client('scheduler')
           dynamodb_client = boto3.client('dynamodb')
 
-
           def _record_summary(record):
               """What is logged of a stream record: its event name, the VP id and,
               for a MODIFY, the names of the attributes that changed. Never the
@@ -3801,7 +3768,6 @@ Resources:
                       if old_image.get(key) != new_image.get(key)
                   )
               return summary
-
 
           def _ecs_params(vp_id, new_image, launch_type, meeting_time_int,
                           user_sub, zoom_secret_name, enable_video_recording_str):
@@ -3830,7 +3796,6 @@ Resources:
                               {'Name': 'LMA_USER', 'Value': new_image.get('owner', {}).get('S', '')},
                               {'Name': 'LMA_USER_SUB', 'Value': user_sub},
                               {'Name': 'ZOOM_CREDENTIALS_SECRET_NAME', 'Value': zoom_secret_name},
-                              {'Name': 'GRAPHQL_ENDPOINT', 'Value': os.environ.get('GRAPHQL_ENDPOINT', '')},
                               {'Name': 'CALL_DATA_STREAM_NAME', 'Value': os.environ.get('CALL_DATA_STREAM_NAME', '')},
                               {'Name': 'RECORDINGS_BUCKET_NAME', 'Value': os.environ.get('RECORDINGS_BUCKET_NAME', '')},
                               {'Name': 'VP_TASK_REGISTRY_TABLE_NAME', 'Value': os.environ.get('VP_TASK_REGISTRY_TABLE_NAME', '')},
@@ -3840,7 +3805,6 @@ Resources:
                   },
                   'EnableExecuteCommand': False
               }
-
 
           def _schedule_params(vp_id, new_image):
               """The EventBridge Scheduler schedule for a scheduled VP row.
@@ -3924,7 +3888,6 @@ Resources:
                   'Target': target,
               }, scheduled_time
 
-
           # What the schedule's target carries from the row. A change to any of them on a
           # row still waiting for its launch means the schedule has to be rewritten; the
           # meeting password, the agenda and the meeting consent choice are read from the
@@ -3939,7 +3902,6 @@ Resources:
           # meeting, and so the fire time, is minutes away; this is the backstop.
           MIN_SECONDS_BEFORE_FIRE = 30
 
-
           def _waiting_for_launch(image):
               return (
                   image.get('status', {}).get('S') == 'SCHEDULED'
@@ -3947,10 +3909,8 @@ Resources:
                   and bool(image.get('meetingTime', {}).get('N'))
               )
 
-
           def _launch_settings_changed(old_image, new_image):
               return any(old_image.get(field) != new_image.get(field) for field in LAUNCH_FIELDS)
-
 
           def _note_schedule_not_moved(vp_id, why):
               """Say on the row, while it is still waiting, that its launch is unchanged.
@@ -3979,7 +3939,6 @@ Resources:
               except Exception as e:
                   logger.error(f"Could not record on VP {vp_id} that its schedule was not moved: {e}")
 
-
           def _clear_schedule_note(vp_id):
               """Remove an earlier note that the schedule was not moved, once it has been.
 
@@ -3999,7 +3958,6 @@ Resources:
                   pass
               except Exception as e:
                   logger.error(f"Could not clear the schedule note on VP {vp_id}: {e}")
-
 
           def _move_schedule(vp_id, new_image):
               """Rewrite the existing schedule for a changed row; never create one.
@@ -4028,7 +3986,6 @@ Resources:
               logger.info(f"Moved schedule for VP {vp_id} to {params['ScheduleExpression']}")
               _clear_schedule_note(vp_id)
               return True
-
 
           def lambda_handler(event, context):
               records = event.get('Records', [])
@@ -4110,7 +4067,6 @@ Resources:
           SECURITY_GROUPS: !Sub '["${VPSecurityGroupId}"]'
           SUBNETS: !Sub '["${PrivateSubnet1}", "${PrivateSubnet2}"]'
           CONTAINER_NAME: "scribe"
-          GRAPHQL_ENDPOINT: !Ref GraphQLEndpoint
           CALL_DATA_STREAM_NAME: !Ref CallDataStreamName
           RECORDINGS_BUCKET_NAME: !Ref S3BucketName
           VP_TASK_REGISTRY_TABLE_NAME: !Ref VPTaskRegistryTableName

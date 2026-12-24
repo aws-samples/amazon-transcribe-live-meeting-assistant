@@ -598,18 +598,6 @@ def test_a_request_made_before_a_virtual_participants_meeting_exists_reaches_the
         assert not ended.get("errors"), ended
 
 
-def test_the_deployed_virtual_participant_read_is_consistent(deployment) -> None:
-    api_id = deployment.ai_resources["AppSyncApiEncrypted"].rsplit("/", 1)[-1]
-    resolver = deployment.session.client("appsync").get_resolver(
-        apiId=api_id, typeName="Query", fieldName="getVirtualParticipant"
-    )["resolver"]
-    template = json.loads(
-        resolver["requestMappingTemplate"].replace("$util.dynamodb.toDynamoDBJson($ctx.args.id)", '"id"')
-    )
-    assert template["operation"] == "GetItem"
-    assert template.get("consistentRead") is True, "the deployed getVirtualParticipant read is not consistent"
-
-
 CONSENT_FIELDS_ON_RECORD = (
     "Mode Status CaptureAllowed Participants "
     "Events { ParticipantName Decision Source PreMeeting { ConsentId Scope MatchBasis Withdrawn } }"

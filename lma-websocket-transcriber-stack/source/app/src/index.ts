@@ -169,13 +169,13 @@ const CONSENT_CLOSE = { code: 1008, reason: 'meeting consent does not allow capt
 const s3Client = new S3Client({ region: AWS_REGION });
 
 // Meeting consent (docs/meeting-consent.md). A client's consent step is recorded
-// on the meeting through the LMA API with this task's role (lma-api.ts: AppSync
-// at GRAPHQL_ENDPOINT unless LMA_API_TRANSPORT says otherwise); without the
-// endpoint no consent can be recorded, so an opt-in meeting is not captured.
-// Configured at all (any of the three variables set): a setting the client
-// cannot use (an unknown transport, no LMA_API_URL for rest, a URL that is not
-// https) stops the server here, so that no START is taken without its checks.
-const LMA_API_CONFIGURED = ['GRAPHQL_ENDPOINT', 'LMA_API_TRANSPORT', 'LMA_API_URL'].some((name) =>
+// on the meeting through the LMA API with this task's role (lma-api.ts: the REST
+// API's IAM route at LMA_API_URL); without the endpoint no consent can be
+// recorded, so an opt-in meeting is not captured. Configured at all (either
+// variable set): a setting the client cannot use (a transport other than rest,
+// no LMA_API_URL, a URL that is not https) stops the server here, so that no
+// START is taken without its checks.
+const LMA_API_CONFIGURED = ['LMA_API_TRANSPORT', 'LMA_API_URL'].some((name) =>
     Boolean(process.env[name])
 );
 const CONSENT_EVIDENCE_PREFIX = process.env['CONSENT_EVIDENCE_PREFIX'] || 'lma-consent-evidence/';
@@ -566,7 +566,7 @@ const checkMeetingAccess = async (
     caller: VerifiedStartCaller
 ): Promise<MeetingAccess> => {
     if (!graphqlCaller) {
-        // No LMA API (GRAPHQL_ENDPOINT, or LMA_API_URL), so no meeting record to read: the
+        // No LMA API (LMA_API_URL), so no meeting record to read: the
         // START is taken as it comes, and no meeting can be continued.
         if (!warnedNoMeetingApi) {
             warnedNoMeetingApi = true;

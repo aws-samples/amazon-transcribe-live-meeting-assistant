@@ -1,6 +1,6 @@
 {
   "_comment": "GENERATED FILE - do not edit. The roles (cognito) and IAM access (iam) of every root field, from the schema.graphql auth directives. A field not listed here is refused. Regenerate with python3 scripts/api/generate_api_specs.py.",
-  "generated_from": "lma-ai-stack/source/appsync/schema.graphql",
+  "generated_from": "lma-ai-stack/source/api/schema.graphql",
   "roles": [
     "Admin",
     "Participant",

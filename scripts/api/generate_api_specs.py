@@ -2,9 +2,9 @@
 # Copyright (c) 2025 Amazon.com
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
-"""Build the REST dispatcher's specs from schema.graphql, the role matrix and the templates.
+"""Build the REST dispatcher's specs from schema.graphql and the role matrix.
 
-``schema.graphql`` stays the definition of the LMA API after AppSync: its
+``lma-ai-stack/source/api/schema.graphql`` is the definition of the LMA API: its
 directives say which roles may call each field, its argument and input types
 say what a request must look like, and its return types say what a response
 may contain. The dispatcher and the realtime publisher (``lma_api`` and
@@ -25,9 +25,12 @@ request path needs no GraphQL library and no lookup.
   result onto the fields the schema declares.
 * ``api_routes.json`` -- per Query and Mutation field, how it is served: the
   Lambda function and payload profile, a Python port (``ops``), a publish-only
-  operation, or a field only the REST API serves (``native``, listed in
-  ``NATIVE_FIELDS``, which AppSync has no resolver for). Built from
-  ``scripts/api/inventory_appsync.py``.
+  operation, or a field served by the dispatcher itself (``native``, listed in
+  ``NATIVE_FIELDS``). This one is maintained by hand, not written by this
+  script: a new field gets its route there. The script checks it against the
+  schema (every Query and Mutation field routed once, nothing else; the root
+  type; native fields; each Lambda route's function listed under
+  ``functions``) and fails on any mismatch.
 * ``subscription_map.json`` -- per Subscription field, its arguments, the
   mutations that feed it, how a subscriber's access is checked and how each
   message is filtered and journaled; and per mutation, the subscriptions it
@@ -66,18 +69,15 @@ from graphql.language import (
     print_ast,
 )
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import inventory_appsync  # noqa: E402
-
-REPO = inventory_appsync.REPO
-APPSYNC = inventory_appsync.APPSYNC
-SCHEMA = APPSYNC / "schema.graphql"
-ROLE_MATRIX = APPSYNC / "role-matrix.json"
+REPO = Path(__file__).resolve().parents[2]
+API_SOURCE = REPO / "lma-ai-stack" / "source" / "api"
+SCHEMA = API_SOURCE / "schema.graphql"
+ROLE_MATRIX = API_SOURCE / "role-matrix.json"
 SPECS_DIR = (
     REPO / "lma-ai-stack" / "source" / "lambda_layers" / "configuration_layer" / "lma_api" / "specs"
 )
 #: The schema as the gql clients of the transcript enrichment layer read it
-#: when the LMA API is not reached through AppSync (no introspection there).
+#: (the REST API has no introspection).
 GQL_SCHEMA_COPY = (
     REPO
     / "lma-ai-stack"
@@ -90,8 +90,8 @@ GQL_SCHEMA_COPY = (
 ROOT_TYPES = ("Query", "Mutation", "Subscription")
 SPEC_VERSION = 1
 
-#: AppSync declares these scalars and directives itself; graphql-core needs them
-#: spelled out to build the schema. Nothing else about the schema is altered.
+#: The schema uses AppSync's scalars and directives without declaring them;
+#: graphql-core needs them spelled out to build the schema. Nothing else about the schema is altered.
 APPSYNC_PRELUDE = """
 scalar AWSDate
 scalar AWSTime
@@ -308,7 +308,7 @@ def build_rbac_manifest(document, matrix: dict) -> dict:
             "listed here is refused. Regenerate with "
             "python3 scripts/api/generate_api_specs.py."
         ),
-        "generated_from": "lma-ai-stack/source/appsync/schema.graphql",
+        "generated_from": "lma-ai-stack/source/api/schema.graphql",
         "roles": sorted(matrix["roles"]),
         "version": SPEC_VERSION,
         "fields": dict(sorted(fields.items())),
@@ -405,89 +405,69 @@ def build_type_spec(document, schema) -> dict:
     }
 
 
-#: Fields only the REST API serves, with no AppSync resolver (AppSync answers
-#: them null): name -> (type, the ``lma_api`` handler that serves it).
+#: Fields the dispatcher serves itself, with no resolver Lambda or port:
+#: name -> (type, the ``lma_api`` handler that serves it).
 NATIVE_FIELDS = {"changesSince": ("Query", "realtime.changes_since")}
 
 
-def build_routes(schema, rows: list[dict]) -> dict:
-    by_field = {row["field"]: row for row in rows if row["deployed"]}
-    routes: dict[str, dict] = {}
-    functions: dict[str, dict] = {}
-    for type_name in ("Query", "Mutation"):
-        for name in schema.get_type(type_name).fields:
-            if name in NATIVE_FIELDS:
-                native_type, handler = NATIVE_FIELDS[name]
-                if native_type != type_name:
-                    raise SpecError(f"{name}: native on {native_type}, schema on {type_name}")
-                if name in by_field:
-                    raise SpecError(f"{name} is native but has an AppSync resolver")
-                routes[name] = {"type": type_name, "route": "native", "handler": handler}
-                continue
-            row = by_field.get(name)
-            if row is None:
-                raise SpecError(f"{type_name}.{name} has no deployed resolver")
-            if row["type"] != type_name:
-                raise SpecError(f"{name}: resolver is on {row['type']}, schema on {type_name}")
-            route: dict = {"type": type_name, "route": row["port"], "resolver": row["resource"]}
-            if row.get("condition"):
-                route["condition"] = row["condition"]
-            if row["port"] == "lambda":
-                function = row["data_source"]["function"]
-                route.update(
-                    {
-                        "function": function,
-                        "payload": row["payload"],
-                        "response": row["response_shape"],
-                    }
-                )
-                entry = functions.setdefault(function, {"data_sources": [], "fields": []})
-                if row["data_source"]["name"] not in entry["data_sources"]:
-                    entry["data_sources"].append(row["data_source"]["name"])
-                entry["fields"].append(name)
-            elif row["port"] in ("ops", "publish"):
-                route["op"] = name
-                invokes = [
-                    step["data_source"]["function"]
-                    for step in row.get("functions", [])
-                    if step["data_source"]["type"] == "AWS_LAMBDA"
-                ]
-                tables = sorted(
-                    {
-                        step["data_source"]["table"]
-                        for step in row.get("functions", [])
-                        if step["data_source"].get("table")
-                    }
-                    | ({row["data_source"]["table"]} if row["data_source"].get("table") else set())
-                )
-                invokes = list(dict.fromkeys(invokes))
-                if invokes:
-                    route["invokes"] = invokes
-                    for function in invokes:
-                        entry = functions.setdefault(function, {"data_sources": [], "fields": []})
-                        entry["fields"].append(name)
-                if tables:
-                    route["tables"] = tables
-            else:
-                raise SpecError(f"{type_name}.{name}: port {row['port']} cannot be routed")
-            routes[name] = route
-    for entry in functions.values():
-        entry["data_sources"].sort()
-        entry["fields"].sort()
-    return {
-        "_comment": (
-            "GENERATED FILE - do not edit. How the REST dispatcher serves each Query "
-            "and Mutation field: invoke a resolver Lambda with a payload profile "
-            "(lambda), run a Python port of its AppSync templates (ops), publish "
-            "without a write (publish) or serve a REST-only field (native). From the "
-            "resolver inventory "
-            "(scripts/api/inventory_appsync.py). "
-            "Regenerate with python3 scripts/api/generate_api_specs.py."
-        ),
-        "version": SPEC_VERSION,
-        "functions": dict(sorted(functions.items())),
-        "fields": dict(sorted(routes.items())),
+ROUTE_KINDS = ("lambda", "ops", "publish", "native")
+ROUTES_PATH = SPECS_DIR / "api_routes.json"
+
+
+def check_routes(schema, routes: dict) -> None:
+    """Hold the hand-maintained ``api_routes.json`` to the schema.
+
+    Raises ``SpecError`` naming the first field that is not routed, routed on
+    the wrong root type, routed without being in the schema, or routed to a
+    function ``functions`` does not list (or that does not list the field)."""
+    fields = routes.get("fields")
+    functions = routes.get("functions")
+    if not isinstance(fields, dict) or not isinstance(functions, dict):
+        raise SpecError("api_routes.json needs a 'fields' and a 'functions' object")
+    declared = {
+        name: type_name
+        for type_name in ("Query", "Mutation")
+        for name in schema.get_type(type_name).fields
     }
+    for name, type_name in sorted(declared.items()):
+        route = fields.get(name)
+        if route is None:
+            raise SpecError(f"{type_name}.{name} has no route in api_routes.json")
+        if route.get("type") != type_name:
+            raise SpecError(f"{name}: routed on {route.get('type')}, schema on {type_name}")
+        kind = route.get("route")
+        if kind not in ROUTE_KINDS:
+            raise SpecError(f"{name}: route kind {kind!r} is not one of {', '.join(ROUTE_KINDS)}")
+        if (kind == "native") != (name in NATIVE_FIELDS):
+            raise SpecError(f"{name}: native routes are exactly NATIVE_FIELDS")
+        if kind == "native":
+            native_type, handler = NATIVE_FIELDS[name]
+            if native_type != type_name or route.get("handler") != handler:
+                raise SpecError(f"{name}: native route must be {native_type} via {handler}")
+        elif kind == "lambda":
+            function = route.get("function")
+            if not route.get("payload") or not route.get("response"):
+                raise SpecError(f"{name}: a lambda route needs a payload and a response")
+            if function not in functions or name not in functions[function].get("fields", []):
+                raise SpecError(f"{name}: function {function!r} does not list it under functions")
+        else:
+            if route.get("op") != name:
+                raise SpecError(f"{name}: an {kind} route names its op after the field")
+            for function in route.get("invokes", []):
+                if function not in functions or name not in functions[function].get("fields", []):
+                    raise SpecError(f"{name}: invoked {function!r} does not list it")
+    extra = sorted(set(fields) - set(declared))
+    if extra:
+        raise SpecError(f"api_routes.json routes fields the schema does not declare: {extra}")
+    for function, entry in functions.items():
+        for name in entry.get("fields", []):
+            route = fields.get(name) or {}
+            if function != route.get("function") and function not in route.get("invokes", []):
+                raise SpecError(f"functions.{function} lists {name}, whose route does not use it")
+
+
+def load_routes() -> dict:
+    return json.loads(ROUTES_PATH.read_text(encoding="utf-8"))
 
 
 def build_subscription_map(document, schema, manifest: dict) -> dict:
@@ -550,13 +530,12 @@ def build_subscription_map(document, schema, manifest: dict) -> dict:
 def build_all() -> dict[str, dict]:
     document, schema = load_schema()
     matrix = json.loads(ROLE_MATRIX.read_text(encoding="utf-8"))
-    rows = inventory_appsync.inventory()
+    check_routes(schema, load_routes())
     manifest = build_rbac_manifest(document, matrix)
     return {
         "api_rbac_manifest.json": manifest,
         "api_validation_spec.json": build_validation_spec(schema),
         "api_type_spec.json": build_type_spec(document, schema),
-        "api_routes.json": build_routes(schema, rows),
         "subscription_map.json": build_subscription_map(document, schema, manifest),
     }
 
@@ -565,7 +544,7 @@ def gql_schema_copy() -> str:
     """The schema with the prelude graphql-core needs, for ``GQL_SCHEMA_COPY``."""
     return (
         "# Generated by scripts/api/generate_api_specs.py from\n"
-        "# lma-ai-stack/source/appsync/schema.graphql. Do not edit.\n"
+        "# lma-ai-stack/source/api/schema.graphql. Do not edit.\n"
         + APPSYNC_PRELUDE.lstrip("\n")
         + SCHEMA.read_text(encoding="utf-8")
     )
@@ -581,11 +560,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         specs = build_all()
-        inventory_check = inventory_appsync.main(["--check"]) if args.check else 0
-    except (SpecError, inventory_appsync.InventoryError) as error:
+    except SpecError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
-    drift = [] if inventory_check == 0 else ["appsync_inventory.json"]
+    drift = []
     outputs = [(SPECS_DIR / name, dump(spec)) for name, spec in specs.items()]
     outputs.append((GQL_SCHEMA_COPY, gql_schema_copy()))
     for path, rendered in outputs:
@@ -600,13 +578,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         if drift:
             print(
-                f"DRIFT: {', '.join(drift)} out of date with schema.graphql, role-matrix.json "
-                "or the templates.\nRegenerate: python3 scripts/api/inventory_appsync.py && "
-                "python3 scripts/api/generate_api_specs.py",
+                f"DRIFT: {', '.join(drift)} out of date with schema.graphql or "
+                "role-matrix.json.\nRegenerate: python3 scripts/api/generate_api_specs.py",
                 file=sys.stderr,
             )
             return 1
-        print(f"OK: {len(outputs)} specs match their sources")
+        print(f"OK: {len(outputs)} specs match their sources; api_routes.json matches the schema")
     return 0
 
 

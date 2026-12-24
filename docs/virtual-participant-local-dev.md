@@ -38,7 +38,7 @@ Launch an EC2 instance that mirrors your VP ECS task configuration:
 - Same architecture (x86_64 is the default)
 - Instance size large enough to run the container comfortably (e.g. `c5.xlarge` or `m5.xlarge` if you are testing Voice Assistant + Simli avatar)
 - Docker installed and running
-- AWS CLI installed and configured with credentials that can `describe-stacks`, `list-stack-resources`, `get-graphql-api` on the target LMA stack
+- AWS CLI installed and configured with credentials that can `describe-stacks` and `list-stack-resources` on the target LMA stack
 - Open SSH inbound (nothing else — VNC will be tunneled through SSH)
 
 ### 2. VSCode Remote-SSH
@@ -70,7 +70,7 @@ make vp-start STACK_NAME=LMA-dev-stack PLATFORM=ZOOM MEETING_ID=123456789 MEETIN
 
 The `vp-start` target wraps `lma-virtual-participant-stack/backend/local-test.sh`, which:
 
-1. Reads your deployed LMA stack via CloudFormation (Kinesis stream, S3 bucket, AppSync endpoints, VP Task Registry table, Nova Sonic config, Simli config, etc.)
+1. Reads your deployed LMA stack via CloudFormation (Kinesis stream, S3 bucket, the LMA REST API URL (`ApiBaseUrl`) and realtime table, VP Task Registry table, Nova Sonic config, Simli config, etc.)
 2. Writes everything to `lma-virtual-participant-stack/backend/.env.local`
 3. Builds the VP Docker image (`lma-vp-local`)
 4. Runs the container with your AWS credentials mounted read-only and ports `5900` (VNC) and `5901` (noVNC) exposed

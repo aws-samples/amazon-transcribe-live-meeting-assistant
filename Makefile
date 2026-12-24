@@ -96,7 +96,6 @@ CFN_TEMPLATES := \
 	$(AI_STACK_DIR)/deployment/lma-ai-realtime.yaml \
 	$(AI_STACK_DIR)/deployment/lma-ai-api.yaml \
 	$(AI_STACK_DIR)/deployment/lma-ai-meeting-events.yaml \
-	$(AI_STACK_DIR)/deployment/virtual-participant-enhancements.yaml \
 	$(ASR_DIR)/template.yaml \
 	lma-bedrockagent-stack/template.yaml \
 	lma-bedrockkb-stack/template.yaml \
@@ -464,7 +463,7 @@ test-cli: ## Run LMA CLI unit tests
 # a request to AWS.
 #
 # LAMBDA_LAYERS_DIR is searched too. The layer holds the code the Lambdas share
-# (transcript normalisation, the TTLs, the AppSync helpers), so a test there
+# (transcript normalisation, the TTLs, the LMA API clients), so a test there
 # covers every function at once; it was previously outside this glob, which meant
 # a test placed beside the layer would have been collected by nothing.
 #
@@ -527,11 +526,11 @@ test-vp-template: ## Static tests on the VP template + MicroVM client (no AWS)
 	@echo -e "$(GREEN)✅ Virtual Participant template tests passed!$(NC)"
 
 # One target for every static AI stack test, collecting the directory rather than
-# naming files: the AppSync schema/resolver/UI-operation contract and the
+# naming files: the LMA API schema/route/UI-operation contract and the
 # CloudFormation template's invariants both live in $(AI_STACK_DIR)/test/, and a
 # test added there should run in CI without anyone having to remember to name it
 # (the same reason test-vp-template collects its directory).
-test-ai-stack: ## Static AppSync contract + AI stack template tests (no AWS)
+test-ai-stack: ## Static LMA API contract + AI stack template tests (no AWS)
 	@echo "Running AI stack static tests..."
 	$(PYTHON) -m pytest $(AI_STACK_DIR)/test/ -q
 	@echo -e "$(GREEN)✅ AI stack static tests passed!$(NC)"
@@ -894,9 +893,9 @@ endif
 		--stack-name "$(SECTEST_STACK)" --no-skips $(RBAC_PYTEST_ARGS)
 	@echo -e "$(GREEN)✅ Live access tests passed against '$(SECTEST_STACK)'. Report: scratch/api-test-results/report.md$(NC)"
 
-# OWASP ZAP in Docker. Passive unless ZAP_ACTIVE=1, which sends attack payloads
-# and mutations: for a throwaway stack only. WARN-only: findings do not fail it.
-stacktest-zap: ## OWASP ZAP scan of the GraphQL API, web UI and MCP endpoint (Usage: make stacktest-zap STACK=<name> [REGION=<region>] [ZAP_ACTIVE=1] [TARGETS=graphql,web,mcp])
+# OWASP ZAP in Docker. Passive unless ZAP_ACTIVE=1, which sends attack payloads:
+# for a throwaway stack only. WARN-only: findings do not fail it.
+stacktest-zap: ## OWASP ZAP scan of the web UI and MCP endpoint (Usage: make stacktest-zap STACK=<name> [REGION=<region>] [ZAP_ACTIVE=1] [TARGETS=web,mcp])
 ifeq ($(SECTEST_STACK),)
 	$(error Set STACK to the deployed stack to scan. Usage: make stacktest-zap STACK=<name> [REGION=<region>] [ZAP_ACTIVE=1])
 endif

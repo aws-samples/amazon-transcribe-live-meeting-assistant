@@ -5,7 +5,7 @@
 ---
 # The REST API of the LMA API: one POST route per GraphQL root field, served by
 # one dispatcher Lambda (lma_api). The web UI, the browser extension, the Desktop
-# Capture App and every backend call it; AppSync is still deployed, unused. A
+# Capture App and every backend call it. A
 # nested stack of lma-ai-stack.yaml. The RestApi resource itself is created by
 # lma-ai-realtime.yaml (RestApiId), which is created first.
 #
@@ -134,7 +134,7 @@ Parameters:
       associates no web ACL.
   # The roles of the AI stack's functions that call the API with their own
   # credentials, each given execute-api:Invoke on the IAM route for the fields
-  # it is given appsync:GraphQL on (the ApiCallerPolicy resources below).
+  # it calls (the ApiCallerPolicy resources below).
   AsyncAgentAssistOrchestratorRoleName:
     Type: String
     Description: The IAM role of the asynchronous agent assist orchestrator.
@@ -339,8 +339,8 @@ Resources:
       Type: String
       Tier: Advanced
       # A Join rather than a Sub: two of the ARNs are empty when their function
-      # is not deployed (an empty ARN makes those fields answer null, as AppSync
-      # answers a field with no resolver).
+      # is not deployed (an empty ARN makes those fields answer null, the
+      # answer for a field with no resolver).
       Value: !Join
         - ""
         -
@@ -503,8 +503,8 @@ Resources:
                 Action:
                   - secretsmanager:GetSecretValue
                 Resource: !Ref ApiPageTokenSecret
-        # The resolver Lambdas of the fields served by a Lambda (the same
-        # functions AppSync's data sources invoke, with the same payloads).
+        # The resolver Lambdas of the fields served by a Lambda (api_routes.json
+        # names each field's function and payload profile).
         - PolicyName: ResolverInvoke
           PolicyDocument:
             Version: "2012-10-17"
@@ -952,12 +952,12 @@ Resources:
   # ── IAM callers ─────────────────────────────────────────────────────────────
   # One managed policy per backend role of the AI stack (and its resolvers
   # stack) that calls the API: execute-api:Invoke on POST /iam/op/<field> of
-  # this API's prod stage for each field the role is given appsync:GraphQL on,
-  # and the same refusals. AppSync's Query/* and Mutation/* together are
-  # /iam/op/*; Query/* alone is each Query field the API admits IAM callers to
-  # (the REST path has no type). Managed policies, not inline ones, so that
-  # the field lists do not count against a role's inline policy size.
-  # lma-ai-stack/test/test_api_iam_grants.py holds each to its AppSync grant.
+  # this API's prod stage for each field the role calls, and the refusals
+  # (Deny) for the administrator-only fields. /iam/op/* is every field; "every
+  # Query field" is each Query field the API admits IAM callers to (the REST
+  # path has no type). Managed policies, not inline ones, so that the field
+  # lists do not count against a role's inline policy size.
+  # lma-ai-stack/test/test_api_iam_grants.py holds each grant to its expected list.
   AsyncAgentAssistOrchestratorApiCallerPolicy:
     Type: AWS::IAM::ManagedPolicy
     Properties:

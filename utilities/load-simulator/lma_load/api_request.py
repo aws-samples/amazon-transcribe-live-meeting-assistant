@@ -5,9 +5,9 @@
 
 ``user_request`` posts one GraphQL document with a Cognito ID token to the
 stack's REST API (``POST <ApiBaseUrl>/op/<field>`` with the field's
-arguments, the web UI's transport), or to AppSync on a stack without the
-REST API, and answers in AppSync's shape (``{"data": {field: value}}`` or
-``{"errors": [...]}``), so a driver reads either the same way.
+arguments, the web UI's transport), and answers in the GraphQL response shape
+(``{"data": {field: value}}`` or ``{"errors": [...]}``), so a driver reads
+it as it reads the documents it sends.
 """
 
 from __future__ import annotations
@@ -18,21 +18,23 @@ from lma_sdk._core.graphql_document import parse_root_field, select
 
 
 def api_url(stack) -> str | None:
-    """Where a user's requests go: the REST API's base URL, else AppSync's."""
-    rest = (getattr(stack, "api_base_url", None) or "").rstrip("/")
-    return rest or getattr(stack, "appsync_graphql_url", None)
+    """Where a user's requests go: the REST API's base URL (None without one)."""
+    return (getattr(stack, "api_base_url", None) or "").rstrip("/") or None
 
 
 async def user_request(session, stack, document: str, variables: dict | None, id_token: str) -> dict:
-    """One document as the user; the response in AppSync's shape (never raises for a status)."""
+    """One document as the user; the response in the GraphQL shape (never raises for a status)."""
     headers = {"authorization": id_token, "content-type": "application/json"}
-    rest = (getattr(stack, "api_base_url", None) or "").rstrip("/")
+    rest = api_url(stack)
     if not rest:
-        async with session.post(
-            stack.appsync_graphql_url, headers=headers, json={"query": document, "variables": variables or {}}
-        ) as resp:
-            body = await resp.json(content_type=None)
-        return body if isinstance(body, dict) else {}
+        return {
+            "errors": [
+                {
+                    "errorType": "Configuration",
+                    "message": "The stack has no ApiBaseUrl output: it predates the LMA REST API",
+                }
+            ]
+        }
     root = parse_root_field(document, variables or {})
     async with session.post(f"{rest}/op/{root.name}", headers=headers, json={"arguments": root.arguments}) as resp:
         status = resp.status

@@ -99,9 +99,9 @@ CLOCK_SKEW_ALLOWANCE_SECONDS = 60
 # than inlined because the worst case they add up to has to fit inside this
 # function's own timeout alongside the wait for the summariser -- there is a test
 # for that sum.
-APPSYNC_WRITE_ATTEMPTS = 3
-APPSYNC_WRITE_TIMEOUT_SECONDS = 20
-APPSYNC_WRITE_BACKOFF_SECONDS = 1
+API_WRITE_ATTEMPTS = 3
+API_WRITE_TIMEOUT_SECONDS = 20
+API_WRITE_BACKOFF_SECONDS = 1
 
 # What the configured summary function hands back when it could not produce a
 # summary. The Bedrock summariser catches everything and returns this rather
@@ -505,9 +505,9 @@ def write_summary(call_id, text=None, state=None, action_items=None):
             variables["input"]["ActionItems"] = action_items
     if state is not None:
         variables["input"]["CallSummaryState"] = json.dumps(state)
-    client = lma_api_client.Client(session=signing_session, timeout=APPSYNC_WRITE_TIMEOUT_SECONDS)
+    client = lma_api_client.Client(session=signing_session, timeout=API_WRITE_TIMEOUT_SECONDS)
     last_error = None
-    for attempt in range(APPSYNC_WRITE_ATTEMPTS):
+    for attempt in range(API_WRITE_ATTEMPTS):
         # Each attempt is signed when it is sent, so a retry does not carry a
         # signature from several seconds ago.
         try:
@@ -524,9 +524,9 @@ def write_summary(call_id, text=None, state=None, action_items=None):
                 raise RuntimeError(f"updateCallSummaryText failed: {errors}")
             else:
                 return body
-        if attempt + 1 < APPSYNC_WRITE_ATTEMPTS:
+        if attempt + 1 < API_WRITE_ATTEMPTS:
             LOGGER.warning("Could not reach the LMA API to store the summary; retrying")
-            time.sleep(APPSYNC_WRITE_BACKOFF_SECONDS * 2**attempt)
+            time.sleep(API_WRITE_BACKOFF_SECONDS * 2**attempt)
     raise RuntimeError(f"updateCallSummaryText could not be reached: {last_error}")
 
 

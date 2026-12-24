@@ -388,8 +388,8 @@ def test_resolving_nested_stack_names_is_granted_on_the_parent_only(
 #: that a reviewer should see.
 #:
 #: Some of these are not reads — see PERMITTED_NON_READS, which is the list
-#: that says which. None of them touches the deployment: `appsync:GraphQL`
-#: publishes a progress step through one mutation field, `logs:StopQuery`
+#: that says which. None of them touches the deployment: `execute-api:Invoke`
+#: publishes a progress step through one field of the API's IAM route, `logs:StopQuery`
 #: cancels a query this role itself started, and the log and X-Ray writes are
 #: this function's own telemetry. Counts are deliberately absent from these
 #: comments: a count goes stale the moment an action is added, and the sets
@@ -415,8 +415,7 @@ PERMITTED_ACTIONS = {
     "bedrock:InvokeModelWithResponseStream",
     "bedrock:GetInferenceProfile",
     "bedrock:ApplyGuardrail",
-    "appsync:GraphQL",
-    # The same narration on the LMA REST API's IAM route (addChatToken only).
+    # Narration on the LMA REST API's IAM route (addChatToken only).
     "execute-api:Invoke",
     "kms:Decrypt",
     "kms:DescribeKey",
@@ -426,7 +425,6 @@ PERMITTED_ACTIONS = {
 #: does not change anything it diagnoses" can be checked rather than trusted.
 #: Narration, cancelling its own query, and its own logs and traces.
 PERMITTED_NON_READS = {
-    "appsync:GraphQL",
     "execute-api:Invoke",
     "logs:StopQuery",
     "logs:CreateLogStream",
@@ -503,8 +501,8 @@ def test_the_non_read_actions_are_only_the_kinds_the_docs_describe(
 
     The write-prefix list below has to stay broad enough to catch an action
     that is not a read even when it is not called "Put" or "Create" —
-    `appsync:GraphQL` is the example that matters, since a GraphQL mutation is
-    a write by any reasonable reading and looks like neither.
+    `execute-api:Invoke` is the example that matters, since calling a mutation
+    is a write by any reasonable reading and looks like neither.
     """
     write_prefixes = (
         "logs:Put",
@@ -522,7 +520,7 @@ def test_the_non_read_actions_are_only_the_kinds_the_docs_describe(
         "cloudformation:Delete",
         "cloudformation:Execute",
         "appsync:",
-        # The REST API's IAM route, the same calls as appsync:GraphQL.
+        # The REST API's IAM route.
         "execute-api:",
         "xray:",
         "iam:",
@@ -562,12 +560,12 @@ def test_the_role_cannot_read_ecs_or_step_functions(role: Dict[str, Any]) -> Non
             assert not action.startswith(("ecs:", "states:")), action
 
 
-def test_the_appsync_grant_is_one_mutation_field(role: Dict[str, Any]) -> None:
-    granting = statements_granting(role, "appsync:GraphQL")
+def test_the_api_grant_is_one_mutation_field(role: Dict[str, Any]) -> None:
+    granting = statements_granting(role, "execute-api:Invoke")
 
     assert len(granting) == 1
     for rendered in rendered_resources(granting[0]):
-        assert rendered.endswith("/types/Mutation/fields/addChatToken")
+        assert rendered.endswith("/POST/iam/op/addChatToken")
 
 
 def test_the_kms_grant_is_conditioned_on_the_services_that_use_it(
@@ -668,11 +666,11 @@ def test_an_asynchronous_invocation_is_not_retried(
 def test_the_published_tool_input_is_valid_awsjson() -> None:
     """ThinkingStepData.ToolInput is declared AWSJSON in schema.graphql, which
     rejects a value that is not JSON — so the mutation would fail and the
-    progress panel would stay empty, with nothing but an AppSync error to say
-    why. The summary is short free text, so it has to be encoded.
+    progress panel would stay empty, with nothing but the API's validation error
+    to say why. The summary is short free text, so it has to be encoded.
     """
     sdl = (
-        REPO / "lma-ai-stack" / "source" / "appsync" / "schema.graphql"
+        REPO / "lma-ai-stack" / "source" / "api" / "schema.graphql"
     ).read_text(encoding="utf-8")
     assert "ToolInput: AWSJSON" in sdl, "the field's type changed; re-check the encoding"
 
@@ -685,7 +683,7 @@ def test_the_published_tool_input_is_valid_awsjson() -> None:
 
     assert '"ToolInput": json.dumps(' in source, (
         "the troubleshooting agent must JSON-encode what it sends as ToolInput; "
-        "AppSync rejects a bare string for an AWSJSON field"
+        "the API rejects a bare string for an AWSJSON field"
     )
 
 

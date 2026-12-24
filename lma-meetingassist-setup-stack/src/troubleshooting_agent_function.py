@@ -13,7 +13,7 @@ ENTRY POINTS
 ------------
 The web UI reaches this function through the AI stack's troubleshooting
 resolver (``lma-ai-stack/source/lambda_functions/troubleshooting_resolver``),
-behind the ``startTroubleshooting`` and ``getTroubleshootingJob`` AppSync
+behind the ``startTroubleshooting`` and ``getTroubleshootingJob`` API
 fields: the Troubleshooting page and the Diagnose button on a meeting or
 Virtual Participant, both for the Admin group. That resolver checks the
 caller's group before it records a job; its role is the one
@@ -27,7 +27,7 @@ The event shape:
     {
       "query":      "why did virtual participant <id> fail to join?",
       "vpId":       "<optional virtual participant id>",
-      "callId":     "<optional meeting id, also the AppSync stream channel>",
+      "callId":     "<optional meeting id, also the realtime stream channel>",
       "messageId":  "<optional; streams tokens when present>",
       "requester":  "<optional; the signed-in user the stream is delivered to>"
     }
@@ -94,15 +94,10 @@ logger.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
 LMA_STACK_NAME = os.environ.get("LMA_STACK_NAME", "")
 VP_TABLE_NAME = os.environ.get("VIRTUAL_PARTICIPANT_TABLE_NAME", "")
 PROMPT_TABLE_NAME = os.environ.get("LLM_PROMPT_TEMPLATE_TABLE_NAME", "")
-APPSYNC_GRAPHQL_URL = os.environ.get("APPSYNC_GRAPHQL_URL", "")
 # Whether this function can call the LMA API: the REST API (LMA_API_URL, with
-# LMA_API_TRANSPORT) or, on a stack that predates it, AppSync. Every feature that
-# writes through the API (streamed answers, thinking steps, tools) checks this.
-LMA_API_CONFIGURED = bool(APPSYNC_GRAPHQL_URL or os.environ.get('LMA_API_URL'))
-#: This deployment's AppSync API id. Names the service-managed log
-#: group /aws/appsync/apis/<apiId>, and is the same value the IAM grant
-#: for that group is scoped to.
-APPSYNC_API_ID = os.environ.get("APPSYNC_API_ID", "")
+# LMA_API_TRANSPORT). Every feature that writes through the API (streamed
+# answers, thinking steps, tools) checks this.
+LMA_API_CONFIGURED = bool(os.environ.get('LMA_API_URL'))
 #: The model when the configuration cannot be read; the same value as the
 #: setting's shipped default in setting_defaults.json.
 FALLBACK_MODEL_ID = "global.anthropic.claude-haiku-5-5"
@@ -379,7 +374,7 @@ def strip_preamble(answer: str) -> str:
     return answer[match.start():].strip()
 
 
-# ── AppSync streaming ───────────────────────────────────────────────────────
+# ── Streaming to the realtime API ───────────────────────────────────────────────────
 
 _ADD_CHAT_TOKEN = """
 mutation AddChatToken($input: AddChatTokenInput!) {
@@ -403,7 +398,7 @@ mutation AddChatToken($input: AddChatTokenInput!) {
 """
 
 
-#: One AppSync client and one parsed mutation per execution environment. A
+#: One API client and one parsed mutation per execution environment. A
 #: diagnosis publishes two steps per tool call, and building a fresh SigV4
 #: client and re-parsing the document each time pays for a connection setup per
 #: step for no benefit.
@@ -412,15 +407,13 @@ _PARSED_MUTATION: Any = None
 
 
 def _appsync_publisher() -> tuple[Any, Any]:
-    """The cached AppSync client and parsed mutation, built on first use."""
+    """The cached API client and parsed mutation, built on first use."""
     global _APPSYNC_CLIENT, _PARSED_MUTATION  # noqa: PLW0603
     if _APPSYNC_CLIENT is None:
         from asst_gql_client import AppsyncRequestsGqlClient
         from gql import gql
 
-        _APPSYNC_CLIENT = AppsyncRequestsGqlClient(
-            url=APPSYNC_GRAPHQL_URL, fetch_schema_from_transport=False
-        )
+        _APPSYNC_CLIENT = AppsyncRequestsGqlClient(fetch_schema_from_transport=False)
         _PARSED_MUTATION = gql(_ADD_CHAT_TOKEN)
     return _APPSYNC_CLIENT, _PARSED_MUTATION
 
@@ -1169,7 +1162,6 @@ def run_diagnosis(event: Dict[str, Any], context: Any = None) -> Dict[str, Any]:
         stack_name=LMA_STACK_NAME,
         vp_table_name=VP_TABLE_NAME,
         limits=limits,
-        appsync_api_id=APPSYNC_API_ID,
         deadline=budget.deadline,
     )
 

@@ -65,12 +65,12 @@ The template declares 79 parameters.
 
 | Kind | Parameters | What changing one does |
 |---|---|---|
-| Resource | 60 | Decides which resources the stack creates or how they are built: whether a nested stack or resource exists, an IAM permission, networking, capacity, a retention rule or an alarm. Changing it is a stack update that changes resources. |
+| Resource | 57 | Decides which resources the stack creates or how they are built: whether a nested stack or resource exists, an IAM permission, networking, capacity, a retention rule or an alarm. Changing it is a stack update that changes resources. |
 | Configuration page limit | 1 | The default and the upper limit of a setting an Admin can lower, and not raise, on the web UI's Configuration page while the stack runs; see [Retention: settings the stack limits](configuration-guide.md#retention-settings-the-stack-limits). Every reader uses the smaller of the saved value and the parameter's, so a stack update that lowers the parameter applies at once. |
 | Read at run time | 5 | Passed to application code as an environment variable or a deployment setting, and only read by that code. Changing it is a stack update that changes only the configuration of whatever reads it; for a value built into the web app, that means the web app is rebuilt. Where the entry says a value is checked while the stack deploys, a value that fails the check fails the update. |
 | Credential | 11 | A secret, the ARN of a secret, or the identifier paired with one. Values are stored in AWS Secrets Manager; see [Integration Credentials](infrastructure-and-security.md#integration-credentials). |
 | Deployment check | 1 | Read only while the stack is deployed, by a check that runs before anything else is created. |
-| No effect | 1 | Declared by the template and read by nothing. Kept so that existing deploy commands and pipelines that pass it keep working. |
+| No effect | 4 | Declared by the template and read by nothing. Kept so that existing deploy commands and pipelines that pass it keep working. |
 
 ## Web UI Authentication
 
@@ -812,33 +812,6 @@ Console label: *Enable Data Retention On Stack Deletion*
 
 Enable data retention on stack deletion for compliance requirements. When true (default): DynamoDB tables, S3 buckets (recordings and logs), and encryption key will be retained. When false: All resources deleted for clean stack removal. Enterprise customers with compliance requirements should set to true.
 
-## AppSync Configuration
-
-| Parameter | Default | Kind |
-|---|---|---|
-| [`EnableAppSyncApiCache`](#enableappsyncapicache) | `false` | Resource |
-| [`AppSyncApiCacheInstanceType`](#appsyncapicacheinstancetype) | `SMALL` | Resource |
-
-### `EnableAppSyncApiCache`
-
-Console label: *Enable AppSync Api Cache*
-
-- **Default:** `false`
-- **Allowed values:** `true`, `false`
-- **Kind:** Resource. Decides whether the AppSync API cache exists.
-
-Enable or disable the AppSync Api Cache.
-
-### `AppSyncApiCacheInstanceType`
-
-Console label: *AppSync Api Cache Instance Type*
-
-- **Default:** `SMALL`
-- **Allowed values:** `SMALL`, `MEDIUM`, `LARGE`, `XLARGE`
-- **Kind:** Resource. Sets the instance type of the AppSync API cache.
-
-If you set the EnableAppSyncApiCache is true, choose a value that meets your workload requirements. This parameter is ignored if the EnableAppSyncApiCache parameter is set to false (default behavior).
-
 ## VPC Configuration
 
 | Parameter | Default | Kind |
@@ -928,7 +901,6 @@ When the stack creates its own VPC, exclude that VPC's two public subnets from V
 | [`EnableOperationalAlarms`](#enableoperationalalarms) | `true` | Resource |
 | [`TranscribeConcurrentStreamAlarmThreshold`](#transcribeconcurrentstreamalarmthreshold) | `20` | Resource |
 | [`LogLevel`](#loglevel) | `INFO` | Read at run time |
-| [`AppSyncFieldLogLevel`](#appsyncfieldloglevel) | `ERROR` | Resource |
 
 ### `EnableOperationalAlarms`
 
@@ -959,16 +931,6 @@ Console label: *Log Level*
 - **Kind:** Read at run time. Read by each function and task's logging when the process starts, so a change applies as processes are replaced.
 
 Logging level for the Lambda functions and containers. At INFO (the default) and above, log lines record identifiers, sizes and outcomes rather than meeting content. DEBUG also logs meeting content: the summary prompt with its transcript, meeting assistant requests and answers, and the voice assistants' heard and spoken text; use it only while diagnosing a problem.
-
-### `AppSyncFieldLogLevel`
-
-Console label: *GraphQL API Log Level*
-
-- **Default:** `ERROR`
-- **Allowed values:** `NONE`, `ERROR`, `INFO`, `DEBUG`, `ALL`
-- **Kind:** Resource. Sets the GraphQL API's log level and whether its log entries carry request content.
-
-What the GraphQL API writes to its CloudWatch log group, /aws/appsync/apis/&lt;api id&gt;. ERROR logs requests that fail, without their content. DEBUG and ALL also log each request's content, which includes transcript text; use them only while diagnosing a problem. The log group keeps entries for CloudWatchLogsExpirationInDays.
 
 ## Security Configuration
 
@@ -1050,6 +1012,44 @@ Console label: *Amazon Bedrock Model Validation*
 - **Kind:** Deployment check. Decides whether the deployment checks that the shipped default Amazon Bedrock models and the embedding model can be invoked.
 
 Specifies if access to the shipped default Amazon Bedrock models (summaries, meeting assistant and its knowledge bases) and the knowledge base embedding model is validated during deployment. Setting this parameter to "false" is useful for automated deployments (e.g. AWS Workshop Studio) where Amazon Bedrock model access permissions may not be set up yet.
+
+## Deprecated (ignored)
+
+| Parameter | Default | Kind |
+|---|---|---|
+| [`EnableAppSyncApiCache`](#enableappsyncapicache) | `false` | No effect |
+| [`AppSyncApiCacheInstanceType`](#appsyncapicacheinstancetype) | `SMALL` | No effect |
+| [`AppSyncFieldLogLevel`](#appsyncfieldloglevel) | `ERROR` | No effect |
+
+### `EnableAppSyncApiCache`
+
+Console label: *Enable AppSync Api Cache (deprecated, ignored)*
+
+- **Default:** `false`
+- **Allowed values:** `true`, `false`
+- **Kind:** No effect. The stack no longer deploys an AppSync API to cache.
+
+Deprecated and ignored: the stack no longer deploys an AWS AppSync GraphQL API, so this setting has no effect. It is still accepted so that existing parameter files and update commands keep working, and will be removed in a later release.
+
+### `AppSyncApiCacheInstanceType`
+
+Console label: *AppSync Api Cache Instance Type (deprecated, ignored)*
+
+- **Default:** `SMALL`
+- **Allowed values:** `SMALL`, `MEDIUM`, `LARGE`, `XLARGE`
+- **Kind:** No effect. The stack no longer deploys an AppSync API to cache.
+
+Deprecated and ignored: the stack no longer deploys an AWS AppSync GraphQL API, so this setting has no effect. It is still accepted so that existing parameter files and update commands keep working, and will be removed in a later release.
+
+### `AppSyncFieldLogLevel`
+
+Console label: *GraphQL API Log Level (deprecated, ignored)*
+
+- **Default:** `ERROR`
+- **Allowed values:** `NONE`, `ERROR`, `INFO`, `DEBUG`, `ALL`
+- **Kind:** No effect. The stack no longer deploys an AppSync GraphQL API.
+
+Deprecated and ignored: the stack no longer deploys an AWS AppSync GraphQL API, so this setting has no effect. It is still accepted so that existing parameter files and update commands keep working, and will be removed in a later release.
 
 <!-- END GENERATED PARAMETER REFERENCE -->
 

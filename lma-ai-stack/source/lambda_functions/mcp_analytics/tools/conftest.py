@@ -1,10 +1,10 @@
 # Copyright (c) 2025 Amazon.com
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
-"""Fixtures for the meeting tool tests: the tables, AppSync and Lambda, faked.
+"""Fixtures for the meeting tool tests: the tables, the LMA API and Lambda, faked.
 
 Nothing here reaches AWS. A tool's reads of the EventSourcing and Virtual
-Participant tables are answered from lists of rows; its AppSync requests and
+Participant tables are answered from lists of rows; its LMA API requests and
 Lambda invocations are recorded and answered with what a test sets. The fakes
 themselves are in _meeting_fakes.py.
 """
@@ -33,11 +33,15 @@ from tools._meeting_fakes import FakeTable, Recorder  # noqa: E402
 def api_requests_through_requests_post(monkeypatch):
     """Send the API client's HTTP requests through ``requests.post``.
 
-    The tools reach the LMA API through ``lma_api_client`` (tools/appsync_client.py);
-    several tests here stand in for the HTTP request by replacing
-    ``requests.post`` (looked up on each request, so a test's replacement
-    applies). Without a replacement no request leaves the process: the AWS
-    guard in lma-ai-stack/conftest.py refuses it.
+    The tools reach the LMA API through ``lma_api_client`` (tools/appsync_client.py),
+    which posts one field to the REST API's IAM route. Several tests here stand
+    in for the HTTP request by replacing ``requests.post`` (looked up on each
+    request, so a test's replacement applies) and speak GraphQL's envelope:
+    they read the request's ``variables`` and answer ``{"data": {field: ...}}``
+    or ``{"errors": [...]}``. This bridge gives them the field's arguments as
+    ``variables`` and turns their answer into the REST API's (the field's value,
+    or the errors with a 400). Without a replacement no request leaves the
+    process: the AWS guard in lma-ai-stack/conftest.py refuses it.
     """
     import json
 
@@ -46,9 +50,20 @@ def api_requests_through_requests_post(monkeypatch):
     def send(method, url, body, headers, timeout):  # noqa: ARG001
         import requests  # noqa: PLC0415
 
-        response = requests.post(url, data=body, headers=headers, timeout=timeout)
+        field = url.rsplit("/", 1)[-1]
+        arguments = json.loads(body or b"{}").get("arguments") or {}
+        envelope = json.dumps({"field": field, "variables": arguments}).encode()
+        response = requests.post(url, data=envelope, headers=headers, timeout=timeout)
         status = getattr(response, "status_code", 200)
-        return (status if isinstance(status, int) else 200), json.dumps(response.json()).encode()
+        status = status if isinstance(status, int) else 200
+        answer = response.json()
+        if isinstance(answer, dict) and answer.get("errors"):
+            return (status if status >= 400 else 400), json.dumps(
+                {"errors": answer["errors"]}
+            ).encode()
+        if isinstance(answer, dict) and isinstance(answer.get("data"), dict):
+            return status, json.dumps(answer["data"].get(field)).encode()
+        return status, json.dumps(answer).encode()
 
     monkeypatch.setattr(lma_api_client, "_urllib3_send", send)
 
@@ -100,7 +115,7 @@ def vp_table(monkeypatch):
 
 @pytest.fixture
 def appsync(monkeypatch):
-    """AppSync, for every module that sends a request."""
+    """The LMA API, for every module that sends a request."""
     from tools import (
         consent,
         guidance,

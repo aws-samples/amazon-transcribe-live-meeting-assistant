@@ -23,7 +23,7 @@
  *  - deleting a meeting removes the row when it names that meeting.
  *
  * The rule is posixifyFilename (utils/common.ts), which counts characters as
- * Unicode code points, as Python's `re` and AppSync's templates do, so a CallId
+ * Unicode code points, as Python's `re` and the API's writes do, so a CallId
  * has the same file name here, in the Lambda functions that read and delete the
  * files, and in createCall.
  */

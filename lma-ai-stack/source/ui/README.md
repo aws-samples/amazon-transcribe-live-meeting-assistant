@@ -6,15 +6,21 @@ The values may be found in the Outputs of the nested AISTACK stack under `LocalU
 Example contents of `.env` file:
 
 ```
-  REACT_APP_USER_POOL_ID=us-west-2_XXXXXXXXX
-  REACT_APP_USER_POOL_CLIENT_ID=XXXXXXXXXXXXXXXXXXXXXXXXXX
-  REACT_APP_IDENTITY_POOL_ID=us-west-2:XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX
-  REACT_APP_APPSYNC_GRAPHQL_URL=https://XXXXXXXXXX.appsync-api.us-west-2.amazonaws.com/graphql
-  REACT_APP_AWS_REGION=us-west-2
-  REACT_APP_SETTINGS_PARAMETER=CFN-LMASettingsParameter-XXXXXXXXXXXX
-  REACT_APP_ENABLE_AGENT_ASSIST=true
+VITE_USER_POOL_ID=us-west-2_XXXXXXXXX
+VITE_USER_POOL_CLIENT_ID=XXXXXXXXXXXXXXXXXXXXXXXXXX
+VITE_IDENTITY_POOL_ID=us-west-2:XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX
+VITE_AWS_REGION=us-west-2
+VITE_AWS_URL_SUFFIX=amazonaws.com
+VITE_SETTINGS_PARAMETER=CFN-LMASettingsParameter-XXXXXXXXXXXX
+VITE_CLOUDFRONT_DOMAIN=https://dXXXXXXXXXXXXX.cloudfront.net/
+VITE_LMA_API_URL=https://XXXXXXXXXX.execute-api.us-west-2.amazonaws.com/prod
+VITE_LMA_REALTIME_URL=wss://XXXXXXXXXX.execute-api.us-west-2.amazonaws.com/live
+VITE_LMA_REALTIME_MODE=websocket
 ```
 
+The output also lists the MCP server values (`VITE_ENABLE_MCP_SERVER`,
+`VITE_MCP_SERVER_*`), `VITE_ALLOWED_EMBED_ORIGINS` and `VITE_OAUTH_CALLBACK_URL`;
+copy the whole output.
 
 
 2. Make sure you have NodeJS 16+ installed.

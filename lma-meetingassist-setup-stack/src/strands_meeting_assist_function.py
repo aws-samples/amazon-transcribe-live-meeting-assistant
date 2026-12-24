@@ -118,12 +118,10 @@ logger.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
 dynamodb = boto3.resource('dynamodb')
 bedrock_agent_runtime = boto3.client('bedrock-agent-runtime')
 
-# Get AppSync endpoint from environment
-APPSYNC_GRAPHQL_URL = os.environ.get('APPSYNC_GRAPHQL_URL', '')
 # Whether this function can call the LMA API: the REST API (LMA_API_URL, with
-# LMA_API_TRANSPORT) or, on a stack that predates it, AppSync. Every feature that
-# writes through the API (streamed answers, thinking steps, tools) checks this.
-LMA_API_CONFIGURED = bool(APPSYNC_GRAPHQL_URL or os.environ.get('LMA_API_URL'))
+# LMA_API_TRANSPORT). Every feature that writes through the API (streamed
+# answers, thinking steps, tools) checks this.
+LMA_API_CONFIGURED = bool(os.environ.get('LMA_API_URL'))
 # The realtime table, where the browser control tool queues commands for the
 # meeting's Virtual Participant (lma_realtime.vp_commands).
 VP_COMMAND_TABLE = os.environ.get('REALTIME_TABLE', '')
@@ -398,52 +396,36 @@ def apply_kb_guardrail(kb_input: Dict[str, Any]) -> Dict[str, Any]:
     }
     return kb_input
 
-def new_appsync_client(url: str):
-    """A fresh AppSync GraphQL client for ``url``.
+def new_appsync_client():
+    """A fresh gql client on the LMA API (``asst_gql_client``).
 
     One seam for constructing a client, so that the publisher below is the only
     thing deciding how long one lives.
     """
     from asst_gql_client import AppsyncRequestsGqlClient
-    return AppsyncRequestsGqlClient(url=url, fetch_schema_from_transport=False)
+    return AppsyncRequestsGqlClient(fetch_schema_from_transport=False)
 
 
 class AppsyncPublisher:
-    """One AppSync connection, reused for the mutations of a single invocation.
+    """One API client session, reused for the mutations of a single invocation.
 
     gql's ``Client.execute`` opens a transport session, runs the mutation and
-    closes the session again, and the requests transport's session is where the
-    TLS connection lives. Publishing a streamed answer token by token through
-    ``Client.execute`` therefore costs one TLS handshake per token: measured
-    against the deployed function's logs, 0.107s per streamed chunk, which on a
-    median answer is of the order of ten seconds spent connecting. Holding one
-    session open for the whole answer leaves a single handshake.
-
-    **Scoped to one invocation, deliberately, rather than cached at module
-    level.** AppSyncIAMAuthentication resolves credentials once, when the client
-    is constructed, and signs every later request with that object. In the Lambda
-    environment those come from botocore's environment-variable provider, which
-    returns static credentials unless AWS_CREDENTIAL_EXPIRATION is set -- and
-    Lambda does not set it -- so a client held at module level would go on signing
-    with whatever was resolved at cold start. This function is kept warm by
-    periodic warmup pings, so its execution environments are long-lived by design,
-    which is exactly the case where that matters. A publisher per invocation
-    always signs with the credentials the environment holds now, and still removes
-    all but one of the handshakes, because one invocation is one answer.
+    closes the session again; holding one session open for the whole answer
+    keeps that work to once per answer. Scoped to one invocation rather than
+    cached at module level, so each answer starts from a fresh client.
 
     A failed mutation discards the session instead of keeping one whose state is
     unknown: the next publish opens a fresh one, so a single failure costs one
     reconnect rather than the remainder of the answer.
     """
 
-    def __init__(self, url: str):
-        self._url = url
+    def __init__(self):
         self._client = None
         self._session = None
 
     def _connect(self):
         if self._session is None:
-            client = new_appsync_client(self._url)
+            client = new_appsync_client()
             # connect_sync() hands back a session that stays open until it is
             # closed, unlike Client.execute(), which opens and closes one per call.
             self._session = client.connect_sync()
@@ -470,7 +452,7 @@ class AppsyncPublisher:
             # Nothing is retried on the way out: the connection is being
             # abandoned either way, and raising here would mask whatever ended
             # the stream.
-            logger.warning(f"Error closing AppSync client: {str(e)}")
+            logger.warning(f"Error closing API client: {str(e)}")
 
 
 # Parsed once per execution environment rather than per published token: the
@@ -1433,7 +1415,7 @@ def create_current_meeting_transcript_tool(
     return current_meeting_transcript
 
 
-def create_vnc_preview_control_tool(call_id: str, appsync_url: str, message_id: str = None):
+def create_vnc_preview_control_tool(call_id: str, message_id: str = None):
     """Factory function to create VNC preview control tool"""
     from strands import tool
     from gql import gql
@@ -1482,11 +1464,7 @@ def create_vnc_preview_control_tool(call_id: str, appsync_url: str, message_id: 
             
             logger.info(f"VNC preview control: {action} for call {call_id}")
             
-            # Initialize AppSync client
-            appsync_client = AppsyncRequestsGqlClient(
-                url=appsync_url,
-                fetch_schema_from_transport=False
-            )
+            appsync_client = AppsyncRequestsGqlClient(fetch_schema_from_transport=False)
             
             # GraphQL mutation
             mutation = gql("""
@@ -1760,7 +1738,7 @@ def send_chat_token_to_appsync(call_id: str, message_id: str, token: str, is_com
 
         mutation = get_chat_token_mutation()
         if publisher is None:
-            new_appsync_client(APPSYNC_GRAPHQL_URL).execute(mutation, variable_values=variables)
+            new_appsync_client().execute(mutation, variable_values=variables)
         else:
             publisher.execute(mutation, variables)
         logger.debug(f"Sent token {sequence} to AppSync: {token[:50]}...")
@@ -1798,7 +1776,7 @@ def send_thinking_step_to_appsync(call_id: str, message_id: str, thinking_step: 
         # and a requests session is not safe to share across threads. There are a
         # few of these per answer rather than one per token, so they are not what
         # the measured per-chunk cost was about.
-        appsync_client = new_appsync_client(APPSYNC_GRAPHQL_URL)
+        appsync_client = new_appsync_client()
 
         # The same addChatToken mutation the tokens use, with an empty token and
         # the thinking step attached.
@@ -1989,7 +1967,7 @@ def create_whiteboard_tools(call_id: str, user_email: str, message_id: str = Non
 
     def run_query(document: str, variables: Dict[str, Any]) -> Dict[str, Any]:
         from gql import gql
-        client = new_appsync_client(APPSYNC_GRAPHQL_URL)
+        client = new_appsync_client()
         return client.execute(gql(document), variable_values=variables)
 
     boards = meeting_whiteboard_tools.Whiteboards(run_query, call_id, user_email)
@@ -2144,7 +2122,7 @@ def create_chat_attachments_tool(call_id: str, message_id: str = None):
 
     def run_query(document: str, variables: Dict[str, Any]) -> Dict[str, Any]:
         from gql import gql
-        client = new_appsync_client(APPSYNC_GRAPHQL_URL)
+        client = new_appsync_client()
         return client.execute(gql(document), variable_values=variables)
 
     @tool
@@ -2235,7 +2213,7 @@ def create_read_chat_attachment_tool(call_id: str, model_id: str, message_id: st
 
     def run_query(document: str, variables: Dict[str, Any]) -> Dict[str, Any]:
         from gql import gql
-        client = new_appsync_client(APPSYNC_GRAPHQL_URL)
+        client = new_appsync_client()
         return client.execute(gql(document), variable_values=variables)
 
     def capture_on() -> bool:
@@ -2378,7 +2356,7 @@ def create_read_attached_file_tool(
 
     def run_query(document: str, variables: Dict[str, Any]) -> Dict[str, Any]:
         from gql import gql
-        client = new_appsync_client(APPSYNC_GRAPHQL_URL)
+        client = new_appsync_client()
         return client.execute(gql(document), variable_values=variables)
 
     def read(attachment_id: str) -> Tuple[Dict[str, Any], str]:
@@ -2481,7 +2459,7 @@ def create_meeting_frames_tool(call_id: str, dynamodb_table_name: str, model_id:
 
     def run_query(document: str, variables: Dict[str, Any]) -> Dict[str, Any]:
         from gql import gql
-        client = new_appsync_client(APPSYNC_GRAPHQL_URL)
+        client = new_appsync_client()
         return client.execute(gql(document), variable_values=variables)
 
     @tool
@@ -4072,7 +4050,6 @@ def handler(event, context):
             offered_groups.add(TOOL_GROUP_VP_CONTROLS)
             tools.append(create_vnc_preview_control_tool(
                 call_id=call_id,
-                appsync_url=APPSYNC_GRAPHQL_URL,
                 message_id=message_id
             ))
             logger.info("VNC preview control tool enabled")
@@ -4265,7 +4242,7 @@ def handler(event, context):
                 # One AppSync connection for every token of this answer, created
                 # here so it can be closed whether the stream finishes or raises.
                 # See AppsyncPublisher.
-                token_publisher = AppsyncPublisher(APPSYNC_GRAPHQL_URL)
+                token_publisher = AppsyncPublisher()
 
                 async def stream_response():
                     from datetime import datetime

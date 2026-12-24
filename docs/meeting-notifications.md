@@ -254,9 +254,9 @@ publish_meeting_notification(
 )
 ```
 
-The function needs `appsync:GraphQL` on
-`.../types/Mutation/fields/publishMeetingNotification` and the
-`APPSYNC_GRAPHQL_URL` environment variable. A function that publishes
+The function needs `execute-api:Invoke` on the LMA REST API's
+`.../prod/POST/iam/op/publishMeetingNotification` and the `LMA_API_URL`
+environment variable (the stack's `ApiBaseUrl`). A function that publishes
 category `guidance` also needs what the helper reads the transcript's
 retention with: `CONFIGURATION_TABLE_NAME` and read access to the
 configuration table, and `TRANSCRIPTION_RECORD_EXPIRATION_IN_DAYS` set from the
@@ -318,13 +318,13 @@ meeting, `PK = nt#<CallId>`:
 A user's categories muted on every meeting are one row, `PK = usr#<username>`,
 `SK = notification-prefs` (at most 50 categories).
 
-The publish is an AppSync pipeline of JavaScript resolvers, with no Lambda
-function: `notificationPublishMeeting.js` checks the input and reads the
-meeting; `notificationPublishRate.js` counts the publish;
-`notificationPublishDedup.js` finds or creates the dedup pointer in one
-conditional write; `notificationPublishWrite.js` stores the notification and
-answers with it, with the meeting's `Owner` and `SharedWith`, which AppSync
-publishes to `onMeetingNotification`.
+The publish is served by the LMA API's dispatcher in Python
+(`lma_api/ops/notifications.py` in the configuration layer), with no resolver
+Lambda: it checks the input and reads the meeting, counts the publish, finds or
+creates the dedup pointer in one conditional write, stores the notification and
+answers with it, with the meeting's `Owner` and `SharedWith`; the dispatcher
+then publishes it to `onMeetingNotification` subscribers on the realtime
+WebSocket API.
 
 The signed-in user's view is read and changed with
 `getMyMeetingNotificationState` / `updateMyMeetingNotificationState` (after the
@@ -334,9 +334,9 @@ never by an argument.
 
 ## Cost
 
-A publish costs one AppSync request and a few DynamoDB reads and writes (the
-meeting, the counter, the pointer, the notification), plus one AppSync message
-to each open page that receives it. Nothing in the path calls a Lambda function
+A publish costs one REST API request (one dispatcher invocation) and a few
+DynamoDB reads and writes (the meeting, the counter, the pointer, the
+notification), plus one WebSocket message to each open page that receives it. Nothing in the path calls a Lambda function
 or a model. Reading over MCP runs inside the hosted MCP server's existing
 function.
 

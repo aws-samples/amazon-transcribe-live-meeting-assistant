@@ -504,7 +504,7 @@ function IntegrationProvider({ children }: any) {
           continueMeetingRef.current = undefined;
           if (continueMeeting !== undefined) {
             const result = await reopenMeeting(
-              { apiEndpoint: settings.apiEndpoint, graphqlEndpoint: settings.graphqlEndpoint },
+              { apiEndpoint: settings.apiEndpoint },
               user.id_token,
               continueMeeting,
             );

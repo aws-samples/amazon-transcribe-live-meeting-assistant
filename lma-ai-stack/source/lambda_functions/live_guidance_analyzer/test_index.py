@@ -33,9 +33,7 @@ from botocore.exceptions import ClientError
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-1")
 os.environ.setdefault("AWS_REGION", "us-east-1")
 os.environ.setdefault("EVENT_SOURCING_TABLE", "lma-call-events")
-os.environ.setdefault(
-    "APPSYNC_GRAPHQL_URL", "https://example.appsync-api.us-east-1.amazonaws.com/graphql"
-)
+os.environ.setdefault("LMA_API_URL", "https://r3st4p1.execute-api.us-east-1.amazonaws.com/prod")
 
 HERE = Path(__file__).resolve().parent
 
@@ -252,7 +250,7 @@ def world(monkeypatch):
         monkeypatch.setattr(index, "read_setting", read_setting)
         monkeypatch.setattr(index, "resolve_model_id", lambda model_id, region=None: model_id)
         monkeypatch.setattr(index, "transcript_expires_after", lambda: 1_900_000_000)
-        monkeypatch.setattr(index, "appsync_graphql", appsync)
+        monkeypatch.setattr(index, "api_graphql", appsync)
         monkeypatch.setattr(index, "publish_meeting_notification", publish)
         monkeypatch.setattr(index.METERING, "record", lambda *args, **kw: metered.append(args))
         monkeypatch.setattr(index.time, "time", clock.time)

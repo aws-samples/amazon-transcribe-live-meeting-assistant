@@ -18,8 +18,8 @@ The Live Meeting Assistant (LMA) demonstrates strong alignment with AWS Well-Arc
 ### Strengths
 
 - **Infrastructure as Code**: The entire solution is deployed using 11 nested CloudFormation stacks orchestrated by `lma-main.yaml`, enabling consistent, repeatable deployments.
-- **Operational Alerting**: Each deployment creates an SNS topic for operational alerts and 17 CloudWatch alarms that notify it, covering the transcription pipeline end to end: the Kinesis stream's rejected writes and consumer lag, the Call Event Processor's errors and throttles, the queue of records that could not be processed, transcript deletions that did not complete, transcriber target and task health, AppSync server errors, Amazon Bedrock throttling, Amazon Transcribe concurrent-stream headroom against the account quota, the stale-meeting reaper's schedule, Virtual Participant launch failures, transcript segment writes that did not land, meetings that streamed audio and produced no transcript, meeting lifecycle events that could not be put on the meeting event bus, and results of the LMA REST API not delivered live to their WebSocket subscribers. All but the last four read a metric an AWS service publishes on its own, so they depend on no application code; those four read metrics LMA publishes, and watch conditions the code otherwise swallows and nothing else would report. Each alarm carries a description written as the first steps of a runbook. Alarms can be switched off as a group with `EnableOperationalAlarms`. See [Monitoring & Alerting](./monitoring.md).
-- **A Single Operational Dashboard**: One CloudWatch dashboard per deployment, named `<stack-name>-<region>`, consolidates Transcribe concurrency against its quota, Kinesis throughput and rejected writes, consumer lag, queue depth, Call Event Processor concurrency and duration, Bedrock invocations and throttles, ECS task counts for both clusters, Virtual Participant memory use, load-balancer target health, and AppSync errors and latency — alongside four CloudWatch Logs Insights tables surfacing recent errors from the Call Event Processor, the Virtual Participant launch state machine, and both Fargate containers. One band reads the metrics LMA publishes itself: meetings started and ended, live audio sessions opened, time to a meeting's first transcript segment, transcript segment writes and their failures, meetings that produced no transcript, the meeting lifecycle events put on the meeting event bus and their failures, and results of the LMA REST API not delivered live to their WebSocket subscribers.
+- **Operational Alerting**: Each deployment creates an SNS topic for operational alerts and 17 CloudWatch alarms that notify it, covering the transcription pipeline end to end: the Kinesis stream's rejected writes and consumer lag, the Call Event Processor's errors and throttles, the queue of records that could not be processed, transcript deletions that did not complete, transcriber target and task health, REST API server errors, Amazon Bedrock throttling, Amazon Transcribe concurrent-stream headroom against the account quota, the stale-meeting reaper's schedule, Virtual Participant launch failures, transcript segment writes that did not land, meetings that streamed audio and produced no transcript, meeting lifecycle events that could not be put on the meeting event bus, and results of the LMA REST API not delivered live to their WebSocket subscribers. All but the last four read a metric an AWS service publishes on its own, so they depend on no application code; those four read metrics LMA publishes, and watch conditions the code otherwise swallows and nothing else would report. Each alarm carries a description written as the first steps of a runbook. Alarms can be switched off as a group with `EnableOperationalAlarms`. See [Monitoring & Alerting](./monitoring.md).
+- **A Single Operational Dashboard**: One CloudWatch dashboard per deployment, named `<stack-name>-<region>`, consolidates Transcribe concurrency against its quota, Kinesis throughput and rejected writes, consumer lag, queue depth, Call Event Processor concurrency and duration, Bedrock invocations and throttles, ECS task counts for both clusters, Virtual Participant memory use, load-balancer target health, REST API errors and latency, realtime WebSocket API activity — alongside four CloudWatch Logs Insights tables surfacing recent errors from the Call Event Processor, the Virtual Participant launch state machine, and both Fargate containers. One band reads the metrics LMA publishes itself: meetings started and ended, live audio sessions opened, time to a meeting's first transcript segment, transcript segment writes and their failures, meetings that produced no transcript, the meeting lifecycle events put on the meeting event bus and their failures, and results of the LMA REST API not delivered live to their WebSocket subscribers.
 - **Selective X-Ray Tracing**: A small number of Lambda functions across the stacks set `TracingConfig: Mode: Active`, and the Virtual Participant launch state machine enables tracing, giving per-invocation timing for those components. This is per-component instrumentation rather than an end-to-end trace; see the recommendation below.
 - **Real-Time Stream Processing**: Kinesis Data Streams buffer transcription events, decoupling ingestion from processing and enabling observability into pipeline throughput.
 - **Observability**: Detailed logging across all components with configurable retention periods (1 to 3653 days via `CloudWatchLogsExpirationInDays` parameter), with each Lambda function writing to a dedicated, KMS-encrypted log group.
@@ -42,7 +42,7 @@ The Live Meeting Assistant (LMA) demonstrates strong alignment with AWS Well-Arc
 - **Enterprise IAM Governance**: Comprehensive support for IAM permissions boundaries via the `InstallationPermissionsBoundaryArn` parameter, applied to all IAM roles created during installation to comply with organizational Service Control Policies (SCPs).
 - **Content Safety**: Integration with Amazon Bedrock Guardrails to enforce content policies, block sensitive information, and prevent model misuse in meeting assistant responses.
 - **Authentication**: Amazon Cognito User Pool with optional MFA, JWT token verification with signature validation, admin group for elevated access, and configurable email domain restrictions for self-registration.
-- **Authorization**: Fine-grained access controls with separate IAM roles per component and AppSync resolver-level authorization.
+- **Authorization**: Fine-grained access controls with separate IAM roles per component and authorization per API field (the REST API's role manifest and resolver checks).
 - **Data Protection**: Customer-managed KMS key encrypts DynamoDB tables, S3 buckets, and CloudWatch Log groups. All API communications are encrypted end-to-end via HTTPS/TLS.
 - **MCP API Key Security**: API keys are stored as SHA-256 hashes in DynamoDB — never in plaintext. A custom Lambda authorizer validates keys via hash lookup with rate limiting (100 req/sec, burst 50).
 - **WAF Integration**: Optional WAFv2 Web Application Firewall with IP-based allow-listing for regional resources (API Gateway, ALB).
@@ -56,7 +56,7 @@ The Live Meeting Assistant (LMA) demonstrates strong alignment with AWS Well-Arc
   - Document and maintain a formal data inventory covering: live audio streams (in-transit), stereo audio recordings (S3), meeting transcripts (DynamoDB), AI-generated summaries (DynamoDB), Knowledge Base vectors (S3 Vectors), and MCP API keys (DynamoDB, hashed)
   - Enforce data classification labels: Customer Confidential (audio, transcripts, summaries), Restricted (credentials, API keys), Internal (metadata, logs, prompt templates)
   - Document retention policies: DynamoDB TTL default 90 days (`MeetingRecordExpirationInDays`), S3 lifecycle policies for audio recordings, configurable CloudWatch log retention
-  - Implement and document deletion capabilities: meeting-level deletion via AppSync mutations, bulk TTL-based expiration, S3 object lifecycle transitions
+  - Implement and document deletion capabilities: meeting-level deletion via LMA API mutations, bulk TTL-based expiration, S3 object lifecycle transitions
   - Consider enabling [Amazon Macie](https://docs.aws.amazon.com/macie/latest/user/what-is-macie.html) on recording S3 buckets to automatically discover PII in stored audio transcripts
 - **Production Logging Security**:
   - **Keep `LogLevel` at INFO (the default) or above for production deployments.** At INFO and above, the functions and containers log identifiers, sizes and outcomes rather than transcript text, prompts, model output or chat messages; that content is written only at DEBUG, which is for diagnosing a problem
@@ -72,7 +72,7 @@ The Live Meeting Assistant (LMA) demonstrates strong alignment with AWS Well-Arc
 - **Additional WAF Protection**:
   - Consider deploying a WAF WebACL with GLOBAL scope in us-east-1 for CloudFront distribution protection (currently WAF only covers regional resources)
   - Enable core rule sets (AWS Managed Rules) including protections against XSS and SQL injection
-  - Consider WAF association with the AppSync API for additional API-layer protection
+  - `ApiAllowedIPv4Ranges` associates an AWS WAF web ACL with the REST API for additional API-layer protection
 - **Bedrock Guardrails**: Ensure Guardrails are configured for all production deployments to prevent the meeting assistant from generating harmful content, leaking sensitive meeting data in responses, or being manipulated via prompt injection in meeting transcripts.
 - Consider implementing VPC endpoints for enhanced network isolation of Bedrock, DynamoDB, and S3 access.
 - **Extend automated scanning coverage**: SRT covers Python, CloudFormation, and SBOM analysis well, but consider also adding (a) JavaScript/TypeScript SAST against the React UI bundle and Lambda code, (b) `npm audit` / Snyk against the UI and Virtual Participant lockfiles, and (c) container scanning (e.g., Trivy or ECR enhanced scanning) against the Virtual Participant Docker image.
@@ -84,7 +84,7 @@ The Live Meeting Assistant (LMA) demonstrates strong alignment with AWS Well-Arc
 ### Strengths
 
 - **Fault Isolation**: Modular architecture with 11 nested stacks and clear separation of concerns limits blast radius of failures.
-- **Serverless Resilience**: Lambda functions, AppSync, DynamoDB, Kinesis, and Cognito are all managed services with built-in redundancy and automatic recovery.
+- **Serverless Resilience**: Lambda functions, API Gateway, DynamoDB, Kinesis, and Cognito are all managed services with built-in redundancy and automatic recovery.
 - **Kinesis Buffering**: Kinesis Data Streams decouple real-time transcription from event processing, providing buffering during processing delays or Lambda throttling.
 - **DynamoDB Auto-Scaling**: On-demand capacity mode automatically handles variable meeting loads without provisioning.
 - **ECS Fargate Auto-Scaling**: WebSocket server tasks scale based on connection demand and CPU/memory utilization.
@@ -103,12 +103,12 @@ The Live Meeting Assistant (LMA) demonstrates strong alignment with AWS Well-Arc
 
 ### Strengths
 
-- **Real-Time Streaming Pipeline**: End-to-end latency from speech to displayed transcript is typically a few seconds, achieved via WebSocket streaming → Transcribe Streaming → Kinesis → Lambda processing → AppSync subscriptions.
+- **Real-Time Streaming Pipeline**: End-to-end latency from speech to displayed transcript is typically a few seconds, achieved via WebSocket streaming → Transcribe Streaming → Kinesis → Lambda processing → realtime WebSocket API subscriptions.
 - **Kinesis Data Streams**: Provides low-latency, high-throughput buffering for transcription events with configurable shard count for scaling.
 - **ECS Fargate Auto-Scaling**: WebSocket server scales horizontally to handle concurrent meeting sessions and audio connections.
 - **Lambda Concurrency**: Configurable reserved concurrency for the Call Event Processor prevents noisy-neighbor effects across meetings.
 - **Configurable Model Selection**: Operators can select different Bedrock foundation models (Claude, Nova) to optimize the quality-latency-cost tradeoff for their use case.
-- **AppSync Subscriptions**: GraphQL subscriptions push real-time updates to the UI without polling overhead.
+- **Realtime Subscriptions**: the realtime WebSocket API pushes updates to the UI without polling overhead (the UI polls only where WebSockets cannot reach the API).
 - **CDN Optimization**: CloudFront with configurable price classes (PriceClass_100/200/All) optimizes latency for target user geographies.
 
 ### Recommendations
@@ -122,7 +122,7 @@ The Live Meeting Assistant (LMA) demonstrates strong alignment with AWS Well-Arc
 
 ### Strengths
 
-- **Serverless Pay-per-Use**: Lambda, AppSync, DynamoDB on-demand, and Kinesis charge only for actual meeting processing — no idle resource costs beyond base infrastructure (~$10/month).
+- **Serverless Pay-per-Use**: Lambda, API Gateway, DynamoDB on-demand, and Kinesis charge only for actual meeting processing — no idle resource costs beyond base infrastructure (~$10/month).
 - **DynamoDB TTL for Automatic Cleanup**: Meeting records automatically expire after configurable retention period (default 90 days), preventing unbounded storage growth.
 - **Configurable Model Selection**: Operators can choose cost-appropriate Bedrock models — e.g., Nova for routine summaries vs. Claude for complex meeting analysis — balancing cost against quality.
 - **Optional Components**: Virtual Participant, Voice Assistant, Knowledge Base, and WAF can all be disabled when not needed, eliminating their costs entirely.
@@ -143,7 +143,7 @@ The Live Meeting Assistant (LMA) demonstrates strong alignment with AWS Well-Arc
 
 ### Strengths
 
-- **Serverless Architecture**: Lambda, AppSync, and DynamoDB consume resources only when actively processing meetings — no idle compute.
+- **Serverless Architecture**: Lambda, API Gateway, and DynamoDB consume resources only when actively processing meetings — no idle compute.
 - **TTL-Based Data Lifecycle**: Automatic expiration of meeting records after 90 days (configurable) reduces long-term storage footprint without manual intervention.
 - **Regional Deployment**: Solution can be deployed in regions with lower carbon footprints.
 - **Efficient Stream Processing**: Kinesis batching and Lambda event source mapping minimize per-event overhead.

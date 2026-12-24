@@ -3,10 +3,10 @@
 # See the LICENSE file in the project root for full license information.
 """The Python ports of the AppSync resolvers render what AppSync rendered.
 
-``fixtures/appsync_evaluated/<family>.json`` holds, for each case of
-``fixtures/appsync_evaluated/cases/<family>.py``, what AppSync's evaluate API
-rendered for one template on one context (recorded by
-``scripts/api/record_appsync_fixtures.py``). These tests run the port of that
+``fixtures/appsync_evaluated/<family>.json`` holds, for each recorded case,
+what AppSync's evaluate API rendered for one resolver template on one context
+(recorded before AppSync was removed from the stack; the templates and the
+recorder are gone, so the fixtures are the record). These tests run the port of that
 template (``lma_api.ops``, the Lambda payload profiles of ``lma_api.payloads``
 and the subscription filters of ``lma_realtime``) on the same context, offline,
 and compare:

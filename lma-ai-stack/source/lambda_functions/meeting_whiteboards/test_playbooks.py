@@ -181,7 +181,7 @@ def world(table, monkeypatch):  # noqa: F811 (the fixture)
             }
         raise AssertionError(document)
 
-    monkeypatch.setattr(playbooks, "appsync_graphql", graphql)
+    monkeypatch.setattr(playbooks, "api_graphql", graphql)
     state["table"] = fake
     return state
 
@@ -1000,7 +1000,7 @@ def test_a_playbook_that_reuses_the_default_whiteboard_keeps_it(world) -> None:
 
 def test_a_start_apply_marks_the_playbook_pending_while_it_is_applied(world, monkeypatch) -> None:
     seen: List[Any] = []
-    graphql = playbooks.appsync_graphql
+    graphql = playbooks.api_graphql
 
     def watching(document: str, variables: Dict[str, Any]) -> Dict[str, Any]:
         if "applyMeetingPlaybook" in document:
@@ -1008,7 +1008,7 @@ def test_a_start_apply_marks_the_playbook_pending_while_it_is_applied(world, mon
             seen.append(row.get("PlaybookPendingUntil"))
         return graphql(document, variables)
 
-    monkeypatch.setattr(playbooks, "appsync_graphql", watching)
+    monkeypatch.setattr(playbooks, "api_graphql", watching)
     assert start(world, "sprint-planning")["applied"] is True
     assert seen and seen[0] > 0
     # Cleared afterwards, so a later run makes the default if the meeting has no whiteboard.
@@ -1020,7 +1020,7 @@ def test_a_start_apply_that_fails_clears_the_pending_mark(world, monkeypatch) ->
     def failing(document: str, variables: Dict[str, Any]) -> Dict[str, Any]:
         raise playbooks.NotificationError("unavailable", "ServiceUnavailable")
 
-    monkeypatch.setattr(playbooks, "appsync_graphql", failing)
+    monkeypatch.setattr(playbooks, "api_graphql", failing)
     assert start(world, "sprint-planning")["applied"] is False
     row = world["table"].rows[(f"wb#{CALL}", index.STATE_SORT_KEY)]
     assert "PlaybookPendingUntil" not in row

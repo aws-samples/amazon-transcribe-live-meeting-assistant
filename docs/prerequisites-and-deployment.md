@@ -41,7 +41,7 @@ You need an AWS account with permissions to create and manage the following serv
 - Amazon S3
 - Amazon CloudFront
 - Amazon Cognito
-- AWS AppSync
+- Amazon API Gateway
 - Amazon Kinesis
 - AWS Fargate (ECS)
 - Elastic Load Balancing (ALB)
@@ -142,7 +142,7 @@ The CloudFormation deployment provisions the following resources:
 - **Amazon Kinesis Data Streams** -- Ingests and processes streaming transcript data.
 - **Strands agent resources** -- Powers the AI meeting assistant, including Lambda functions and agent configuration.
 - **Amazon Bedrock Knowledge Base** (optional) -- Provides document-grounded answers when configured.
-- **AWS AppSync GraphQL API** -- Manages real-time data synchronization between the backend and the web UI.
+- **Amazon API Gateway REST and WebSocket APIs** -- The LMA API, and the real-time updates between the backend and the web UI.
 - **Amazon CloudFront distribution and Amazon Cognito** -- Serves the LMA web application with user authentication and authorization.
 - **Amazon VPC** -- Network isolation for Fargate tasks and other compute resources.
 - **ASR MicroVM speech engine** (by default, in Regions with AWS Lambda MicroVMs) -- A MicroVM image with the speech and speaker models, and the Lambda function that launches one MicroVM per meeting and terminates it when the meeting ends.

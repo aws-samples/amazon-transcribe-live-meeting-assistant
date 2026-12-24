@@ -9,9 +9,8 @@
  * even one shown as Done in LMA, on the same transcript timeline.
  *
  * Before streaming, the extension asks LMA's API to reopen the meeting (the
- * `reopenMeeting` mutation), with the signed-in user's Cognito ID token: on the
- * REST API (`POST <apiEndpoint>/op/reopenMeeting`) when the configuration names
- * it, otherwise on the AppSync endpoint an older stack baked in. The
+ * `reopenMeeting` mutation), with the signed-in user's Cognito ID token, on the
+ * REST API (`POST <apiEndpoint>/op/reopenMeeting`) the configuration names. The
  * server checks that the user is the meeting's owner or an Admin, that the
  * meeting is not still being captured and that its transcript has not been
  * deleted, and answers with the next capture session's number. The extension
@@ -22,10 +21,6 @@
 
 export type MeetingSession = { callId: string, sessionNumber: number, offsetSeconds: number };
 export type ReopenResult = { session: MeetingSession, error?: undefined } | { session?: undefined, error: string };
-
-export const REOPEN_MUTATION =
-  'mutation ReopenMeeting($input: ReopenMeetingInput!) { ' +
-  'reopenMeeting(input: $input) { CallId SessionNumber SessionOffsetSeconds ReopenedAt } }';
 
 const MEETING_PAGE_MARKER = '#/calls/';
 
@@ -71,7 +66,7 @@ type Json = Record<string, unknown>;
 const asObject = (value: unknown): Json | null =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : null;
 
-/** The answer to the mutation, as AppSync gives it: the session, or what to tell the user. */
+/** The answer to the mutation, `{data, errors}`: the session, or what to tell the user. */
 export function parseReopenResponse(response: unknown, status: number): ReopenResult {
   const body = asObject(response);
   const first = Array.isArray(body?.errors) ? asObject(body?.errors[0]) : null;
@@ -95,41 +90,28 @@ export function parseReopenResponse(response: unknown, status: number): ReopenRe
 export type ReopenEndpoints = {
   // The REST API's base URL (POST <apiEndpoint>/op/reopenMeeting).
   apiEndpoint?: string,
-  // The AppSync endpoint, baked in by stacks that predate the REST API.
-  graphqlEndpoint?: string,
 };
 
 const usable = (endpoint: string | undefined): endpoint is string =>
   !!endpoint && /^https:\/\//i.test(endpoint) && !endpoint.includes('[placeholder]');
 
 /**
- * The request that reopens the meeting: on the REST API when the configuration
- * names a usable one, otherwise on AppSync; null when neither is usable.
+ * The request that reopens the meeting, on the REST API; null when the
+ * configuration names no usable one.
  */
 export function reopenRequest(
   endpoints: ReopenEndpoints,
   callId: string,
-): { url: string, body: string, rest: boolean } | null {
-  const input = { CallId: callId };
-  if (usable(endpoints.apiEndpoint)) {
-    return {
-      url: `${endpoints.apiEndpoint.replace(/\/+$/, '')}/op/reopenMeeting`,
-      body: JSON.stringify({ arguments: { input } }),
-      rest: true,
-    };
-  }
-  if (usable(endpoints.graphqlEndpoint)) {
-    return {
-      url: endpoints.graphqlEndpoint,
-      body: JSON.stringify({ query: REOPEN_MUTATION, variables: { input } }),
-      rest: false,
-    };
-  }
-  return null;
+): { url: string, body: string } | null {
+  if (!usable(endpoints.apiEndpoint)) return null;
+  return {
+    url: `${endpoints.apiEndpoint.replace(/\/+$/, '')}/op/reopenMeeting`,
+    body: JSON.stringify({ arguments: { input: { CallId: callId } } }),
+  };
 }
 
 /**
- * The REST API's answer, read as AppSync's: the body is the field's value, or
+ * The REST API's answer: the body is the field's value, or
  * `{"errors": [...]}` with the same error types whatever the HTTP status. A
  * refusal from API Gateway itself (no `errors`) is reported by its status.
  */
@@ -175,7 +157,7 @@ export async function reopenMeeting(
   } catch {
     return { error: `LMA answered with HTTP ${response.status}.` };
   }
-  return request.rest ? parseRestReopenResponse(body, response.status) : parseReopenResponse(body, response.status);
+  return parseRestReopenResponse(body, response.status);
 }
 
 /**

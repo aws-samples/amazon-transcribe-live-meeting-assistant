@@ -96,7 +96,7 @@ penetration test*, describes every step and variable. What to hold to:
 - Live tests: `scratch/api-test-results/report.md` (counts per suite, then every
   check that failed or was not run) and `report.json`. A test's assertion lists
   its failed checks. Treat a failure as real until shown otherwise: compare it
-  with the role matrix (`lma-ai-stack/source/appsync/role-matrix.json`) and
+  with the role matrix (`lma-ai-stack/source/api/role-matrix.json`) and
   `docs/user-based-access-control.md` before deciding the test is wrong.
 - ZAP: `scratch/zap-reports/latest/summary.md`, then the HTML report of a
   target. Exit `2` means a scan wrote no report: read `<target>-zap.log` in the

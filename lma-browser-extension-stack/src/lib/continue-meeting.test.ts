@@ -21,7 +21,6 @@ import {
 } from './continue-meeting';
 
 const CALL_ID = 'Weekly sync - 2026-11-19-10:00:00.000';
-const ENDPOINT = 'https://abc.appsync-api.us-east-1.amazonaws.com/graphql';
 const API = 'https://r1.execute-api.us-east-1.amazonaws.com/prod';
 
 const answering = (body: any, status = 200) =>
@@ -42,63 +41,10 @@ describe('the meeting ID in what was pasted', () => {
   });
 });
 
-describe('reopening a meeting', () => {
-  it('posts the mutation with the token and answers the session', async () => {
-    const fetchFn = answering({
-      data: { reopenMeeting: { CallId: CALL_ID, SessionNumber: 2, SessionOffsetSeconds: 317 } },
-    });
-    const result = await reopenMeeting({ graphqlEndpoint: ENDPOINT }, 'id-token', `https://x/#/calls/${encodeURIComponent(CALL_ID)}`, fetchFn);
-    expect(result).toEqual({ session: { callId: CALL_ID, sessionNumber: 2, offsetSeconds: 317 } });
-    const [url, init] = (fetchFn.mock.calls[0] as unknown) as [string, RequestInit];
-    expect(url).toBe(ENDPOINT);
-    expect((init.headers as Record<string, string>).Authorization).toBe('id-token');
-    expect(JSON.parse(init.body as string).variables).toEqual({ input: { CallId: CALL_ID } });
-  });
-
-  it.each([undefined, '', '[placeholder]', 'http://insecure.example/graphql'])(
-    'is not offered without an https endpoint (%j)',
-    async (endpoint) => {
-      const fetchFn = answering({});
-      expect(await reopenMeeting({ graphqlEndpoint: endpoint }, 't', CALL_ID, fetchFn)).toEqual({ error: NOT_CONFIGURED });
-      expect(fetchFn).not.toHaveBeenCalled();
-    },
-  );
-
-  it('asks nothing of the server for nothing usable', async () => {
-    const fetchFn = answering({});
-    expect(await reopenMeeting({ graphqlEndpoint: ENDPOINT }, 't', 'https://example.com/x', fetchFn)).toEqual({ error: INVALID_MEETING_ID });
-    expect(fetchFn).not.toHaveBeenCalled();
-  });
-
-  it("shows the server's refusal", async () => {
-    const fetchFn = answering({
-      data: { reopenMeeting: null },
-      errors: [{ errorType: 'Unauthorized', message: "Only the meeting's owner or an Admin can continue this meeting." }],
-    });
-    expect(await reopenMeeting({ graphqlEndpoint: ENDPOINT }, 't', CALL_ID, fetchFn)).toEqual({
-      error: "Only the meeting's owner or an Admin can continue this meeting.",
-    });
-  });
-
-  it('says when LMA cannot be reached', async () => {
-    const fetchFn = vi.fn(async () => {
-      throw new Error('Failed to fetch');
-    });
-    expect((await reopenMeeting({ graphqlEndpoint: ENDPOINT }, 't', CALL_ID, fetchFn as unknown as typeof fetch)).error).toBe(
-      'LMA could not be reached to reopen the meeting. Failed to fetch',
-    );
-  });
-
-  it('says when the answer is not JSON', async () => {
-    const fetchFn = vi.fn(async () => ({ status: 502, json: async () => { throw new Error('x'); } }) as unknown as Response);
-    expect((await reopenMeeting({ graphqlEndpoint: ENDPOINT }, 't', CALL_ID, fetchFn)).error).toBe('LMA answered with HTTP 502.');
-  });
-});
-
 describe('reopening a meeting on the REST API', () => {
-  it('posts the arguments to /op/reopenMeeting with the ID token, in preference to AppSync', async () => {
+  it('posts the arguments to /op/reopenMeeting with the ID token and answers the session', async () => {
     const fetchFn = answering({ CallId: CALL_ID, SessionNumber: 3, SessionOffsetSeconds: 12.5 });
-    const result = await reopenMeeting({ apiEndpoint: `${API}/`, graphqlEndpoint: ENDPOINT }, 'id-token', CALL_ID, fetchFn);
+    const result = await reopenMeeting({ apiEndpoint: `${API}/` }, 'id-token', `https://x/#/calls/${encodeURIComponent(CALL_ID)}`, fetchFn);
     expect(result).toEqual({ session: { callId: CALL_ID, sessionNumber: 3, offsetSeconds: 12.5 } });
     const [url, init] = (fetchFn.mock.calls[0] as unknown) as [string, RequestInit];
     expect(url).toBe(`${API}/op/reopenMeeting`);
@@ -106,22 +52,50 @@ describe('reopening a meeting on the REST API', () => {
     expect(JSON.parse(init.body as string)).toEqual({ arguments: { input: { CallId: CALL_ID } } });
   });
 
-  it.each(['', '[placeholder]', 'http://insecure.example/prod', undefined])(
-    'falls back to the AppSync endpoint when apiEndpoint is %j',
+  it.each([undefined, '', '[placeholder]', 'http://insecure.example/prod'])(
+    'is not offered without an https endpoint (%j)',
     async (apiEndpoint) => {
-      const fetchFn = answering({ data: { reopenMeeting: { CallId: CALL_ID, SessionNumber: 2 } } });
-      const result = await reopenMeeting({ apiEndpoint, graphqlEndpoint: ENDPOINT }, 't', CALL_ID, fetchFn);
-      expect(result.session?.sessionNumber).toBe(2);
-      expect(((fetchFn.mock.calls[0] as unknown) as [string])[0]).toBe(ENDPOINT);
+      const fetchFn = answering({});
+      expect(await reopenMeeting({ apiEndpoint }, 't', CALL_ID, fetchFn)).toEqual({ error: NOT_CONFIGURED });
+      expect(fetchFn).not.toHaveBeenCalled();
     },
   );
 
-  it('is not offered when neither endpoint is usable', async () => {
+  it('is not offered from a configuration that names only the older endpoint', async () => {
     const fetchFn = answering({});
-    expect(await reopenMeeting({ apiEndpoint: '', graphqlEndpoint: '[placeholder]' }, 't', CALL_ID, fetchFn)).toEqual({
-      error: NOT_CONFIGURED,
-    });
+    const endpoints = { apiEndpoint: '', graphqlEndpoint: 'https://older.example/graphql' } as unknown as { apiEndpoint: string };
+    expect(await reopenMeeting(endpoints, 't', CALL_ID, fetchFn)).toEqual({ error: NOT_CONFIGURED });
     expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing of the server for nothing usable', async () => {
+    const fetchFn = answering({});
+    expect(await reopenMeeting({ apiEndpoint: API }, 't', 'https://example.com/x', fetchFn)).toEqual({ error: INVALID_MEETING_ID });
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('says when LMA cannot be reached', async () => {
+    const fetchFn = vi.fn(async () => {
+      throw new Error('Failed to fetch');
+    });
+    expect((await reopenMeeting({ apiEndpoint: API }, 't', CALL_ID, fetchFn as unknown as typeof fetch)).error).toBe(
+      'LMA could not be reached to reopen the meeting. Failed to fetch',
+    );
+  });
+
+  it('says when the answer is not JSON', async () => {
+    const fetchFn = vi.fn(async () => ({ status: 502, json: async () => { throw new Error('x'); } }) as unknown as Response);
+    expect((await reopenMeeting({ apiEndpoint: API }, 't', CALL_ID, fetchFn)).error).toBe('LMA answered with HTTP 502.');
+  });
+
+  it("shows the server's refusal in its own words", async () => {
+    const fetchFn = answering(
+      { errors: [{ errorType: 'Unauthorized', message: "Only the meeting's owner or an Admin can continue this meeting." }] },
+      400,
+    );
+    expect(await reopenMeeting({ apiEndpoint: API }, 't', CALL_ID, fetchFn)).toEqual({
+      error: "Only the meeting's owner or an Admin can continue this meeting.",
+    });
   });
 
   it('tells the user what a refusal says, whatever the HTTP status', async () => {

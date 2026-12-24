@@ -5,7 +5,7 @@
 
 """Cognito pre token generation trigger (event version 1): every token names one role.
 
-LMA has three roles (lma-ai-stack/source/appsync/role-matrix.json):
+LMA has three roles (lma-ai-stack/source/api/role-matrix.json):
 
 * Admin -- a member of the Admin group;
 * Participant -- a member of the Participant group and not of Admin;

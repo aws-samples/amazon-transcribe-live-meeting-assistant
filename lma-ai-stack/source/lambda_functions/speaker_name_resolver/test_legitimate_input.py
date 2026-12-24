@@ -37,7 +37,7 @@ TABLE = "lma-call-events"
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-1")
 os.environ.setdefault("AWS_REGION", "us-east-1")
 os.environ.setdefault("EVENT_SOURCING_TABLE", TABLE)
-os.environ.setdefault("APPSYNC_GRAPHQL_URL", "https://example/graphql")
+os.environ.setdefault("LMA_API_URL", "https://r3st4p1.execute-api.us-east-1.amazonaws.com/prod")
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))

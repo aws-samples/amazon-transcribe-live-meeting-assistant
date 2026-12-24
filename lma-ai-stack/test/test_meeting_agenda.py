@@ -5,11 +5,11 @@
 
 The agenda is one set of fields on the meeting record, written through one
 browser-reachable mutation. What has to hold is spread across the schema, the
-request template, the stack template and the browser, so these tests read all
-four and assert the parts that would fail silently if they drifted: the access
-rule, the provenance a signed-in caller cannot choose, the conditional write
-that keeps a stored agenda from being replaced by a fill-in, and the
-subscription publish that keeps open pages current.
+API's route for it, the stack template and the browser, so these tests read
+them and assert the parts that would fail silently if they drifted. The
+write's access rule, provenance and conditional write are the dispatcher's
+port (lma_api.ops), held to AppSync's recorded behaviour by
+test_api_ops_match_appsync.py.
 """
 
 from __future__ import annotations
@@ -22,10 +22,9 @@ import pytest
 from ai_stack_templates import flattened
 
 AI_STACK = Path(__file__).resolve().parents[1]
-APPSYNC = AI_STACK / "source" / "appsync"
-SCHEMA = APPSYNC / "schema.graphql"
-AGENDA_VTL = APPSYNC / "updateCallAgenda.request.vtl"
-SUMMARY_VTL = APPSYNC / "updateCallSummaryText.request.vtl"
+SCHEMA = AI_STACK / "source" / "api" / "schema.graphql"
+LAYER = AI_STACK / "source" / "lambda_layers" / "configuration_layer"
+ROUTES = json.loads((LAYER / "lma_api" / "specs" / "api_routes.json").read_text())["fields"]
 UI_SRC = AI_STACK / "source" / "ui" / "src"
 VP_SRC = AI_STACK.parent / "lma-virtual-participant-stack" / "backend" / "src"
 CALL_FIELDS = (
@@ -44,11 +43,6 @@ AGENDA_FIELDS = ("Agenda", "AgendaSource", "AgendaUpdatedBy", "AgendaUpdatedAt")
 def resources() -> dict:
     """The AI stack's resources, its nested templates' included; see ai_stack_templates."""
     return flattened()["Resources"]
-
-
-@pytest.fixture(scope="module")
-def agenda_vtl() -> str:
-    return AGENDA_VTL.read_text(encoding="utf-8")
 
 
 @pytest.fixture(scope="module")
@@ -88,62 +82,21 @@ def test_an_agenda_write_is_published_to_the_meeting_subscription(schema_sdl: st
     assert '"updateCallAgenda"' in subscribe
 
 
-# ── request template ────────────────────────────────────────────────────────
+# ── the API ─────────────────────────────────────────────────────────────────
 
 
-def test_the_resolver_uses_the_dedicated_template(resources: dict) -> None:
-    resolver = resources["UpdateCallAgendaAppSyncResolver"]["Properties"]
-    assert resolver["FieldName"] == "updateCallAgenda"
-    assert resolver["TypeName"] == "Mutation"
-    write_id = resolver["PipelineConfig"]["Functions"][-1]["Fn::GetAtt"].split(".")[0]
-    write = resources[write_id]["Properties"]
-    assert write["RequestMappingTemplateS3Location"].endswith("updateCallAgenda.request.vtl")
-    assert write["ResponseMappingTemplateS3Location"].endswith("dDbPutCondition.response.vtl")
+def test_the_agenda_write_is_served_by_its_port_on_the_meeting_table() -> None:
+    route = ROUTES["updateCallAgenda"]
+    assert (route["route"], route["op"], route["tables"]) == (
+        "ops",
+        "updateCallAgenda",
+        ["EventSourcingTable"],
+    )
 
 
-def test_a_signed_in_caller_is_held_to_the_meetings_access_rule(agenda_vtl: str) -> None:
-    """Admin, the owner, or a user it is shared with -- stated exactly as the
-    summary write states it, so the two cannot give different answers about one
-    meeting."""
-    summary = SUMMARY_VTL.read_text(encoding="utf-8")
-    clause = "## BEGIN SharedWith write condition"
-    detection = '$context.identity.userArn.contains(":assumed-role/")'
-    for source in (agenda_vtl, summary):
-        assert clause in source
-        assert detection in source
-    assert 'groups.contains("Admin")' in agenda_vtl
-    assert "attribute_exists(#PK)" in agenda_vtl
-
-
-def test_a_signed_in_callers_write_is_recorded_as_their_own(agenda_vtl: str) -> None:
-    """The browser cannot choose the provenance shown beside the agenda."""
-    cognito_branch = agenda_vtl.split("#if( $isCognitoUser )", 1)[1].split("#else", 1)[0]
-    assert '#set( $source = "ui" )' in cognito_branch
-    assert "#set( $updatedBy = $context.identity.username )" in cognito_branch
-    assert "ctx.args.input" not in cognito_branch
-
-
-def test_a_backend_role_must_name_a_known_source(agenda_vtl: str) -> None:
-    assert '["scheduled", "mcp", "ui", "derived"]' in agenda_vtl
-    assert "!$allowedSources.contains($source)" in agenda_vtl
-
-
-def test_only_if_unset_is_part_of_the_write_condition(agenda_vtl: str) -> None:
-    """Checked in DynamoDB with the write, not read-then-write in a Lambda, so an
-    agenda somebody saves always survives a concurrent fill-in."""
-    assert "attribute_not_exists(#ExistingAgenda) OR #ExistingAgenda = :noAgenda" in agenda_vtl
-    assert "$ctx.args.input.OnlyIfUnset == true" in agenda_vtl
-
-
-def test_the_template_writes_only_the_agenda_fields(agenda_vtl: str) -> None:
-    expression = next(line for line in agenda_vtl.splitlines() if '"expression": "SET' in line)
-    for field in AGENDA_FIELDS:
-        assert f"#{field} = :{field}" in expression
-    assert expression.count("=") == len(AGENDA_FIELDS)
-
-
-def test_the_agenda_length_is_bounded(agenda_vtl: str) -> None:
-    assert "#set( $maxAgendaChars = 10000 )" in agenda_vtl
+def test_the_agenda_length_is_bounded() -> None:
+    ports = (LAYER / "lma_api" / "ops" / "segment_writes.py").read_text(encoding="utf-8")
+    assert "MAX_AGENDA_CHARS = 10000" in ports
     agenda_js = (UI_SRC / "components" / "common" / "agenda.js").read_text(encoding="utf-8")
     assert "MAX_AGENDA_CHARS = 10000" in agenda_js
 
@@ -203,24 +156,6 @@ def test_the_vp_row_declares_its_agenda(schema_sdl: str) -> None:
     assert "\tagenda: String" in create_input
     # The source is decided by the resolver from the caller, never sent.
     assert "agendaSource" not in create_input
-
-
-def _create_vp_template(resources: dict) -> str:
-    # An !Sub, for the record's expiry (MeetingRecordExpirationInDays).
-    request = resources["CreateVirtualParticipantAppSyncFunction"]["Properties"]["RequestMappingTemplate"]
-    return request["Fn::Sub"] if isinstance(request, dict) else request
-
-
-def test_the_vp_row_records_where_its_agenda_came_from(resources: dict) -> None:
-    vtl = _create_vp_template(resources)
-    agenda_block = vtl[vtl.index("isNullOrBlank($ctx.args.input.agenda)") :]
-    agenda_block = agenda_block[: agenda_block.index('"version"')]
-    assert '$util.qr($input.put("agenda", $ctx.args.input.agenda))' in agenda_block
-    # An IAM caller is the MCP server; anyone else used the form.
-    assert "#if($ctx.identity.userArn)" in agenda_block
-    assert '$input.put("agendaSource", "mcp")' in agenda_block
-    assert '$input.put("agendaSource", "scheduled")' in agenda_block
-    assert "length() > 10000" in agenda_block
 
 
 def test_the_vp_reads_its_agenda_from_its_row_and_sends_it_in_start() -> None:
@@ -324,19 +259,16 @@ def test_both_mcp_endpoints_describe_the_meeting_id_and_passcode_alike(
 
 
 def test_the_derive_mutation_reaches_the_deriver_with_the_callers_identity(
-    resources: dict, schema_sdl: str
+    schema_sdl: str,
 ) -> None:
     line = next(line for line in schema_sdl.splitlines() if "deriveCallAgenda(" in line)
     assert "@aws_cognito_user_pools" in line and "@aws_iam" in line
-    resolver = resources["DeriveCallAgendaResolver"]["Properties"]
-    assert resolver["FieldName"] == "deriveCallAgenda"
-    assert resolver["CodeS3Location"].endswith("deriveCallAgenda.js")
-    source = resources["AgendaDeriverLambdaDataSource"]["Properties"]
-    assert source["LambdaConfig"]["LambdaFunctionArn"] == {
-        "Fn::GetAtt": "AgendaDeriverFunction.Arn"
-    }
-    js = (APPSYNC / "deriveCallAgenda.js").read_text(encoding="utf-8")
-    assert "payload: { arguments: ctx.arguments, identity: ctx.identity }" in js
+    route = ROUTES["deriveCallAgenda"]
+    assert (route["route"], route["function"], route["payload"]) == (
+        "lambda",
+        "AgendaDeriverFunction",
+        "args_identity",
+    )
 
 
 def _deriver_statements(resources: dict) -> list:
@@ -347,21 +279,27 @@ def _deriver_statements(resources: dict) -> list:
 def test_the_deriver_writes_the_record_only_for_its_claim_its_count_and_metering(
     resources: dict,
 ) -> None:
-    """The agenda itself goes through AppSync; the direct writes are each held
+    """The agenda itself goes through the API's IAM route; the direct writes are each held
     to their own partitions: the claim (c#), the caller's daily request count
     (usr#) and the metering records (mtr#)."""
     leading = {}
     for statement in _deriver_statements(resources):
-        actions = statement["Action"] if isinstance(statement["Action"], list) else [statement["Action"]]
+        actions = (
+            statement["Action"] if isinstance(statement["Action"], list) else [statement["Action"]]
+        )
         for action in actions:
             if action in ("dynamodb:UpdateItem", "dynamodb:PutItem"):
                 leading[action] = statement["Condition"]["ForAllValues:StringLike"][
                     "dynamodb:LeadingKeys"
                 ]
     assert leading == {"dynamodb:UpdateItem": ["c#*", "usr#*"], "dynamodb:PutItem": ["mtr#*"]}
-    graphql = [s for s in _deriver_statements(resources) if "appsync:GraphQL" in s["Action"]]
-    assert len(graphql) == 1
-    assert graphql[0]["Resource"]["Fn::Sub"].endswith("/types/Mutation/fields/updateCallAgenda")
+    grants = json.loads(
+        (Path(__file__).resolve().parent / "fixtures" / "api_iam_grants.json").read_text()
+    )
+    assert grants["lma-ai-api.yaml:AgendaDeriverApiCallerPolicy"] == {
+        "allowed": ["updateCallAgenda"],
+        "denied": [],
+    }
 
 
 def test_the_event_processor_queues_the_automatic_pass(resources: dict) -> None:
@@ -379,7 +317,12 @@ def test_the_event_processor_queues_the_automatic_pass(resources: dict) -> None:
 
 def test_derivation_is_metered_under_its_own_context() -> None:
     records = (
-        AI_STACK / "source" / "lambda_layers" / "configuration_layer" / "lma_metering" / "records.py"
+        AI_STACK
+        / "source"
+        / "lambda_layers"
+        / "configuration_layer"
+        / "lma_metering"
+        / "records.py"
     ).read_text(encoding="utf-8")
     assert '    "AgendaDerivation",\n' in records
     labels = (UI_SRC / "components" / "common" / "call-cost.js").read_text(encoding="utf-8")
@@ -392,7 +335,9 @@ def test_the_summary_ships_an_agenda_coverage_section_in_both_copies() -> None:
         AI_STACK.parent / "lma-llm-template-setup-stack" / "source" / "lambda_functions",
     ]
     prompts = [
-        json.loads((d / "LLMPromptSummaryTemplate.json").read_text(encoding="utf-8"))["AGENDA COVERAGE"]
+        json.loads((d / "LLMPromptSummaryTemplate.json").read_text(encoding="utf-8"))[
+            "AGENDA COVERAGE"
+        ]
         for d in copies
     ]
     assert prompts[0] == prompts[1]

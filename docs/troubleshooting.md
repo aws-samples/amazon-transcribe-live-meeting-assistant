@@ -72,7 +72,7 @@ Use the following paths to access logs for each LMA component:
 
 - **WebSocket Fargate task**: ECS console > Clusters > LMA-WEBSOCKETTRANSCRIBERSTACK-xxxx-TranscribingCluster > Tasks > Logs > View in CloudWatch
 - **Call Event Processor Lambda**: Lambda console > AISTACK-CallEventProcessor > Monitor > View logs in CloudWatch
-- **AppSync API**: AppSync console > CallAnalytics-LMA > Monitoring > View logs in CloudWatch
+- **LMA API**: the API dispatcher's log group, `/<AI stack name>/api/lambda/ApiDispatcherFunction`, and the authorizer's, `/<AI stack name>/realtime/lambda/ApiAuthorizerFunction`; API Gateway console > the stack's REST API (`<AI stack name>-api`) > Dashboard for its metrics
 - **Step Functions**: For VP scheduling issues, check the Step Functions execution history in the Step Functions console
 
 ### Log Format
@@ -413,7 +413,7 @@ Key AWS service pricing pages for detailed cost estimation:
 - [Amazon Transcribe Pricing](https://aws.amazon.com/transcribe/pricing/)
 - [Amazon Bedrock Pricing](https://aws.amazon.com/bedrock/pricing/)
 - [Amazon Translate Pricing](https://aws.amazon.com/translate/pricing/)
-- [AWS AppSync Pricing](https://aws.amazon.com/appsync/pricing/)
+- [Amazon API Gateway Pricing](https://aws.amazon.com/api-gateway/pricing/)
 - [Amazon DynamoDB Pricing](https://aws.amazon.com/dynamodb/pricing/)
 - [AWS Lambda Pricing](https://aws.amazon.com/lambda/pricing/)
 - [Amazon S3 Pricing](https://aws.amazon.com/s3/pricing/)

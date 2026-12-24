@@ -40,7 +40,7 @@ for path in (str(HERE), str(LAYER), str(CONFIG_LAYER)):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-os.environ.setdefault("APPSYNC_GRAPHQL_URL", "https://example.invalid/graphql")
+os.environ.setdefault("LMA_API_URL", "https://r3st4p1.execute-api.us-east-1.amazonaws.com/prod")
 os.environ.setdefault("STATE_DYNAMODB_TABLE_NAME", "event-sourcing")
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-1")
 os.environ.setdefault("AWS_REGION", "us-east-1")

@@ -10,8 +10,8 @@
 operator can call them with the LMA SDK and CLI. ``rejoinVirtualParticipant`` and
 ``reopenMeeting`` accept IAM-signed callers too, as a backend role that may act
 on any meeting. Several roles the stacks create
-are granted ``appsync:GraphQL`` on every mutation (or the whole API) for their
-own work. Each such policy document carries an explicit ``Deny`` on each of those
+are granted ``execute-api:Invoke`` on every field of the REST API's IAM route
+(``POST /iam/op/*``) for their own work. Each such policy document carries an explicit ``Deny`` on each of those
 fields, and this test holds every template to that: a new broad grant without
 the Deny, or a new administrator mutation left out of an existing Deny, fails
 here.
@@ -29,7 +29,6 @@ from ai_stack_templates import all_template_paths
 REPO = Path(__file__).resolve().parents[2]
 TEMPLATES = [
     *all_template_paths(),  # the AI stack and its nested templates
-    REPO / "lma-ai-stack/deployment/virtual-participant-enhancements.yaml",
     REPO / "lma-virtual-participant-stack/template.yaml",
     REPO / "lma-meetingassist-setup-stack/template.yaml",
     REPO / "lma-websocket-transcriber-stack/deployment/lma-websocket-transcriber.yaml",
@@ -81,10 +80,7 @@ def _listed(value: Any) -> List[Any]:
 
 def _covers_import(resource: str) -> bool:
     """Whether an Allow on ``resource`` reaches the import mutation."""
-    if resource == "*" or resource.endswith("/types/Mutation/*"):
-        return True
-    # The whole API ("<api>/*"), as against one type ("<api>/types/Query/*").
-    return resource.endswith("/*") and "/types/" not in resource
+    return resource == "*" or resource.endswith("/iam/op/*")
 
 
 def _documents(node: Any, where: str = "") -> Iterator[Tuple[str, dict]]:
@@ -106,7 +102,7 @@ def _broad_grants() -> List[Any]:
             for statement in document["Statement"]:
                 if not isinstance(statement, dict) or statement.get("Effect") != "Allow":
                     continue
-                if "appsync:GraphQL" not in _listed(statement.get("Action")):
+                if "execute-api:Invoke" not in _listed(statement.get("Action")):
                     continue
                 resources = [t for r in _listed(statement.get("Resource")) for t in _texts(r)]
                 if any(_covers_import(r) for r in resources):
@@ -120,8 +116,8 @@ BROAD_GRANTS = _broad_grants()
 
 
 def test_the_broad_grants_are_found() -> None:
-    """Guards the scan: the five roles this was written for must be among them."""
-    assert len(BROAD_GRANTS) >= 5
+    """Guards the scan: the four roles this was written for must be among them."""
+    assert len(BROAD_GRANTS) >= 4
 
 
 @pytest.mark.parametrize("field", FIELDS)
@@ -133,8 +129,8 @@ def test_a_role_granted_every_mutation_is_denied_the_administrator_mutations(
         text
         for statement in document["Statement"]
         if isinstance(statement, dict) and statement.get("Effect") == "Deny"
-        and "appsync:GraphQL" in _listed(statement.get("Action"))
+        and "execute-api:Invoke" in _listed(statement.get("Action"))
         for resource in _listed(statement.get("Resource"))
         for text in _texts(resource)
     ]
-    assert any(text.endswith(f"types/Mutation/fields/{field}") for text in denied), denied
+    assert any(text.endswith(f"/iam/op/{field}") for text in denied), denied

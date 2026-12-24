@@ -3,14 +3,14 @@
 # See the LICENSE file in the project root for full license information.
 """What each LMA role is admitted to on a deployed stack, for test_role_access.py.
 
-The role matrix (lma-ai-stack/source/appsync/role-matrix.json) says which roles
+The role matrix (lma-ai-stack/source/api/role-matrix.json) says which roles
 may call each GraphQL operation and use each other entry point. This module
 creates a throwaway user for each role, signs each in through SRP as the web UI
 does, and calls:
 
 * every Query and Mutation as each role the matrix refuses it, with placeholder
-  arguments: the API (the REST API, or AppSync on a stack without it) must refuse
-  the call at the field, before its resolver runs;
+  arguments: the REST API must refuse the call at the field, before its
+  resolver runs;
 * every Query as each role the matrix admits, except the ones the matrix's probe
   section names: the API must not refuse it at the field (the resolver may still
   answer null or an error for a placeholder that names nothing);
@@ -40,10 +40,10 @@ from typing import Any
 import transcriber_auth
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-MATRIX_PATH = REPO_ROOT / "lma-ai-stack" / "source" / "appsync" / "role-matrix.json"
-SCHEMA_PATH = REPO_ROOT / "lma-ai-stack" / "source" / "appsync" / "schema.graphql"
+MATRIX_PATH = REPO_ROOT / "lma-ai-stack" / "source" / "api" / "role-matrix.json"
+SCHEMA_PATH = REPO_ROOT / "lma-ai-stack" / "source" / "api" / "schema.graphql"
 
-# AppSync's scalars and auth directives, which the repository's SDL leaves implicit.
+# The AWS scalars and auth directives, which the repository's SDL leaves implicit.
 APPSYNC_PRELUDE = """
 scalar AWSDate
 scalar AWSTime
@@ -93,7 +93,7 @@ def load_schema():
 
 
 def matrix_roles(matrix: dict) -> dict[str, tuple[str, ...]]:
-    """Every AppSync operation and the signed-in roles it admits (none: backend only)."""
+    """Every API operation and the signed-in roles it admits (none: backend only)."""
     roles = {op: tuple(c["roles"]) for c in matrix["capabilities"] for op in c["appsync"]}
     roles.update({op: () for op in matrix["backendOnly"]["appsync"]})
     return roles
@@ -142,8 +142,8 @@ def build_operation(schema, operation: str) -> tuple[str, dict]:
 
 
 def refused_at_field(response: dict | None, operation: str) -> bool:
-    """Whether the API refused the field to the caller (AppSync's "Not Authorized"
-    error, which the REST API answers in the same words)."""
+    """Whether the API refused the field to the caller (its "Not Authorized to
+    access <field> on type <Type>" error)."""
     type_name, field_name = operation.split(".", 1)
     expected = f"Not Authorized to access {field_name} on type {type_name}"
     for error in (response or {}).get("errors") or []:
@@ -204,16 +204,14 @@ class Deployment:
     outputs: dict
     pool_id: str
     client_id: str
-    #: Where the probes call the API: the REST API's base URL on a stack that
-    #: has it (``lma_api_http.api_url``), else AppSync's GraphQL URL.
+    #: Where the probes call the API: the REST API's base URL
+    #: (``lma_api_http.api_url``).
     graphql_url: str
     identity_pool_id: str
     ai_resources: dict
     email_domain: str
     recordings_bucket: str = ""
     stack_name: str = ""
-    #: AppSync's GraphQL URL (deployed beside the REST API until it is removed).
-    appsync_url: str = ""
     #: The REST API's base URL (``ApiBaseUrl``) and the realtime WebSocket URL.
     api_base_url: str = ""
     realtime_url: str = ""
@@ -257,7 +255,6 @@ class Deployment:
             email_domain=domains[0] if domains else "example.invalid",
             recordings_bucket=bucket,
             stack_name=stack_name,
-            appsync_url=lma_api_http.appsync_url(outputs) or "",
             api_base_url=str(outputs.get("ApiBaseUrl") or "").rstrip("/"),
             realtime_url=lma_api_http.realtime_url(outputs) or "",
         )

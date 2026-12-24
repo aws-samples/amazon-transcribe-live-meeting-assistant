@@ -990,13 +990,11 @@ def test_a_hook_failure_never_ends_a_diagnosis() -> None:
 
 
 def send_steps(count: int, **env: str) -> Any:
-    """Publish `count` thinking steps against a stubbed AppSync client."""
+    """Publish `count` thinking steps against a stubbed API client."""
+    del env
     client = mock.MagicMock()
-    environ = {"APPSYNC_GRAPHQL_URL": "https://example.invalid/graphql"}
-    environ.update(env)
     with mock.patch.multiple(
         agent_function,
-        APPSYNC_GRAPHQL_URL=environ["APPSYNC_GRAPHQL_URL"],
         LMA_API_CONFIGURED=True,
         _APPSYNC_CLIENT=None,
         _PARSED_MUTATION=None,
@@ -1033,7 +1031,7 @@ def test_a_thinking_step_carries_an_empty_token() -> None:
     assert variables["IsComplete"] is False
 
 
-def test_the_appsync_client_is_reused_across_steps() -> None:
+def test_the_api_client_is_reused_across_steps() -> None:
     """A diagnosis publishes two steps per tool call; building a fresh SigV4
     client each time would pay for a connection setup per step."""
     client = send_steps(6)
@@ -1045,7 +1043,6 @@ def test_the_cached_client_is_not_rebuilt_once_set() -> None:
     sentinel = mock.MagicMock()
     with mock.patch.multiple(
         agent_function,
-        APPSYNC_GRAPHQL_URL="https://example.invalid/graphql",
         LMA_API_CONFIGURED=True,
         _APPSYNC_CLIENT=sentinel,
         _PARSED_MUTATION="mutation",
@@ -1057,22 +1054,22 @@ def test_the_cached_client_is_not_rebuilt_once_set() -> None:
 
 
 @pytest.mark.parametrize(
-    ("url", "call_id", "message_id", "requester"),
+    ("configured", "call_id", "message_id", "requester"),
     [
-        ("", "call-1", "message-1", "asker@example.com"),
-        ("https://example.invalid/graphql", "", "message-1", "asker@example.com"),
-        ("https://example.invalid/graphql", "call-1", "", "asker@example.com"),
-        ("https://example.invalid/graphql", "call-1", "message-1", ""),
+        (False, "call-1", "message-1", "asker@example.com"),
+        (True, "", "message-1", "asker@example.com"),
+        (True, "call-1", "", "asker@example.com"),
+        (True, "call-1", "message-1", ""),
     ],
 )
 def test_nothing_is_published_without_somewhere_to_publish_it(
-    url: str, call_id: str, message_id: str, requester: str
+    configured: bool, call_id: str, message_id: str, requester: str
 ) -> None:
     """onAddChatToken needs the message id and delivers a step only to the
     user it names, so a caller that leaves out either cannot be subscribed
     and the mutation would persist nothing."""
     client = mock.MagicMock()
-    with mock.patch.multiple(agent_function, APPSYNC_GRAPHQL_URL=url, LMA_API_CONFIGURED=bool(url)), mock.patch.object(
+    with mock.patch.multiple(agent_function, LMA_API_CONFIGURED=configured), mock.patch.object(
         agent_function, "_appsync_publisher", return_value=(client, "mutation")
     ):
         agent_function.send_thinking_step(call_id, message_id, {"type": "tool_use"}, 0, requester)
@@ -1083,11 +1080,9 @@ def test_nothing_is_published_without_somewhere_to_publish_it(
 def test_a_publishing_failure_does_not_end_the_diagnosis() -> None:
     """A run that completed but could not narrate itself is still a run."""
     client = mock.MagicMock()
-    client.execute.side_effect = RuntimeError("appsync unreachable")
+    client.execute.side_effect = RuntimeError("api unreachable")
 
-    with mock.patch.multiple(
-        agent_function, APPSYNC_GRAPHQL_URL="https://example.invalid/graphql", LMA_API_CONFIGURED=True
-    ), mock.patch.object(
+    with mock.patch.multiple(agent_function, LMA_API_CONFIGURED=True), mock.patch.object(
         agent_function, "_appsync_publisher", return_value=(client, "mutation")
     ):
         agent_function.send_thinking_step("c", "m", {"type": "tool_use"}, 0, "asker@example.com")

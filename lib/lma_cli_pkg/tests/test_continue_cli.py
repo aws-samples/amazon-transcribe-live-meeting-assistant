@@ -95,7 +95,7 @@ class TestVpRejoin:
 
     def test_prints_the_servers_refusal_and_fails(self, client):
         client.vp.rejoin.side_effect = LMAAppSyncError(
-            "AppSync GraphQL error: This Virtual Participant has not left its meeting."
+            "LMA API HTTP 400: This Virtual Participant has not left its meeting."
         )
         result = _invoke(client, ["vp", "rejoin", "--id", "vp-1"])
         assert result.exit_code == 1

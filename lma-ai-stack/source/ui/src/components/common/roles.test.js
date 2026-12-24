@@ -11,8 +11,8 @@ import { ADMIN, PARTICIPANT, ROLES, ROUTE_ROLES, USER, effectiveRole, groupsName
 import { generateNavigationItems } from './navigation-items';
 import { participantNavigationItems } from '../participant-home/ParticipantHome';
 
-// The role matrix: lma-ai-stack/source/appsync/role-matrix.json.
-const MATRIX = JSON.parse(readFileSync(path.join(__dirname, '../../../../appsync/role-matrix.json'), 'utf-8'));
+// The role matrix: lma-ai-stack/source/api/role-matrix.json.
+const MATRIX = JSON.parse(readFileSync(path.join(__dirname, '../../../../api/role-matrix.json'), 'utf-8'));
 
 const internalLinks = (items) =>
   items

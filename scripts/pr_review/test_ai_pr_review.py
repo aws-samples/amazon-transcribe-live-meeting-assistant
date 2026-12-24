@@ -624,7 +624,7 @@ def test_identifier_masking_does_not_swallow_prose_in_backticks() -> None:
         "`DOMPurify.sanitize()`",
         "`CVE-2025-27789`",
         "`logging.CRITICAL`",
-        "`lma-ai-stack/source/appsync/schema.graphql`",
+        "`lma-ai-stack/source/api/schema.graphql`",
     ):
         assert not review.scan_for_disclosure(identifier), (
             f"{identifier} is identifier-shaped and must still be masked"

@@ -19,14 +19,14 @@ AWS's managed penetration testing service test a disposable stack.
 | **SRT** (static analysis, dependencies, infrastructure as code) | the repository | `make srt-scan` | GitLab merge requests; see [Security Scanning (SRT)](security-scanning.md) |
 | **Static role checks** | the role matrix, `schema.graphql`, the Cognito template, the docs | `make test-ai-stack`, `make test-integ-plumbing` | every pull request that touches them |
 | **Live access tests** | a deployed stack, as throwaway users | `make stacktest-rbac STACK=<name>` | every night, in the [scheduled integration run](scheduled-integration-tests.md) |
-| **ZAP DAST** (OWASP ZAP, dynamic scan) | a deployed stack's GraphQL API, web UI and MCP endpoint | `make stacktest-zap STACK=<name>` | weekly, or by hand, in GitLab |
-| **AWS Continuum penetration test** (AWS Security Agent) | a disposable stack it deploys: the web UI, the GraphQL API, the transcriber and the MCP endpoints, as an Admin, a User and a Participant | `make stacktest-continuum MAX_TASK_HOURS=20 FROM_CODE=1 CONFIRM=1` | by hand, once per release; it is billed |
+| **ZAP DAST** (OWASP ZAP, dynamic scan) | a deployed stack's web UI and MCP endpoint | `make stacktest-zap STACK=<name>` | weekly, or by hand, in GitLab |
+| **AWS Continuum penetration test** (AWS Security Agent) | a disposable stack it deploys: the web UI, the REST and realtime WebSocket APIs, the transcriber and the MCP endpoints, as an Admin, a User and a Participant | `make stacktest-continuum MAX_TASK_HOURS=20 FROM_CODE=1 CONFIRM=1` | by hand, once per release; it is billed |
 
 `make security-results` runs them as a set and writes one summary; see
 [Running everything](#running-everything). Each release's counts are published
 in `security/test-results/<version>/`; see [Release snapshots](#release-snapshots).
 
-The role matrix, `lma-ai-stack/source/appsync/role-matrix.json`, is the single
+The role matrix, `lma-ai-stack/source/api/role-matrix.json`, is the single
 source of truth for who may call each GraphQL operation and use each other entry
 point. [User-Based Access Control](user-based-access-control.md) describes the
 roles and per-meeting rules the tests hold the stack to.
@@ -68,7 +68,7 @@ Virtual Participant viewer path under the MicroVM launch type).
 | Other entry points | `test_security_access.py` | The WebSocket transcriber admits a genuine access token only (no parameter, a non-bearer value, an ID token, an altered or self-signed token: `401`), and refuses a `START` naming a meeting the caller does not own. The MCP API key endpoint refuses no key, a key never issued and a revoked key, and answers a meeting's transcript to its owner and shared user only. The MCP OAuth gateway refuses no token, a non-token, web UI ID and access tokens, and a self-signed token; with a token from its own app client it lists its tools and answers a meeting's transcript to its owner and shared user only, and identity written into a tool call's arguments does not change whose meetings it answers. The Virtual Participant viewer path (`/vnc/*`) answers `401` with no token and `403` with one it did not sign. The two live preview token mutations give a User the same refusal for another user's Virtual Participant as for an id that names none, without repeating the id. An MCP server's OAuth sign-in (`initOAuthFlow`, as an Admin) does not start with a token URL that is not `https://` or not on a public internet address, and starts with a provider's public `https://` token URL; saving OAuth Client Credentials (`updateMCPServerCredentials`, as an Admin) is refused with each of those token URLs and passes the token URL check with the public one (named for a server that is not installed, so nothing is saved). The identity pool gives no credentials without a login; the user pool refuses a self sign-up from outside the allowed domains. Every REST API method of the stack names an authorizer, and the stack declares no Lambda function URL. |
 
 The role matrix and the schema are also held to each other offline, by
-`lma-ai-stack/test/test_role_matrix.py` and `test_appsync_contract.py`, and the
+`lma-ai-stack/test/test_role_matrix.py` and `test_api_contract.py`, and the
 helpers these modules use (token tampering, the report, the probe's pure
 functions) by `integ-tests/test_security_helpers.py`.
 
@@ -144,28 +144,16 @@ AWS_PROFILE=default make stacktest-zap STACK=<stack name> REGION=<region>
 ```
 
 Needs Docker (the official ZAP image, pinned to a release in
-`scripts/security/zap_scan.py`; set `ZAP_DOCKER_IMAGE` to use another). `scripts/security/zap_scan.py` runs three
-ZAP scans, about ten to thirty minutes in all:
+`scripts/security/zap_scan.py`; set `ZAP_DOCKER_IMAGE` to use another). `scripts/security/zap_scan.py` runs two
+ZAP scans, about ten to twenty minutes in all:
 
 | Target | ZAP script | Seeded with | Signed in as |
 |---|---|---|---|
-| `graphql`, the AppSync GraphQL API | `zap-api-scan.py -f graphql` | a plain SDL made from `schema.graphql` | a throwaway Admin's ID token |
 | `web`, the CloudFront web UI | `zap-baseline.py` | the spider | nobody (the static site) |
 | `mcp`, the MCP server's API key endpoint | `zap-api-scan.py -f openapi` | a one-operation OpenAPI document (a JSON-RPC `tools/list`) | a read key the Admin generates and revokes |
 
-`TARGETS=graphql,web` scans a subset. The `mcp` target is reported as not run on
+`TARGETS=web` scans a subset. The `mcp` target is reported as not run on
 a stack with `EnableMCP=false`.
-
-**The GraphQL seed.** ZAP's GraphQL parser does not know AppSync's directives
-and scalars, so `zap_sdl()` drops every `@aws_*` directive and its definition,
-declares the `AWS*` scalars, removes the `Subscription` type (ZAP sends HTTP
-requests only) and, in a passive scan, the `Mutation` type. ZAP then generates
-one request per root field. The queries that call a model (the knowledge base
-query and the meeting invitation parser) are never sent, and neither, even in
-an active scan, are the mutations that start paid work or manage users
-(`NEVER_SCANNED` in the script). The token is given to ZAP's replacer in a
-config file in the run's folder, never on the command line, and that file is
-deleted when the scans end.
 
 **Passive by default.** ZAP's safe mode (`-S`) skips the active scan: ZAP sends
 the seeded requests and the spider's, and applies its passive rules to what
@@ -207,10 +195,7 @@ use an `OUTOFSCOPE` line instead: plugin id, `OUTOFSCOPE`, and a URL regex
 (matched from the start of the URL) in place of the comment, with the reason on
 a `#` line above it. ZAP leaves that rule's alerts on matching URLs out of its
 own tally, and `zap_scan.py` leaves them out of the counts; the rule still
-reports on the other targets. The AppSync GraphQL host is out of scope for the
-`Strict-Transport-Security` rule (10035), because AppSync is an AWS-managed
-endpoint that sets its own response headers; the web UI and the MCP endpoint are
-still checked for it.
+reports on the other targets.
 
 ## AWS Continuum penetration test
 
@@ -272,16 +257,16 @@ architecture, STRIDE analysis and feature files. Without `CONFIRM=1` the run sto
 there.
 
 **Why a proxy.** The service tests only hosts it has verified, and none of the
-stack's own hosts (the web UI's CloudFront distribution, AppSync, the
-transcriber's CloudFront distribution, the MCP API Gateway and gateway) can
+stack's own hosts (the web UI's CloudFront distribution, the REST and realtime
+WebSocket APIs, the transcriber's CloudFront distribution, the MCP API Gateway and gateway) can
 serve the verification file. The proxy is one CloudFront distribution with one
-path per surface: `/` the web UI, `/graphql` the AppSync GraphQL API,
-`/realtime/graphql` AppSync subscriptions, `/api/*` the transcriber, `/mcp` and
+path per surface: `/` the web UI, `/prod/*` the REST API, `/live` the realtime
+WebSocket API, `/api/*` the transcriber, `/mcp` and
 `/mcp/*` the MCP API key endpoint and `/gateway/*` the MCP OAuth gateway, each
 forwarded with every header but `Host` and nothing cached, so each origin answers
 as it does when called directly and keeps its own authentication. A CloudFront
 Function serves the verification token. The pentest names one endpoint per path;
-the web UI still calls AppSync, the transcriber, Amazon Cognito and the other
+the web UI still calls the REST and realtime APIs, the transcriber, Amazon Cognito and the other
 services it uses on their own hosts, which the pentest allows by URL. No product
 template is changed for the test.
 
@@ -350,7 +335,7 @@ snapshot holds **counts only**:
 | SRT | findings by priority (Critical, High, Medium, Low, Info) and status (Open, Reopened, Suppressed, Resolved); how many suppressed findings have a recorded decision in `.srt/suppressions.json`, and how many have none |
 | Static role checks | tests passed, failed, errored and skipped |
 | Live access tests | checks passed, failed and not run in each suite of [What is checked](#what-is-checked), and the reason given for each check not run |
-| ZAP DAST | the scan mode, and per target (`graphql`, `web`, `mcp`) ZAP's rule outcomes (PASS, WARN, FAIL, IGNORE, INFO) and the alert counts by risk after the triage in `zap-rules.conf` |
+| ZAP DAST | the scan mode, and per target (`web`, `mcp`) ZAP's rule outcomes (PASS, WARN, FAIL, IGNORE, INFO) and the alert counts by risk after the triage in `zap-rules.conf` |
 | Not run in this snapshot | every test that did not run, with the reason, and the active ZAP scan when the scan was passive |
 | What these tests do not exercise | the scope limits in [What these tests do not exercise](#what-these-tests-do-not-exercise) |
 | AWS Continuum penetration test (`continuum.md` beside the summary, and a row of the summary's results) | the run date, the job status, the task hours used and the cap, whether the cap ended the job, findings reported and marked false positive, the rest by risk level and by validation status, and how many were fixed and how many accepted; nothing per finding (not its kind, the pull request that addressed it or a reason); `not run` when no triaged export was given |
@@ -443,8 +428,8 @@ So that a green run is not read as more than it is:
   entry points tested here; their own code is covered by their unit tests.
 - **Token revocation after sign-out**, **TLS protocol versions** and **rate
   limits** are not tested.
-- **ZAP sends HTTP requests only.** It scans the GraphQL API, the web UI and the
-  MCP endpoint, not the WebSocket transcriber, which the live access tests call
+- **ZAP sends HTTP requests only.** It scans the web UI and the
+  MCP endpoint, not the REST API, the realtime WebSocket API or the WebSocket transcriber, which the live access tests call
   instead.
 
 ## Reporting a result

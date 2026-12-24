@@ -210,7 +210,7 @@ them on the one thing the reader can get for free:
 | `make test-sdk`, `test-cli`, `test-lambdas` | Python unit suites |
 | `make test-ui-force` | vitest |
 | `make test-vp`, `test-vp-template` | VP backend + CloudFormation invariants |
-| `make test-ai-stack` | AppSync schema/resolver/UI-operation contract, template invariants |
+| `make test-ai-stack` | LMA API schema/route/UI-operation contract, template invariants |
 | `make test-asr` | ASR MicroVM runtime tests + ruff |
 | `make test-integ-plumbing` | scheduled-integration machinery, the security test helpers (`integ-tests/test_security_helpers.py`) and the security tooling tests in `scripts/security/tests` |
 | `make test-ux-recorder` | demo recorder, its stack-session helper and the storyboard file (render tests skip: no Pillow or ffmpeg) |
@@ -245,7 +245,7 @@ convention — cross-reference the matching skill file:
 |---|---|---|
 | `lma-ai-stack/source/lambda_functions/`, `lambda_layers/` | Python (Powertools) | `../backend-lambda/SKILL.md` |
 | `lma-ai-stack/source/ui/` | React + Cloudscape | `../frontend-ui/SKILL.md` |
-| `lma-ai-stack/source/appsync/` | AppSync VTL/JS resolvers + `schema.graphql` | `../backend-lambda/SKILL.md` |
+| `lma-ai-stack/source/api/` | `schema.graphql` and `role-matrix.json` (the LMA API definition) | `../backend-lambda/SKILL.md` |
 | `lma-websocket-transcriber-stack/source/app/` | TypeScript / Fastify | — |
 | `lma-virtual-participant-stack/backend/` | TypeScript / Playwright | — |
 | `lma-asr-microvm-stack/source/` | Python (sherpa-onnx) | — |

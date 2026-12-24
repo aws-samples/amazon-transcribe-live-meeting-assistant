@@ -1,5 +1,5 @@
 {
- "_comment": "GENERATED FILE - do not edit. What AppSync's evaluate API rendered for each case of cases/lambda_resolvers.py. Re-record with python3 scripts/api/record_appsync_fixtures.py lambda_resolvers.",
+ "_comment": "What AppSync's evaluate API rendered for each recorded case of the lambda_resolvers resolver templates, recorded before AppSync was removed from the stack. The templates and the recorder are gone; this file is the record the ports are held to. Do not edit.",
  "sub_values": {
   "EventSourcingTable": "EventSourcingTable",
   "VirtualParticipantTable": "VirtualParticipantTable",

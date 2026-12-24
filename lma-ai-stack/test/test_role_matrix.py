@@ -3,7 +3,7 @@
 # See the LICENSE file in the project root for full license information.
 """The role matrix is the source of truth for who may call what, and nothing drifts from it.
 
-lma-ai-stack/source/appsync/role-matrix.json names, for every Query, Mutation and
+lma-ai-stack/source/api/role-matrix.json names, for every Query, Mutation and
 Subscription field and every other surface that accepts a user pool token, the
 roles that may use it. These tests hold to it:
 
@@ -34,7 +34,7 @@ from graphql import parse
 from graphql.language import ObjectTypeDefinitionNode, ObjectTypeExtensionNode
 
 REPO_ROOT = role_matrix.REPO_ROOT
-SCHEMA = REPO_ROOT / "lma-ai-stack" / "source" / "appsync" / "schema.graphql"
+SCHEMA = REPO_ROOT / "lma-ai-stack" / "source" / "api" / "schema.graphql"
 COGNITO = REPO_ROOT / "lma-cognito-stack" / "deployment" / "lma-cognito-stack.yaml"
 ROOT_TYPES = ("Query", "Mutation", "Subscription")
 AUTH_DIRECTIVES = (

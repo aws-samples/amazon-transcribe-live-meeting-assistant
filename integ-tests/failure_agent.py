@@ -131,8 +131,6 @@ _ALLOWED_TOOLS = [
     "Bash(aws dynamodb describe-table*)",
     "Bash(aws dynamodb get-item*)",
     "Bash(aws dynamodb list-tables*)",
-    "Bash(aws appsync get-graphql-api*)",
-    "Bash(aws appsync list-graphql-apis*)",
     "Bash(aws stepfunctions list-executions*)",
     "Bash(aws stepfunctions describe-execution*)",
     "Bash(aws stepfunctions get-execution-history*)",

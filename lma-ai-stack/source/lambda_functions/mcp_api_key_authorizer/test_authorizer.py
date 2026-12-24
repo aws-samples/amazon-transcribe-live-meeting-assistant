@@ -21,7 +21,7 @@ os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-1")
 
 import index
 
-ROLE_MATRIX = Path(__file__).resolve().parents[2] / "appsync" / "role-matrix.json"
+ROLE_MATRIX = Path(__file__).resolve().parents[2] / "api" / "role-matrix.json"
 
 
 class FakeCognito:

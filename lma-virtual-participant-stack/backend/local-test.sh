@@ -279,33 +279,30 @@ if [ "$SKIP_ENV_GENERATION" = false ]; then
             --output text 2>/dev/null)
         echo "VP Profiles Bucket: $VP_PROFILES_BUCKET"
         
-        # Get AppSync API ID from AI stack
-        APPSYNC_API_ARN=$(aws cloudformation list-stack-resources \
+        # The LMA REST API (its IAM route) and the realtime table the meeting
+        # assistant queues browser commands in, from the AI stack's outputs
+        LMA_API_URL=$(aws cloudformation describe-stacks \
             --stack-name "$AI_STACK" \
-            --query "StackResourceSummaries[?LogicalResourceId=='AppSyncApiEncrypted'].PhysicalResourceId" \
+            --query "Stacks[0].Outputs[?OutputKey=='ApiBaseUrl'].OutputValue" \
             --output text 2>/dev/null)
-        
-        # Extract API ID from ARN (format: arn:aws:appsync:region:account:apis/API_ID)
-        APPSYNC_API_ID=$(echo "$APPSYNC_API_ARN" | sed 's/.*apis\///')
-        
-        if [ -n "$APPSYNC_API_ID" ]; then
-            GRAPHQL_ENDPOINT=$(aws appsync get-graphql-api --api-id "$APPSYNC_API_ID" --query "graphqlApi.uris.GRAPHQL" --output text 2>/dev/null)
-            EVENTS_API_ENDPOINT=$(aws appsync get-graphql-api --api-id "$APPSYNC_API_ID" --query "graphqlApi.uris.REALTIME" --output text 2>/dev/null)
-        fi
+        REALTIME_TABLE=$(aws cloudformation describe-stacks \
+            --stack-name "$AI_STACK" \
+            --query "Stacks[0].Outputs[?OutputKey=='RealtimeTableName'].OutputValue" \
+            --output text 2>/dev/null)
     fi
-    echo "GraphQL Endpoint: $GRAPHQL_ENDPOINT"
-    echo "Events API Endpoint: $EVENTS_API_ENDPOINT"
+    echo "LMA API URL: $LMA_API_URL"
+    echo "Realtime table: $REALTIME_TABLE"
 
     # Validate required values
     echo ""
-    if [ -z "$CALL_DATA_STREAM_NAME" ] || [ -z "$RECORDINGS_BUCKET_NAME" ] || [ -z "$GRAPHQL_ENDPOINT" ]; then
+    if [ -z "$CALL_DATA_STREAM_NAME" ] || [ -z "$RECORDINGS_BUCKET_NAME" ] || [ -z "$LMA_API_URL" ]; then
         echo -e "${RED}ERROR: Could not fetch all required CloudFormation resources.${NC}"
         echo "Please verify your stack name and ensure the stack is fully deployed."
         echo ""
         echo "Missing values:"
         [ -z "$CALL_DATA_STREAM_NAME" ] && echo "  - CALL_DATA_STREAM_NAME"
         [ -z "$RECORDINGS_BUCKET_NAME" ] && echo "  - RECORDINGS_BUCKET_NAME"
-        [ -z "$GRAPHQL_ENDPOINT" ] && echo "  - GRAPHQL_ENDPOINT"
+        [ -z "$LMA_API_URL" ] && echo "  - LMA_API_URL (the AI stack's ApiBaseUrl output)"
         exit 1
     fi
 
@@ -327,7 +324,7 @@ if [ "$SKIP_ENV_GENERATION" = false ]; then
 # Generated on $(date)
 # Stack: $STACK_NAME
 
-# LOCAL TEST MODE - Skip ALB registration and AppSync updates
+# LOCAL TEST MODE - Skip ALB registration and status updates
 LOCAL_TEST=true
 
 # Development Mode
@@ -346,10 +343,11 @@ VIRTUAL_PARTICIPANT_ID=$VIRTUAL_PARTICIPANT_ID
 CALL_DATA_STREAM_NAME=$CALL_DATA_STREAM_NAME
 RECORDINGS_BUCKET_NAME=$RECORDINGS_BUCKET_NAME
 RECORDINGS_KEY_PREFIX=lma-audio-recordings/
-GRAPHQL_ENDPOINT=$GRAPHQL_ENDPOINT
+LMA_API_TRANSPORT=rest
+LMA_API_URL=$LMA_API_URL
+REALTIME_TABLE=$REALTIME_TABLE
 VP_TASK_REGISTRY_TABLE_NAME=$VP_TASK_REGISTRY_TABLE_NAME
 DYNAMODB_TABLE_NAME=$EVENT_SOURCING_TABLE_NAME
-EVENTS_API_ENDPOINT=$EVENTS_API_ENDPOINT
 
 # AWS Configuration
 AWS_REGION=$AWS_REGION

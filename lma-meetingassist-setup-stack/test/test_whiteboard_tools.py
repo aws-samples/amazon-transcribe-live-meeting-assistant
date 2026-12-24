@@ -175,13 +175,13 @@ def test_the_tools_read_and_change_through_the_meeting_pages_operations_only() -
         Path(handler_module.__file__).resolve().parent.parent / "template.yaml"
     ).read_text(encoding="utf-8")
     for field in (
-        "Query/fields/listMeetingWhiteboards",
-        "Query/fields/getMeetingWhiteboard",
-        "Mutation/fields/createMeetingWhiteboard",
-        "Mutation/fields/updateMeetingWhiteboard",
+        "listMeetingWhiteboards",
+        "getMeetingWhiteboard",
+        "createMeetingWhiteboard",
+        "updateMeetingWhiteboard",
     ):
-        assert field in template
-    assert "Mutation/fields/deleteMeetingWhiteboard" not in template
+        assert f"/POST/iam/op/{field}\"" in template
+    assert "deleteMeetingWhiteboard" not in template
     # Selected so that onMeetingWhiteboard delivers the change to open pages.
     for document in (tools.CREATE, tools.UPDATE):
         assert "Owner SharedWith" in document and "Panels {" in document

@@ -159,7 +159,7 @@ guidance, whiteboards) still running for it; clean it up when you are done.
 `[...]` is decoded) and `--start-event-file <json>` add fields to the Kinesis
 START, overriding the kit's own. The call event processor passes the START to
 the `createCall` mutation, so a field must be one of `CreateCallInput`'s in
-`lma-ai-stack/source/appsync/schema.graphql`; the kit warns about any other, which
+`lma-ai-stack/source/api/schema.graphql`; the kit warns about any other, which
 would make `createCall` refuse the meeting. The useful ones:
 
 | Field | Effect |

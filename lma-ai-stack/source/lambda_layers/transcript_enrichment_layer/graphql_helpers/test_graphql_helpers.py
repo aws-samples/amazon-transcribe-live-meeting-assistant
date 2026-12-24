@@ -1,16 +1,16 @@
 # Copyright (c) 2025 Amazon.com
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
-"""The layer's field selectors must resolve against the real AppSync schema.
+"""The layer's field selectors must resolve against the LMA API schema.
 
 `graphql_helpers` builds the field lists for the `createCall` /
 `updateCall` / `addTranscriptSegment` mutations using gql's DSL, where every
 `schema.Call.Something` is an attribute lookup resolved against the schema at
-call time. A field that AppSync no longer declares therefore raises — but only
+call time. A field that the schema no longer declares therefore raises — but only
 when the Lambda runs, in the middle of processing a Kinesis batch, as a mutation
 that fails for every record of that type.
 
-These tests build a `DSLSchema` from `source/appsync/schema.graphql` itself and
+These tests build a `DSLSchema` from `source/api/schema.graphql` itself and
 call each selector, so that drift fails here in milliseconds instead. That is the
 same class of failure the integration suite's `test_kds_pipeline_creates_meeting`
 guards, which needs a deployed stack to notice it.
@@ -35,11 +35,11 @@ from graphql_helpers.transcript_segment_sentiment_fields import (
 )
 
 # graphql_helpers -> transcript_enrichment_layer -> lambda_layers -> source
-SCHEMA = Path(__file__).resolve().parents[3] / "appsync" / "schema.graphql"
+SCHEMA = Path(__file__).resolve().parents[3] / "api" / "schema.graphql"
 
-# AppSync provides these implicitly, so the committed SDL does not declare them
+# The AWS scalars and auth directives are not declared in the committed SDL,
 # and graphql-core cannot build it unaided. Nothing else about the schema is
-# changed, so a field the DSL resolves here is one AppSync resolves too.
+# changed, so a field the DSL resolves here is one the API serves too.
 APPSYNC_PRELUDE = """
 scalar AWSDate
 scalar AWSTime
@@ -78,7 +78,7 @@ def dsl_schema() -> DSLSchema:
 
 def test_the_schema_under_test_is_the_deployed_one(dsl_schema: DSLSchema):
     """Guards the fixture: a stub schema would make every selector resolve."""
-    assert SCHEMA.parts[-2:] == ("appsync", "schema.graphql")
+    assert SCHEMA.parts[-2:] == ("api", "schema.graphql")
     # Types the selectors reach into, so an empty or placeholder schema is caught
     # before the assertions below start passing for the wrong reason.
     for type_name in ("Call", "TranscriptSegment", "SentimentAggregation"):

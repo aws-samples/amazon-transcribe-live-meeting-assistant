@@ -7,7 +7,7 @@
 /**
  * How a meeting was captured and transcribed, as stored on its meeting record
  * (Call.CaptureSource, TranscriptionEngine, TranscriptionLanguage and
- * SpeakerSeparation in the AppSync schema). The START event carries all four;
+ * SpeakerSeparation in the LMA API schema). The START event carries all four;
  * an UPDATE_CAPTURE_CONTEXT event carries the transcription fields again when
  * the engine that transcribes the meeting is not the one START named, as when
  * the MicroVM could not start and Amazon Transcribe took over. See
