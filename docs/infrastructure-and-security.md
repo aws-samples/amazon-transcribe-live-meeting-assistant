@@ -498,6 +498,17 @@ The stack deploys a REST API (`ApiBaseUrl`) and a realtime WebSocket API (`Realt
 | **Logging** | The dispatcher logs one line per request (field, auth mode, caller's sub or role session ARN, status, duration) and never a header, token or argument. The authorizer logs one line per decision (allow or refuse, a reason code, the route, the source IP where API Gateway gives one, and the caller's sub once the token has verified), never the token or a header, and counts each refusal in the `ApiAuthorizerDenials` metric. API Gateway access logs, with no header, when `EnableApiGatewayAccessLogs` is `true`, which needs the Region's API Gateway account setting to name a CloudWatch Logs role |
 | **Response headers** | `Cache-Control: no-store`, `Strict-Transport-Security: max-age=63072000; includeSubDomains` and `X-Content-Type-Options: nosniff` on every answer: the dispatcher's, the preflight's and API Gateway's own |
 
+#### API Gateway access logs
+
+API Gateway access logs for the two APIs are off by default (`EnableApiGatewayAccessLogs` is `false`). Requests are recorded without them: the dispatcher writes one line for each request and the WebSocket handler one for each connection, and the authorizer writes one line for each decision it makes, including every refusal before a request reaches the dispatcher, and counts refusals in the `ApiAuthorizerDenials` metric (shown on the stack's dashboard).
+
+To turn access logs on:
+
+1. Make sure the Region's API Gateway account setting names a CloudWatch Logs role. This setting is shared by every API in the account and Region, and LMA neither creates nor changes it. If a role is already set there, by you or by another stack, it is used as it is and there is nothing to do. Otherwise, create a role that API Gateway (`apigateway.amazonaws.com`) can assume, with the AWS managed policy `AmazonAPIGatewayPushToCloudWatchLogs`, and set it in the API Gateway console under **Settings**, or with `aws apigateway update-account --patch-operations op=replace,path=/cloudwatchRoleArn,value=<role ARN>`.
+2. Update the stack with `EnableApiGatewayAccessLogs` set to `true`. The update fails if no role is set.
+
+The access log lines name the request, the route, the status, the caller's source IP, and the authorizer's principal or the IAM caller's ARN, and never a header or a token. Removing the account's role later stops log delivery for every API in the Region that writes access logs, not only LMA's.
+
 ## CloudFront CDN
 
 - Configurable **price class**: PriceClass_100 (North America and Europe), PriceClass_200 (adds Asia, Africa, Middle East), or PriceClass_All (all edge locations)
