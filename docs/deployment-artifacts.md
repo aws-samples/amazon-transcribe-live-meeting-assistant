@@ -18,7 +18,7 @@ This page describes what `lma publish` (and `lma deploy --from-code`, which publ
 | WebSocket transcriber image | `docker buildx`, `linux/amd64` | OCI image layout under `images/` | `ImageBootstrap` (transcriber stack) |
 | Virtual Participant image | `docker buildx`, `linux/amd64`, then `soci convert` (a SOCI index) | OCI image layout under `images/` | `ImageBootstrap` (VP stack, `EC2` and `FARGATE` launch types) |
 | AI stack Lambda images (52 images for 54 functions) | `docker buildx`, `linux/arm64` or `linux/amd64` per function | OCI image layout under `images/` | `ImageBootstrap` (the AI stack's `LambdaImagesStack`) |
-| AI stack Lambda zips (6 functions) | `docker buildx` (a directory tree), then zipped | `lma-ai-stack/<version>/functions/<name>-<hash>.zip` | each function's `CodeUri` |
+| AI stack Lambda zips (6 functions) | `docker buildx` (an image of the files, `FROM scratch`), then unpacked and zipped | `lma-ai-stack/<version>/functions/<name>-<hash>.zip` | each function's `CodeUri` |
 
 Every key above is under the release's prefix, `<prefix>/<version>/`, in the artifacts bucket. Each zip is named by a hash of its sources, so a stack update changes the custom resource that uses it, and deploys it again, only when its sources (or, for the web UI, the version) changed.
 
