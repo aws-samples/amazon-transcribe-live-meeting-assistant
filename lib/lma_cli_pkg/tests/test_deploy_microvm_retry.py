@@ -50,7 +50,7 @@ def test_a_create_whose_image_did_not_stabilize_is_deleted_and_created_again() -
     assert result.exit_code == 0, result.output
     assert client.stack.deploy.call_count == 2
     client.stack.delete.assert_called_once_with(wait=True)
-    assert "Running it again (attempt 2 of 2)" in result.output
+    assert "Running it again (attempt 2 of 3)" in result.output
 
 
 def test_a_create_whose_rolled_back_stack_cannot_be_deleted_is_not_created_again() -> None:
@@ -77,13 +77,36 @@ def test_another_failure_is_not_retried() -> None:
     assert client.stack.deploy.call_count == 1
 
 
-def test_retries_stop_at_the_limit() -> None:
+def test_two_retries_by_default() -> None:
+    client = _client(
+        exists=True,
+        outcomes=["UPDATE_ROLLBACK_COMPLETE", "UPDATE_ROLLBACK_COMPLETE", "UPDATE_COMPLETE"],
+        image_failed=[True, True],
+    )
+    result = _deploy(client)
+    assert result.exit_code == 0, result.output
+    assert client.stack.deploy.call_count == 3
+    assert "Running it again (attempt 3 of 3)" in result.output
+
+
+def test_retries_stop_at_the_default_limit() -> None:
+    client = _client(
+        exists=True,
+        outcomes=["UPDATE_ROLLBACK_COMPLETE"] * 3,
+        image_failed=[True, True, True],
+    )
+    result = _deploy(client)
+    assert result.exit_code == 1
+    assert client.stack.deploy.call_count == 3
+
+
+def test_retries_stop_at_a_lower_limit() -> None:
     client = _client(
         exists=True,
         outcomes=["UPDATE_ROLLBACK_COMPLETE", "UPDATE_ROLLBACK_COMPLETE"],
         image_failed=[True, True],
     )
-    result = _deploy(client)
+    result = _deploy(client, "--microvm-image-retries", "1")
     assert result.exit_code == 1
     assert client.stack.deploy.call_count == 2
 
