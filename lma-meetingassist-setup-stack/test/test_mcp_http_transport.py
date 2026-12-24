@@ -21,6 +21,7 @@ import asyncio
 import contextlib
 import logging
 import os
+import re
 import sys
 import types
 
@@ -254,3 +255,17 @@ def test_skipped_server_whose_id_is_its_endpoint_is_logged_by_digest(monkeypatch
     assert mcp_server_loader.load_http_mcp_server(INTERNAL_URL, INTERNAL_URL) is None
     (line,) = [r.getMessage() for r in caplog.records if "Skipped" in r.getMessage()]
     assert "value-to-withhold-1590" not in line and "internal.example" not in line
+
+
+@pytest.mark.parametrize(
+    "package, prefix",
+    [
+        ("awslabs.aws-serverless-mcp-server", "awslabs_aws_serverless_mcp_server"),
+        ("strands-mcp-server", "strands_mcp_server"),
+        ("plain_name", "plain_name"),
+    ],
+)
+def test_a_pypi_server_s_tool_prefix_is_a_valid_bedrock_tool_name_part(package, prefix):
+    assert mcp_server_loader.pypi_tool_prefix(package) == prefix
+    # Bedrock's toolSpec.name pattern.
+    assert re.fullmatch(r"[a-zA-Z0-9_-]+", f"{prefix}_get_iac_guidance")
