@@ -341,7 +341,10 @@ def longest(node, stack: Stack) -> int:
         return _getatt_length(stack, resource, attribute)
     if function == "Fn::Select" and argument[1] == {"Fn::Split": ["/", {"Ref": "AWS::StackId"}]}:
         # arn:<partition>:cloudformation:<region>:<account>:stack/<name>/<uuid>
-        return {1: stack.name_length, 2: STACK_ID_UUID}[int(argument[0])]
+        parts = {1: stack.name_length, 2: STACK_ID_UUID}
+        if int(argument[0]) not in parts:
+            raise Unbounded(repr(node))
+        return parts[int(argument[0])]
     if function == "Fn::FindInMap":
         mapping = (stack.template.get("Mappings") or {}).get(argument[0]) or {}
         values = [

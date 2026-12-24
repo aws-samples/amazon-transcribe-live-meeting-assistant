@@ -3721,10 +3721,11 @@ Resources:
                   StringEquals:
                     "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
 
-  # CloudFormation refuses to change a custom resource's ServiceToken. When the
-  # seeder function's name (and so its ARN) changed, this resource took a new
-  # logical id as well, so an update creates it against the new function and
-  # then deletes the old one, whose Delete the seeder answers without writing.
+  # CloudFormation refuses to change a custom resource's ServiceToken, so this
+  # logical id goes with ConfigurationSeederFunction's name: a new function name
+  # needs a new logical id here. An update then creates this resource against
+  # the new function and deletes the old one, whose Delete the seeder answers
+  # without writing.
   ConfigurationSeed:
     Type: AWS::CloudFormation::CustomResource
     Properties:
