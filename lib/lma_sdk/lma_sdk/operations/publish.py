@@ -57,8 +57,13 @@ class PublishOperations:
                     print(f"Missing: {e}")
         """
         from lma_sdk._core import remote_image_builder
+        from lma_sdk.exceptions import LMAValidationError
 
-        return check_prerequisites(remote_image_builder.resolve_mode())
+        try:
+            mode = remote_image_builder.resolve_mode()
+        except remote_image_builder.RemoteBuildError as error:
+            raise LMAValidationError(str(error)) from error
+        return check_prerequisites(mode)
 
     def publish(
         self,

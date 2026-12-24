@@ -456,8 +456,10 @@ def test_sigterm_during_a_build_stops_it_and_restores_the_handler(tmp_path):
 
     builder._sleep = terminate
     before = signal.getsignal(signal.SIGTERM)
-    with pytest.raises(remote.RemoteBuildError, match="terminated"):
+    # SIGTERM ends the publish (no caller may carry on with the next stack).
+    with pytest.raises(SystemExit) as ended:
         builder(_spec(tmp_path), tmp_path / "image.tar", False)
+    assert ended.value.code == 128 + signal.SIGTERM
 
     assert codebuild.stopped == ["lma-publish-images:1"]
     assert not [k for k in s3.objects if k.startswith(remote.STAGING_PREFIX)]

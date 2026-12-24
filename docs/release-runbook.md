@@ -60,7 +60,9 @@ it points under `<prefix>/<x.y.z>/`. The verification step checks both.
   CLI it imports are this checkout's.
 - Docker with the buildx plugin, SAM CLI, Node.js and the AWS CLI are installed, as
   `lma publish` needs (`lma check-prereqs`). The publish builds the container images
-  and reuses them from `.lma-publish/images/` for every later Region. Each image's
+  and reuses them from `.lma-publish/images/` for every later Region (unless a base
+  image tag moves between two Regions' publishes, which rebuilds it for the later
+  ones). Each image's
   cache key holds the current digest of every base image its Dockerfile names, so the
   first Region's publish rebuilds an image whose base image has been patched since the
   last publish, with no `--force` and no need to delete the directory. A base image

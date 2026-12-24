@@ -172,7 +172,7 @@ lma logs FetchTranscript --since 60 --limit 200
 
 ### `lma check-prereqs` — Prerequisite Check
 
-Verify all publish prerequisites are installed (SAM CLI, Node.js, etc.). Docker with buildx is checked when `LMA_IMAGE_BUILDER` is `local`, or `auto` (the default) on a host where Docker is installed; with `auto` and no Docker installed the command warns that the container images will be built in AWS CodeBuild.
+Verify all publish prerequisites are installed (SAM CLI, Node.js, etc.). Docker with buildx is checked when `LMA_IMAGE_BUILDER` is `local`, or `auto` (the default) on a host where Docker is installed; a running Docker is also required whenever `SAM_BUILD_IN_CONTAINER` is not `false`, in every mode, because SAM builds the Lambda bundles in a container. With `auto`, no Docker installed and `SAM_BUILD_IN_CONTAINER=false`, the command warns that the container images will be built in AWS CodeBuild.
 
 ```bash
 lma check-prereqs

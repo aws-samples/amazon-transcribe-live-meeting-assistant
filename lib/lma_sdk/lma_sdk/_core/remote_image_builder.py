@@ -166,6 +166,10 @@ class RemoteBuildError(image_build.ImageBuildError):
     """A remote image build could not be set up, run or collected."""
 
 
+class _Terminated(BaseException):
+    """SIGTERM arrived during a remote build: not an error any caller may absorb."""
+
+
 def _q(value: str) -> str:
     return shlex.quote(value)
 
@@ -202,9 +206,13 @@ def run_script(spec: image_build.ImageSpec, no_cache: bool) -> str:
             f"{address}; refusing to build" + '" >&2; exit 1; }'
             for address in BLOCKED_ADDRESSES
         ),
-        "ip6tables -I DOCKER-USER -d fd00:ec2::254/128 -j REJECT || "
-        "echo 'note: no IPv6 rule installed; the IPv6 metadata address is blocked only "
-        "if the bridge carries no IPv6'",
+        # The IPv6 metadata address: refuse only if the bridge carries IPv6 and the
+        # rule cannot be installed.
+        "if ! ip6tables -I DOCKER-USER -d fd00:ec2::254/128 -j REJECT; then "
+        "if [ \"$(docker network inspect bridge --format '{{.EnableIPv6}}')\" != false ]; then "
+        'echo "cannot block the build containers from the IPv6 metadata address; '
+        'refusing to build" >&2; exit 1; fi; '
+        "echo 'note: no IPv6 rule installed; the bridge carries no IPv6'; fi",
         "if ! docker buildx version >/dev/null 2>&1; then",
         f"  url=https://github.com/docker/buildx/releases/download/v{BUILDX_RELEASE}"
         f"/buildx-v{BUILDX_RELEASE}.linux-amd64",
@@ -669,13 +677,19 @@ class CodeBuildImageBuilder:
             return self._build(spec, tar_path, no_cache)
 
         def terminated(_signum: int, _frame: Any) -> None:
-            raise RemoteBuildError(
-                f"the publish was terminated while {spec.key} was building"
-            )
+            raise _Terminated
 
         previous = signal.signal(signal.SIGTERM, terminated)
         try:
             return self._build(spec, tar_path, no_cache)
+        except _Terminated:
+            # The build was stopped and its objects deleted by _build's cleanup.
+            # End the publish, as SIGTERM would have, rather than let a caller
+            # carry on with the next stack.
+            self.log(
+                f"  remote image builder: terminated while {spec.key} was building"
+            )
+            raise SystemExit(128 + signal.SIGTERM) from None
         finally:
             signal.signal(signal.SIGTERM, previous)
 
