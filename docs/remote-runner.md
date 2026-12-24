@@ -257,8 +257,9 @@ is designed for development accounts only. Two deny statements keep routine
 mistakes away from things a deploy never needs: IAM users, groups, access keys,
 login profiles, MFA devices, SAML providers, server certificates, account settings
 and AWS Organizations, and the `lma-remote-runner` stack itself, its CodeBuild
-projects, its roles and policies, and the staging bucket's policy, public access
-block, encryption and lifecycle. They are guard rails, not a reduction of the
+projects' configuration, webhooks, visibility and resource policies, its roles and
+policies, and the staging bucket's policy, ACL, ownership, public access block,
+versioning, encryption and lifecycle. They are guard rails, not a reduction of the
 role's breadth.
 
 Operating requirements:
@@ -308,23 +309,65 @@ in-stack CodeBuild projects build them. Both built.
 | Build time, billed | 9 min 52 s, billed as 10 min: $0.20 |
 | Wall-clock at the client | 10 min 13 s |
 
-### Deploy mode: a new stack from `develop`
+### Deploy mode: new stacks from `develop`
 
-`make remote-deploy`-equivalent run creating the throwaway stack
-`LMA-Stg-RemoteProbe` from a clean worktree of `develop`, then deleting it.
+Four from-code deploy builds created throwaway stacks from a clean worktree of
+`develop` (commits 45b9a3a43 and 358bdb6e4, which differ only in Virtual
+Participant code) with `python3 scripts/remote_run.py deploy --repo <worktree>
+--stack-name <name> --prefix <prefix> --admin-email <email>`, every parameter at
+its default. All ran on `BUILD_GENERAL1_XLARGE` (36 vCPU, 72 GB).
 
 | | Value |
 |---|---|
-| Compute type | `BUILD_GENERAL1_XLARGE` (36 vCPU, 72 GB) |
-| Queue and provisioning | 14 s |
-| Setup (toolchain 11 s, checkout 7 s, Node.js 2 s, Python environment 65 s) | 85 s |
-| `lma deploy --from-code .` up to the create call (every stack built and uploaded; the AI stack's SAM build 105 s, the transcriber stack 37 s) | 172 s |
-| Build time, billed | 4 min 33 s, billed as 5 min: $0.40 |
-<!-- STACK-MEASUREMENTS -->
+| Queue and provisioning | 13-14 s |
+| Setup (toolchain 11 s, checkout 6-7 s, Node.js 2 s, Python environment 65-66 s) | 85 s |
+| `lma deploy --from-code .` up to the create call: every stack built and uploaded (the AI stack's SAM build 103-105 s, the transcriber stack 37 s) | 169-172 s |
+| The same, when SAM lost a container port race and the command ran a second time (the second AI stack build took 62 s, from SAM's cache) | 201 s |
+| Build time, billed | 4 min 30 s to 5 min 0 s, billed as 5 min: $0.40 |
+| CloudFormation create of the full default stack set, waited for from the client | 42.4 min, `CREATE_COMPLETE` |
+| Wall-clock at the client, upload to `CREATE_COMPLETE` | 47.9 min |
+| CPU time the client used on this host | 7.5 s |
+| Stack deletion afterwards (`aws cloudformation delete-stack`, from the client) | in progress when this page was written |
 
-For comparison, waiting for CloudFormation inside the build (`--remote-wait`)
-would add the stack's whole creation time to the billed minutes, at $0.0798 a
-minute on `XLARGE`.
+What happened to each build, because three of the four did not end in a stack:
+
+- The first create rolled back for a reason that has nothing to do with the
+  runner: with the 19-character stack name `LMA-Stg-RemoteProbe`, the AI stack's
+  `VirtualParticipantManager` function name is 66 characters, over Lambda's limit
+  of 64. By the arithmetic of that name, stack names of 17 characters or fewer
+  fit (the 15-character `LMA-Stg-RProbe2` deployed). The client reported
+  `ROLLBACK_COMPLETE` after 31.8 minutes and exited 1, as it should.
+- The second build failed in `sam build` with Docker's "port is already
+  allocated": SAM CLI picks each build container's host port by test-binding a
+  random free port and releasing it, so two of the parallel build containers can
+  race for one. The build script now runs the command once more when that
+  happens in a deploy run; it happened again on the fourth build, and the retry
+  recovered it. Two of the four XLARGE builds hit it.
+- The third build succeeded, and the stack rolled back after 16.2 minutes when
+  the ASR MicroVM image did not stabilize. The ASR code was identical to the
+  first build's, whose ASR stack was created, and the image build's own log
+  group is removed by the rollback, so the cause is not known; the image build
+  downloads its model bundle from an external host.
+- The fourth build (with the retry) created `LMA-Stg-RProbe2`, the figures in the
+  table above.
+
+Waiting for CloudFormation inside the build (`--remote-wait`) would have added
+the 42.4 minutes to the billed time: 48 minutes on `XLARGE` is $3.83, against
+$0.40 when the client waits.
+
+### Cost summary
+
+| Run | Compute type | Billed minutes | Cost |
+|---|---|---|---|
+| UI test suite (`test-ui-force`) | `LARGE` | 4 | $0.08 |
+| CI tooling tests (`test-ci-tooling`) | `LARGE` | 2 | $0.04 |
+| Both container images (`docker-build-check-all`) | `LARGE` | 10 | $0.20 |
+| A from-code deploy, client waits for the stack | `XLARGE` | 5 | $0.40 |
+| The same with `--remote-wait` (estimate from the measured times) | `XLARGE` | 48 | $3.83 |
+
+The stack itself costs what any LMA stack costs; the runner adds nothing to it.
+S3, CloudWatch Logs and API charges per run are fractions of a cent, and the
+stack costs nothing while no build runs.
 
 ## What it does not do
 

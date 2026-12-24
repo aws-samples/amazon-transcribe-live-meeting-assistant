@@ -367,8 +367,14 @@ Resources:
               - cloudformation:ExecuteChangeSet
               - cloudformation:UpdateStack
               - codebuild:CreateProject
+              - codebuild:CreateWebhook
               - codebuild:DeleteProject
+              - codebuild:DeleteResourcePolicy
+              - codebuild:DeleteWebhook
+              - codebuild:PutResourcePolicy
               - codebuild:UpdateProject
+              - codebuild:UpdateProjectVisibility
+              - codebuild:UpdateWebhook
               - iam:AttachRolePolicy
               - iam:CreatePolicyVersion
               - iam:DeletePolicy
@@ -382,10 +388,13 @@ Resources:
               - iam:UpdateAssumeRolePolicy
               - s3:DeleteBucket
               - s3:DeleteBucketPolicy
+              - s3:PutBucketAcl
+              - s3:PutBucketOwnershipControls
               - s3:PutBucketPolicy
               - s3:PutBucketPublicAccessBlock
-              - s3:PutLifecycleConfiguration
+              - s3:PutBucketVersioning
               - s3:PutEncryptionConfiguration
+              - s3:PutLifecycleConfiguration
             Resource:
               - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AWS::StackName}/*"
               - !Sub "arn:${AWS::Partition}:codebuild:${AWS::Region}:${AWS::AccountId}:project/lma-remote-runner-*"

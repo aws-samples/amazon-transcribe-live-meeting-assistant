@@ -250,8 +250,11 @@ rc=$?
 # SAM CLI chooses each build container's host port by test-binding a random free
 # port and releasing it before Docker binds it, so two containers of one parallel
 # `sam build --use-container` can race for the same port and the build fails with
-# Docker's "port is already allocated". In deploy mode that failure happens while
-# building, before any stack operation starts, so the command is run once more.
+# Docker's "port is already allocated". The commands a deploy run is for (`lma
+# deploy`, `lma publish`, publish.sh) start containers only in that build, which
+# runs before any stack operation, so in deploy mode the command is run once more.
+# A custom command that starts containers after changing a stack should not rely
+# on this.
 if [ "$rc" -ne 0 ] && [ "$MODE" = deploy ] && grep -q "$SAM_PORT_RACE" "$WORK_DIR/run.log"; then
 	echo ""
 	echo "##### remote-runner: the SAM build lost a container port race (\"$SAM_PORT_RACE\"); running the command once more"
