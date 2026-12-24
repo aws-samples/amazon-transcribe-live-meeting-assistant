@@ -12,7 +12,7 @@ AppSync gave the response template as ``$ctx.result``:
 * PutItem: the item written; UpdateItem: the item after the update (ALL_NEW);
   DeleteItem: the item deleted (ALL_OLD), or None;
 * Query and Scan: ``{"items": [...], "nextToken": ..., "scannedCount": n}``,
-  ``nextToken`` an opaque string (signed when ``LMA_API_TOKEN_SECRET`` is set);
+  ``nextToken`` an opaque string, signed with ``LMA_API_TOKEN_SECRET``;
 * TransactWriteItems: ``{"keys": [...], "cancellationReasons": None}``;
 * BatchGetItem: ``{"data": {table: [items]}, "unprocessedKeys": {...}}``.
 
@@ -126,16 +126,18 @@ def _expression(block: dict | None, prefix: str, params: dict) -> None:
         params.setdefault("ExpressionAttributeValues", {}).update(wire_map(values))
 
 
-#: When set (a secret of the stack), every nextToken carries an HMAC-SHA256 of
-#: its key under it, and a token without a valid one is refused, so a token is
-#: accepted only as this API issued it.
+#: The secret every nextToken is signed with (HMAC-SHA256 of its key), so a
+#: token is accepted only as this API issued it. Required: without it no token
+#: is issued or accepted, and a read with a next page fails.
 TOKEN_SECRET_ENV = "LMA_API_TOKEN_SECRET"
 
 
-def _signature(body: bytes) -> str | None:
+def _signature(body: bytes) -> str:
     secret = os.environ.get(TOKEN_SECRET_ENV, "")
     if not secret:
-        return None
+        raise DataSourceError(
+            "DynamoDB:ValidationException", f"No {TOKEN_SECRET_ENV} is configured for nextToken"
+        )
     digest = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).digest()
     return base64.urlsafe_b64encode(digest).decode().rstrip("=")
 
@@ -144,9 +146,7 @@ def _token(key: dict | None) -> str | None:
     if not key:
         return None
     body = json.dumps(key, sort_keys=True, separators=(",", ":")).encode()
-    token = base64.urlsafe_b64encode(body).decode()
-    signature = _signature(body)
-    return f"{token}.{signature}" if signature else token
+    return f"{base64.urlsafe_b64encode(body).decode()}.{_signature(body)}"
 
 
 def _start_key(token: str | None) -> dict | None:
@@ -158,8 +158,7 @@ def _start_key(token: str | None) -> dict | None:
         key = json.loads(body.decode())
     except ValueError as error:
         raise DataSourceError("DynamoDB:ValidationException", "Invalid nextToken") from error
-    expected = _signature(body)
-    if expected is not None and not hmac.compare_digest(expected, given):
+    if not hmac.compare_digest(_signature(body), given):
         raise DataSourceError("DynamoDB:ValidationException", "Invalid nextToken")
     if not isinstance(key, dict) or not all(isinstance(v, dict) for v in key.values()):
         raise DataSourceError("DynamoDB:ValidationException", "Invalid nextToken")

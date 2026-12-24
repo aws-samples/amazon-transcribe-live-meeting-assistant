@@ -67,6 +67,9 @@ def check(
             if meeting is not None and not can_read_meeting(identity, meeting):
                 raise errors.unauthorized(field, TYPE, "meeting-access")
     elif family == "B":
+        # Only signed-in roles reach this point (the role floor above refuses an
+        # IAM caller), so meetingAccess.js's backend-role branch has no
+        # counterpart here.
         if not is_admin(identity):
             meeting = read_meeting(call_id) if call_id else None
             if (

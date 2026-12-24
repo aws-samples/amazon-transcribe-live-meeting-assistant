@@ -310,6 +310,7 @@ class LambdaInvoker:
             except ClientError as error:
                 code = error.response.get("Error", {}).get("Code", "")
                 if attempt == 2 or code not in RETRYABLE_INVOKE_ERRORS:
+                    LOGGER.error("invoking %s failed: %s", function, code or type(error).__name__)
                     raise errors.internal() from error
                 time.sleep(0.1 + random.random() * 0.2)
         raw = answer["Payload"].read()

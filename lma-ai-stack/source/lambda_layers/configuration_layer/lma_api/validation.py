@@ -16,7 +16,9 @@ input coercion rules to the JSON arguments of a REST request:
   declared defaults filled in for absent fields;
 * ``ID`` accepts a string or an integer (sent on as a string); ``Int`` an
   integer in the 32-bit range; ``Float`` a number; ``Boolean`` a boolean;
-  ``String`` and the AWS date, time, e-mail, URL, phone and IP scalars a string;
+  ``String`` and the AWS date, time, e-mail, URL, phone and IP scalars a string
+  (only the type: their format, which AppSync also checked, is not, and a
+  resolver receives the text as sent);
   ``AWSTimestamp`` an integer; ``AWSJSON`` a JSON text or an already-parsed
   value; an enum one of its values.
 

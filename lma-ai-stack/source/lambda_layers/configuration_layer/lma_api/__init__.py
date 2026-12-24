@@ -14,9 +14,10 @@ AppSync resolver for it does:
   directives (``specs/api_rbac_manifest.json``), refusing an unlisted field;
 * ``validation`` -- the arguments against the schema
   (``specs/api_validation_spec.json``);
-* ``routes`` and ``payloads`` -- which resolver Lambda answers a field and the
-  payload its request template built (``specs/api_routes.json``), and how its
-  response template shaped the result;
+* ``payloads`` -- the payload a field's resolver Lambda received from its
+  request template, and how its response template shaped the result (which
+  Lambda and which profile: ``specs/api_routes.json``, read with
+  ``specs.routes()``);
 * ``ops`` -- Python ports of the DynamoDB, NONE and pipeline resolvers, step by
   step (each step's request and response are held to what AppSync's evaluate API
   produced for the same context, by fixtures in lma-ai-stack/test);

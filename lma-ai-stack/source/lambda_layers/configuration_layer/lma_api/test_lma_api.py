@@ -458,20 +458,34 @@ def test_a_field_whose_function_is_not_deployed_is_not_found() -> None:
     assert answer["statusCode"] == 404
 
 
-def test_a_next_token_this_api_did_not_issue_is_refused() -> None:
+def test_a_next_token_this_api_did_not_issue_is_refused(monkeypatch) -> None:
     import base64
 
-    from lma_api.dynamodb import DataSourceError, _start_key
+    from lma_api.dynamodb import DataSourceError, _start_key, _token
 
+    monkeypatch.setenv("LMA_API_TOKEN_SECRET", "s3cret")
+    good = _token({"PK": {"S": "a"}})
+    assert _start_key(good) == {"PK": {"S": "a"}}
     for token in (
         "not base64 !",
         base64.urlsafe_b64encode(b"5").decode(),
-        base64.urlsafe_b64encode(b'{"PK": 1}').decode(),
+        base64.urlsafe_b64encode(b'{"PK": {"S": "a"}}').decode(),
+        good.split(".")[0] + ".forged",
     ):
         with pytest.raises(DataSourceError):
             _start_key(token)
-    good = base64.urlsafe_b64encode(b'{"PK": {"S": "a"}}').decode()
-    assert _start_key(good) == {"PK": {"S": "a"}}
+
+
+def test_no_next_token_is_issued_or_accepted_without_the_secret(monkeypatch) -> None:
+    from lma_api.dynamodb import DataSourceError, _start_key, _token
+
+    monkeypatch.setenv("LMA_API_TOKEN_SECRET", "s3cret")
+    token = _token({"PK": {"S": "a"}})
+    monkeypatch.delenv("LMA_API_TOKEN_SECRET")
+    with pytest.raises(DataSourceError):
+        _token({"PK": {"S": "a"}})
+    with pytest.raises(DataSourceError):
+        _start_key(token)
 
 
 def test_the_lambda_invoker_does_not_retry_a_failure_that_may_have_run_the_resolver() -> None:
@@ -601,16 +615,3 @@ def test_the_allowed_origin_is_answered_when_configured(monkeypatch) -> None:
     assert (
         "Access-Control-Allow-Origin" not in response(200, {}, "https://other.example")["headers"]
     )
-
-
-def test_a_next_token_is_signed_when_the_stack_has_a_secret(monkeypatch) -> None:
-    from lma_api.dynamodb import DataSourceError, _start_key, _token
-
-    monkeypatch.setenv("LMA_API_TOKEN_SECRET", "s3cret")
-    key = {"PK": {"S": "trs#c1"}, "SK": {"S": "s#9"}}
-    token = _token(key)
-    assert "." in token and _start_key(token) == key
-    unsigned = token.split(".")[0]
-    for bad in (unsigned, unsigned + ".x", token[:-2] + "AA"):
-        with pytest.raises(DataSourceError):
-            _start_key(bad)
