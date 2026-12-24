@@ -900,6 +900,11 @@ nightly_integ_tests:
     # launches a Virtual Participant). Opt-in for a local run; run every night.
     LMA_TEST_PLAYBOOK_DEFAULT: "1"
     LMA_TEST_VP_VIDEO_LAUNCH: "1"
+    # And the live meeting page (test_live_meeting_ui.py: a streamed meeting of
+    # about a minute and one assistant answer, watched in the web UI over the
+    # realtime WebSocket API and in poll mode). Under --no-skips its opt-in skip
+    # would otherwise fail the night.
+    LMA_TEST_LIVE_MEETING_UI: "1"
     # Keeps the meeting events probe's standing control rule on the bus, so a
     # missed event's failure says whether the bus carried it
     # (integ-tests/meeting_events_probe.py, CONTROL_RULE).
