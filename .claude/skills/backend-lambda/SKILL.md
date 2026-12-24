@@ -43,10 +43,11 @@ Representative examples (read these first when writing similar code):
   — minimal handler, Powertools logger, Kinesis + Lambda invoke clients
 - `lma-ai-stack/source/lambda_functions/call_event_processor/lambda_function.py`
   — async Lambda using `appsync_utils.AppsyncAioGqlClient` from the layer
+    (the LMA API in process, `LMA_API_TRANSPORT=inprocess`)
 - `lma-ai-stack/source/lambda_functions/bedrock_summary_lambda/`
   — Bedrock invocation pattern with aggressive retry config
 - `lma-meetingassist-setup-stack/src/strands_meeting_assist_function.py`
-  — Strands Agents SDK + MCP server loading, AppSync client caching
+  — Strands Agents SDK + MCP server loading, one API client per invocation
 
 ## Handler Template
 
@@ -90,7 +91,7 @@ LAMBDA_CLIENT: LambdaClient = BOTO3_SESSION.client("lambda", config=CLIENT_CONFI
 KINESIS_CLIENT: KinesisClient = BOTO3_SESSION.client("kinesis")
 
 # Required environment variables (raise on missing)
-APPSYNC_GRAPHQL_URL = getenv("APPSYNC_GRAPHQL_URL", "")
+LMA_API_URL = getenv("LMA_API_URL", "")
 # Optional with default
 LOG_LEVEL = getenv("LOG_LEVEL", "INFO")
 
@@ -149,7 +150,9 @@ def handler(event: Dict[str, Any], context: LambdaContext) -> Dict[str, Any]:
 - **Direct invocation / API-style**: `{"statusCode": 200|400|500, "body": json.dumps(...)}`
 - **Kinesis / SQS / EventBridge sources**: return values are typically ignored;
   raise on failure so the source applies its own retry/DLQ semantics
-- **AppSync resolver Lambdas**: return the GraphQL field shape directly
+- **LMA API resolver Lambdas** (invoked by the API dispatcher with the
+  AppSync-shaped event recorded in `api_routes.json`'s payload profile):
+  return the GraphQL field shape directly
 
 ## Lambda Layer (`lma-ai-stack/source/lambda_layers/transcript_enrichment_layer/`)
 
@@ -157,9 +160,9 @@ Reuse — don't reimplement — utilities from the shared layer:
 
 | Module | Purpose |
 |---|---|
-| `appsync_utils` | `AppsyncAioGqlClient`, `AppsyncGqlClient` — AppSync GraphQL clients with SigV4 auth |
+| `appsync_utils` | `AppsyncAioGqlClient`, `AppsyncRequestsGqlClient` — gql clients on the LMA API (`lma_api_client` in the configuration layer: REST IAM route or in process); the names are historical |
 | `eventprocessor_utils` | `get_transcription_ttl`, sentiment analysis helpers, JWT parsing |
-| `graphql_helpers` | Query field builders for AppSync mutations |
+| `graphql_helpers` | Query field builders for the LMA API's mutations |
 
 Import from the layer with the `# pylint: disable=import-error` /
 `# pylint: enable=import-error` pattern used in existing code (the layer
@@ -172,11 +175,11 @@ Amazon Bedrock + MCP servers. Canonical example:
 `lma-meetingassist-setup-stack/src/strands_meeting_assist_function.py`.
 
 Key conventions:
-- Cache the AppSync client at module scope to avoid re-authenticating per
-  invocation.
+- Use one API client per invocation (`AppsyncPublisher`), so each answer
+  signs with the environment's current credentials and opens one connection.
 - Load MCP servers dynamically from configuration in DynamoDB.
-- Wrap tools so the agent emits "thinking" steps to the AppSync subscription
-  for the UI to render.
+- Wrap tools so the agent emits "thinking" steps to the realtime WebSocket
+  subscription for the UI to render.
 - Bedrock Guardrails are configured per agent.
 
 ## Lint Configuration Highlights
@@ -202,7 +205,7 @@ Key conventions:
 2. Add `lambda_function.py` (handler), `requirements.txt`, `__init__.py`
 3. Add the resource to the relevant template
    (`lma-ai-stack/deployment/lma-ai-stack.yaml` or a nested template; a
-   function behind an AppSync data source goes in
+   resolver function for an LMA API field goes in
    `lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml` when it qualifies
    (the template header says what qualifies), see the AI stack resource budget
    in `../infrastructure/SKILL.md`),

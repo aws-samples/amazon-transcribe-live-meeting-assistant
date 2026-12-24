@@ -16,8 +16,8 @@ LMA is a set of **nested CloudFormation stacks** orchestrated by
 
 | Nested stack template (`*/deployment/*.yaml`) | Purpose |
 |---|---|
-| `lma-ai-stack/deployment/lma-ai-stack.yaml` | Lambdas, AppSync, Cognito, DynamoDB, UI (CloudFront) |
-| `lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml` | Nested in the AI stack: the Lambda functions behind its Lambda-backed AppSync data sources |
+| `lma-ai-stack/deployment/lma-ai-stack.yaml` | Lambdas, Cognito, DynamoDB, UI (CloudFront); nests the LMA API stacks |
+| `lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml` | Nested in the AI stack: the resolver Lambda functions of the LMA API's Lambda-served fields |
 | `lma-websocket-transcriber-stack/` | ECS Fargate WebSocket → Transcribe → Kinesis |
 | `lma-virtual-participant-stack/` | ECS Fargate headless Chrome (Puppeteer) |
 | `lma-vpc-stack/` | VPC, security groups, NAT |
@@ -217,15 +217,15 @@ event, and so on). `lma-ai-stack/test/test_resource_budget.py` runs the
 transform and holds every AI stack template to 470. When it fails, make room
 rather than raising the number:
 
-- A Lambda function behind an AppSync data source goes in
-  `lma-ai-lambda-resolvers.yaml` with its roles, log group and data source; the
-  resolvers stay in `lma-ai-stack.yaml` and name the data source through
-  `!GetAtt LambdaResolversStack.Outputs.<DataSource>Name`. The template header
-  says what qualifies.
+- A new resolver Lambda for an LMA API field goes in
+  `lma-ai-lambda-resolvers.yaml` with its role and log group; the API stack's
+  dispatcher invokes it by the ARN that stack outputs (add the field's route to
+  `api_routes.json` and the function to the field function map). The template
+  header says what qualifies.
 - Anything else stateless and cohesive can move into a new nested stack declared
   the same way (`TemplateURL: ../deployment/<file>.yaml`, added to
   `CFN_TEMPLATES` in the root `Makefile`).
-- Never move a table, bucket, key, user pool, stream or the GraphQL API.
+- Never move a table, bucket, key, user pool, stream or the REST or WebSocket API.
 - CloudFormation creates a moved resource before it deletes the original, so a
   moved log group, data source or named function needs a new name;
   `test_ai_stack_nested_templates.py` checks the log group and data source rules.

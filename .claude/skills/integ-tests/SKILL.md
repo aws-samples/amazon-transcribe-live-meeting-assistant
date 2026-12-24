@@ -15,7 +15,7 @@ The suite lives in `integ-tests/`.
 ## When an integration deploy is needed
 
 A deploy-and-test run takes 20–40 minutes and a stack update, so run one only
-when the change alters what a stack deploys or runs: Lambda, layer, AppSync,
+when the change alters what a stack deploys or runs: Lambda, layer, API,
 UI, transcriber, Virtual Participant, ASR or browser-extension code, a
 CloudFormation/SAM template, a Dockerfile or build context, a dependency or
 lockfile of deployed code, `publish.sh`, or the SDK/CLI code that `lma deploy`
@@ -168,7 +168,7 @@ On a shared host, run these and the deploy itself on the remote runner
 | `test_transcriber_alb_targets_healthy` | ALB target HEALTHY (Fastify 5 serving) | fastify 3→5 boot |
 | `test_transcriber_ecs_service_running` | ECS tasks running, not crash-looping | fastify 5 stability |
 | `test_api_reachable` | IAM-signed query on the REST API works | LMA API data plane |
-| `test_kds_pipeline_creates_meeting` | synthetic START → meeting in DynamoDB | **gql 4→AppSync** |
+| `test_kds_pipeline_creates_meeting` | synthetic START → meeting in DynamoDB | **the call event processor's API writes** |
 | `test_deleted_meeting_events.py` | a synthetic meeting is stored and deleted, its END and recording link are put on Kinesis, and a second meeting's START is put behind them with the same partition key: the second meeting is stored within 12 s, the deleted meeting stays deleted, and the CallEventProcessor logs both events as dropped for a meeting that is not stored and reports neither as a batch item failure (needs `LogLevel` INFO or DEBUG). No Cognito user. Self-cleaning | the Call Event Processor's handling of events for a deleted meeting (`execute_process_event_api_mutation`) |
 | `test_synthetic_meeting_kit.py` | the synthetic meeting kit replays `retrospective` through Kinesis (fast, left live) → meeting row with its title/agenda/context/label, every turn with the scripted speaker/channel/text/times, the chat line on `MEETING_CHAT`; `--cleanup` leaves nothing | `scripts/synthetic_meetings/` (other workstreams drive meetings with it) |
 | `test_ws_stream_transcribes_to_meeting` *(opt-in)* | stream a real WAV → meeting **+ transcript segments** | **@fastify/websocket 11 upgrade + Transcribe + gql** |
@@ -205,8 +205,9 @@ written, and transcript segments are produced.
 - **`test_transcriber_alb_targets_healthy` / `_ecs_service_running`** → Fastify
   server failed to boot or crash-loops. `lma logs --stack-name <stack>` / ECS task logs.
 - **`test_api_reachable`** → the REST API URL or its IAM auth broke; check creds + deploy state.
-- **`test_kds_pipeline_creates_meeting`** → Kinesis→CallEventProcessor→AppSync broken
-  (usual cause: a gql/AppSync schema-introspection failure). Check CallEventProcessor logs.
+- **`test_kds_pipeline_creates_meeting`** → Kinesis→CallEventProcessor→LMA API broken
+  (usual cause: an in-process write the processor's field list or role does not
+  allow, or a gql document error). Check CallEventProcessor logs.
 - **`test_ws_stream_transcribes_to_meeting`** → if it connects but 0 segments,
   Transcribe streaming or `processTranscriptionResults` is broken; if it 500s on
   connect, check the `@fastify/websocket` route registration ordering (must be in
