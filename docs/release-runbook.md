@@ -60,9 +60,16 @@ it points under `<prefix>/<x.y.z>/`. The verification step checks both.
   CLI it imports are this checkout's.
 - Docker with the buildx plugin, SAM CLI, Node.js and the AWS CLI are installed, as
   `lma publish` needs (`lma check-prereqs`). The publish builds the container images
-  and reuses them from `.lma-publish/images/` for every later Region; delete that
-  directory first so the release's images are built from the current base images
-  (see [Deployment Artifacts](deployment-artifacts.md)).
+  and reuses them from `.lma-publish/images/` for every later Region (unless a base
+  image tag moves between two Regions' publishes, which rebuilds it for the later
+  ones). Each image's
+  cache key holds the current digest of every base image its Dockerfile names, so the
+  first Region's publish rebuilds an image whose base image has been patched since the
+  last publish, with no `--force` and no need to delete the directory. A base image
+  whose tag still names the same digest is not rebuilt, so packages a Dockerfile's
+  `RUN` steps install from Debian, npm or PyPI stay at what the cached build installed;
+  to refresh those as well, delete `.lma-publish/images/` before the first Region's
+  publish (see [Deployment Artifacts](deployment-artifacts.md)).
 - The shell holds temporary credentials for the publishing account. Environment
   variable credentials take precedence over `AWS_PROFILE`. The repository is public:
   never write the account id into a tracked file. `make release` refuses to publish

@@ -19,7 +19,17 @@ Build
     written, so a layer shared by two images is stored once. Each image is cached
     under :func:`cache_key`, a hash of what it is built from (no path, bucket or
     Region), so publishing the same checkout again, or to another Region, reuses the
-    image; ``no_cache`` rebuilds it with ``--pull --no-cache``.
+    image; ``no_cache`` rebuilds it with ``--no-cache``. The key includes the
+    digest each ``FROM`` image's tag names when the publish runs
+    (:func:`base_image_digests`), so a base image republished under the same tag
+    (a security patch) changes the key and the image is rebuilt from it. Every build
+    passes ``--pull``, so BuildKit uses the base images the key names rather than
+    copies it cached earlier.
+
+    The build runs on the local Docker (:func:`check_buildx`) or, where there is
+    none, on AWS CodeBuild in the publishing account
+    (``remote_image_builder.py``); either way it produces the same OCI tarball,
+    which is imported here.
 
 Upload
     :func:`upload_layout` copies the blobs an image list needs to
@@ -48,6 +58,9 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
 from collections import deque
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
@@ -57,7 +70,7 @@ from typing import Any
 PUBLISH_BUILDER = "lma-publish"
 IMAGES_SCHEMA_VERSION = 1
 #: Bumped when what goes into the cache key, or how an image is built, changes.
-CACHE_RECIPE_VERSION = "1"
+CACHE_RECIPE_VERSION = "2"
 #: Directories whose contents never go into an image's cache key.
 CACHE_SKIP_DIRS = frozenset(
     {
@@ -89,6 +102,10 @@ UNRESOLVED_TOKEN = re.compile(r"<IMAGE_DIGEST:[^>\s]*>|<[A-Za-z0-9_]*_TOKEN>")
 _DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 Runner = Callable[[Sequence[str]], "tuple[int, str]"]
+#: Builds one image into an OCI tarball: ``(spec, tarball path, no_cache)``.
+TarBuilder = Callable[["ImageSpec", Path, bool], None]
+#: Resolves a base image reference to the digest its tag names now.
+Resolver = Callable[[str], str]
 
 
 class ImageBuildError(Exception):
@@ -296,8 +313,12 @@ def _context_files(context: Path) -> list:
     return sorted(files, key=lambda p: p.relative_to(context).as_posix())
 
 
-def cache_key(spec: ImageSpec) -> str:
-    """A hash of what ``spec``'s image is built from: no path, bucket or Region."""
+def cache_key(spec: ImageSpec, bases: dict | None = None) -> str:
+    """A hash of what ``spec``'s image is built from: no path, bucket or Region.
+
+    ``bases`` maps each base image reference of the Dockerfile to the digest it
+    resolved to (:func:`base_image_digests`).
+    """
     context = Path(spec.context)
     dockerfile = Path(spec.dockerfile) if spec.dockerfile else context / "Dockerfile"
     hasher = hashlib.sha256()
@@ -311,10 +332,178 @@ def cache_key(spec: ImageSpec) -> str:
     add("dockerfile", dockerfile.read_bytes())
     for name, value in sorted((spec.build_args or {}).items()):
         add("arg", f"{name}={value}".encode())
+    for ref, digest in sorted((bases or {}).items()):
+        add("base", f"{ref}@{digest}".encode())
     for path in _context_files(context):
         add("path", path.relative_to(context).as_posix().encode())
         add("file", path.read_bytes())
     return hasher.hexdigest()
+
+
+# --------------------------------------------------------------------------- #
+# Base images
+# --------------------------------------------------------------------------- #
+
+_ARG_REF = re.compile(r"\$(?:\{(?P<braced>[A-Za-z_][A-Za-z0-9_]*)(?::?-(?P<default>[^}]*))?\}|(?P<bare>[A-Za-z_][A-Za-z0-9_]*))")
+_MANIFEST_ACCEPT = ", ".join(
+    [
+        "application/vnd.oci.image.index.v1+json",
+        "application/vnd.docker.distribution.manifest.list.v2+json",
+        "application/vnd.oci.image.manifest.v1+json",
+        "application/vnd.docker.distribution.manifest.v2+json",
+    ]
+)
+#: Seconds each registry request may take.
+REGISTRY_TIMEOUT = 30
+
+
+def _instructions(text: str) -> list:
+    """The Dockerfile's instructions, continuation lines joined, comments dropped."""
+    joined: list = []
+    pending = ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not pending and (not line or line.startswith("#")):
+            continue
+        if line.endswith("\\"):
+            pending += line[:-1] + " "
+            continue
+        joined.append(pending + line)
+        pending = ""
+    if pending.strip():
+        joined.append(pending)
+    return joined
+
+
+def parse_base_images(text: str, build_args: dict | None = None) -> list:
+    """The registry images a Dockerfile's ``FROM`` lines name, in order, deduplicated.
+
+    ``scratch`` and earlier stages are not images. ``ARG`` defaults declared before
+    the first ``FROM`` are substituted, overridden by ``build_args``.
+    """
+    args: dict = {}
+    seen_from = False
+    stages: set = set()
+    refs: list = []
+
+    def substitute(value: str) -> str:
+        def one(match: re.Match[str]) -> str:
+            name = match.group("braced") or match.group("bare")
+            if name in args and args[name] != "":
+                return args[name]
+            return match.group("default") or ""
+
+        return _ARG_REF.sub(one, value)
+
+    for instruction in _instructions(text):
+        word, _, rest = instruction.partition(" ")
+        word = word.upper()
+        if word == "ARG" and not seen_from:
+            # One instruction may declare several: ARG A=1 B=2.
+            for token in rest.split():
+                name, _, default = token.partition("=")
+                args[name] = (build_args or {}).get(name, default.strip('"').strip("'"))
+        elif word == "FROM":
+            seen_from = True
+            tokens = [t for t in rest.split() if not t.startswith("--")]
+            if not tokens:
+                continue
+            image = substitute(tokens[0])
+            if len(tokens) >= 3 and tokens[1].upper() == "AS":
+                alias = tokens[2].lower()
+            else:
+                alias = ""
+            if image.lower() != "scratch" and image.lower() not in stages and image not in refs:
+                refs.append(image)
+            if alias:
+                stages.add(alias)
+    return refs
+
+
+def _split_reference(ref: str) -> tuple:
+    """``(registry host, repository, tag or digest)`` of an image reference."""
+    name, at, digest = ref.partition("@")
+    first, slash, remainder = name.partition("/")
+    if slash and ("." in first or ":" in first or first == "localhost"):
+        host, path = first, remainder
+    else:
+        host, path = "registry-1.docker.io", name
+    if host in ("docker.io", "index.docker.io"):
+        host = "registry-1.docker.io"
+    last = path.rsplit("/", 1)[-1]
+    if ":" in last:
+        path, _, tag = path.rpartition(":")
+    else:
+        tag = "latest"
+    if host == "registry-1.docker.io" and "/" not in path:
+        path = f"library/{path}"
+    return host, path, (digest if at else tag)
+
+
+def _bearer_token(challenge: str, opener: Callable) -> str | None:
+    """An anonymous pull token for a ``WWW-Authenticate: Bearer ...`` challenge."""
+    if not challenge.lower().startswith("bearer "):
+        return None
+    params = dict(re.findall(r'(\w+)="([^"]*)"', challenge))
+    realm = params.pop("realm", "")
+    if not realm.startswith("https://"):
+        return None
+    url = realm + "?" + urllib.parse.urlencode(params)
+    with opener(urllib.request.Request(url), timeout=REGISTRY_TIMEOUT) as response:
+        body = json.loads(response.read() or b"{}")
+    return body.get("token") or body.get("access_token")
+
+
+def resolve_base_image(ref: str, opener: Callable = urllib.request.urlopen) -> str:
+    """The digest ``ref``'s tag names in its registry now (anonymous pull access).
+
+    A reference pinned by digest is returned as it is. For a multi-platform image
+    this is the digest of its index, which changes whenever any of its platforms
+    does.
+    """
+    host, repository, tag = _split_reference(ref)
+    if _DIGEST.match(tag):
+        return tag
+    url = f"https://{host}/v2/{repository}/manifests/{tag}"
+    headers = {"Accept": _MANIFEST_ACCEPT}
+
+    def request(method: str) -> Any:
+        return opener(
+            urllib.request.Request(url, headers=headers, method=method),
+            timeout=REGISTRY_TIMEOUT,
+        )
+
+    try:
+        try:
+            response = request("HEAD")
+        except urllib.error.HTTPError as error:
+            if error.code != 401:
+                raise
+            token = _bearer_token(error.headers.get("WWW-Authenticate", ""), opener)
+            if not token:
+                raise
+            headers["Authorization"] = f"Bearer {token}"
+            response = request("HEAD")
+        with response:
+            digest = response.headers.get("Docker-Content-Digest", "")
+        if not _DIGEST.match(digest):
+            with request("GET") as response:
+                digest = "sha256:" + hashlib.sha256(response.read()).hexdigest()
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        raise ImageBuildError(
+            f"could not resolve the base image {ref} in {host} ({error}). The publish "
+            "keys each image by the digests of its base images; pin the FROM line "
+            "with @sha256:<digest>, or publish from a host that can reach the registry"
+        ) from error
+    return digest
+
+
+def base_image_digests(spec: ImageSpec, resolver: Resolver | None = None) -> dict:
+    """``{reference: digest}`` of every base image ``spec``'s Dockerfile names."""
+    dockerfile = Path(spec.dockerfile) if spec.dockerfile else Path(spec.context) / "Dockerfile"
+    refs = parse_base_images(dockerfile.read_text(encoding="utf-8"), spec.build_args)
+    resolve = resolver or resolve_base_image
+    return {ref: resolve(ref) for ref in refs}
 
 
 def _default_runner(log: Callable[[str], None]) -> Runner:
@@ -354,8 +543,14 @@ def buildx_command(spec: ImageSpec, output: Path, no_cache: bool) -> list:
     ]
     for name, value in sorted((spec.build_args or {}).items()):
         command += ["--build-arg", f"{name}={value}"]
+    # --pull always: the cache key names the base images' current digests, so the
+    # build must use those rather than copies BuildKit cached earlier. It still
+    # pulls by tag: a tag moved in the seconds between the lookup and the pull
+    # would leave the record naming the earlier digest, and the next publish
+    # (whose key then differs) rebuilds.
+    command += ["--pull"]
     if no_cache:
-        command += ["--pull", "--no-cache"]
+        command += ["--no-cache"]
     command += [
         "--file",
         str(spec.dockerfile or context / "Dockerfile"),
@@ -364,6 +559,50 @@ def buildx_command(spec: ImageSpec, output: Path, no_cache: bool) -> list:
         str(context),
     ]
     return command
+
+
+def write_context_tarball(spec: ImageSpec, path: Path) -> str:
+    """Write ``spec``'s build context as a deterministic ``.tar.gz``; its SHA-256.
+
+    The files are the ones :func:`cache_key` hashes (directories in
+    :data:`CACHE_SKIP_DIRS` are left out, at every depth; a local build sends them
+    when a context has no ``.dockerignore``, which today only matters for files
+    the Dockerfiles regenerate, such as ``node_modules`` and ``dist``), under ``context/``, with the Dockerfile
+    as ``Dockerfile`` beside it. Owners and times are fixed; modes keep only the
+    executable bit.
+    """
+    import gzip
+    import io
+
+    context = Path(spec.context)
+    dockerfile = Path(spec.dockerfile) if spec.dockerfile else context / "Dockerfile"
+
+    def info(name: str, size: int, mode: int) -> tarfile.TarInfo:
+        member = tarfile.TarInfo(name)
+        member.size = size
+        member.mode = mode
+        member.mtime = 0
+        member.uid = member.gid = 0
+        member.uname = member.gname = ""
+        return member
+
+    with open(path, "wb") as raw:
+        with gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0) as zipped:
+            with tarfile.open(fileobj=zipped, mode="w|") as archive:
+                data = dockerfile.read_bytes()
+                archive.addfile(info("Dockerfile", len(data), 0o644), io.BytesIO(data))
+                for file in _context_files(context):
+                    if file.is_symlink() or not file.is_file():
+                        continue
+                    data = file.read_bytes()
+                    mode = 0o755 if os.access(file, os.X_OK) else 0o644
+                    name = "context/" + file.relative_to(context).as_posix()
+                    archive.addfile(info(name, len(data), mode), io.BytesIO(data))
+    hasher = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
 
 
 def _tail(output: str) -> str:
@@ -396,8 +635,8 @@ def ensure_builder(runner: Runner) -> None:
         )
 
 
-def _record(spec: ImageSpec, manifest: Manifest) -> dict:
-    return {
+def _record(spec: ImageSpec, manifest: Manifest, bases: dict | None = None) -> dict:
+    record = {
         "key": spec.key,
         "digest": manifest.digest,
         "mediaType": manifest.media_type,
@@ -405,6 +644,9 @@ def _record(spec: ImageSpec, manifest: Manifest) -> dict:
         "platform": spec.platform,
         "stacks": list(spec.stacks),
     }
+    if bases:
+        record["baseImages"] = dict(sorted(bases.items()))
+    return record
 
 
 def build_images(
@@ -414,11 +656,15 @@ def build_images(
     no_cache: bool = False,
     runner: Runner | None = None,
     log: Callable[[str], None] = print,
+    tar_builder: TarBuilder | None = None,
+    resolver: Resolver | None = None,
 ) -> dict:
     """Build each image into the layout at ``layout_dir``; ``{key: record}``.
 
     An image whose cache record names a manifest the layout holds in full is reused
-    without building, unless ``no_cache``.
+    without building, unless ``no_cache``. ``tar_builder`` builds an image that is
+    not; by default the local ``docker buildx`` (through ``runner``) does.
+    ``resolver`` resolves each base image to its current digest for the cache key.
     """
     layout_dir = Path(layout_dir)
     store = Store(layout_dir / "oci")
@@ -431,7 +677,10 @@ def build_images(
     for spec in specs:
         if spec.key in records:
             raise ImageBuildError(f"image key {spec.key!r} is listed twice")
-        key = cache_key(spec)
+        bases = base_image_digests(spec, resolver)
+        for ref, digest in bases.items():
+            log(f"[{spec.key}] base image {ref} is {digest}")
+        key = cache_key(spec, bases)
         cached = cache_dir / f"{key}.json"
         if not no_cache and cached.is_file():
             try:
@@ -440,26 +689,29 @@ def build_images(
                 digest = ""
             if digest and store.complete(digest):
                 log(f"[{spec.key}] reusing the image built from the same sources ({digest})")
-                records[spec.key] = _record(spec, store.manifest(digest))
+                records[spec.key] = _record(spec, store.manifest(digest), bases)
                 continue
-        if not builder_ready:
-            ensure_builder(run)
-            builder_ready = True
         tmp_dir = Path(tempfile.mkdtemp(prefix="lma-image-", dir=layout_dir))
         try:
             tar_path = tmp_dir / "image.tar"
             log(f"[{spec.key}] building for {spec.platform} from {spec.context}")
-            code, output = run(buildx_command(spec, tar_path, no_cache))
-            if code != 0:
-                raise ImageBuildError(
-                    f"docker buildx build of {spec.key} failed (exit {code}):\n{_tail(output)}"
-                )
+            if tar_builder is not None:
+                tar_builder(spec, tar_path, no_cache)
+            else:
+                if not builder_ready:
+                    ensure_builder(run)
+                    builder_ready = True
+                code, output = run(buildx_command(spec, tar_path, no_cache))
+                if code != 0:
+                    raise ImageBuildError(
+                        f"docker buildx build of {spec.key} failed (exit {code}):\n{_tail(output)}"
+                    )
             manifest = store.import_oci_tar(tar_path, spec.platform)
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
         _atomic_json(cached, {"digest": manifest.digest, "key": spec.key})
         log(f"[{spec.key}] built {manifest.digest}")
-        records[spec.key] = _record(spec, manifest)
+        records[spec.key] = _record(spec, manifest, bases)
     return records
 
 
@@ -664,15 +916,19 @@ __all__ = [
     "Store",
     "UnresolvedTokenError",
     "UploadResult",
+    "base_image_digests",
     "build_images",
     "buildx_command",
     "cache_key",
     "check_buildx",
     "ensure_builder",
     "manifest_key",
+    "parse_base_images",
     "refuse_unresolved_tokens",
+    "resolve_base_image",
     "stamp_image_digests",
     "unresolved_tokens",
     "upload_layout",
+    "write_context_tarball",
     "write_image_list",
 ]

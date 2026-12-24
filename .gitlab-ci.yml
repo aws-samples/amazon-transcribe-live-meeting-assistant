@@ -706,6 +706,14 @@ nightly_publish:
     # wheels it resolves are the wheels Lambda wants. See the flag's comment in
     # lma-ai-stack/Makefile.
     SAM_BUILD_IN_CONTAINER: "false"
+    # The transcriber and Virtual Participant container images need Docker with
+    # buildx, which these runners cannot run either, so the publish builds them
+    # in AWS CodeBuild in the stack's account (lma_sdk/_core/remote_image_builder.py;
+    # docs/deployment-artifacts.md#building-the-images-without-docker). `remote`
+    # rather than `auto`, so a runner that one day gains a daemon still builds
+    # the same way. The role this job assumes needs the CodeBuild, CloudWatch Logs
+    # and IAM permissions that section lists.
+    LMA_IMAGE_BUILDER: remote
 
   before_script:
     # Refuse to build before checking the two things SAM_BUILD_IN_CONTAINER=false

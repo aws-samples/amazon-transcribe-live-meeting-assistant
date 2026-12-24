@@ -56,7 +56,14 @@ class PublishOperations:
                 for e in errors:
                     print(f"Missing: {e}")
         """
-        return check_prerequisites()
+        from lma_sdk._core import remote_image_builder
+        from lma_sdk.exceptions import LMAValidationError
+
+        try:
+            mode = remote_image_builder.resolve_mode()
+        except remote_image_builder.RemoteBuildError as error:
+            raise LMAValidationError(str(error)) from error
+        return check_prerequisites(mode)
 
     def publish(
         self,
@@ -70,6 +77,7 @@ class PublishOperations:
         force: bool = False,
         allow_untracked: bool = False,
         progress_callback: Callable[[str, str], None] | None = None,
+        image_builder: str | None = None,
     ) -> PublishResult:
         """Publish LMA artifacts to S3.
 
@@ -90,6 +98,11 @@ class PublishOperations:
                 Untracked files will still be silently dropped from the source
                 bundle; use at your own risk.
             progress_callback: Optional callback(stack_name, message).
+            image_builder: Where the container images are built: ``auto`` (local
+                Docker with buildx; AWS CodeBuild in the publishing account only
+                on a host where Docker is not installed; an installed Docker that
+                cannot build is an error), ``local`` or ``remote``. Default:
+                ``LMA_IMAGE_BUILDER``, then ``auto``.
 
         Returns:
             PublishResult with per-stack outcomes and deployment URLs.
@@ -114,5 +127,6 @@ class PublishOperations:
             stacks=stacks,
             force=force,
             allow_untracked=allow_untracked,
+            image_builder=image_builder,
         )
         return self._publisher.publish(config, progress_callback)

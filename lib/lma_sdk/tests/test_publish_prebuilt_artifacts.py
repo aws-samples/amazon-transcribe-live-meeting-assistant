@@ -209,9 +209,9 @@ def test_container_image_build_inputs(client, tmp_path):
         captured["no_cache"] = kwargs.get("no_cache")
         raise publish_module.image_build.ImageBuildError("stop here")
 
-    with patch.object(publish_module.image_build, "build_images", side_effect=fake_build), pytest.raises(
-        LMAPublishError, match="stop here"
-    ):
+    with patch.object(publish_module.image_build, "build_images", side_effect=fake_build), patch.object(
+        Publisher, "_image_tar_builder", return_value=None
+    ), pytest.raises(LMAPublishError, match="stop here"):
         publisher._publish_container_images(
             stack_def=_stack("lma-virtual-participant-stack"),
             project_dir=REPO,

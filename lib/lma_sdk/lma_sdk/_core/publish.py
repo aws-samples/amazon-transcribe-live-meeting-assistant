@@ -27,6 +27,7 @@ import boto3
 import botocore.exceptions
 
 from lma_sdk._core import images as image_build
+from lma_sdk._core import remote_image_builder
 from lma_sdk._core.image_bootstrap import inline as image_bootstrap_inline
 from lma_sdk.exceptions import LMAPublishError, LMAValidationError
 from lma_sdk.models.publish import (
@@ -303,14 +304,28 @@ def _compare_versions(v1: str, v2: str) -> int:
     return 0
 
 
-def check_prerequisites() -> list[str]:
-    """Check all publish prerequisites. Returns list of error messages (empty = all OK)."""
+def check_prerequisites(image_builder: str = "auto") -> list[str]:
+    """Check all publish prerequisites. Returns list of error messages (empty = all OK).
+
+    ``image_builder`` is where the container images are built (see
+    ``remote_image_builder.resolve_mode``). Under ``remote`` Docker is not needed for
+    the images. Under ``auto`` a host with no Docker installed builds them in AWS
+    CodeBuild, so Docker with buildx is checked only where Docker is installed.
+    Under ``local`` it is required.
+    """
     errors = []
-    # Docker with buildx builds the transcriber and Virtual Participant container
-    # images, which the stacks then copy rather than build. (SAM_BUILD_IN_CONTAINER
-    # =false still builds the Lambda bundles without a container; the images
-    # need the daemon either way.)
-    checks: list[Callable[[], str | None]] = [_check_docker_running, image_build.check_buildx]
+    # Docker is a prerequisite here only because SAM builds the Lambda bundles in a
+    # container. A builder that sets SAM_BUILD_IN_CONTAINER=false has taken
+    # responsibility for already being the Lambda platform (see the flag in
+    # lma-ai-stack/Makefile), and needs no daemon for them.
+    checks: list[Callable[[], str | None]] = []
+    if os.environ.get("SAM_BUILD_IN_CONTAINER", "true").strip().lower() != "false":
+        checks.append(_check_docker_running)
+    if image_builder == "local" or (image_builder == "auto" and shutil.which("docker")):
+        if _check_docker_running not in checks:
+            checks.append(_check_docker_running)
+        checks.append(image_build.check_buildx)
+    sam_needs_docker = _check_docker_running in checks
     for check in checks + [
         _check_sam_version,
         lambda: _check_command("zip", "Install zip."),
@@ -327,6 +342,12 @@ def check_prerequisites() -> list[str]:
     ]:
         err = check()
         if err:
+            if check is _check_docker_running and sam_needs_docker and image_builder != "local":
+                err += (
+                    " SAM builds the Lambda bundles in a container, so Docker is needed "
+                    "even when the images are built in AWS CodeBuild, unless "
+                    "SAM_BUILD_IN_CONTAINER=false is set on an x86_64 Python 3.12 host."
+                )
             errors.append(err)
     return errors
 
@@ -777,7 +798,14 @@ class Publisher:
         # Check prerequisites
         if progress_callback:
             progress_callback("prerequisites", "Checking prerequisites...")
-        errors = check_prerequisites()
+        try:
+            image_builder_mode = remote_image_builder.resolve_mode(config.image_builder)
+        except remote_image_builder.RemoteBuildError as error:
+            raise LMAValidationError(str(error)) from error
+        self._image_builder_mode = image_builder_mode
+        self._tar_builder = None
+        self._tar_builder_resolved = False
+        errors = list(dict.fromkeys(check_prerequisites(image_builder_mode)))
         if errors:
             raise LMAPublishError(
                 "Prerequisites not met:\n" + "\n".join(f"  • {e}" for e in errors)
@@ -1091,7 +1119,11 @@ class Publisher:
         layout_dir = project_dir / IMAGE_LAYOUT_DIR
         try:
             records = image_build.build_images(
-                specs, layout_dir, no_cache=force, log=lambda line: logger.info("%s", line)
+                specs,
+                layout_dir,
+                no_cache=force,
+                log=lambda line: logger.info("%s", line),
+                tar_builder=self._image_tar_builder(bucket),
             )
             list_path, list_sha256 = image_build.write_image_list(
                 layout_dir, records.values(), stack_def.name
@@ -1131,6 +1163,30 @@ class Publisher:
                 "<IMAGES_MANIFEST_SHA256_TOKEN>": uploaded.manifest_sha256,
             },
         }
+
+    def _image_tar_builder(self, bucket: str):
+        """Where this publish builds an image: ``None`` for local Docker, else CodeBuild.
+
+        Decided once per publish, from the ``image_builder`` setting and whether
+        Docker with buildx works here. Nothing is created in AWS until an image
+        actually needs building (an image reused from the cache needs none).
+        """
+        if not getattr(self, "_tar_builder_resolved", False):
+            mode = getattr(self, "_image_builder_mode", "auto")
+            local_problem = None
+            if mode != "remote":
+                local_problem = _check_docker_running() or image_build.check_buildx()
+            self._tar_builder = remote_image_builder.tar_builder_for(
+                mode,
+                region=self._target_region,
+                bucket=bucket,
+                local_problem=local_problem,
+                docker_installed=shutil.which("docker") is not None,
+                log=lambda line: logger.info("%s", line),
+                session=self._client.session,
+            )
+            self._tar_builder_resolved = True
+        return self._tar_builder
 
     @staticmethod
     def _stamp_images(text: str, images: dict, where: str) -> str:

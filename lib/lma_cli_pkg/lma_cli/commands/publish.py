@@ -37,6 +37,17 @@ from lma_cli.formatters import (
         "`git ls-files`-based source bundle, so this is NOT recommended."
     ),
 )
+@click.option(
+    "--image-builder",
+    type=click.Choice(["auto", "local", "remote"], case_sensitive=False),
+    default=None,
+    envvar="LMA_IMAGE_BUILDER",
+    help=(
+        "Where to build the container images: local Docker with buildx, remote (AWS "
+        "CodeBuild in the publishing account), or auto (local Docker, or remote on a "
+        "host with no Docker installed). Default: auto."
+    ),
+)
 @click.option("--version", "version_override", default="", help="Override version (default: read from VERSION file).")
 @click.option("--no-validate", is_flag=True, default=False, help="Skip CloudFormation template validation.")
 @click.option("-v", "--verbose", is_flag=True, default=False, help="Enable verbose build output.")
@@ -50,6 +61,7 @@ def publish_cmd(
     public,
     force,
     allow_untracked,
+    image_builder,
     version_override,
     no_validate,
     verbose,
@@ -140,6 +152,7 @@ def publish_cmd(
             force=force,
             allow_untracked=allow_untracked,
             progress_callback=progress_callback,
+            image_builder=image_builder,
         )
     except LMAError as e:
         print_error(str(e))
@@ -173,13 +186,24 @@ def publish_cmd(
 def check_prereqs_cmd():
     """Check if all publish prerequisites are installed.
 
-    Verifies Docker, SAM CLI, Node.js, npm, pip3, zip, and virtualenv
-    are available and meet minimum version requirements.
+    Verifies SAM CLI, Node.js, npm, pip3 and zip, and Docker where the build
+    needs it (SAM's container builds, and local image builds), are available
+    and meet minimum version requirements.
     """
+    import shutil
+
+    from lma_sdk._core import remote_image_builder
     from lma_sdk._core.publish import check_prerequisites
 
     print_info("Checking publish prerequisites...")
-    errors = check_prerequisites()
+    try:
+        mode = remote_image_builder.resolve_mode()
+    except remote_image_builder.RemoteBuildError as error:
+        print_error(str(error))
+        sys.exit(1)
+    errors = check_prerequisites(mode)
+    if mode == "auto" and shutil.which("docker") is None and not errors:
+        print_warning("Docker is not installed. The container images will be built in AWS CodeBuild.")
 
     if errors:
         for err in errors:
