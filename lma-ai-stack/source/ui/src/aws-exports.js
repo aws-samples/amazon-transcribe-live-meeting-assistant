@@ -12,8 +12,10 @@ const {
   VITE_USER_POOL_ID,
   VITE_USER_POOL_CLIENT_ID,
   VITE_IDENTITY_POOL_ID,
-  VITE_APPSYNC_GRAPHQL_URL,
   VITE_AWS_REGION,
+  VITE_LMA_API_URL,
+  VITE_LMA_REALTIME_URL,
+  VITE_LMA_REALTIME_MODE,
 } = runtimeEnv;
 
 const awsmobile = {
@@ -32,9 +34,20 @@ const awsmobile = {
     passwordPolicyCharacters: [],
   },
   aws_cognito_verification_mechanisms: ['EMAIL'],
-  aws_appsync_graphqlEndpoint: VITE_APPSYNC_GRAPHQL_URL,
-  aws_appsync_region: VITE_AWS_REGION,
-  aws_appsync_authenticationType: 'AMAZON_COGNITO_USER_POOLS',
 };
+
+// The LMA API: the REST API that serves queries and mutations
+// (POST <apiBaseUrl>/op/<field>, src/api/rest-client.js) and the realtime
+// WebSocket API that delivers subscriptions (src/api/realtime-client.js).
+// realtimeMode is "websocket", or "poll" where WebSockets cannot be used (a
+// private API endpoint), in which case subscriptions are served by polling.
+// Read at call time, since the runtime configuration loads after this module.
+export const getApiBaseUrl = () => (runtimeEnv.VITE_LMA_API_URL || '').replace(/\/+$/, '');
+export const getRealtimeUrl = () => runtimeEnv.VITE_LMA_REALTIME_URL || '';
+export const getRealtimeMode = () => (runtimeEnv.VITE_LMA_REALTIME_MODE === 'poll' ? 'poll' : 'websocket');
+
+export const apiBaseUrl = (VITE_LMA_API_URL || '').replace(/\/+$/, '');
+export const realtimeUrl = VITE_LMA_REALTIME_URL || '';
+export const realtimeMode = VITE_LMA_REALTIME_MODE === 'poll' ? 'poll' : 'websocket';
 
 export default awsmobile;

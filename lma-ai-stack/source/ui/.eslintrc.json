@@ -17,6 +17,23 @@
   "rules": {
     "no-console": "off",
     "no-alert": "off",
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "aws-amplify/api",
+            "message": "Call the LMA API through src/api/client-shim.js (REST and realtime WebSocket); Amplify is for sign-in only."
+          }
+        ],
+        "patterns": [
+          {
+            "group": ["aws-amplify/api/*", "@aws-amplify/api", "@aws-amplify/api-*", "@aws-amplify/api/*"],
+            "message": "Call the LMA API through src/api/client-shim.js (REST and realtime WebSocket); Amplify is for sign-in only."
+          }
+        ]
+      }
+    ],
     "max-len": ["error", { "code": 120, "ignoreUrls": true, "ignoreTemplateLiterals": true }],
     "linebreak-style": ["error", "unix"],
     "react/jsx-filename-extension": [
