@@ -594,6 +594,36 @@ def test_closing_several_meetings_is_one_delivery_and_forgets_gone_connections()
     assert store.connection("k2") is None
 
 
+def test_a_failure_with_one_meeting_does_not_stop_the_others(monkeypatch) -> None:
+    class Flaky(MemoryStore):
+        def query(self, pk, **kwargs):
+            if "m#c1" in pk:
+                raise RuntimeError("unavailable")
+            return super().query(pk, **kwargs)
+
+    counted = []
+    monkeypatch.setattr(
+        Publisher, "_metric", staticmethod(lambda failures, sink=None: counted.append(failures))
+    )
+    store, sender = Flaky(), RecordingSender()
+    subscriber(store, "k2", "s1", "onSendChatMessage", LISTED, "User", {"CallId": "c2"})
+    closed = publisher(store, sender).revoke_meetings([("c1", None), ("c2", None)])
+    assert [c[1] for c in closed] == ["k2"] and sender.frames("k2")
+    assert counted and counted[-1] >= 1
+
+
+def test_the_failure_metric_uses_the_stacks_namespace(monkeypatch) -> None:
+    lines = []
+    monkeypatch.delenv("METRIC_NAMESPACE", raising=False)
+    Publisher._metric(2, sink=lines.append)
+    assert lines == []
+    monkeypatch.setenv("METRIC_NAMESPACE", "LMA-Stack")
+    Publisher._metric(2, sink=lines.append)
+    record = json.loads(lines[0])
+    assert record["_aws"]["CloudWatchMetrics"][0]["Namespace"] == "LMA-Stack"
+    assert record["RealtimePublishFailures"] == 2
+
+
 def test_revoking_a_user_closes_their_connections_and_records_it() -> None:
     store, sender = MemoryStore(), RecordingSender()
     subscriber(store, "k1", "s1", "onUpdateCall", LISTED, "User")

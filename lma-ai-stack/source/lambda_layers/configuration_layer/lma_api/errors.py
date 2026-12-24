@@ -138,12 +138,3 @@ def bad_request(message: str, error_type: str = "BadRequest") -> ApiError:
 
 def internal(message: str = "The request could not be completed") -> ApiError:
     return ApiError(message, "InternalError", status=500)
-
-
-def from_lambda_error(payload: Any) -> ApiError:
-    """The error a resolver Lambda raised (an invoke response with FunctionError)."""
-    message, error_type = "The resolver failed", None
-    if isinstance(payload, dict):
-        message = payload.get("errorMessage") or message
-        error_type = payload.get("errorType") or None
-    return ApiError(str(message), error_type)

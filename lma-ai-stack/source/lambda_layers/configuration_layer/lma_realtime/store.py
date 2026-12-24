@@ -47,6 +47,10 @@ class Store:
     def put(self, item: dict) -> None:
         raise NotImplementedError
 
+    def put_new(self, item: dict) -> bool:
+        """Write ``item`` only if no item has its key; False when one has."""
+        raise NotImplementedError
+
     def get(self, pk: str, sk: str) -> dict | None:
         raise NotImplementedError
 
@@ -99,7 +103,14 @@ class Store:
         attributes: dict,
         now: float | None = None,
     ) -> dict:
-        if any(found == subscription_id for _, _, found in self.subscriptions_of(connection_id)):
+        # The id is claimed first, with a conditional write, so one id is open
+        # once per connection whatever its field and meeting.
+        if not self.put_new(
+            {
+                **keys.subscription_claim(connection_id, subscription_id),
+                "ExpiresAt": int(time.time() if now is None else now) + keys.CONNECTION_TTL_SECONDS,
+            }
+        ):
             raise ValueError(
                 f"subscription id {subscription_id} is already open on this connection"
             )
@@ -136,28 +147,24 @@ class Store:
     def delete_subscription(self, connection_id: str, subscription_id: str) -> bool:
         for field, call_id, found in self.subscriptions_of(connection_id):
             if found == subscription_id:
-                key = keys.subscription(field, call_id, connection_id, subscription_id)
-                ref = keys.back_reference(connection_id, field, call_id, subscription_id)
-                self.delete(key["PK"], key["SK"])
-                self.delete(ref["PK"], ref["SK"])
+                self.delete_subscription_of(connection_id, subscription_id, field, call_id)
                 return True
         return False
 
     def delete_subscription_of(
         self, connection_id: str, subscription_id: str, field: str, call_id: str | None
     ) -> None:
-        """Delete one subscription named in full (and its back-reference)."""
+        """Delete one subscription named in full (its back-reference and id too)."""
         key = keys.subscription(field, call_id, connection_id, subscription_id)
         ref = keys.back_reference(connection_id, field, call_id, subscription_id)
+        claim = keys.subscription_claim(connection_id, subscription_id)
         self.delete(key["PK"], key["SK"])
         self.delete(ref["PK"], ref["SK"])
+        self.delete(claim["PK"], claim["SK"])
 
     def delete_connection(self, connection_id: str) -> None:
         for field, call_id, subscription_id in self.subscriptions_of(connection_id):
-            key = keys.subscription(field, call_id, connection_id, subscription_id)
-            ref = keys.back_reference(connection_id, field, call_id, subscription_id)
-            self.delete(key["PK"], key["SK"])
-            self.delete(ref["PK"], ref["SK"])
+            self.delete_subscription_of(connection_id, subscription_id, field, call_id)
         key = keys.connection(connection_id)
         self.delete(key["PK"], key["SK"])
 
@@ -215,6 +222,13 @@ class MemoryStore(Store):
         with self._lock:
             self.items[(item["PK"], item["SK"])] = dict(item)
 
+    def put_new(self, item: dict) -> bool:
+        with self._lock:
+            if (item["PK"], item["SK"]) in self.items:
+                return False
+            self.items[(item["PK"], item["SK"])] = dict(item)
+            return True
+
     def get(self, pk: str, sk: str) -> dict | None:
         found = self.items.get((pk, sk))
         return dict(found) if found else None
@@ -263,6 +277,21 @@ class DynamoStore(Store):
 
     def put(self, item: dict) -> None:
         self.client.put_item(TableName=self.table, Item=self._wire(item))
+
+    def put_new(self, item: dict) -> bool:
+        from botocore.exceptions import ClientError  # noqa: PLC0415
+
+        try:
+            self.client.put_item(
+                TableName=self.table,
+                Item=self._wire(item),
+                ConditionExpression="attribute_not_exists(PK)",
+            )
+            return True
+        except ClientError as error:
+            if error.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+                return False
+            raise
 
     def get(self, pk: str, sk: str) -> dict | None:
         raw = self.client.get_item(

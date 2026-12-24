@@ -530,6 +530,9 @@ def test_a_mutation_that_feeds_subscriptions_is_published_and_failures_are_conta
         def revoke_meetings(self, meetings):
             raise AssertionError("not a sharing change")
 
+        def count_failures(self, failures=1):
+            published.append(("failures", failures))
+
     route = specs.routes()["fields"]["updateCallMeetingContext"]
 
     def handler(event, context):
@@ -542,7 +545,8 @@ def test_a_mutation_that_feeds_subscriptions_is_published_and_failures_are_conta
     )
     assert answer["statusCode"] == 200, answer
     assert published == [
-        ("updateCallMeetingContext", {"CallId": "c1", "Owner": OWNER, "SharedWith": f"[{LISTED}]"})
+        ("updateCallMeetingContext", {"CallId": "c1", "Owner": OWNER, "SharedWith": f"[{LISTED}]"}),
+        ("failures", 1),
     ]
 
 
@@ -555,6 +559,9 @@ def test_a_deletion_closes_subscriptions_only_for_meetings_that_are_gone() -> No
 
         def revoke_meetings(self, meetings):
             revoked.extend(meetings)
+
+        def count_failures(self, failures=1):
+            raise AssertionError("nothing failed")
 
     client, stub = _dynamodb()
     for call_id, item in (

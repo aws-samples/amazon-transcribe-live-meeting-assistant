@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -192,8 +193,7 @@ class Publisher:
         except Exception:  # noqa: BLE001 - never fail the write that preceded
             LOGGER.exception("realtime publish of %s failed", mutation)
             report.add("failures")
-        if report.failures:
-            self._metric(report.failures)
+        self._metric(report.failures)
         return report
 
     def _publish(self, mutation: str, results: list, report: Report, started: float) -> None:
@@ -353,27 +353,44 @@ class Publisher:
                 LOGGER.warning("realtime: %d sends cancelled at the time budget", cancelled)
 
     @staticmethod
-    def _metric(failures: int) -> None:
-        # One CloudWatch embedded-metric line on stdout. The configuration layer
-        # has no third-party dependencies (it serves functions of both
-        # architectures), so this is the line Powertools' Metrics would print.
-        print(
-            json.dumps(
-                {
-                    "_aws": {
-                        "Timestamp": int(time.time() * 1000),
-                        "CloudWatchMetrics": [
-                            {
-                                "Namespace": "LMA/Realtime",
-                                "Dimensions": [[]],
-                                "Metrics": [{"Name": "RealtimePublishFailures", "Unit": "Count"}],
-                            }
-                        ],
-                    },
-                    "RealtimePublishFailures": failures,
-                }
+    def _metric(failures: int, sink=print) -> None:
+        """One CloudWatch embedded-metric record of ``RealtimePublishFailures``,
+        in the namespace every LMA metric uses (``METRIC_NAMESPACE``, as
+        ``lma_events`` writes its metrics; nothing when it is unset), with no
+        dimensions, so a dashboard reads one series per stack. Never raises.
+
+        Printed rather than written with Powertools: the configuration layer has
+        no third-party dependencies (it serves functions of both architectures).
+        """
+        namespace = os.environ.get("METRIC_NAMESPACE", "").strip()
+        if not namespace or failures <= 0:
+            return
+        try:
+            sink(
+                json.dumps(
+                    {
+                        "_aws": {
+                            "Timestamp": int(time.time() * 1000),
+                            "CloudWatchMetrics": [
+                                {
+                                    "Namespace": namespace,
+                                    "Dimensions": [[]],
+                                    "Metrics": [
+                                        {"Name": "RealtimePublishFailures", "Unit": "Count"}
+                                    ],
+                                }
+                            ],
+                        },
+                        "RealtimePublishFailures": failures,
+                    }
+                )
             )
-        )
+        except Exception:  # noqa: BLE001
+            LOGGER.warning("could not write the RealtimePublishFailures metric record")
+
+    def count_failures(self, failures: int = 1) -> None:
+        """Count realtime work that failed outside a publish (for callers)."""
+        self._metric(failures)
 
     # ── revocation ──────────────────────────────────────────────────────────
 
@@ -387,43 +404,62 @@ class Publisher:
 
         The subscriptions are deleted first, so nothing more reaches them; the
         ``complete`` frames for all of them are then sent under one time budget,
-        as a publish's are."""
+        as a publish's are. A failure with one meeting or subscription is
+        counted and the others are still handled; the frames collected are
+        always sent."""
         started = self.clock()
         subscription_map = specs.subscription_map()["subscriptions"]
         closed = []
         frames: dict = {}
+        report = Report()
         for call_id, meeting in meetings:
             reason = "deleted" if meeting is None else "revoked"
             for name, plan in subscription_map.items():
                 if not any(arg["name"] == "CallId" for arg in plan["args"]):
                     continue
-                for subscription in self.store.query(keys.subscription_partition(name, call_id)):
+                try:
+                    subscriptions = self.store.query(keys.subscription_partition(name, call_id))
+                except Exception:  # noqa: BLE001
+                    LOGGER.exception("reading subscriptions to revoke failed")
+                    report.add("failures")
+                    continue
+                for subscription in subscriptions:
                     if meeting is not None and still_allowed(plan, subscription, meeting):
                         continue
-                    self.store.delete_subscription_of(
-                        subscription["ConnId"], subscription["SubId"], name, call_id
-                    )
+                    try:
+                        self.store.delete_subscription_of(
+                            subscription["ConnId"], subscription["SubId"], name, call_id
+                        )
+                    except Exception:  # noqa: BLE001
+                        LOGGER.exception("deleting a revoked subscription failed")
+                        report.add("failures")
                     frames.setdefault(subscription["ConnId"], []).append(
                         {"type": "complete", "id": subscription["SubId"], "reason": reason}
                     )
                     closed.append((name, subscription["ConnId"], subscription["SubId"]))
-        report = Report()
         self._deliver(frames, report, started)
         self._forget(report.gone)
-        if report.failures:
-            self._metric(report.failures)
+        self._metric(report.failures)
         return closed
 
     def revoke_user(self, username: str) -> list:
         """Record that ``username``'s tokens issued until now are refused, and close
-        their connections (the client reconnects with a new token)."""
+        their connections (the client reconnects with a new token). A failure
+        with one connection is counted and the others are still closed."""
         self.store.revoke_user(username, now=self.clock())
         closed = []
+        failures = 0
         for connection in self.store.connections_of(username):
             try:
                 self.sender.close(connection)
             except Exception:  # noqa: BLE001
                 LOGGER.exception("closing a connection failed")
-            self.store.delete_connection(connection)
+                failures += 1
+            try:
+                self.store.delete_connection(connection)
+            except Exception:  # noqa: BLE001
+                LOGGER.exception("deleting a closed connection failed")
+                failures += 1
             closed.append(connection)
+        self._metric(failures)
         return closed

@@ -3,19 +3,20 @@
 # See the LICENSE file in the project root for full license information.
 """The keys of RealtimeTable's items, and the journal's sequence numbers.
 
-==================  ==============================  ================================
-Item                PK                              SK
-==================  ==============================  ================================
-connection          ``c#<connectionId>``            ``meta``
-subscription        ``s#<field>#m#<CallId>``, or    ``<connectionId>#<subscriptionId>``
-                    ``s#<field>#*`` (no meeting)
-back-reference      ``c#<connectionId>``            ``s#<field>#<subscriptionId>#<scope>``
-meeting journal     ``j#m#<CallId>``                ``<seq>``
-list journal        ``j#l#<username>``              ``<seq>``
-Admins' list journal ``j#a#all``                    ``<seq>``
-user revocation     ``u#<username>``                ``revoked``
-VP command          ``vpcmd#<callIdHash>``          ``<seq>``
-==================  ==============================  ================================
+====================  ==============================  ==================================
+Item                  PK                              SK
+====================  ==============================  ==================================
+connection            ``c#<connectionId>``            ``meta``
+subscription          ``s#<field>#m#<CallId>``, or    ``<connectionId>#<subscriptionId>``
+                      ``s#<field>#*`` (no meeting)
+back-reference        ``c#<connectionId>``            ``s#<field>#<subscriptionId>#<scope>``
+subscription id       ``c#<connectionId>``            ``id#<subscriptionId>``
+meeting journal       ``j#m#<CallId>``                ``<seq>``
+list journal          ``j#l#<username>``              ``<seq>``
+Admins' list journal  ``j#a#all``                     ``<seq>``
+user revocation       ``u#<username>``                ``revoked``
+VP command            ``vpcmd#<callIdHash>``          ``<seq>``
+====================  ==============================  ==================================
 
 A sequence number is ``<13-digit epoch milliseconds>-<6-character writer
 id>-<6-digit counter>``: it sorts as text in time order (to the millisecond;
@@ -75,6 +76,10 @@ def back_reference(
         "PK": f"c#{connection_id}",
         "SK": f"s#{field}#{subscription_id}#{_scope(call_id)}",
     }
+
+
+def subscription_claim(connection_id: str, subscription_id: str) -> dict:
+    return {"PK": f"c#{connection_id}", "SK": f"id#{subscription_id}"}
 
 
 def meeting_journal(call_id: str) -> str:
