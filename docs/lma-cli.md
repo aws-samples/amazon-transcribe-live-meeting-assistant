@@ -104,7 +104,7 @@ lma deploy --stack-name MyLMA --template-file /tmp/lma-main.yaml --wait
 | `-p, --parameter KEY=VALUE` | Parameter override (can be repeated) |
 | `--wait` | Wait for stack operation to complete with event streaming |
 | `--no-rollback` | Disable rollback on stack creation failure |
-| `--microvm-image-retries INTEGER` | With `--wait`: how many times to run the deployment again when it fails only because a MicroVM image build did not stabilize (default: 1, at most 3, 0 turns it off). A new stack is deleted and created again; an update is run again once it has rolled back. Not done with `--no-rollback`; `--timeout` applies to each attempt. See [Update Rolls Back With "MicroVM terminated before it started"](troubleshooting.md#update-rolls-back-with-microvm-terminated-before-it-started) |
+| `--microvm-image-retries INTEGER` | With `--wait`: how many times to run the deployment again when it fails only because a MicroVM image build did not stabilize (default: 2, at most 3, 0 turns it off). A new stack is deleted and created again; an update is run again once it has rolled back. Not done with `--no-rollback`; `--timeout` applies to each attempt. See [Update Rolls Back With "MicroVM terminated before it started"](troubleshooting.md#update-rolls-back-with-microvm-terminated-before-it-started) |
 | `--role-arn TEXT` | CloudFormation service role ARN |
 | `--timeout INTEGER` | Max wait time in minutes (default: 120) |
 | `--bucket-basename TEXT` | S3 bucket basename (used with `--from-code`) |
