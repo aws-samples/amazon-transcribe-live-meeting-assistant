@@ -1332,6 +1332,7 @@
         "UpdatedAt": "AWSDateTime",
         "BuildId": "String",
         "ErrorMessage": "String",
+        "BuildWarning": "String",
         "ServerUrl": "String",
         "Description": "String",
         "CredentialsRequired": "Boolean",

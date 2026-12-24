@@ -132,6 +132,8 @@ const MCPServersContent = ({ vpData = null }) => {
             PackageType
             Version
             Status
+            ErrorMessage
+            BuildWarning
             InstalledAt
             UpdatedAt
             RequiresAuth
@@ -492,6 +494,16 @@ const MCPServersContent = ({ vpData = null }) => {
                               <Box>{new Date(server.InstalledAt).toLocaleDateString()}</Box>
                             </Box>
                           </ColumnLayout>
+
+                          {server.Status === 'FAILED' && server.ErrorMessage && (
+                            <Alert type="error">{server.ErrorMessage}</Alert>
+                          )}
+
+                          {server.Status !== 'FAILED' && server.BuildWarning && (
+                            <Alert type="warning" header="Package versions">
+                              {server.BuildWarning}
+                            </Alert>
+                          )}
 
                           {server.CredentialsRequired && (
                             <Alert type="warning">

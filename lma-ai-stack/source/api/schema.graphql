@@ -3609,6 +3609,9 @@ type MCPServer @aws_cognito_user_pools @aws_iam {
 	UpdatedAt: AWSDateTime
 	BuildId: String
 	ErrorMessage: String
+	# Set by the MCP layer build when the server asks for versions of packages
+	# the meeting assistant's own layers provide that those layers do not have.
+	BuildWarning: String
 	ServerUrl: String
 	Description: String
 	CredentialsRequired: Boolean

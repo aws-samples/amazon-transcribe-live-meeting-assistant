@@ -995,7 +995,7 @@ Console label: *Write API Gateway Access Logs*
 - **Allowed values:** `true`, `false`
 - **Kind:** Resource. Decides whether the LMA REST and WebSocket API stages write access logs, and whether their log groups exist.
 
-Write API Gateway access logs for the LMA REST and realtime WebSocket APIs. Needs the Region's API Gateway account setting to name a CloudWatch Logs role, which LMA does not set; without one, a stack update that turns this on fails. The APIs' functions log every request and connection either way.
+Write API Gateway access logs for the LMA REST and realtime WebSocket APIs (off by default). Needs the Region's API Gateway account setting to name a CloudWatch Logs role (API Gateway console, Settings), which LMA neither creates nor changes: a role already set there, by you or by another stack, is used as it is; with none set, a stack update that turns this on fails. Either way the APIs' functions log every request and connection, and the authorizer logs every decision and counts refusals (ApiAuthorizerDenials).
 
 ## Workshop options
 
