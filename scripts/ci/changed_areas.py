@@ -481,6 +481,10 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # credentials only on CI runners (scripts/security/tests/test_srt_setup.py), and
     # the assessment to running with SRT's scanner venv first on PATH (test_srt_run.py).
     ("scripts/srt/setup.py", "security_tests"),
+    # The suppressions file's order and its writer are checked by
+    # scripts/security/tests/test_srt_suppressions.py.
+    (".srt/suppressions.json", "security_tests"),
+    ("scripts/srt/save_suppressions.py", "security_tests"),
     ("scripts/srt/run.py", "security_tests"),
     ("scripts/srt/clean.py", "security_tests"),
     # ...hold the snapshot's scope list to the testing doc's (test_curate_snapshot.py),
