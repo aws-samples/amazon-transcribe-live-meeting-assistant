@@ -575,7 +575,7 @@ async def _subscribe(
 
 #: What a Participant's page may ask the API over HTTP: the Participant view,
 #: the meeting's chat attachments and the meeting assistant chat (subscriptions
-#: go over the WebSocket), and the read of their own consents with which the
+#: go over the WebSocket, or are polled with changesSince), and the read of their own consents with which the
 #: sign-in decides whether to open My consents first (SignInLanding.jsx).
 PARTICIPANT_PAGE_OPERATIONS = {
     "listMyAdvanceConsents",
@@ -590,6 +590,9 @@ PARTICIPANT_PAGE_OPERATIONS = {
     # The page asks whether voice enrollment is offered, to show its link
     # (lma-ai-stack/source/ui/src/hooks/use-voice-enrollment-offered.js).
     "voiceEnrollmentTerms",
+    # Live updates read over HTTP: the catch-up after a reconnect, and every
+    # read when the page polls instead of holding a WebSocket.
+    "changesSince",
 }
 
 
