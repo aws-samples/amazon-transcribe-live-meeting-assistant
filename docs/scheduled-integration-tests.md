@@ -174,8 +174,9 @@ the job is stopped, including by its script timeout, the client stops the build.
 The build's own limit (`LMA_NIGHTLY_PUBLISH_BUILD_MINUTES`, 40) ends before the
 job's 49-minute script limit, so an overrun is reported as a timed-out build. The
 build reads the commit from GitHub, so the commit being tested must be there:
-`develop`, `staging` and every pull request branch are, while a commit that
-exists only on GitLab fails at checkout with a message saying so.
+`develop`, `staging` and the other branches of the public repository are, while
+a commit that exists only on GitLab, or only on a fork, fails at checkout with a
+message saying so.
 
 The runner stack is created by the first night in an account that does not have
 it (`remote_run.py configure --create-if-missing`); a stack that already exists
@@ -199,7 +200,20 @@ job runs `make images-smoke` (`scripts/ci/images_smoke.py`) on pull requests
 that change an image's sources, building every image the publish builds with
 `--no-cache` and uploading nothing.
 
-<!-- NIGHTLY-MEASUREMENTS -->
+**Measured (December 2026)**, on three nightly runs from a branch against a
+throwaway stack in a development account: the `nightly_publish` job took 14.1,
+14.7 and 14.5 minutes of its 49-minute script limit, of which the CodeBuild build
+(`BUILD_GENERAL1_XLARGE`) was 12.5, 12.9 and 12.8 minutes: about 2.5 minutes to set
+up its tools, 7.5 for the Virtual Participant image, under 2 for the AI stack's
+61 Lambda builds and the web UI, and under a minute each for the transcriber image
+and the meeting assistant setup stack. The rest of the job is its own setup and
+the upload of the commit (about 72 MB). The 40-minute build limit is about three
+times the build's measured time. `nightly_deploy`, updating the stack, took 19.8,
+16.1 and 17.4 minutes of its 49-minute limit, and the three test shards 13.0, 30.2
+and about 32 minutes of their 44-minute script limits. When the job is stopped, the client stops the build; that the
+runner delivers the stop signal through the job's `| tee` pipeline has not been
+observed yet, so after cancelling a run, check that its build in the
+`lma-remote-runner-deploy` project stopped too.
 
 ## How a failure reaches you
 

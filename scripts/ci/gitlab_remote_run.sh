@@ -19,7 +19,8 @@
 # The client's configuration goes in a temporary directory outside the checkout,
 # so the upload does not include it. --upstream-ref HEAD sends no history bundle:
 # the build clones the public repository and checks out this job's commit, which
-# must therefore be on GitHub (develop, staging and pull request branches are).
+# must therefore be on a branch of the public repository (develop and staging
+# are); a commit only on GitLab, or only on a fork, fails at checkout.
 set -euo pipefail
 
 mode="${1:?usage: gitlab_remote_run.sh <run|deploy> [options] -- <command...>}"
