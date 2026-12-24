@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, Optional
 
 from gql.transport.async_transport import AsyncTransport
@@ -28,6 +29,12 @@ from gql.transport.transport import Transport
 from graphql import DocumentNode, ExecutionResult, print_ast
 
 __all__ = ["LmaApiAsyncTransport", "LmaApiSyncTransport"]
+
+#: The threads the asyncio transport sends on: as many as the client's HTTP
+#: connection pool holds, so requests a caller gathers run side by side as they
+#: did on gql's AIOHTTP transport (the loop's default executor has only a few
+#: threads on a one- or two-vCPU function).
+_EXECUTOR = ThreadPoolExecutor(max_workers=16, thread_name_prefix="lma-api")
 
 
 def _result(answer: Dict[str, Any]) -> ExecutionResult:
@@ -65,8 +72,8 @@ class LmaApiAsyncTransport(AsyncTransport):
     """An asyncio gql transport over ``lma_api_client.Client``.
 
     The client is synchronous (urllib3, or DynamoDB through boto3 in process),
-    so each request runs on the event loop's default executor; requests that
-    the caller gathers still run side by side.
+    so each request runs on a pool of 16 threads; requests that the caller
+    gathers still run side by side.
     """
 
     def __init__(self, client: Any, timeout: Optional[float] = None) -> None:
@@ -89,7 +96,7 @@ class LmaApiAsyncTransport(AsyncTransport):
         query = print_ast(document)
         loop = asyncio.get_running_loop()
         answer = await loop.run_in_executor(
-            None,
+            _EXECUTOR,
             functools.partial(
                 self.client.execute, query, variable_values or {}, timeout=self.timeout
             ),

@@ -172,17 +172,33 @@ const s3Client = new S3Client({ region: AWS_REGION });
 // on the meeting through the LMA API with this task's role (lma-api.ts: AppSync
 // at GRAPHQL_ENDPOINT unless LMA_API_TRANSPORT says otherwise); without the
 // endpoint no consent can be recorded, so an opt-in meeting is not captured.
-const LMA_API_URL = lmaApiUrl();
+const LMA_API_URL = ((): string => {
+    try {
+        return lmaApiUrl();
+    } catch (error) {
+        console.error(`[LMA API]: not used: ${error instanceof Error ? error.message : String(error)}`);
+        return '';
+    }
+})();
 const CONSENT_EVIDENCE_PREFIX = process.env['CONSENT_EVIDENCE_PREFIX'] || 'lma-consent-evidence/';
-const graphqlCaller = LMA_API_URL
-    ? createLmaApiCaller({ region: AWS_REGION, timeoutMs: CONSENT_REQUEST_TIMEOUT_MS })
-    : undefined;
+// A URL the client cannot use (not https, or an unknown LMA_API_TRANSPORT) is
+// reported once and treated as no API, rather than stopping the server.
+const apiCaller = (timeoutMs: number): ReturnType<typeof createLmaApiCaller> | undefined => {
+    if (!LMA_API_URL) {
+        return undefined;
+    }
+    try {
+        return createLmaApiCaller({ region: AWS_REGION, timeoutMs });
+    } catch (error) {
+        console.error(`[LMA API]: not used: ${error instanceof Error ? error.message : String(error)}`);
+        return undefined;
+    }
+};
+const graphqlCaller = apiCaller(CONSENT_REQUEST_TIMEOUT_MS);
 const consentApi = graphqlCaller ? new ConsentApi(graphqlCaller) : undefined;
 // The meeting-record read at START holds the client's audio, so its requests
 // are abandoned after a few seconds rather than the consent calls' timeout.
-const meetingRecordCaller = LMA_API_URL
-    ? createLmaApiCaller({ region: AWS_REGION, timeoutMs: MEETING_READ_ATTEMPT_TIMEOUT_MS })
-    : undefined;
+const meetingRecordCaller = apiCaller(MEETING_READ_ATTEMPT_TIMEOUT_MS);
 
 // The file name a new meeting's stored files are named with is claimed for it
 // in the meeting table at START (calleventdata/storage-name.ts).

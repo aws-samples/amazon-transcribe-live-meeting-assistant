@@ -143,3 +143,9 @@ def test_an_unknown_transport_is_refused(client, stack, monkeypatch):
     monkeypatch.setenv("LMA_API_TRANSPORT", "inprocess")
     with pytest.raises(LMAConfigurationError):
         client.api.graphql("query { a }")
+
+
+def test_the_signing_region_comes_from_the_host_in_any_partition():
+    assert api_module._region_of("abc.execute-api.cn-north-1.amazonaws.com.cn", "us-east-1") == "cn-north-1"
+    assert api_module._region_of("abc.appsync-api.us-gov-west-1.amazonaws.com", "us-east-1") == "us-gov-west-1"
+    assert api_module._region_of("example.com", "eu-west-1") == "eu-west-1"

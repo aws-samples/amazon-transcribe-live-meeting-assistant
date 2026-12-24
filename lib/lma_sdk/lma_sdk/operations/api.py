@@ -235,12 +235,7 @@ class ApiOperations:
                 "environment credentials before calling the LMA API."
             )
         parsed = urlparse(url)
-        region = self._client.region
-        if parsed.hostname and ".amazonaws.com" in parsed.hostname:
-            # The stack's region, from the host, when the caller's default differs.
-            parts = parsed.hostname.split(".")
-            if len(parts) >= 3:
-                region = parts[-3]
+        region = _region_of(parsed.hostname or "", self._client.region)
         request = AWSRequest(
             method="POST",
             url=url,
@@ -256,6 +251,16 @@ class ApiOperations:
         # urllib3 or requests of the SDK's own.
         response = botocore.httpsession.URLLib3Session(timeout=timeout_s).send(request.prepare())
         return response.status_code, response.text or ""
+
+
+def _region_of(host: str, fallback: str) -> str:
+    """The Region an API host names (``<id>.execute-api.<region>.<suffix>``,
+    ``<id>.appsync-api.<region>.<suffix>``) in any partition, else ``fallback``:
+    the stack's Region when the caller's default differs."""
+    parts = host.split(".")
+    if len(parts) > 3 and parts[1] in ("execute-api", "appsync-api"):
+        return parts[2]
+    return fallback
 
 
 def _errors(errors: list, url: str, prefix: str, status: int | None = None) -> LMAApiError:

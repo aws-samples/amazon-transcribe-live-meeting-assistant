@@ -123,8 +123,7 @@ Parameters:
       associates no web ACL.
   # The roles of the AI stack's functions that call the API with their own
   # credentials, each given execute-api:Invoke on the IAM route for the fields
-  # it is given appsync:GraphQL on (IamCallerPolicies below). Empty: the
-  # function is not deployed.
+  # it is given appsync:GraphQL on (the ApiCallerPolicy resources below).
   AsyncAgentAssistOrchestratorRoleName:
     Type: String
     Description: The IAM role of the asynchronous agent assist orchestrator.

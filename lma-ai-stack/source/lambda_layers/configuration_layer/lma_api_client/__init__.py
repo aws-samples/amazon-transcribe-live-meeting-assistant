@@ -25,7 +25,9 @@ The transport is ``LMA_API_TRANSPORT``:
   the function's IAM identity, under the same group floor, validation and
   projection as the REST API, and published to realtime subscribers from here
   when ``REALTIME_TABLE`` and ``REALTIME_MANAGEMENT_ENDPOINT`` are set; a field
-  served by a resolver Lambda goes to the REST API, as with ``rest``.
+  served by a resolver Lambda goes to the REST API, as with ``rest``. Only the
+  fields ``LMA_API_INPROCESS_FIELDS`` names are run or sent (the fields the
+  function's role is granted on the IAM route); any other is refused.
 
 With ``rest`` or ``inprocess`` the request does not reach AppSync, so AppSync
 subscribers are not told of a mutation it makes: those transports are for a
@@ -55,6 +57,9 @@ API_URL_ENV = "LMA_API_URL"
 APPSYNC = "appsync"
 REST = "rest"
 INPROCESS = "inprocess"
+#: The fields a function may run in process: comma-separated names, ``*`` for
+#: every field, and ``-name`` for one left out of ``*``. Unset or empty: none.
+INPROCESS_FIELDS_ENV = "LMA_API_INPROCESS_FIELDS"
 TRANSPORTS = (APPSYNC, REST, INPROCESS)
 DEFAULT_TRANSPORT = APPSYNC
 DEFAULT_TIMEOUT = 30.0
@@ -96,6 +101,21 @@ class LmaApiError(Exception):
         self.error_type = error_type
         self.errors = list(errors or [])
         self.data = data
+
+
+def inprocess_fields(environ: Optional[Mapping[str, str]] = None) -> Callable[[str], bool]:
+    """Whether a field may run in process, from ``LMA_API_INPROCESS_FIELDS``.
+
+    In process, a field is not reached through an IAM grant naming it, so the
+    function's own list stands in for the grant: the same fields its role is
+    given ``execute-api:Invoke`` on. A function that names none runs none.
+    """
+    env = os.environ if environ is None else environ
+    entries = [e.strip() for e in (env.get(INPROCESS_FIELDS_ENV) or "").split(",") if e.strip()]
+    excluded = {e[1:] for e in entries if e.startswith("-")}
+    named = {e for e in entries if not e.startswith("-")}
+    every = "*" in named
+    return lambda field: field not in excluded and (every or field in named)
 
 
 def transport_name(environ: Optional[Mapping[str, str]] = None) -> str:
@@ -281,9 +301,14 @@ class _InProcessTransport:
     name = INPROCESS
 
     def __init__(
-        self, rest: Optional[_RestTransport], dispatcher: Any = None, identity: Any = None
+        self,
+        rest: Optional[_RestTransport],
+        dispatcher: Any = None,
+        identity: Any = None,
+        admits: Optional[Callable[[str], bool]] = None,
     ) -> None:
         self.rest = rest
+        self._admits = admits or inprocess_fields()
         self._dispatcher = dispatcher
         self._identity = identity
         self._lock = threading.Lock()
@@ -303,6 +328,14 @@ class _InProcessTransport:
 
         root = _root_of(query, variables)
         route = specs.routes()["fields"].get(root.name) or {}
+        if not self._admits(root.name):
+            return _failed(
+                root,
+                errors.unauthorized(root.name, route.get("type"), "inprocess-fields").body()[
+                    "errors"
+                ],
+                refused=True,
+            )
         if route.get("route") == "lambda":
             if self.rest is None:
                 raise LmaApiError(
@@ -401,8 +434,8 @@ class _NoInvoker:
 class Client:
     """One configured client. ``transport`` and the URLs default to the
     environment (``LMA_API_TRANSPORT``, ``APPSYNC_GRAPHQL_URL``,
-    ``LMA_API_URL``); ``send``, ``session``, ``dispatcher`` and ``identity``
-    are for tests."""
+    ``LMA_API_URL``, and ``LMA_API_INPROCESS_FIELDS`` as ``allowed_fields``);
+    ``send``, ``session``, ``dispatcher`` and ``identity`` are for tests."""
 
     def __init__(  # pylint: disable=too-many-arguments
         self,
@@ -416,6 +449,7 @@ class Client:
         send: Optional[HttpSender] = None,
         dispatcher: Any = None,
         identity: Optional[Mapping[str, Any]] = None,
+        allowed_fields: Optional[str] = None,
     ) -> None:
         self.transport_name = transport_name({TRANSPORT_ENV: transport} if transport else None)
         self.timeout = timeout
@@ -431,7 +465,12 @@ class Client:
             self._transport = _RestTransport(api_url, region, signer, sender)
         else:
             rest = _RestTransport(api_url, region, signer, sender) if api_url else None
-            self._transport = _InProcessTransport(rest, dispatcher, identity)
+            admits = (
+                inprocess_fields({INPROCESS_FIELDS_ENV: allowed_fields})
+                if allowed_fields is not None
+                else None
+            )
+            self._transport = _InProcessTransport(rest, dispatcher, identity, admits)
 
     def execute(
         self,

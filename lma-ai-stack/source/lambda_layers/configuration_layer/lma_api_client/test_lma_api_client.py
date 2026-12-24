@@ -57,6 +57,8 @@ class Recorder:
 
 
 def _client(transport, send, **kwargs):
+    if transport == "inprocess":
+        kwargs.setdefault("allowed_fields", "*")
     return Client(
         transport, appsync_url=APPSYNC_URL, api_url=API_URL, session=_Session(), send=send, **kwargs
     )
@@ -408,6 +410,7 @@ def test_inprocess_without_rest_url_refuses_lambda_backed_fields():
         send=Recorder(),
         dispatcher=FakeDispatcher(),
         identity=IDENTITY,
+        allowed_fields="*",
     )
     with pytest.raises(LmaApiError):
         inprocess.execute('mutation { reopenMeeting(CallId: "c") { CallId } }')
@@ -427,3 +430,63 @@ def test_inprocess_api_errors_are_answered_in_appsync_shape():
     assert answer["data"] == {"updateCallAggregation": None}
     assert answer["errors"][0]["errorType"] == "DynamoDB:ConditionalCheckFailedException"
     assert answer["errors"][0]["path"] == ["updateCallAggregation"]
+
+
+def test_inprocess_runs_no_field_the_function_does_not_name(monkeypatch):
+    monkeypatch.delenv("LMA_API_INPROCESS_FIELDS", raising=False)
+    dispatcher = FakeDispatcher({"CallId": "c"})
+    send = Recorder()
+    inprocess = Client(
+        "inprocess",
+        api_url=API_URL,
+        session=_Session(),
+        send=send,
+        dispatcher=dispatcher,
+        identity=IDENTITY,
+    )
+    for document in (
+        'query { getCall(CallId: "c") { CallId } }',
+        'mutation { reopenMeeting(CallId: "c") { CallId } }',
+    ):
+        answer = inprocess.execute(document)
+        assert answer["data"] is None
+        assert answer["errors"][0]["errorType"] == "Unauthorized"
+    assert dispatcher.requests == [] and send.requests == []
+
+
+def test_inprocess_runs_only_the_fields_it_names():
+    dispatcher = FakeDispatcher({"CallId": "c"})
+    named = _client(
+        "inprocess",
+        Recorder(),
+        dispatcher=dispatcher,
+        identity=IDENTITY,
+        allowed_fields="getCall, updateCallStatus",
+    )
+    assert named.graphql('query { getCall(CallId: "c") { CallId } }') == {
+        "getCall": {"CallId": "c"}
+    }
+    refused = named.execute('mutation { updateCallAggregation(input: {CallId: "c"}) { CallId } }')
+    assert refused["errors"][0]["errorType"] == "Unauthorized"
+    every_but = _client(
+        "inprocess",
+        Recorder(),
+        dispatcher=dispatcher,
+        identity=IDENTITY,
+        allowed_fields="*,-getCall",
+    )
+    assert (
+        every_but.execute('query { getCall(CallId: "c") { CallId } }')["errors"][0]["errorType"]
+        == "Unauthorized"
+    )
+    assert every_but.graphql('mutation { updateCallAggregation(input: {CallId: "c"}) { CallId } }')
+    assert len(dispatcher.requests) == 2
+
+
+def test_inprocess_fields_reads_the_environment():
+    from lma_api_client import inprocess_fields  # pylint: disable=import-outside-toplevel
+
+    assert not inprocess_fields({})("getCall")
+    assert inprocess_fields({"LMA_API_INPROCESS_FIELDS": "getCall"})("getCall")
+    assert not inprocess_fields({"LMA_API_INPROCESS_FIELDS": "getCall"})("shareCall")
+    assert not inprocess_fields({"LMA_API_INPROCESS_FIELDS": "*,-reopenMeeting"})("reopenMeeting")
