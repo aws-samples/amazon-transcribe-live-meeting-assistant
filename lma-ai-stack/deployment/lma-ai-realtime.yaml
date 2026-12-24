@@ -41,9 +41,6 @@ Parameters:
     Description: >-
       The web UI's app client. The authorizer accepts ID tokens issued to it
       and to no other client of the pool.
-  ConfigurationPythonLayer:
-    Type: String
-    Description: ARN of the AI stack's configuration layer version (lma_api, lma_realtime).
   CustomerManagedEncryptionKeyArn:
     Type: String
   EnableApiGatewayAccessLogs:
@@ -277,6 +274,12 @@ Resources:
     DependsOn:
       - ApiAuthorizerFunctionLogGroup
     Metadata:
+      # Bundles lma_api, lma_realtime and lma_access (standard library and
+      # boto3 only) and the function's requirements, compiled to bytecode by
+      # the publish (lib/lma_sdk/lma_sdk/_core/lambda_build.py).
+      LmaZip:
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -297,8 +300,6 @@ Resources:
       MemorySize: 512
       Timeout: 10
       Role: !GetAtt ApiAuthorizerRole.Arn
-      Layers:
-        - !Ref ConfigurationPythonLayer
       Tracing: Active
       LoggingConfig:
         LogGroup: !Ref ApiAuthorizerFunctionLogGroup
@@ -363,6 +364,12 @@ Resources:
     DependsOn:
       - RealtimeHandlerFunctionLogGroup
     Metadata:
+      # Bundles lma_api, lma_realtime and lma_access (standard library and
+      # boto3 only) and the function's requirements, compiled to bytecode by
+      # the publish (lib/lma_sdk/lma_sdk/_core/lambda_build.py).
+      LmaZip:
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -383,8 +390,6 @@ Resources:
       MemorySize: 512
       Timeout: 10
       Role: !GetAtt RealtimeHandlerRole.Arn
-      Layers:
-        - !Ref ConfigurationPythonLayer
       Tracing: Active
       LoggingConfig:
         LogGroup: !Ref RealtimeHandlerFunctionLogGroup

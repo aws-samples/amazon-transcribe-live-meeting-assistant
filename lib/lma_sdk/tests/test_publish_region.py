@@ -53,7 +53,13 @@ def _project(tmp_path: Path) -> Path:
         "Resources:\n  Nested:\n    Type: AWS::CloudFormation::Stack\n"
         "    Properties:\n      TemplateURL: ../deployment/lma-ai-lambda-images.yaml\n"
     )
-    for name in ("lma-ai-lambda-images.yaml", "lma-ai-lambda-resolvers.yaml", "lma-ai-meeting-events.yaml"):
+    for name in (
+        "lma-ai-lambda-images.yaml",
+        "lma-ai-lambda-resolvers.yaml",
+        "lma-ai-meeting-events.yaml",
+        "lma-ai-realtime.yaml",
+        "lma-ai-api.yaml",
+    ):
         (ai / name).write_text("Resources: {}\n")
     llm = project / "lma-llm-template-setup-stack"
     (llm / "deployment").mkdir(parents=True)

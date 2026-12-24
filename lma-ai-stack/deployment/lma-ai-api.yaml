@@ -69,9 +69,6 @@ Parameters:
       prod stage is next deployed (API Gateway console, Deploy API).
   CloudWatchLogsExpirationInDays:
     Type: Number
-  ConfigurationPythonLayer:
-    Type: String
-    Description: ARN of the AI stack's configuration layer version (lma_api, lma_realtime).
   CustomerManagedEncryptionKeyArn:
     Type: String
   EnableApiGatewayAccessLogs:
@@ -540,6 +537,12 @@ Resources:
     DependsOn:
       - ApiDispatcherFunctionLogGroup
     Metadata:
+      # Bundles lma_api, lma_realtime and lma_access (standard library and
+      # boto3 only) and the function's requirements, compiled to bytecode by
+      # the publish (lib/lma_sdk/lma_sdk/_core/lambda_build.py).
+      LmaZip:
+        Layers:
+          - configuration_layer
       cfn_nag:
         rules_to_suppress:
           - id: W89
@@ -561,8 +564,6 @@ Resources:
       # The REST integration ends at 29 seconds; a resolver Lambda is given 25.
       Timeout: 28
       Role: !GetAtt ApiDispatcherRole.Arn
-      Layers:
-        - !Ref ConfigurationPythonLayer
       Tracing: Active
       LoggingConfig:
         LogGroup: !Ref ApiDispatcherFunctionLogGroup
