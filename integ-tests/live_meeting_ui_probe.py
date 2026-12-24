@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import threading
 import time
@@ -58,7 +59,7 @@ TURNS: tuple[tuple[str, str, str, str], ...] = (
     ("left", "Joanna", "Understood. Let us also confirm the marketing launch date before Friday.", "marketing"),
     ("right", "Amy", "I will send the calendar invitation to the whole team this afternoon.", "invitation"),
     ("left", "Matthew", "One more thing. The volunteers asked for a list of the warehouse safety rules.", "volunteers"),
-    ("right", "Amy", "I can write that list. The code word for the visitors' entrance is marigold.", "marigold"),
+    ("right", "Amy", "I can write that list. The code word for the visitors' entrance is marigold.", "entrance"),
     ("left", "Joanna", "Perfect, that settles it. Goodbye for now, and see you all next week.", "goodbye"),
 )
 QUESTION = "What arrives on Thursday, and where? Answer in two sentences."
@@ -75,9 +76,26 @@ class Speech:
     turns: list
 
 
+#: Where the conversation is synthesized when the stack's Region has no neural
+#: voices (us-east-2 has none): the audio is test input, so any Region will do.
+POLLY_FALLBACK_REGION = "us-east-1"
+
+
+def polly_client(session: boto3.Session):
+    """Polly in the stack's Region if it has the neural voices the turns use,
+    otherwise in ``LMA_TEST_POLLY_REGION`` (default ``us-east-1``)."""
+    voices = {voice for _channel, voice, _text, _word in TURNS}
+    polly = session.client("polly")
+    found = {v["Id"] for v in polly.describe_voices(Engine="neural").get("Voices", [])}
+    if voices <= found:
+        return polly
+    region = os.environ.get("LMA_TEST_POLLY_REGION") or POLLY_FALLBACK_REGION
+    return session.client("polly", region_name=region)
+
+
 def synthesize(session: boto3.Session) -> Speech:
     """The conversation as interleaved 16-bit stereo PCM (left: meeting, right: microphone)."""
-    polly = session.client("polly")
+    polly = polly_client(session)
     left, right, turns, t = bytearray(), bytearray(), [], 2.0
     lead = bytes(int(2.0 * RATE) * 2)
     left += lead
