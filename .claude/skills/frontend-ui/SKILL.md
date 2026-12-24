@@ -19,7 +19,8 @@ Conventions for the React UI at `lma-ai-stack/source/ui/`. Read alongside
   (`@cloudscape-design/components`, `@cloudscape-design/global-styles`,
   `@cloudscape-design/collection-hooks`)
 - **Auth**: AWS Amplify v6 + Cognito (`aws-amplify`, `@aws-amplify/ui-react`)
-- **API**: AWS AppSync GraphQL (queries/mutations/subscriptions in
+- **API**: the LMA REST API and realtime WebSocket API, called with GraphQL
+  documents through `src/api/client-shim.js` (queries/mutations/subscriptions in
   `src/graphql/`)
 - **Router**: react-router-dom v6 (HashRouter)
 - **State**: React Context + hooks. **No Redux.**
@@ -160,10 +161,10 @@ logger.debug('message');
 logger.error('error', error);
 ```
 
-## GraphQL / AppSync
+## GraphQL / LMA API
 
 - **Schema** lives at `lma-ai-stack/source/api/schema.graphql`
-  (server-side). Routes in `lma_api/specs/api_routes.json`.
+  (server-side). Routes in `lma-ai-stack/source/lambda_layers/configuration_layer/lma_api/specs/api_routes.json`.
 - **Client mutations** are auto-generated into
   `lma-ai-stack/source/ui/src/graphql/mutations.js` (file starts with
   `/* eslint-disable */` and the comment "this is an auto generated
@@ -171,7 +172,7 @@ logger.error('error', error);
 - **Client queries / subscriptions** live as one-file-per-operation under
   `src/graphql/queries/` and are hand-maintained. They include the LMA
   copyright header and may be edited as needed.
-- If the AppSync `schema.graphql` changes, update server-side resolvers and
+- If `schema.graphql` changes, update the field's route and resolver and
   the client-side query files in the **same** PR.
 
 ## Lint & Format Config
@@ -245,6 +246,6 @@ make lint-javascript      # eslint + prettier
 - Hand-edit to `graphql/mutations.js` — should regenerate
 - Missing copyright header on a new `.js`/`.jsx` file
 - New dependency on Material UI / Ant Design / Bootstrap — use Cloudscape
-- Direct `fetch(...)` to AppSync — use the existing GraphQL hook helpers in
+- Direct `fetch(...)` to the REST API — use the existing GraphQL hook helpers in
   `src/hooks/use-*-graphql-api.js`
 - `dangerouslySetInnerHTML` without `DOMPurify` sanitization

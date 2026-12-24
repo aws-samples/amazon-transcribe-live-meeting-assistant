@@ -96,7 +96,7 @@ Write the fix and its unit tests together. Where they go:
 | Area | Tests | Run one file |
 |---|---|---|
 | Lambda functions and layers (`lma-ai-stack/source/lambda_functions/`, `lma-ai-stack/source/lambda_layers/`, `lma-meetingassist-setup-stack/`) | `test_*.py` beside the code | `cd <dir> && AWS_DEFAULT_REGION=us-east-1 python3 -m pytest -q test_<name>.py` (each directory is run in isolation by `make test-lambdas`) |
-| AI stack templates, AppSync schema and resolvers | `lma-ai-stack/test/` | `python3 -m pytest -q lma-ai-stack/test/<file>` |
+| AI stack templates, the API schema and routes | `lma-ai-stack/test/` | `python3 -m pytest -q lma-ai-stack/test/<file>` |
 | Web UI | `*.test.js(x)` beside the component | `cd lma-ai-stack/source/ui && npx vitest run <path>` |
 | WebSocket transcriber | `src/**/*.test.ts` | `cd lma-websocket-transcriber-stack/source/app && npm test` |
 | Virtual Participant backend | `src/*.test.ts` | `cd lma-virtual-participant-stack/backend && npm test` |
@@ -111,7 +111,7 @@ either way. If no input can tell the fixed code from the broken code, say so in
 the test's docstring and assert on the source instead.
 
 **Behaviour that only a deployed stack shows needs an integration test as well.**
-If the defect lives in a path the unit tests mock out (AppSync resolution,
+If the defect lives in a path the unit tests mock out (API Gateway authorization and routing,
 IAM, an event between two stacks, a real meeting, the browser extension against
 a real page), add or extend a test under `integ-tests/` as the
 [integ-tests](../integ-tests/SKILL.md) skill describes: self-cleaning, and
@@ -128,15 +128,10 @@ Name tests for the invariant they assert, not for what motivated them (see
 - **AI stack resource budget.** The AI stack template is close to the
   CloudFormation limit of 500 resources once the SAM transform has expanded it.
   `lma-ai-stack/test/test_resource_budget.py` holds each AI template to a
-  budget. A new AppSync resolver Lambda, with its role, log group and data
-  source, belongs in `lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml`,
+  budget. A new resolver Lambda for an LMA API field, with its role and log
+  group, belongs in `lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml`,
   not in `lma-ai-stack/deployment/lma-ai-stack.yaml`; the header of the
   resolvers template says what belongs there.
-- **AppSync is stricter than graphql-core.** A `#` comment line inside an
-  `enum` body in `lma-ai-stack/source/api/schema.graphql` passes the local
-  schema tests but AppSync refuses the schema, and CloudFormation reports only
-  `NotStabilized` and rolls back. Put enum comments above the enum.
-  `lma-ai-stack/test/test_transcript_segment_channels.py` guards it.
 - **UI lint covers `.jsx` only through `npm run lint`.** `npx eslint src`
   checks `.js` files and reports clean while every `.jsx` file goes unchecked;
   CI runs `npm run lint`.

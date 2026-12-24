@@ -7,10 +7,11 @@ LMA before 0.4.0 stored call-category markers in a meeting's transcript with the
 channel `CATEGORY_MATCH`, and its schema also declared the voice-tone channels
 `AGENT_VOICETONE` and `CALLER_VOICETONE`. 0.4.0 removes those values from the
 GraphQL `Channel` enum, but any item that carries one stays in DynamoDB until it
-expires. AppSync cannot return an item whose `Channel` is not an enum value, and
-the error would cost a whole older meeting its transcript, along with the
+expires. AppSync, which served these queries until it was removed, could not
+return an item whose `Channel` is not an enum value, and the error would cost a whole older meeting its transcript, along with the
 sharing that reads it through the same query. So every query that returns
-stored transcript segments leaves those items out in its DynamoDB filter.
+stored transcript segments leaves those items out in its DynamoDB filter, and the REST API's Python ports
+keep that filter so they answer the same.
 
 The tests find those queries from the schema rather than from a list kept here:
 any Query field whose result reaches a type with a `Channel` field must have a
@@ -152,7 +153,7 @@ def test_sentiment_is_keyed_by_no_retired_channel(schema, type_name) -> None:
 def test_the_older_speech_channel_names_are_marked_deprecated_in_the_schema() -> None:
     """The comment above the enum names both old values as deprecated.
 
-    It sits above the enum, not between its values: AppSync refuses that.
+    It sits above the enum, not between its values (see the next test).
     """
     text = SCHEMA.read_text()
     start = text.index("enum Channel {")
@@ -163,10 +164,11 @@ def test_the_older_speech_channel_names_are_marked_deprecated_in_the_schema() ->
 
 
 def test_no_enum_holds_a_comment_between_its_values() -> None:
-    """AppSync's schema parser refuses a `#` comment inside an enum body.
+    """No `#` comment inside an enum body.
 
-    graphql-core accepts it, so only a deploy would find out: the schema update
-    fails with "Failed to parse schema document" and the stack rolls back.
+    graphql-core accepts one, but stricter GraphQL parsers (AppSync's, when it
+    deployed this schema) refuse it; the schema stays free of them so that it
+    remains loadable by any GraphQL tool.
     """
     for name, body in re.findall(r"\benum\s+(\w+)\s*\{([^}]*)\}", SCHEMA.read_text()):
         assert "#" not in body, f"enum {name} has a comment between its values"
@@ -207,8 +209,8 @@ def test_the_ui_operations_selecting_sentiment_were_found() -> None:
 def test_every_sentiment_selection_reads_both_names(path: Path) -> None:
     """A meeting written today has REMOTE/LOCAL; one stored earlier has CALLER/AGENT.
 
-    The mutations' selections must also match onUpdateCall's, which AppSync fills
-    from each mutation's response.
+    The mutations' selections must also match onUpdateCall's, which the pages
+    read the same fields from.
     """
     text = path.read_text()
     selected = _selected_sentiment_fields(text)

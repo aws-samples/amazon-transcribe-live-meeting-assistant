@@ -144,10 +144,10 @@ unrelated accounts and will fail with `AccessDenied`.
 - [ ] **New** custom hooks in kebab-case (`use-aws-config.js`,
       `use-current-session-creds.js`); existing hooks keep their current name
 
-### GraphQL / AppSync
-- [ ] If the AppSync schema
+### GraphQL / LMA API
+- [ ] If the API schema
       (`lma-ai-stack/source/api/schema.graphql`) changed, the
-      field's route in `lma_api/specs/api_routes.json` and the
+      field's route in `lma-ai-stack/source/lambda_layers/configuration_layer/lma_api/specs/api_routes.json` and the
       UI client operations in `lma-ai-stack/source/ui/src/graphql/` are
       updated together
 - [ ] `mutations.js` is auto-generated and starts with `/* eslint-disable */`
