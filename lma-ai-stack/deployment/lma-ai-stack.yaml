@@ -3581,7 +3581,6 @@ Resources:
           VITE_USER_POOL_ID: !Ref UserPoolId
           # XXX add trace parameter or map
           POWERTOOLS_TRACE_DISABLED: false
-          APPSYNC_GRAPHQL_URL: !GetAtt AppSyncApiEncrypted.GraphQLUrl
           # The meeting pipeline's hot path: the LMA API's fields served from DynamoDB
           # run in this function (lma_api_client in process, lma_api's dispatcher with
           # the same group floor, validation and projection as the REST API) and are
@@ -3592,7 +3591,6 @@ Resources:
           LMA_API_TRANSPORT: inprocess
           LMA_API_URL: !GetAtt RealtimeStack.Outputs.ApiBaseUrl
           LMA_API_INPROCESS_FIELDS: "*,-importMCPServerLibrary,-rejoinVirtualParticipant,-reopenMeeting,-createSkill,-updateSkill,-deleteSkill,-importSkill,-importSkillLibrary"
-          EVENT_SOURCING_TABLE: !Ref EventSourcingTable
           VIRTUAL_PARTICIPANT_TABLE: !Ref VirtualParticipantTable
           REALTIME_TABLE: !GetAtt RealtimeStack.Outputs.RealtimeTableName
           REALTIME_MANAGEMENT_ENDPOINT: !GetAtt RealtimeStack.Outputs.RealtimeManagementEndpoint
@@ -3616,16 +3614,21 @@ Resources:
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
           IS_TRANSCRIPT_SUMMARY_ENABLED:
             !If [IsTranscriptSummaryEnabled, "true", "false"]
-          ASYNC_TRANSCRIPT_SUMMARY_ORCHESTRATOR_ARN: !GetAtt AsyncTranscriptSummaryOrchestrator.Arn
-          SPEAKER_NAME_RESOLVER_ARN: !GetAtt LambdaResolversStack.Outputs.SpeakerNameResolverFunctionArn
-          TRANSCRIPT_DELETION_FUNCTION_ARN: !GetAtt TranscriptDeletionFunction.Arn
-          AGENDA_DERIVER_ARN: !GetAtt LambdaResolversStack.Outputs.AgendaDeriverFunctionArn
+          # The functions this one invokes are given by function name, not ARN
+          # (Invoke takes either in the same account and Region): a Lambda
+          # function's environment holds at most 4 KB, and this one names many
+          # resources whose names carry the stack name
+          # (test_lambda_environment_size.py).
+          ASYNC_TRANSCRIPT_SUMMARY_ORCHESTRATOR_ARN: !Ref AsyncTranscriptSummaryOrchestrator
+          SPEAKER_NAME_RESOLVER_ARN: !Select [6, !Split [":", !GetAtt LambdaResolversStack.Outputs.SpeakerNameResolverFunctionArn]]
+          TRANSCRIPT_DELETION_FUNCTION_ARN: !Ref TranscriptDeletionFunction
+          AGENDA_DERIVER_ARN: !Select [6, !Split [":", !GetAtt LambdaResolversStack.Outputs.AgendaDeriverFunctionArn]]
           # Live guidance runs; see docs/live-guidance.md.
-          LIVE_GUIDANCE_ANALYZER_ARN: !GetAtt LambdaResolversStack.Outputs.LiveGuidanceAnalyzerFunctionArn
+          LIVE_GUIDANCE_ANALYZER_ARN: !Select [6, !Split [":", !GetAtt LambdaResolversStack.Outputs.LiveGuidanceAnalyzerFunctionArn]]
           # The whiteboards' assistant; see docs/meeting-whiteboards.md.
-          MEETING_WHITEBOARDS_ARN: !GetAtt LambdaResolversStack.Outputs.MeetingWhiteboardsFunctionArn
+          MEETING_WHITEBOARDS_ARN: !Select [6, !Split [":", !GetAtt LambdaResolversStack.Outputs.MeetingWhiteboardsFunctionArn]]
           # Custom vocabulary suggestions; see docs/transcription-and-translation.md.
-          VOCABULARY_SUGGESTIONS_ARN: !GetAtt LambdaResolversStack.Outputs.VocabularySuggestionsFunctionArn
+          VOCABULARY_SUGGESTIONS_ARN: !Select [6, !Split [":", !GetAtt LambdaResolversStack.Outputs.VocabularySuggestionsFunctionArn]]
           # Their follow-ups after a pause: one-time schedules in this group.
           FOLLOW_UP_SCHEDULE_GROUP: !GetAtt LambdaResolversStack.Outputs.LivePassFollowUpScheduleGroupName
           FOLLOW_UP_SCHEDULER_ROLE_ARN: !GetAtt LambdaResolversStack.Outputs.LivePassFollowUpSchedulerRoleArn
@@ -3633,10 +3636,10 @@ Resources:
           # counts the same segments: a row in each pass's own partition.
           LIVE_PASS_GATE_TABLE_NAME: !Ref EventSourcingTable
           # Reads the text of each key frame once it is stored.
-          KEYFRAME_TEXT_EXTRACTOR_ARN: !GetAtt KeyframeTextExtractorFunction.Arn
+          KEYFRAME_TEXT_EXTRACTOR_ARN: !Ref KeyframeTextExtractorFunction
           # Gives each stored chat attachment its title and summary.
-          CHAT_ATTACHMENT_SUMMARIZER_ARN: !GetAtt ChatAttachmentSummarizerFunction.Arn
-          ASYNC_AGENT_ASSIST_ORCHESTRATOR_ARN: !GetAtt AsyncAgentAssistOrchestrator.Arn
+          CHAT_ATTACHMENT_SUMMARIZER_ARN: !Ref ChatAttachmentSummarizerFunction
+          ASYNC_AGENT_ASSIST_ORCHESTRATOR_ARN: !Ref AsyncAgentAssistOrchestrator
           CALL_DATA_STREAM_NAME: !Ref CallDataStream
           # Where records that cannot be decoded are copied. Skipping such a
           # record does not fail the invocation, so the event source mapping's

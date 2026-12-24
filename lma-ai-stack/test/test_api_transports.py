@@ -135,7 +135,10 @@ def test_the_in_process_fields_are_the_fields_the_role_may_call(templates) -> No
 def test_the_in_process_writer_has_what_the_dispatcher_has(templates) -> None:
     resource = templates["lma-ai-stack.yaml"]["Resources"]["CallEventProcessorFunction"]
     environment = _environment(resource)
-    assert environment["EVENT_SOURCING_TABLE"] == {"Ref": "EventSourcingTable"}
+    # The meeting table under the name the function already gives it, which
+    # lma_api_client reads when EVENT_SOURCING_TABLE is unset.
+    assert "EVENT_SOURCING_TABLE" not in environment
+    assert environment["STATE_DYNAMODB_TABLE_NAME"] == {"Ref": "EventSourcingTable"}
     assert environment["VIRTUAL_PARTICIPANT_TABLE"] == {"Ref": "VirtualParticipantTable"}
     assert environment["REALTIME_TABLE"] == {
         "Fn::GetAtt": "RealtimeStack.Outputs.RealtimeTableName"
