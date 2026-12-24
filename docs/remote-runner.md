@@ -408,6 +408,13 @@ stack costs nothing while no build runs.
 
 ## What it does not do
 
+- It does not retry a deploy whose stack rolled back only because a MicroVM image
+  did not stabilize. `lma deploy --wait` does that (up to twice), but by default
+  the remote `lma deploy` runs without `--wait` and the client waits for the stack
+  itself, so such a rollback ends the run with exit 1; deploy again. To keep the
+  CLI's retry, pass `--remote-wait`, which waits inside the build and is billed for
+  the whole stack operation (about $3.83 instead of $0.40 for a new stack on
+  `XLARGE`).
 - It runs the working tree, not the merge result of a pull request with its base,
   which is what CI runs. Merge the base in first when the branch is behind.
 - A gate run's verdict is not CI's. It is another instance of each check, closer

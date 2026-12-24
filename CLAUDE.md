@@ -131,8 +131,9 @@ docker-build-check*`, SAM builds and `lma deploy --from-code` deploys go to
 CodeBuild in that account instead of this host: `make remote
 TARGET="<make targets>"` runs them with no AWS credentials, as CI does, and `make
 remote-deploy STACK=<name> PREFIX=<prefix> [ADMIN_EMAIL=<email>]` builds and starts
-the deploy remotely, then waits for CloudFormation from here. Setup, exit codes and
-cost are in that page. The rules above still decide what to run at
+the deploy remotely, then waits for CloudFormation from here (without `lma deploy
+--wait`'s retry of a MicroVM image that did not stabilize; add `REMOTE_ARGS=
+--remote-wait` to keep it). Setup, exit codes and cost are in that page. The rules above still decide what to run at
 all; the runner only changes where it runs.
 
 ## Architecture
