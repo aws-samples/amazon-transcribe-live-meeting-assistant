@@ -457,7 +457,9 @@ def _prepare_microvm_image_retry(
 )
 @click.option(
     "--microvm-image-retries",
-    default=1,
+    # Measured on this image: about one build in four fails this way, so a
+    # single retry still left roughly one deployment in sixteen failing.
+    default=2,
     type=click.IntRange(0, 3),
     show_default=True,
     help=(

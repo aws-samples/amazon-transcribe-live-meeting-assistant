@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **`lma deploy --wait` runs a deployment again when it failed only because a MicroVM image build did not stabilize.** A new stack's create, or an update, that rolls back because the ASR MicroVM image reported "MicroVM terminated before it started" or did not stabilize, with no other root cause, is run once more: the new stack is deleted and created again, and an update is run again after its rollback. `--microvm-image-retries` sets how many times (0 to 3, default 1), and `--no-rollback` turns it off. Deployments from the CloudFormation console still need the retry described in [Troubleshooting](docs/troubleshooting.md#update-rolls-back-with-microvm-terminated-before-it-started). (#1119)
+- **`lma deploy --wait` runs a deployment again when it failed only because a MicroVM image build did not stabilize.** A new stack's create, or an update, that rolls back because the ASR MicroVM image reported "MicroVM terminated before it started" or did not stabilize, with no other root cause, is run again, up to twice: the new stack is deleted and created again, and an update is run again after its rollback. `--microvm-image-retries` sets how many times (0 to 3, default 2; about one build of the ASR image in four fails this way, see [Troubleshooting in On-demand ASR](docs/microvm-asr.md#troubleshooting)), and `--no-rollback` turns it off. Deployments from the CloudFormation console still need the retry described in [Troubleshooting](docs/troubleshooting.md#update-rolls-back-with-microvm-terminated-before-it-started). (#1119)
 
 ### Changed
 
