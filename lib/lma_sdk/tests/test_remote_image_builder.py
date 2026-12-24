@@ -415,21 +415,87 @@ def test_resolve_mode_reads_the_value_then_the_environment():
 def test_tar_builder_for_chooses_local_docker_or_codebuild():
     common = {"region": "us-west-2", "bucket": "b", "log": lambda _l: None}
     assert remote.tar_builder_for("auto", local_problem=None, **common) is None
-    assert isinstance(
-        remote.tar_builder_for(
-            "auto", local_problem="Docker is not installed.", **common
-        ),
-        remote.CodeBuildImageBuilder,
+    missing = remote.tar_builder_for(
+        "auto",
+        local_problem="Docker is not installed.",
+        docker_installed=False,
+        **common,
     )
+    assert isinstance(missing, remote.CodeBuildImageBuilder)
     assert isinstance(
         remote.tar_builder_for("remote", local_problem=None, **common),
         remote.CodeBuildImageBuilder,
     )
     assert remote.tar_builder_for("local", local_problem=None, **common) is None
-    with pytest.raises(remote.RemoteBuildError, match="LMA_IMAGE_BUILDER"):
+    # A Docker that is installed but stopped is an error, not a reason to use AWS.
+    for mode in ("auto", "local"):
+        with pytest.raises(remote.RemoteBuildError, match="LMA_IMAGE_BUILDER=remote"):
+            remote.tar_builder_for(
+                mode,
+                local_problem="Docker is not running.",
+                docker_installed=True,
+                **common,
+            )
+    with pytest.raises(remote.RemoteBuildError):
         remote.tar_builder_for(
-            "local", local_problem="Docker is not installed.", **common
+            "local",
+            local_problem="Docker is not installed.",
+            docker_installed=False,
+            **common,
         )
+
+
+def test_sigterm_during_a_build_stops_it_and_restores_the_handler(tmp_path):
+    import os
+    import signal
+
+    builder, s3, codebuild, *_ = _builder()
+
+    def terminate(*_args):
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    builder._sleep = terminate
+    before = signal.getsignal(signal.SIGTERM)
+    with pytest.raises(remote.RemoteBuildError, match="terminated"):
+        builder(_spec(tmp_path), tmp_path / "image.tar", False)
+
+    assert codebuild.stopped == ["lma-publish-images:1"]
+    assert not [k for k in s3.objects if k.startswith(remote.STAGING_PREFIX)]
+    assert signal.getsignal(signal.SIGTERM) is before
+
+
+def test_the_publisher_passes_its_mode_region_bucket_and_session(monkeypatch):
+    from lma_sdk._core import publish
+
+    seen = {}
+
+    def fake(mode, **kwargs):
+        seen.update(kwargs, mode=mode)
+        return "builder"
+
+    monkeypatch.setattr(publish.remote_image_builder, "tar_builder_for", fake)
+    monkeypatch.setattr(publish, "_check_docker_running", lambda: None)
+    monkeypatch.setattr(publish.image_build, "check_buildx", lambda: None)
+
+    class Client:
+        session = object()
+        region = "eu-west-1"
+
+    publisher = publish.Publisher(Client())
+    publisher._region = "eu-west-1"
+    publisher._image_builder_mode = "remote"
+    assert publisher._image_tar_builder("bucket-eu-west-1") == "builder"
+    assert publisher._image_tar_builder("bucket-eu-west-1") == "builder"
+    assert seen["mode"] == "remote" and seen["bucket"] == "bucket-eu-west-1"
+    assert seen["region"] == "eu-west-1" and seen["session"] is Client.session
+
+
+def test_the_cli_accepts_the_image_builder_in_any_case():
+    from lma_cli.commands import publish as cli
+
+    option = next(p for p in cli.publish_cmd.params if p.name == "image_builder")
+    assert option.envvar == "LMA_IMAGE_BUILDER"
+    assert option.type.convert("Remote", option, None) == "remote"
 
 
 def test_build_images_uses_the_tar_builder_and_imports_what_it_wrote(tmp_path):
@@ -470,6 +536,15 @@ def test_docker_is_a_prerequisite_only_for_a_local_image_build(monkeypatch):
         monkeypatch.setattr(publish, check, lambda: None)
     monkeypatch.setattr(publish, "_check_command", lambda *_a: None)
 
+    monkeypatch.setattr(publish.shutil, "which", lambda _cmd: None)
     assert publish.check_prerequisites("auto") == []
     assert publish.check_prerequisites("remote") == []
     assert "'docker' is not installed." in publish.check_prerequisites("local")
+    # Installed but stopped: auto reports it (once) rather than going to AWS.
+    monkeypatch.setenv("SAM_BUILD_IN_CONTAINER", "true")
+    monkeypatch.setattr(publish.shutil, "which", lambda _cmd: "/usr/bin/docker")
+    monkeypatch.setattr(
+        publish, "_check_docker_running", lambda: "Docker is not running."
+    )
+    errors = publish.check_prerequisites("auto")
+    assert errors.count("Docker is not running.") == 1

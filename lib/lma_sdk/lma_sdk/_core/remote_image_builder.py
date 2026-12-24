@@ -56,7 +56,9 @@ import os
 import re
 import secrets
 import shlex
+import signal
 import tarfile
+import threading
 import tempfile
 import time
 from collections.abc import Callable, Mapping
@@ -75,6 +77,9 @@ MODES = ("auto", "local", "remote")
 DEFAULT_COMPUTE_TYPE = "BUILD_GENERAL1_LARGE"
 BUILD_IMAGE = "aws/codebuild/amazonlinux-x86_64-standard:5.0"
 #: The BuildKit image the remote builder runs: the version ``buildx`` creates locally.
+#: Pulled anonymously from Docker Hub, pinned by digest: BuildKit has no mirror on
+#: public.ecr.aws (checked December 2026). A pull that hits Docker Hub's anonymous
+#: rate limit fails the build with Docker's message, in the build's log.
 BUILDKIT_IMAGE = "moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
 BUILDX_RELEASE = "0.39.1"
 BUILDX_SHA256_AMD64 = "903090816da68f8bc1a2ff5346dd163a5adacfce4548d003c75df42cd47a9bf4"
@@ -99,9 +104,9 @@ _DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 PUBLISHER_PERMISSIONS = (
     "codebuild:BatchGetProjects, CreateProject, UpdateProject, StartBuild, "
-    "BatchGetBuilds and StopBuild on the project; logs:CreateLogGroup, "
+    "BatchGetBuilds and StopBuild on the project; logs:CreateLogGroup, TagResource, "
     "ListTagsForResource, PutRetentionPolicy and FilterLogEvents on its log group; "
-    "iam:GetRole, CreateRole, UpdateAssumeRolePolicy, PutRolePolicy and PassRole on "
+    "iam:GetRole, CreateRole, TagRole, UpdateAssumeRolePolicy, PutRolePolicy and PassRole on "
     "its role (only iam:PassRole when LMA_REMOTE_IMAGE_BUILDER_ROLE_ARN names a "
     f"role made in advance); s3:PutObject, GetObject and DeleteObject under {STAGING_PREFIX}/ "
     "of the artifacts bucket"
@@ -638,7 +643,29 @@ class CodeBuildImageBuilder:
     def __call__(
         self, spec: image_build.ImageSpec, tar_path: Path, no_cache: bool
     ) -> None:
-        """Build ``spec`` in CodeBuild and write its OCI tarball to ``tar_path``."""
+        """Build ``spec`` in CodeBuild and write its OCI tarball to ``tar_path``.
+
+        While the build runs, SIGTERM (a CI job's script timeout) is turned into an
+        exception, so the build is stopped and its staged objects are deleted as on
+        any other failure.
+        """
+        if threading.current_thread() is not threading.main_thread():
+            return self._build(spec, tar_path, no_cache)
+
+        def terminated(_signum: int, _frame: Any) -> None:
+            raise RemoteBuildError(
+                f"the publish was terminated while {spec.key} was building"
+            )
+
+        previous = signal.signal(signal.SIGTERM, terminated)
+        try:
+            return self._build(spec, tar_path, no_cache)
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+
+    def _build(
+        self, spec: image_build.ImageSpec, tar_path: Path, no_cache: bool
+    ) -> None:
         from botocore.exceptions import BotoCoreError, ClientError
 
         self.ensure()
@@ -847,29 +874,32 @@ def tar_builder_for(
     region: str,
     bucket: str,
     local_problem: str | None,
+    docker_installed: bool = True,
     log: Callable[[str], None] = print,
     **options: Any,
 ) -> Callable | None:
     """The tar builder ``images.build_images`` should use: ``None`` means local Docker.
 
-    ``local_problem`` says why local Docker cannot build (``None`` when it can).
-    ``auto`` builds locally when it can and in CodeBuild otherwise; ``local`` refuses
-    a host without Docker; ``remote`` always uses CodeBuild.
+    ``local_problem`` says why local Docker cannot build (``None`` when it can), and
+    ``docker_installed`` whether the ``docker`` command exists at all. ``auto`` builds
+    locally when it can, and in CodeBuild only on a host with no Docker installed: a
+    Docker that is installed but stopped, or lacks buildx, is an error to fix rather
+    than a reason to create AWS resources. ``local`` refuses any host that cannot
+    build; ``remote`` always uses CodeBuild.
     """
-    if mode == "local":
-        if local_problem:
-            raise RemoteBuildError(
-                f"{local_problem} The image builder is set to local; set {MODE_VARIABLE}=auto "
-                "or remote to build the images in AWS CodeBuild instead"
-            )
+    if mode == "remote":
+        return CodeBuildImageBuilder(region, bucket, log=log, **options)
+    if not local_problem:
         return None
-    if mode == "auto" and not local_problem:
-        return None
-    if mode == "auto":
+    if mode == "auto" and not docker_installed:
         log(
             f"  {local_problem} Building the container images in AWS CodeBuild instead."
         )
-    return CodeBuildImageBuilder(region, bucket, log=log, **options)
+        return CodeBuildImageBuilder(region, bucket, log=log, **options)
+    raise RemoteBuildError(
+        f"{local_problem} Fix Docker, or set {MODE_VARIABLE}=remote (or --image-builder "
+        "remote) to build the images in AWS CodeBuild in the publishing account"
+    )
 
 
 __all__ = [

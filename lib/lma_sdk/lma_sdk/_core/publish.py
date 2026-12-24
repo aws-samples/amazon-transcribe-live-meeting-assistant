@@ -308,9 +308,10 @@ def check_prerequisites(image_builder: str = "auto") -> list[str]:
     """Check all publish prerequisites. Returns list of error messages (empty = all OK).
 
     ``image_builder`` is where the container images are built (see
-    ``remote_image_builder.resolve_mode``). Docker with buildx is a prerequisite only
-    when it is ``local``: under ``auto`` a host without it builds the images in AWS
-    CodeBuild, and under ``remote`` every image is built there.
+    ``remote_image_builder.resolve_mode``). Under ``remote`` Docker is not needed for
+    the images. Under ``auto`` a host with no Docker installed builds them in AWS
+    CodeBuild, so Docker with buildx is checked only where Docker is installed.
+    Under ``local`` it is required.
     """
     errors = []
     # Docker is a prerequisite here only because SAM builds the Lambda bundles in a
@@ -320,8 +321,10 @@ def check_prerequisites(image_builder: str = "auto") -> list[str]:
     checks: list[Callable[[], str | None]] = []
     if os.environ.get("SAM_BUILD_IN_CONTAINER", "true").strip().lower() != "false":
         checks.append(_check_docker_running)
-    if image_builder == "local":
-        checks += [_check_docker_running, image_build.check_buildx]
+    if image_builder == "local" or (image_builder == "auto" and shutil.which("docker")):
+        if _check_docker_running not in checks:
+            checks.append(_check_docker_running)
+        checks.append(image_build.check_buildx)
     for check in checks + [
         _check_sam_version,
         lambda: _check_command("zip", "Install zip."),
@@ -1171,6 +1174,7 @@ class Publisher:
                 region=self._target_region,
                 bucket=bucket,
                 local_problem=local_problem,
+                docker_installed=shutil.which("docker") is not None,
                 log=lambda line: logger.info("%s", line),
                 session=self._client.session,
             )

@@ -39,13 +39,13 @@ from lma_cli.formatters import (
 )
 @click.option(
     "--image-builder",
-    type=click.Choice(["auto", "local", "remote"]),
+    type=click.Choice(["auto", "local", "remote"], case_sensitive=False),
     default=None,
     envvar="LMA_IMAGE_BUILDER",
     help=(
         "Where to build the container images: local Docker with buildx, remote (AWS "
-        "CodeBuild in the publishing account), or auto (local when Docker with buildx "
-        "works, else remote). Default: auto."
+        "CodeBuild in the publishing account), or auto (local Docker, or remote on a "
+        "host with no Docker installed). Default: auto."
     ),
 )
 @click.option("--version", "version_override", default="", help="Override version (default: read from VERSION file).")
@@ -189,16 +189,20 @@ def check_prereqs_cmd():
     Verifies Docker, SAM CLI, Node.js, npm, pip3, zip, and virtualenv
     are available and meet minimum version requirements.
     """
-    from lma_sdk._core import images, remote_image_builder
-    from lma_sdk._core.publish import _check_docker_running, check_prerequisites
+    import shutil
+
+    from lma_sdk._core import remote_image_builder
+    from lma_sdk._core.publish import check_prerequisites
 
     print_info("Checking publish prerequisites...")
-    mode = remote_image_builder.resolve_mode()
+    try:
+        mode = remote_image_builder.resolve_mode()
+    except remote_image_builder.RemoteBuildError as error:
+        print_error(str(error))
+        sys.exit(1)
     errors = check_prerequisites(mode)
-    if mode == "auto":
-        problem = _check_docker_running() or images.check_buildx()
-        if problem:
-            print_warning(f"{problem} The container images will be built in AWS CodeBuild.")
+    if mode == "auto" and shutil.which("docker") is None:
+        print_warning("Docker is not installed. The container images will be built in AWS CodeBuild.")
 
     if errors:
         for err in errors:
