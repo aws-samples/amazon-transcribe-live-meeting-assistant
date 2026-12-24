@@ -24,12 +24,11 @@ import pytest
 from botocore.exceptions import ClientError
 
 TABLE = "lma-call-events"
-APPSYNC_URL = "https://example.appsync-api.us-east-1.amazonaws.com/graphql"
 
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-1")
 os.environ.setdefault("AWS_REGION", "us-east-1")
 os.environ.setdefault("EVENT_SOURCING_TABLE", TABLE)
-os.environ.setdefault("APPSYNC_GRAPHQL_URL", APPSYNC_URL)
+os.environ.setdefault("LMA_API_URL", "https://r3st4p1.execute-api.us-east-1.amazonaws.com/prod")
 
 HERE = Path(__file__).resolve().parent
 

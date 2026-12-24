@@ -133,7 +133,7 @@ Name tests for the invariant they assert, not for what motivated them (see
   not in `lma-ai-stack/deployment/lma-ai-stack.yaml`; the header of the
   resolvers template says what belongs there.
 - **AppSync is stricter than graphql-core.** A `#` comment line inside an
-  `enum` body in `lma-ai-stack/source/appsync/schema.graphql` passes the local
+  `enum` body in `lma-ai-stack/source/api/schema.graphql` passes the local
   schema tests but AppSync refuses the schema, and CloudFormation reports only
   `NotStabilized` and rolls back. Put enum comments above the enum.
   `lma-ai-stack/test/test_transcript_segment_channels.py` guards it.

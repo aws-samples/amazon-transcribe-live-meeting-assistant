@@ -86,7 +86,7 @@ from lma_config import (
 from lma_live_pass import LivePass
 from lma_live_pass import segments as live_pass
 from lma_metering import MeteringWriter, bedrock_service, bedrock_usage
-from lma_notifications import NotificationError, appsync_graphql, transcript_expires_after
+from lma_notifications import NotificationError, api_graphql, transcript_expires_after
 from lma_whiteboards import rules
 
 # pylint: enable=import-error
@@ -1524,7 +1524,7 @@ def write_plan(call_id: str, board: Mapping[str, Any], panels: List[Dict[str, An
     """
     for attempt in range(2):
         try:
-            appsync_graphql(
+            api_graphql(
                 UPDATE_MUTATION,
                 {
                     "input": {
@@ -1654,7 +1654,7 @@ def ensure_default_board(call_id: str, boards: List[Dict[str, Any]]) -> List[Dic
     if boards:
         return boards
     try:
-        data = appsync_graphql(
+        data = api_graphql(
             CREATE_MUTATION,
             {
                 "input": {

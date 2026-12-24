@@ -72,7 +72,7 @@ def created(monkeypatch):
     import botocore.auth
     import requests
 
-    monkeypatch.setenv("APPSYNC_GRAPHQL_URL", "https://example.invalid/graphql")
+    monkeypatch.setenv("LMA_API_URL", "https://r3st4p1.execute-api.us-east-1.amazonaws.com/prod")
     monkeypatch.setattr(schedule_meeting, "resolve_user_sub", lambda _user: None)
     monkeypatch.setattr(schedule_meeting, "has_zoom_credentials", lambda _sub: False)
     monkeypatch.setattr(boto3, "Session", lambda: MagicMock())

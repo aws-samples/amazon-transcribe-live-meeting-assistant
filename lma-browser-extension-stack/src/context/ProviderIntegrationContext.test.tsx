@@ -41,7 +41,7 @@ vi.mock('react-use-websocket', async (importOriginal) => {
 vi.mock('./SettingsContext', () => ({
   useSettings: () => ({
     wssEndpoint: 'wss://transcriber.example/api/v1/ws',
-    graphqlEndpoint: 'https://api.example/graphql',
+    apiEndpoint: 'https://api.example/prod',
     recordingMessage: 'LMA is recording.',
     stopRecordingMessage: 'LMA stopped recording.',
   }),

@@ -5,22 +5,14 @@
 """Every AWSJSON value this Lambda returns reaches the client encoded once.
 
 An AWSJSON field arrives at the client as one JSON string, which the SDK and the
-UI parse once into the object. Three steps sit between the handler and that
-string, and each of them encodes or decodes:
+UI parse once into the object. The REST dispatcher passes the handler's result
+through (``api_routes.json``: ``error_passthrough``) and its projection carries
+each AWSJSON value as JSON text, serializing a value that is not a string.
 
-1. the resolver's response mapping template, ``$util.toJson($ctx.result)``,
-   writes the handler's return value as JSON text;
-2. AppSync parses that text back into the field's value;
-3. AppSync serializes each AWSJSON value as JSON for the response. A string is
-   serialized as a JSON string, not passed through (measured on a deployed
-   stack: a handler that returned ``json.dumps(document)`` reached the SDK as a
-   string whose content was itself a JSON string).
-
-So a handler has to return an AWSJSON value as an object or a list. These tests
-run the real handler for every field served by this Lambda whose result holds
-an AWSJSON value, push its return value through the response template the stack
-deploys for that field and through AppSync's serialization, and parse it once
-as a client does: the result must be the object, not text. A new field of that
+So a handler returns an AWSJSON value as an object or a list. These tests run
+the real handler for every field served by this Lambda whose result holds an
+AWSJSON value, carry its return value as JSON, and parse each value once as a
+client does: the result must be the object, not text. A new field of that
 kind fails ``test_every_awsjson_field_of_this_lambda_is_evaluated`` until it has
 a case here.
 """
@@ -28,7 +20,6 @@ a case here.
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Tuple
 
@@ -46,11 +37,19 @@ from graphql import (
 from test_mcp_library import ADMIN, IAM, RECORDS, FakeTable, _export, _run
 
 AI_STACK = Path(__file__).resolve().parents[3]
-TEMPLATE = AI_STACK / "deployment" / "lma-ai-stack.yaml"
-SCHEMA = AI_STACK / "source" / "appsync" / "schema.graphql"
-DATA_SOURCE = "MCPServerManagerDataSource"
+SCHEMA = AI_STACK / "source" / "api" / "schema.graphql"
+ROUTES = (
+    AI_STACK
+    / "source"
+    / "lambda_layers"
+    / "configuration_layer"
+    / "lma_api"
+    / "specs"
+    / "api_routes.json"
+)
+FUNCTION = "MCPServerManagerFunction"
 
-# The scalars and directives AppSync declares implicitly, so graphql-core can
+# The AWS scalars and auth directives the schema uses, so graphql-core can
 # build the schema. Nothing about the schema's own types is changed.
 PRELUDE = """
 scalar AWSDate
@@ -73,11 +72,6 @@ directive @aws_lambda on OBJECT | FIELD_DEFINITION
 
 # The response template every resolver of this data source uses: any AppSync
 # error first, then the handler's result as JSON.
-TO_JSON_TEMPLATE = re.compile(
-    r"\s*#if\(\$ctx\.error\)\s*\$util\.error\(\$ctx\.error\.message, \$ctx\.error\.type\)\s*"
-    r"#end\s*\$util\.toJson\(\$ctx\.result\)\s*"
-)
-
 SCHEMA_OBJECT = build_ast_schema(parse(PRELUDE + SCHEMA.read_text(encoding="utf-8")))
 
 
@@ -111,21 +105,14 @@ def _awsjson_values(graphql_type: Any, value: Any) -> Iterator[Any]:
 
 
 def _resolvers() -> Dict[Tuple[str, str], str]:
-    """(type, field) -> response mapping template, for this data source's resolvers."""
-    found = {}
-    for block in re.split(r"\n  (?=\w+:\n)", TEMPLATE.read_text(encoding="utf-8")):
-        if (
-            "Type: AWS::AppSync::Resolver" not in block
-            or f"!GetAtt {DATA_SOURCE}.Name" not in block
-        ):
-            continue
-        type_name = re.search(r"^      TypeName: (\S+)", block, re.M).group(1)
-        field_name = re.search(r"^      FieldName: (\S+)", block, re.M).group(1)
-        template = re.search(
-            r"^      ResponseMappingTemplate: \|\n((?:        .*\n|\s*\n)+)", block + "\n", re.M
-        )
-        found[(type_name, field_name)] = template.group(1) if template else ""
-    return found
+    """(type, field) -> how the REST dispatcher shapes the result, for this
+    Lambda's fields (``api_routes.json``)."""
+    fields = json.loads(ROUTES.read_text(encoding="utf-8"))["fields"]
+    return {
+        (route["type"], name): route.get("response", "")
+        for name, route in fields.items()
+        if route.get("route") == "lambda" and route.get("function") == FUNCTION
+    }
 
 
 RESOLVERS = _resolvers()
@@ -166,10 +153,10 @@ CASES: Dict[Tuple[str, str], Callable[[], Any]] = {
 
 def _as_the_client_reads_it(field: Tuple[str, str], result: Any) -> List[Any]:
     """The AWSJSON values of ``result`` as a client has them after one JSON parse."""
-    # 1-2. $util.toJson($ctx.result), then AppSync parses the template's output.
+    # The dispatcher sends the handler's result as JSON; it is read back here.
     value = json.loads(json.dumps(result))
     graphql_type = SCHEMA_OBJECT.type_map[field[0]].fields[field[1]].type
-    # 3. each AWSJSON value is serialized as JSON; the client parses it once.
+    # Each AWSJSON value is carried as JSON; the client parses it once.
     return [json.loads(json.dumps(item)) for item in _awsjson_values(graphql_type, value)]
 
 
@@ -186,10 +173,10 @@ def test_every_awsjson_field_of_this_lambda_is_evaluated() -> None:
 
 
 @pytest.mark.parametrize("field", list(CASES), ids=lambda field: ".".join(field))
-def test_the_response_template_writes_the_result_as_json(field: Tuple[str, str]) -> None:
-    # The model of steps 1-2 above holds for this template only. Another
-    # template needs its own evaluation here.
-    assert TO_JSON_TEMPLATE.fullmatch(RESOLVERS[field]), RESOLVERS[field]
+def test_the_dispatcher_passes_the_result_through(field: Tuple[str, str]) -> None:
+    # The model above holds for a result passed through unchanged; another
+    # response shape needs its own case.
+    assert RESOLVERS[field] == "error_passthrough", RESOLVERS[field]
 
 
 @pytest.mark.parametrize("field", list(CASES), ids=lambda field: ".".join(field))

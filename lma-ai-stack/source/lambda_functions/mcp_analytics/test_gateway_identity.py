@@ -24,7 +24,7 @@ from botocore.exceptions import ClientError
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 os.environ["LOG_LEVEL"] = "WARNING"
-os.environ.setdefault("APPSYNC_GRAPHQL_URL", "https://test.appsync.amazonaws.com/graphql")
+os.environ.setdefault("LMA_API_URL", "https://r3st4p1.execute-api.us-east-1.amazonaws.com/prod")
 os.environ.setdefault("LMA_WEB_APP_URL", "https://test-lma.example.com")
 
 TOOL_MODULES = [

@@ -22,7 +22,7 @@ import UserManagementPage, {
 import { AppContext } from '../../contexts/app';
 /* eslint-enable import/first */
 
-const MATRIX = JSON.parse(readFileSync(path.join(__dirname, '../../../../appsync/role-matrix.json'), 'utf-8'));
+const MATRIX = JSON.parse(readFileSync(path.join(__dirname, '../../../../api/role-matrix.json'), 'utf-8'));
 
 afterEach(() => {
   cleanup();

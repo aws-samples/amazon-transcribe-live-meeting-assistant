@@ -2,15 +2,12 @@
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
 
-"""What the appsync_utils gql clients need when the LMA API is not AppSync.
+"""What the appsync_utils gql clients need to reach the LMA API.
 
-``AppsyncAioGqlClient`` and ``AppsyncRequestsGqlClient`` keep their
-interfaces whatever ``LMA_API_TRANSPORT`` says. With ``appsync`` (the default)
-they are the gql clients they always were, on gql's own AIOHTTP and requests
-transports. With ``rest`` or ``inprocess`` they are given
-``lma_api_client.gql_transport``'s transports instead, and the schema the gql
-DSL builds its documents from is read from ``schema.graphql`` beside this
-module (the AppSync schema, written there by
+``AppsyncAioGqlClient`` and ``AppsyncRequestsGqlClient`` are given
+``lma_api_client.gql_transport``'s transports, and the schema the gql DSL
+builds its documents from is read from ``schema.graphql`` beside this module
+(a copy of the LMA API schema, written there by
 ``scripts/api/generate_api_specs.py``), since the REST API answers no
 introspection query.
 """
@@ -30,12 +27,12 @@ SCHEMA_PATH = Path(__file__).with_name("schema.graphql")
 
 @functools.lru_cache(maxsize=1)
 def schema_sdl() -> str:
-    """The AppSync schema with the scalars and directives AppSync declares itself."""
+    """The LMA API schema, with the AWS scalars and auth directives it uses declared."""
     return SCHEMA_PATH.read_text(encoding="utf-8")
 
 
 def gql_client_arguments(kwargs: Dict[str, Any]) -> Dict[str, Any]:
-    """The gql ``Client`` arguments for a non-AppSync transport: the schema from
+    """The gql ``Client`` arguments for the LMA API transports: the schema from
     ``schema.graphql`` in place of fetching it by introspection."""
     arguments = dict(kwargs)
     if arguments.pop("fetch_schema_from_transport", False) and arguments.get("schema") is None:

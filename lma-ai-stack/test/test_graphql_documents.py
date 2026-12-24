@@ -58,7 +58,9 @@ PROBLEMS = _problems()
 
 
 def test_documents_were_found_in_every_client() -> None:
-    """Guards the extractor: each client that sends GraphQL has documents."""
+    """Guards the extractor: each client that sends GraphQL has documents. (The
+    browser extension calls the REST API's reopenMeeting route directly and holds
+    no GraphQL document.)"""
     assert len(DOCUMENTS) >= 400, len(DOCUMENTS)
     prefixes = {
         "lma-ai-stack/source/ui/",
@@ -69,7 +71,6 @@ def test_documents_were_found_in_every_client() -> None:
         "lma-websocket-transcriber-stack/",
         "lib/lma_sdk/",
         "integ-tests/",
-        "lma-browser-extension-stack/src/",
         "lma-desktop-capture-app-stack/source/macos/",
         "lma-desktop-capture-app-stack/source/windows/",
         "utilities/",

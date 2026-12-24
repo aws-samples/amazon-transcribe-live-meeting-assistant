@@ -20,7 +20,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 os.environ.setdefault("LOG_LEVEL", "WARNING")
-os.environ.setdefault("APPSYNC_GRAPHQL_URL", "https://example.invalid/graphql")
+os.environ.setdefault("LMA_API_URL", "https://r3st4p1.execute-api.us-east-1.amazonaws.com/prod")
 os.environ.setdefault("LMA_SETTINGS_PARAMETER", "lma-settings")
 os.environ.setdefault("LMA_WEB_APP_URL", "https://example.invalid")
 

@@ -15,7 +15,6 @@ import test from 'node:test';
 
 import { createLmaApiCaller, DocumentError, lmaApiUrl, parseRootField, selectFields, transportName } from './lma-api.js';
 
-const APPSYNC_URL = 'https://abc123.appsync-api.us-west-2.amazonaws.com/graphql';
 const API_URL = 'https://r3st4p1.execute-api.us-west-2.amazonaws.com/prod/';
 const credentials = async () => ({ accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 'secret', sessionToken: 'token' });
 
@@ -96,13 +95,14 @@ test('selection reduces a value to the selected fields under their aliases', () 
     assert.equal(selectFields(null, root.selections), null);
 });
 
-test('the transport defaults to appsync and refuses unknown names', () => {
+test('the transport defaults to rest and refuses every other name', () => {
     const saved = process.env['LMA_API_TRANSPORT'];
     try {
         delete process.env['LMA_API_TRANSPORT'];
-        assert.equal(transportName(), 'appsync');
+        assert.equal(transportName(), 'rest');
         assert.equal(transportName(' REST '), 'rest');
         assert.throws(() => transportName('inprocess'));
+        assert.throws(() => transportName('appsync'), /REST API only/);
         process.env['LMA_API_TRANSPORT'] = 'rest';
         assert.equal(transportName(), 'rest');
         assert.equal(lmaApiUrl({ apiUrl: API_URL }), API_URL);
@@ -113,24 +113,6 @@ test('the transport defaults to appsync and refuses unknown names', () => {
             process.env['LMA_API_TRANSPORT'] = saved;
         }
     }
-});
-
-test('appsync sends the document unchanged, signed for appsync', async () => {
-    const { fetchImpl, sent } = recorder([200, { data: { getCall: { CallId: 'c' } } }]);
-    const call = createLmaApiCaller({ region: 'us-east-1', transport: 'appsync', appsyncUrl: APPSYNC_URL, credentials, fetchImpl });
-    const query = 'query ($CallId: ID!) { getCall(CallId: $CallId) { CallId } }';
-    const answer = await call(query, { CallId: 'c' });
-    assert.deepEqual(answer, { data: { getCall: { CallId: 'c' } }, httpStatus: 200 });
-    assert.equal(sent[0].url, APPSYNC_URL);
-    assert.deepEqual(sent[0].body, { query, variables: { CallId: 'c' } });
-    assert.match(sent[0].authorization, /\/us-west-2\/appsync\/aws4_request/);
-});
-
-test('appsync answers that are not JSON become an error', async () => {
-    const { fetchImpl } = recorder([502, '<html>Bad Gateway</html>']);
-    const call = createLmaApiCaller({ region: 'us-east-1', transport: 'appsync', appsyncUrl: APPSYNC_URL, credentials, fetchImpl });
-    const answer = await call('query { a }', {});
-    assert.deepEqual(answer, { data: null, errors: [{ message: 'HTTP 502 from the AppSync API', errorType: 'HttpError' }], httpStatus: 502 });
 });
 
 test('rest posts the field and arguments to the IAM route, signed for execute-api', async () => {
@@ -145,13 +127,13 @@ test('rest posts the field and arguments to the IAM route, signed for execute-ap
     assert.match(sent[0].authorization, /\/us-west-2\/execute-api\/aws4_request/);
 });
 
-test('rest errors are answered in AppSync shape', async () => {
+test('rest errors are answered in the GraphQL shape', async () => {
     const refused = recorder([403, { errors: [{ message: 'Not Authorized to access getCall on type Query', errorType: 'Unauthorized' }] }]);
     let call = createLmaApiCaller({ region: 'us-east-1', transport: 'rest', apiUrl: API_URL, credentials, fetchImpl: refused.fetchImpl });
     let answer = await call('query { getCall(CallId: "c") { CallId } }', {});
     assert.equal(answer.data, null);
     assert.deepEqual(answer.errors, [{ message: 'Not Authorized to access getCall on type Query', errorType: 'Unauthorized', path: ['getCall'] }]);
-    // A field's error, as AppSync answered it: HTTP 200 with errors.
+    // A field's error: reported as HTTP 200 with errors.
     assert.equal(answer.httpStatus, 200);
 
     const failed = recorder([404, { errors: [{ message: 'no meeting c', errorType: 'NotFound' }] }]);
@@ -165,11 +147,11 @@ test('rest errors are answered in AppSync shape', async () => {
     call = createLmaApiCaller({ region: 'us-east-1', transport: 'rest', apiUrl: API_URL, credentials, fetchImpl: gateway.fetchImpl });
     answer = await call('query { getCall(CallId: "c") { CallId } }', {});
     assert.deepEqual(answer.errors, [{ message: 'Missing Authentication Token', errorType: 'Unauthorized', path: ['getCall'] }]);
-    // API Gateway refused the request itself: its status, as AppSync's refusals.
+    // API Gateway refused the request itself: its status.
     assert.equal(answer.httpStatus, 403);
 
-    // The stack's gateway responses word a refusal as AppSync did, in an errors
-    // body; that is still the gateway refusing the request, not a field's error.
+    // The stack's gateway responses word a refusal in an errors body; that is
+    // still the gateway refusing the request, not a field's error.
     const denied = recorder([403, { errors: [{ message: 'You are not authorized to make this call.', errorType: 'UnauthorizedException' }] }]);
     call = createLmaApiCaller({ region: 'us-east-1', transport: 'rest', apiUrl: API_URL, credentials, fetchImpl: denied.fetchImpl });
     answer = await call('query { getCall(CallId: "c") { CallId } }', {});
@@ -192,7 +174,8 @@ test('rest refuses subscriptions and multi-field documents before sending', asyn
     assert.equal(sent.length, 0);
 });
 
-test('a transport without its https URL is refused', () => {
+test('a caller without the https REST API URL is refused', () => {
     assert.throws(() => createLmaApiCaller({ region: 'us-east-1', transport: 'rest', apiUrl: '', credentials }));
-    assert.throws(() => createLmaApiCaller({ region: 'us-east-1', transport: 'appsync', appsyncUrl: 'http://x/graphql', credentials }));
+    assert.throws(() => createLmaApiCaller({ region: 'us-east-1', apiUrl: 'http://x/prod', credentials }));
+    assert.throws(() => createLmaApiCaller({ region: 'us-east-1', transport: 'appsync', apiUrl: API_URL, credentials }));
 });

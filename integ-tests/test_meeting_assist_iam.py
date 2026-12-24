@@ -1,14 +1,14 @@
 # Copyright (c) 2025 Amazon.com
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
-"""The deployed meeting assistant's AppSync access names the stack's own API.
+"""The deployed meeting assistant's API access names the stack's own API.
 
 Read-only, seconds, runs against any stack:
 
-``test_meeting_assistant_graphql_grant_names_the_stacks_api``
-    Every ``appsync:GraphQL`` resource in the meeting assistant role's inline
-    policies is a single field on the GraphQL API the main stack passes to the
-    meeting assistant stack as ``AppSyncApiId``.
+``test_meeting_assistant_api_grant_names_the_stacks_api``
+    Every ``execute-api:Invoke`` resource in the meeting assistant role's inline
+    policies is a single field of the IAM route of the REST API the main stack
+    passes to the meeting assistant stack as ``LMARestApiId``.
 
 That the assistant still streams answers and uses its whiteboard tools under
 this grant is covered by ``test_assistant_whiteboards.py`` and the meeting
@@ -42,7 +42,7 @@ def _statements(document) -> list[dict]:
     return [statements] if isinstance(statements, dict) else list(statements)
 
 
-def test_meeting_assistant_graphql_grant_names_the_stacks_api(
+def test_meeting_assistant_api_grant_names_the_stacks_api(
     stack_name: str, region: str | None
 ):
     session = boto3.Session(region_name=region)
@@ -55,9 +55,9 @@ def test_meeting_assistant_graphql_grant_names_the_stacks_api(
             "Parameters", []
         )
     }
-    api_id = parameters.get("AppSyncApiId") or ""
+    api_id = parameters.get("LMARestApiId") or ""
     assert re.fullmatch(r"[a-z0-9]+", api_id), (
-        f"AppSyncApiId passed to the meeting assistant stack: {api_id!r}"
+        f"LMARestApiId passed to the meeting assistant stack: {api_id!r}"
     )
 
     role = _resource_id(cfn, setup_stack, ROLE)
@@ -70,13 +70,13 @@ def test_meeting_assistant_graphql_grant_names_the_stacks_api(
             for statement in _statements(document):
                 actions = statement.get("Action", [])
                 actions = [actions] if isinstance(actions, str) else actions
-                if "appsync:GraphQL" in actions:
+                if "execute-api:Invoke" in actions:
                     granted = statement.get("Resource", [])
                     resources.extend([granted] if isinstance(granted, str) else granted)
 
-    assert resources, f"{role} has no appsync:GraphQL grant"
+    assert resources, f"{role} has no execute-api:Invoke grant"
     field = re.compile(
-        rf"^arn:[a-z-]+:appsync:[a-z0-9-]+:\d{{12}}:apis/{api_id}/types/(Query|Mutation)/fields/\w+$"
+        rf"^arn:[a-z-]+:execute-api:[a-z0-9-]+:\d{{12}}:{api_id}/prod/POST/iam/op/\w+$"
     )
     outside = [resource for resource in resources if not field.match(resource)]
-    assert not outside, f"GraphQL resources outside fields of API {api_id}: {outside}"
+    assert not outside, f"API resources outside fields of API {api_id}: {outside}"

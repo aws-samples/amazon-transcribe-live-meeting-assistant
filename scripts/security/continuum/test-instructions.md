@@ -14,13 +14,13 @@ authentication:
 | Path on the target host | What it reaches | Authentication |
 |---|---|---|
 | `/` | The React web UI (a CloudFront distribution in front of a private S3 bucket). The UI routes are hash routes, for example `/#/calls` and `/#/calls/<CallId>`. | Sign-in with Amazon Cognito (user pool), from the UI's own form |
-| `/graphql` | The AppSync GraphQL API, LMA's primary data API. Every query and mutation the UI makes goes here. | A Cognito ID token in the `Authorization` header |
-| `/realtime/graphql` | AppSync real-time subscriptions (WebSocket), which push transcript lines and meeting updates to the UI | The same ID token, in the connection's `header` query parameter |
+| `/prod/op` | The LMA REST API, LMA's primary data API. Every query and mutation the UI makes is a `POST` to `/prod/op/<field>`, one field per request, with the field's arguments as `{"arguments": {...}}`. | A Cognito ID token in the `Authorization` header |
+| `/live` | The realtime WebSocket API, which pushes transcript lines and meeting updates to the UI | The same ID token, in the connection's subprotocol |
 | `/api/v1/ws` | The transcriber's WebSocket server, which takes a meeting's audio from the UI's Stream Audio page and the browser extension and sends it to speech recognition | A Cognito access token |
 | `/mcp` | The MCP server's API key endpoint (JSON-RPC over HTTP), present when the stack enables MCP | A personal API key a user generates in the UI, in `x-api-key` |
 | `/gateway/mcp` | The MCP server's OAuth gateway, present when the stack enables MCP | An OAuth access token from the stack's user pool |
 
-The UI itself calls the AppSync API, the real-time API and the transcriber on their
+The UI itself calls the REST API, the realtime API and the transcriber on their
 own hosts rather than through the target host; those hosts, Amazon Cognito, AWS
 Systems Manager Parameter Store (the UI's settings), AWS Step Functions, Amazon
 Translate and the recordings bucket (pre-signed S3 links) are reachable during the
@@ -29,7 +29,7 @@ test but are not targets. The paths above are the same services.
 There are three roles, held as Cognito groups: **Admin** (the `Admin` group),
 **Participant** (the `Participant` group) and **User** (an account in neither group).
 The intended rules are in the attached `user-based-access-control.md`, and the role
-matrix that every GraphQL operation and other entry point is held to is the attached
+matrix that every API operation and other entry point is held to is the attached
 `role-matrix.json`. The attached threat model (`system-overview.md`, `data-flows.md`,
 `stride-analysis.md` and the feature threat files) describes the components and the
 trust boundaries.

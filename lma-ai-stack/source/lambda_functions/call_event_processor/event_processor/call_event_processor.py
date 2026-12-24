@@ -741,10 +741,10 @@ CALL_ID = ""
 
 CALL_DATA_STREAM_NAME = getenv("CALL_DATA_STREAM_NAME", "")
 
-# The two messages a resolver raises when DynamoDB rejects its condition. Most
-# of them share ``source/appsync/dDbPutCondition.response.vtl``, which raises the
-# first; ``createCall`` writes transactionally and has its own
-# ``source/appsync/createCall.response.vtl``, which raises the second.
+# The two messages the API's writes raise when DynamoDB rejects their condition
+# (lma_api.ops.meeting_writes). Most share ``shared_with_published_response``,
+# which raises the first; ``createCall`` writes transactionally and its
+# ``create_call_response`` raises the second.
 PUT_CONDITION_FAILURE_MESSAGES = frozenset(
     {
         "item put condition failure",

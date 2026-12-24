@@ -791,7 +791,7 @@ Parameters:
       - "true"
       - "false"
     Description: >-
-      Enable or disable the AppSync Api Cache.
+      Deprecated and ignored: the stack no longer deploys an AWS AppSync GraphQL API, so this setting has no effect. It is still accepted so that existing parameter files and update commands keep working, and will be removed in a later release.
 
   AppSyncApiCacheInstanceType:
     Type: String
@@ -802,8 +802,7 @@ Parameters:
       - LARGE
       - XLARGE
     Description: >-
-      If you set the EnableAppSyncApiCache is true, choose a value that meets your workload requirements. 
-      This parameter is ignored if the EnableAppSyncApiCache parameter is set to false (default behavior).
+      Deprecated and ignored: the stack no longer deploys an AWS AppSync GraphQL API, so this setting has no effect. It is still accepted so that existing parameter files and update commands keep working, and will be removed in a later release.
 
   UseExistingVPC:
     Type: String
@@ -1077,10 +1076,7 @@ Parameters:
       - DEBUG
       - ALL
     Description: >-
-      What the GraphQL API writes to its CloudWatch log group, /aws/appsync/apis/<api id>.
-      ERROR logs requests that fail, without their content. DEBUG and ALL also log each
-      request's content, which includes transcript text; use them only while diagnosing a
-      problem. The log group keeps entries for CloudWatchLogsExpirationInDays.
+      Deprecated and ignored: the stack no longer deploys an AWS AppSync GraphQL API, so this setting has no effect. It is still accepted so that existing parameter files and update commands keep working, and will be removed in a later release.
 
   EnableOperationalAlarms:
     Type: String
@@ -1221,11 +1217,6 @@ Metadata:
           - VPSchedulerStateMachineLogsExpirationInDays
           - EnableDataRetentionOnDelete
       - Label:
-          default: AppSync Configuration
-        Parameters:
-          - EnableAppSyncApiCache
-          - AppSyncApiCacheInstanceType
-      - Label:
           default: VPC Configuration
         Parameters:
           - UseExistingVPC
@@ -1241,7 +1232,6 @@ Metadata:
           - EnableOperationalAlarms
           - TranscribeConcurrentStreamAlarmThreshold
           - LogLevel
-          - AppSyncFieldLogLevel
       - Label:
           default: Security Configuration
         Parameters:
@@ -1257,13 +1247,19 @@ Metadata:
           default: Workshop options
         Parameters:
           - ModelValidation
+      - Label:
+          default: Deprecated (ignored)
+        Parameters:
+          - EnableAppSyncApiCache
+          - AppSyncApiCacheInstanceType
+          - AppSyncFieldLogLevel
     ParameterLabels:
       EnableVideoRecording:
         default: Record Meeting Video
       LogLevel:
         default: Log Level
       AppSyncFieldLogLevel:
-        default: GraphQL API Log Level
+        default: GraphQL API Log Level (deprecated, ignored)
       AdminEmail:
         default: Admin Email Address
       AllowedSignUpEmailDomain:
@@ -1369,9 +1365,9 @@ Metadata:
       VPSchedulerStateMachineLogsExpirationInDays:
         default: Virtual Participant Scheduler State Machine Logs Expiration In Days
       EnableAppSyncApiCache:
-        default: Enable AppSync Api Cache
+        default: Enable AppSync Api Cache (deprecated, ignored)
       AppSyncApiCacheInstanceType:
-        default: AppSync Api Cache Instance Type
+        default: AppSync Api Cache Instance Type (deprecated, ignored)
       UseExistingVPC:
         default: Use Existing VPC
       VPC:
@@ -3361,8 +3357,6 @@ Resources:
         CallDataStream: !Ref CallDataStream
         CallDataStreamArn: !GetAtt CallDataStream.Arn
         LMASettingsParameterName: !Ref LMASettingsParameter
-        EnableAppSyncApiCache: !Ref EnableAppSyncApiCache
-        AppSyncApiCacheInstanceType: !Ref AppSyncApiCacheInstanceType
         UserPoolId: !GetAtt COGNITOSTACK.Outputs.UserPoolId
         CognitoClientId: !GetAtt COGNITOSTACK.Outputs.CognitoClientId
         AppIdentityPoolId: !GetAtt COGNITOSTACK.Outputs.AppIdentityPoolId
@@ -3405,7 +3399,6 @@ Resources:
         VoiceEnrollmentRetentionDays: !Ref VoiceEnrollmentRetentionDays
         VoiceEnrollmentTermsVersion: !Ref VoiceEnrollmentTermsVersion
         LogLevel: !Ref LogLevel
-        AppSyncFieldLogLevel: !Ref AppSyncFieldLogLevel
 
   BEDROCKKB:
     Type: AWS::CloudFormation::Stack
@@ -3485,7 +3478,6 @@ Resources:
         EndOfCallTranscriptSummary: !Ref EndOfCallTranscriptSummary
         EndOfCallLambdaHookFunctionArn: !Ref EndOfCallLambdaHookFunctionArn
         CloudFrontDomainName: !GetAtt AISTACK.Outputs.CloudFrontDomainName
-        AppSyncGraphQLUrl: !GetAtt AISTACK.Outputs.AppSyncGraphQLUrl
         # The REST API the assistant sends its requests to, and the realtime
         # table and endpoint it publishes streamed answers to and queues the
         # Virtual Participant's browser commands in.
@@ -3499,13 +3491,11 @@ Resources:
         TranscriptSummaryFunctionArn: !GetAtt AISTACK.Outputs.TranscriptSummaryFunctionArn
         BedrockGuardrailId: !Ref BedrockGuardrailId
         BedrockGuardrailVersion: !Ref BedrockGuardrailVersion
-        # Inputs for the troubleshooting agent: the records it reads, the table
-        # holding its system prompt, and the API id that scopes its read of
-        # AppSync's service-managed log group.
+        # Inputs for the troubleshooting agent: the records it reads and the
+        # table holding its system prompt.
         VirtualParticipantTableName: !GetAtt AISTACK.Outputs.VirtualParticipantTableName
         LLMPromptTemplateTableName: !GetAtt LLMTEMPLATESTACK.Outputs.LLMPromptTemplateTableName
-        AppSyncApiId: !GetAtt AISTACK.Outputs.AppSyncApiId
-        # The REST API whose IAM route the assistant may also call.
+        # The REST API whose IAM route the assistant and the agent call.
         LMARestApiId: !GetAtt AISTACK.Outputs.RestApiId
         # Where the meeting assistant records each answer's token usage for the
         # meeting cost estimate.
@@ -3623,8 +3613,6 @@ Resources:
         # from; the ASR table stays as the fallback read.
         ConfigurationTableName: !GetAtt AISTACK.Outputs.ConfigurationTableName
         # Where a streaming client's consent step is recorded on its meeting.
-        AppSyncGraphQLUrl: !GetAtt AISTACK.Outputs.AppSyncGraphQLUrl
-        AppSyncApiId: !GetAtt AISTACK.Outputs.AppSyncApiId
         LMARestApiId: !GetAtt AISTACK.Outputs.RestApiId
         LMAApiUrl: !GetAtt AISTACK.Outputs.ApiBaseUrl
         # Empty when voice enrollment is off, which is how the transcriber knows
@@ -3748,7 +3736,6 @@ Resources:
         LMASettingsParameterName: !Ref LMASettingsParameter
         UpdateLMASettingsFunctionArn: !GetAtt UpdateLMASettingsFunction.Arn
         CustomerManagedEncryptionKeyArn: !GetAtt CustomerManagedEncryptionKey.Arn
-        GraphQLEndpoint: !GetAtt AISTACK.Outputs.AppSyncGraphQLUrl
         # The REST API the Virtual Participant sends its requests to, and the
         # realtime table it reads the meeting assistant's browser commands from.
         LMAApiUrl: !GetAtt AISTACK.Outputs.ApiBaseUrl
@@ -3810,10 +3797,8 @@ Resources:
         CognitoClientId: !GetAtt COGNITOSTACK.Outputs.CognitoClientId
         CognitoLoginUrl: !GetAtt COGNITOSTACK.Outputs.CognitoLoginUrl
         CloudfrontEndpoint: !GetAtt AISTACK.Outputs.CloudfrontEndpoint
-        # For "Continue an existing meeting…" (reopenMeeting): the REST API,
-        # and AppSync for builds that predate it.
+        # For "Continue an existing meeting…" (reopenMeeting): the REST API.
         ApiBaseUrl: !GetAtt AISTACK.Outputs.ApiBaseUrl
-        AppSyncGraphQLUrl: !GetAtt AISTACK.Outputs.AppSyncGraphQLUrl
         WebAppCloudFrontDistribution: !GetAtt AISTACK.Outputs.CloudFrontDistributionId
         WebAppBucket: !GetAtt AISTACK.Outputs.WebAppBucket
         ArtifactBucket: <ARTIFACT_BUCKET_NAME_TOKEN>
@@ -3834,10 +3819,8 @@ Resources:
         CognitoClientId: !GetAtt COGNITOSTACK.Outputs.CognitoClientId
         Region: !Ref AWS::Region
         CloudfrontEndpoint: !GetAtt AISTACK.Outputs.CloudfrontEndpoint
-        # For "Continue an existing meeting…" (reopenMeeting): the REST API,
-        # and AppSync for builds that predate it.
+        # For "Continue an existing meeting…" (reopenMeeting): the REST API.
         ApiBaseUrl: !GetAtt AISTACK.Outputs.ApiBaseUrl
-        AppSyncGraphQLUrl: !GetAtt AISTACK.Outputs.AppSyncGraphQLUrl
         WebAppCloudFrontDistribution: !GetAtt AISTACK.Outputs.CloudFrontDistributionId
         WebAppBucket: !GetAtt AISTACK.Outputs.WebAppBucket
         ArtifactBucket: <ARTIFACT_BUCKET_NAME_TOKEN>
@@ -3953,7 +3936,7 @@ Resources:
       AlarmDescription: >-
         The Call Event Processor failed at least one invocation in a five-minute
         window. It is the single consumer between Kinesis and both DynamoDB and
-        AppSync, so while it is failing the web UI stops receiving transcript
+        the realtime WebSocket API, so while it is failing the web UI stops receiving transcript
         updates even though audio is still being transcribed. Check its log
         group for the exception first. A Bedrock throttle, a DynamoDB capacity
         error or a malformed event from a Lambda hook function are the usual
@@ -4168,26 +4151,29 @@ Resources:
       OKActions:
         - !Ref AlertsTopic
 
-  AppSync5xxErrorsAlarm:
+  Api5xxErrorsAlarm:
     Type: AWS::CloudWatch::Alarm
     Condition: ShouldCreateOperationalAlarms
     Properties:
-      AlarmName: !Sub "${AWS::StackName}-appsync-5xx-errors"
+      AlarmName: !Sub "${AWS::StackName}-api-5xx-errors"
       AlarmDescription: >-
-        The GraphQL API returned five or more server errors in a five-minute
+        The LMA REST API returned five or more server errors in a five-minute
         window. The web UI reads every meeting, transcript and summary through
-        this API and subscribes to live updates over it, so users see empty
-        pages or a transcript that stops advancing. Check the AppSync console's
-        Monitoring tab to see which resolver is failing, then that resolver's
-        data source: a DynamoDB table being throttled and a Lambda data source
-        timing out both surface here as 5XX. Client-side errors appear as 4XX
-        instead and are not covered by this alarm — look at the dashboard's
-        AppSync widget if users report problems and this is quiet.
-      Namespace: AWS/AppSync
+        this API, and the backends write through it, so users see empty pages
+        or a transcript that stops advancing. Read the API dispatcher's log
+        group (/<AI stack name>/api/lambda/ApiDispatcherFunction) for the failing field, then
+        that field's resolver function: a DynamoDB table being throttled and a
+        resolver Lambda timing out both surface here as 5XX. Refused requests
+        appear as 4XX instead and are not covered by this alarm — look at the
+        dashboard's REST API widget and the authorizer's refusals
+        (ApiAuthorizerDenials) if users report problems and this is quiet.
+      Namespace: AWS/ApiGateway
       MetricName: 5XXError
       Dimensions:
-        - Name: GraphQLAPIId
-          Value: !GetAtt AISTACK.Outputs.AppSyncApiId
+        - Name: ApiName
+          Value: !GetAtt AISTACK.Outputs.RestApiName
+        - Name: Stage
+          Value: prod
       Statistic: Sum
       Period: 300
       EvaluationPeriods: 1
@@ -4462,7 +4448,7 @@ Resources:
         simply has a gap. Read the Call Event Processor's log group for 'max
         retries on query' over the same period; that line carries the exception
         type and the GraphQL errorType, and is the one these failures produce.
-        An expired caller token, a rejected AppSync write and a DynamoDB
+        A refused API request, a rejected conditional write and a DynamoDB
         capacity error all land here. Lines already lost cannot be replayed once
         their records age out of the stream's 24-hour retention, so treat a
         sustained rate as urgent.
@@ -4691,15 +4677,29 @@ Resources:
                 }
               },
               {
-                "type": "metric", "x": 12, "y": 32, "width": 12, "height": 6,
+                "type": "metric", "x": 12, "y": 32, "width": 6, "height": 6,
                 "properties": {
-                  "title": "GraphQL API — 4XX is usually an expired client token, 5XX is a failing resolver",
+                  "title": "REST API — 4XX is usually an expired or refused token, 5XX is a failing resolver",
                   "region": "${AWS::Region}",
                   "period": 300,
                   "metrics": [
-                    ["AWS/AppSync", "4XXError", "GraphQLAPIId", "${AppSyncApiId}", {"stat": "Sum", "label": "4XX"}],
-                    ["AWS/AppSync", "5XXError", "GraphQLAPIId", "${AppSyncApiId}", {"stat": "Sum", "label": "5XX"}],
-                    ["AWS/AppSync", "Latency", "GraphQLAPIId", "${AppSyncApiId}", {"stat": "p99", "label": "Latency p99 (ms)", "yAxis": "right"}]
+                    ["AWS/ApiGateway", "4XXError", "ApiName", "${RestApiName}", "Stage", "prod", {"stat": "Sum", "label": "4XX"}],
+                    ["AWS/ApiGateway", "5XXError", "ApiName", "${RestApiName}", "Stage", "prod", {"stat": "Sum", "label": "5XX"}],
+                    ["AWS/ApiGateway", "Latency", "ApiName", "${RestApiName}", "Stage", "prod", {"stat": "p99", "label": "Latency p99 (ms)", "yAxis": "right"}],
+                    ["AWS/ApiGateway", "IntegrationLatency", "ApiName", "${RestApiName}", "Stage", "prod", {"stat": "p99", "label": "Integration latency p99 (ms)", "yAxis": "right"}]
+                  ]
+                }
+              },
+              {
+                "type": "metric", "x": 18, "y": 32, "width": 6, "height": 6,
+                "properties": {
+                  "title": "Realtime WebSocket API — connects, messages and failed route executions",
+                  "region": "${AWS::Region}",
+                  "period": 300,
+                  "metrics": [
+                    ["AWS/ApiGateway", "ConnectCount", "ApiId", "${RealtimeApiId}", "Stage", "live", {"stat": "Sum", "label": "Connects"}],
+                    ["AWS/ApiGateway", "MessageCount", "ApiId", "${RealtimeApiId}", "Stage", "live", {"stat": "Sum", "label": "Messages"}],
+                    ["AWS/ApiGateway", "ExecutionError", "ApiId", "${RealtimeApiId}", "Stage", "live", {"stat": "Sum", "label": "Execution errors", "yAxis": "right"}]
                   ]
                 }
               },
@@ -4882,7 +4882,8 @@ Resources:
           CallEventProcessorFunctionName: !GetAtt AISTACK.Outputs.CallEventProcessorFunctionName
           CallEventProcessorLogGroup: !GetAtt AISTACK.Outputs.CallEventProcessorLogGroupName
           DiscardedRecordsQueueName: !GetAtt AISTACK.Outputs.CallEventProcessorDiscardedRecordsQueueName
-          AppSyncApiId: !GetAtt AISTACK.Outputs.AppSyncApiId
+          RestApiName: !GetAtt AISTACK.Outputs.RestApiName
+          RealtimeApiId: !GetAtt AISTACK.Outputs.RealtimeApiId
           TranscribingClusterName: !GetAtt WEBSOCKETTRANSCRIBERSTACK.Outputs.TranscribingClusterName
           TranscriberServiceName: !GetAtt WEBSOCKETTRANSCRIBERSTACK.Outputs.TranscriberServiceName
           TranscriberTargetGroupFullName: !GetAtt WEBSOCKETTRANSCRIBERSTACK.Outputs.TranscriberTargetGroupFullName
@@ -5026,7 +5027,7 @@ Outputs:
   TroubleshootingAgentFunctionArn:
     Description:
       ARN of the troubleshooting agent Lambda function. The web UI's
-      Troubleshooting page and Diagnose buttons reach it through AppSync; it can
+      Troubleshooting page and Diagnose buttons reach it through the LMA API; it can
       also be invoked with the AWS CLI or SDK.
     Value: !GetAtt MEETINGASSISTSETUP.Outputs.TroubleshootingAgentFunctionArn
 

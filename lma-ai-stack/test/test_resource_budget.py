@@ -17,13 +17,17 @@ The budget is set below the limit so that two features landing in the same
 release cannot together take the stack over it. When a change fails this test,
 make room rather than raising the budget: move a cohesive group of stateless
 resources into a nested template. `lma-ai-lambda-resolvers.yaml` is where a
-Lambda function behind an AppSync data source goes (see its header for the
+resolver Lambda function the REST API invokes goes (see its header for the
 rules); anything else can go into a new nested stack declared the same way.
 Never move a table, bucket, key, user pool, stream or the API itself, and give
-every moved resource that has a fixed name -- a log group, an AppSync data
-source, a function with a `FunctionName` -- a name that differs from the one it
+every moved resource that has a fixed name -- a log group, a function with a
+`FunctionName` -- a name that differs from the one it
 had, because CloudFormation creates the new copy before it deletes the old one.
 `test_ai_stack_nested_templates.py` checks those names.
+
+Measured when AppSync was removed (transformed counts): the AI stack 220 (204
+declared), the resolvers stack 66, the realtime stack 23 and the API stack 38,
+down from 521 declared in the AI stack before.
 
 Run via `make test-ai-stack` or pytest directly.
 """

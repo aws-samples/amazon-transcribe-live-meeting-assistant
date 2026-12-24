@@ -78,7 +78,7 @@ def run(ctx: RunContext, stack: LMAStackInfo, params: RbacParams) -> dict[str, A
     ctx.assert_not_prod()
     if not stack.user_pool_id or not api_url(stack):
         raise RuntimeError(
-            "Stack is missing user_pool_id or an API URL (ApiBaseUrl or AppSync) — cannot run RBAC."
+            "Stack is missing user_pool_id or an API URL (ApiBaseUrl) — cannot run RBAC."
         )
     if params.users <= 0:
         raise ValueError("--users must be > 0")

@@ -34,7 +34,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 TOKEN_DIR = REPO / "lma-ai-stack" / "source" / "lambda_functions" / "microvm_vnc_token"
-SCHEMA = REPO / "lma-ai-stack" / "source" / "appsync" / "schema.graphql"
+SCHEMA = REPO / "lma-ai-stack" / "source" / "api" / "schema.graphql"
 sys.path.insert(0, str(TOKEN_DIR))
 
 # AWSDateTime requires an offset; AppSync accepts the "Z" form.

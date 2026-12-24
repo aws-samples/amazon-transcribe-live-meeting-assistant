@@ -1,5 +1,5 @@
 {
-  "_comment": "GENERATED FILE - do not edit. How the REST dispatcher serves each Query and Mutation field: invoke a resolver Lambda with a payload profile (lambda), run a Python port of its AppSync templates (ops), publish without a write (publish) or serve a REST-only field (native). From the resolver inventory (scripts/api/inventory_appsync.py). Regenerate with python3 scripts/api/generate_api_specs.py.",
+  "_comment": "Maintained by hand (not generated). How the REST dispatcher serves each Query and Mutation field: invoke a resolver Lambda with a payload profile (lambda), run a Python port in lma_api.ops (ops), publish without a write (publish) or serve it in the dispatcher (native). A new field in lma-ai-stack/source/api/schema.graphql needs a route here; python3 scripts/api/generate_api_specs.py --check holds this file to the schema.",
   "version": 1,
   "functions": {
     "AdvanceConsentResolverFunction": {

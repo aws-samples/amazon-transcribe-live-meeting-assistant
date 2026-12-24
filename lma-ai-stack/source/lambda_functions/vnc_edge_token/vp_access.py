@@ -123,7 +123,7 @@ def authorize_vp_access(dynamodb, table_name: str, vp_id: str, identity: dict, l
         raise Exception(NOT_AUTHORIZED_MESSAGE)
 
     # Field names and semantics match the canonical subscription filter in
-    # source/appsync/subscription.js: Owner (capital O) equals identity.username,
+    # lma_realtime's subscription filter: Owner (capital O) equals identity.username,
     # or identity.username is a whole entry of SharedWith, as the VTL access
     # checks compare it. A Virtual Participant row stores SharedWith as a
     # comma-separated String (and "Owner" with a capital O); a List or string

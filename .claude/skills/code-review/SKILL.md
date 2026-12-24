@@ -146,8 +146,8 @@ unrelated accounts and will fail with `AccessDenied`.
 
 ### GraphQL / AppSync
 - [ ] If the AppSync schema
-      (`lma-ai-stack/source/appsync/schema.graphql`) changed, the
-      corresponding resolvers under `lma-ai-stack/source/appsync/` and the
+      (`lma-ai-stack/source/api/schema.graphql`) changed, the
+      field's route in `lma_api/specs/api_routes.json` and the
       UI client operations in `lma-ai-stack/source/ui/src/graphql/` are
       updated together
 - [ ] `mutations.js` is auto-generated and starts with `/* eslint-disable */`

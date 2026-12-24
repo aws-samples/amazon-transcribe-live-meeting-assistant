@@ -34,7 +34,6 @@ class LMAStackInfo:
     # Endpoints (from root-stack Outputs)
     cloudfront_endpoint: str | None = None
     ws_endpoint: str | None = None
-    appsync_graphql_url: str | None = None
     #: The REST API's base URL and the realtime WebSocket URL, on a stack with them.
     api_base_url: str | None = None
     realtime_url: str | None = None
@@ -71,11 +70,6 @@ class LMAStackInfo:
 _OUTPUT_ALIASES = {
     "cloudfront_endpoint": ["ApplicationCloudfrontEndpoint", "CloudFrontEndpoint"],
     "ws_endpoint": ["LMAWebsocketEndpoint", "WebsocketEndpoint", "WSEndpoint"],
-    "appsync_graphql_url": [
-        "GraphqlApiUrl",
-        "AppSyncGraphqlUrl",
-        "GraphQLApiURL",
-    ],
     "api_base_url": ["ApiBaseUrl"],
     "realtime_url": ["RealtimeUrl"],
     "user_pool_id": ["UserPoolId", "CognitoUserPoolId"],
@@ -102,12 +96,13 @@ _NESTED_RESOURCE_DISCOVERY = {
 # Map keys found in the ``LocalUITestingEnv`` output (used for `make ui-start`)
 # back onto LMAStackInfo fields. LMA exposes this output as a space-separated
 # list of ``KEY=VALUE`` pairs that captures everything the React UI needs to
-# authenticate against the AppSync API.
+# authenticate and reach the LMA API.
 _LOCAL_UI_ENV_MAP = {
     "VITE_USER_POOL_ID":          "user_pool_id",
     "VITE_USER_POOL_CLIENT_ID":   "user_pool_client_id",
     "VITE_IDENTITY_POOL_ID":      "identity_pool_id",
-    "VITE_APPSYNC_GRAPHQL_URL":   "appsync_graphql_url",
+    "VITE_LMA_API_URL":           "api_base_url",
+    "VITE_LMA_REALTIME_URL":      "realtime_url",
 }
 
 
@@ -145,9 +140,9 @@ def resolve(stack_name: str, region: str, profile: str | None = None) -> LMAStac
                 break
 
     # 2. Fall back to the LocalUITestingEnv output — an LMA convention that
-    # packages VITE_USER_POOL_ID / VITE_APPSYNC_GRAPHQL_URL / etc. into a
+    # packages VITE_USER_POOL_ID / VITE_LMA_API_URL / etc. into a
     # single space-separated KEY=VALUE output used by `make ui-start`. This
-    # is the most reliable way to get AppSync + Cognito config when the
+    # is the most reliable way to get the API + Cognito config when the
     # stack doesn't expose them as individual outputs.
     if "LocalUITestingEnv" in raw_outputs:
         _parse_local_ui_env(info, raw_outputs["LocalUITestingEnv"])

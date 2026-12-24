@@ -38,7 +38,7 @@ Admins choose a user's role on the [User Management](user-management.md) page.
 ### What each role can use
 
 The table lists what each role can use. It is generated from the role matrix,
-`lma-ai-stack/source/appsync/role-matrix.json`, which names the roles of every
+`lma-ai-stack/source/api/role-matrix.json`, which names the roles of every
 GraphQL operation and every other entry point; the schema and the services named
 below are tested against it, so the table and the deployed behaviour agree.
 

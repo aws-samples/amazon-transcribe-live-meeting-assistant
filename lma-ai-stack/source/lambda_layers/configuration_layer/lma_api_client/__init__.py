@@ -7,15 +7,12 @@
 IAM role and returns the response's ``data`` (raising ``LmaApiError`` for its
 first error); ``execute(query, variables)`` returns the whole response,
 ``{"data": ..., "errors": [...]}``, for a caller that reads the errors itself.
-Both answer in AppSync's shape whichever transport carries the request, so a
+Both answer in the GraphQL response shape (``data`` and ``errors``) whichever transport carries the request, so a
 caller does not change when the transport does.
 
 The transport is ``LMA_API_TRANSPORT``:
 
-* ``appsync`` (the default): the operation is posted to the AppSync GraphQL
-  endpoint (``APPSYNC_GRAPHQL_URL``), signed for the ``appsync`` service, as
-  every backend did before this client existed; the document is not parsed;
-* ``rest``: the root field and its arguments are read from the document
+* ``rest`` (the default): the root field and its arguments are read from the document
   (``document.parse_root_field``) and posted to the REST API's IAM route,
   ``POST <LMA_API_URL>/iam/op/<field>`` with ``{"arguments": {...}}``, signed
   for ``execute-api``; the answer (the field's value) is reduced to the
@@ -28,10 +25,6 @@ The transport is ``LMA_API_TRANSPORT``:
   served by a resolver Lambda goes to the REST API, as with ``rest``. Only the
   fields ``LMA_API_INPROCESS_FIELDS`` names are run or sent (the fields the
   function's role is granted on the IAM route); any other is refused.
-
-With ``rest`` or ``inprocess`` the request does not reach AppSync, so AppSync
-subscribers are not told of a mutation it makes: those transports are for a
-stack whose clients listen on the realtime WebSocket API.
 
 The client needs only the standard library and the boto3/botocore (with
 urllib3) that the Lambda Python runtime provides; ``inprocess`` imports
@@ -52,23 +45,20 @@ from .document import DocumentError, RootField, parse_root_field, select
 LOGGER = logging.getLogger(__name__)
 
 TRANSPORT_ENV = "LMA_API_TRANSPORT"
-APPSYNC_URL_ENV = "APPSYNC_GRAPHQL_URL"
 API_URL_ENV = "LMA_API_URL"
-APPSYNC = "appsync"
 REST = "rest"
 INPROCESS = "inprocess"
 #: The fields a function may run in process: comma-separated names, ``*`` for
 #: every field, and ``-name`` for one left out of ``*``. Unset or empty: none.
 INPROCESS_FIELDS_ENV = "LMA_API_INPROCESS_FIELDS"
-TRANSPORTS = (APPSYNC, REST, INPROCESS)
-DEFAULT_TRANSPORT = APPSYNC
+TRANSPORTS = (REST, INPROCESS)
+DEFAULT_TRANSPORT = REST
 DEFAULT_TIMEOUT = 30.0
 
 #: ``(method, url, body, headers, timeout) -> (status, body bytes)``; injected in tests.
 HttpSender = Callable[[str, str, bytes, dict, float], tuple]
 
 __all__ = [
-    "APPSYNC",
     "DEFAULT_TRANSPORT",
     "INPROCESS",
     "REST",
@@ -119,13 +109,17 @@ def inprocess_fields(environ: Optional[Mapping[str, str]] = None) -> Callable[[s
 
 
 def transport_name(environ: Optional[Mapping[str, str]] = None) -> str:
-    """The configured transport; ``appsync`` when ``LMA_API_TRANSPORT`` is unset
-    or empty. An unknown name raises ``ValueError``: a typo must not quietly
-    send a stack's writes somewhere else."""
+    """The configured transport; ``rest`` when ``LMA_API_TRANSPORT`` is unset
+    or empty. Any other name (``appsync`` included, which this client no
+    longer has) raises ``ValueError``: a typo must not quietly send a stack's
+    writes somewhere else."""
     env = os.environ if environ is None else environ
     name = (env.get(TRANSPORT_ENV) or "").strip().lower() or DEFAULT_TRANSPORT
     if name not in TRANSPORTS:
-        raise ValueError(f"{TRANSPORT_ENV}={name!r} is not one of {', '.join(TRANSPORTS)}")
+        raise ValueError(
+            f"{TRANSPORT_ENV}={name!r} is not one of {', '.join(TRANSPORTS)}"
+            + (" (the LMA API is served by its REST API only)" if name == "appsync" else "")
+        )
     return name
 
 
@@ -163,8 +157,8 @@ def _send(method: str, url: str, body: bytes, headers: dict, timeout: float) -> 
 def _region_of(url: str, fallback: Optional[str]) -> str:
     host = urlparse(url).hostname or ""
     parts = host.split(".")
-    # <id>.execute-api.<region>.<suffix> and <id>.appsync-api.<region>.<suffix>
-    if len(parts) > 3 and parts[1] in ("execute-api", "appsync-api"):
+    # <id>.execute-api.<region>.<suffix>
+    if len(parts) > 3 and parts[1] == "execute-api":
         return parts[2]
     return fallback or os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or ""
 
@@ -216,32 +210,6 @@ def _errors_of(status: int, raw: bytes, what: str) -> list:
 
 
 # ── transports ──────────────────────────────────────────────────────────────
-
-
-class _AppSyncTransport:
-    name = APPSYNC
-
-    def __init__(self, url: str, region: Optional[str], signer: _Signer, send: HttpSender) -> None:
-        if not url.startswith("https://"):
-            raise LmaApiError(
-                f"{APPSYNC_URL_ENV} is not set to the AppSync endpoint", "Configuration"
-            )
-        self.url = url
-        self.region = _region_of(url, region)
-        self.signer = signer
-        self.send = send
-
-    def execute(self, query: str, variables: Mapping[str, Any], timeout: float) -> dict:
-        body = json.dumps({"query": query, "variables": dict(variables)}).encode("utf-8")
-        headers = self.signer.headers("appsync", self.region, self.url, body)
-        status, raw = self.send("POST", self.url, body, headers, timeout)
-        try:
-            answer = json.loads(raw.decode("utf-8")) if raw else None
-        except (UnicodeDecodeError, ValueError):
-            answer = None
-        if isinstance(answer, dict) and ("data" in answer or "errors" in answer):
-            return answer
-        return {"data": None, "errors": _errors_of(status, raw, "the AppSync API")}
 
 
 class _RestTransport:
@@ -437,7 +405,7 @@ class _NoInvoker:
 
 class Client:
     """One configured client. ``transport`` and the URLs default to the
-    environment (``LMA_API_TRANSPORT``, ``APPSYNC_GRAPHQL_URL``,
+    environment (``LMA_API_TRANSPORT``,
     ``LMA_API_URL``, and ``LMA_API_INPROCESS_FIELDS`` as ``allowed_fields``);
     ``send``, ``session``, ``dispatcher`` and ``identity`` are for tests."""
 
@@ -445,7 +413,6 @@ class Client:
         self,
         transport: Optional[str] = None,
         *,
-        appsync_url: Optional[str] = None,
         api_url: Optional[str] = None,
         region: Optional[str] = None,
         timeout: float = DEFAULT_TIMEOUT,
@@ -459,14 +426,9 @@ class Client:
         self.timeout = timeout
         signer = _Signer(session)
         sender = send or _send
-        appsync_url = (
-            appsync_url if appsync_url is not None else os.environ.get(APPSYNC_URL_ENV, "")
-        )
         api_url = api_url if api_url is not None else os.environ.get(API_URL_ENV, "")
-        if self.transport_name == APPSYNC:
-            self._transport: Any = _AppSyncTransport(appsync_url, region, signer, sender)
-        elif self.transport_name == REST:
-            self._transport = _RestTransport(api_url, region, signer, sender)
+        if self.transport_name == REST:
+            self._transport: Any = _RestTransport(api_url, region, signer, sender)
         else:
             rest = _RestTransport(api_url, region, signer, sender) if api_url else None
             admits = (
@@ -518,7 +480,6 @@ def default_client() -> Client:
     """The client the environment configures, built once per configuration."""
     key = (
         os.environ.get(TRANSPORT_ENV, ""),
-        os.environ.get(APPSYNC_URL_ENV, ""),
         os.environ.get(API_URL_ENV, ""),
         os.environ.get(INPROCESS_FIELDS_ENV, ""),
     )

@@ -3,24 +3,17 @@
 # See the LICENSE file in the project root for full license information.
 
 ---
-# The Lambda functions behind the AI stack's Lambda-backed AppSync data sources,
-# with their execution roles, log groups, data sources and the roles AppSync
-# assumes to invoke them. A nested stack of lma-ai-stack.yaml, which keeps the
-# GraphQL API, its schema and every resolver: a resolver there names its data
-# source through this stack's outputs. Split out because one template may hold
-# at most 500 resources after the SAM transform, and test_resource_budget.py in
+# The Lambda functions behind most of the LMA API's Lambda-served fields, with
+# their execution roles and log groups. A nested stack of lma-ai-stack.yaml.
+# The REST API's dispatcher (lma-ai-api.yaml) invokes these functions by the
+# ARNs this stack outputs. Split out because one template may hold at most 500
+# resources after the SAM transform, and test_resource_budget.py in
 # lma-ai-stack/test keeps the AI stack well under it.
 #
-# What belongs here: a function the web UI reaches through an AppSync data
-# source, whose role no policy in the parent stack names. Other functions may
-# invoke one by the ARN this stack outputs. Tables, buckets, keys, layers and the
-# API itself stay in the parent and arrive as parameters. A few resolvers are
-# declared here too, under "Resolvers declared in this stack" at the end, when
-# the parent has no room left for them; the parent orders this stack after its
-# schema, which every resolver needs. So is the custom resource that sets the
-# retention of the GraphQL API's own log group (AppSyncLogRetention), for the
-# same reason. The REST API (lma-ai-api.yaml) invokes these functions too, by
-# the ARNs this stack outputs.
+# What belongs here: a function the LMA API invokes for a field, whose role no
+# policy in the parent stack names. Other functions may invoke one by the ARN
+# this stack outputs. Tables, buckets, keys, layers and the APIs themselves stay
+# in the parent or its other nested stacks and arrive as parameters.
 #
 # Log groups are named /<AI stack name>/resolvers/lambda/<function>: under the AI
 # stack's own prefix, so the troubleshooting agent and `lma logs` find them as
@@ -38,10 +31,6 @@ Parameters:
       The AI stack's own name. Prefixes this stack's log groups
       (/<AI stack name>/resolvers/lambda/<function>) and names its inline
       policies as the AI stack did.
-  AppSyncApiId:
-    Type: String
-  AppSyncGraphQLUrl:
-    Type: String
   LMAApiUrl:
     Type: String
     Description: >-
@@ -56,12 +45,6 @@ Parameters:
       consenting in advance may name it (its {retention} placeholder).
   BedrockKnowledgeBaseID:
     Type: String
-  ChatAttachmentsDataSourceName:
-    Type: String
-    Description: >-
-      The parent's chat attachments data source, which the resolvers for the
-      files attached to a meeting assistant conversation, declared in this
-      stack, resolve through.
   CloudWatchLogsExpirationInDays:
     Type: Number
   ConfigurationBucket:
@@ -122,11 +105,6 @@ Parameters:
   SkillsTableArn:
     Type: String
     Description: The skills table's ARN, for the read-only grant.
-  UserManagementDataSourceName:
-    Type: String
-    Description: >-
-      The parent's UserManagement data source, which the account search and
-      an Admin's change of a user's names in meetings resolve through.
   UserPoolId:
     Type: String
     Description: >-
@@ -141,11 +119,6 @@ Parameters:
     Type: String
   VirtualParticipantTableArn:
     Type: String
-  VirtualParticipantManagerDataSourceName:
-    Type: String
-    Description: >-
-      The parent's Virtual Participant manager data source, which the Start now
-      resolver declared in this stack resolves through.
   VncEdgeTokenSigningSecret:
     Type: String
     Description: ARN of the secret the /vnc/* edge tokens are signed with.
@@ -171,7 +144,7 @@ Resources:
       Role: !GetAtt StrandsChatInterfaceFunctionExecutionRole.Arn
       # No SnapStart here: `ApplyOn: PublishedVersions` only takes effect for a
       # published version, and this function is reached through an unqualified
-      # $LATEST ARN (the StrandsChatDataSource AppSync data source uses
+      # $LATEST ARN (the API dispatcher invokes the ARN this stack outputs,
       # `!GetAtt StrandsChatInterfaceFunction.Arn`), so no version is ever
       # published and the setting was inert. Measured before removing it: init
       # 440 ms, exec 297 ms — SnapStart targets multi-second inits, and paying
@@ -476,33 +449,6 @@ Resources:
                   StringEquals:
                     "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
 
-  AppSyncLambdaRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: 2012-10-17
-        Statement:
-          - Effect: Allow
-            Action:
-              - sts:AssumeRole
-            Principal:
-              Service:
-                - !Sub "appsync.${AWS::URLSuffix}"
-      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
-      Policies:
-        - PolicyName: lambda
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action:
-                  - lambda:InvokeFunction
-                Resource: 
-                  - !GetAtt QueryKnowledgeBaseResolverFunction.Arn
-                  - !GetAtt MeetingInvitationParserFunction.Arn
-                  - !GetAtt ParticipantMeetingResolverFunction.Arn
-                  - !GetAtt AdvanceConsentResolverFunction.Arn
-
   UpdateChatButtonConfigResolverFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -594,40 +540,6 @@ Resources:
                 Condition:
                   StringEquals:
                     "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
-
-  AppSyncUpdateChatButtonConfigLambdaRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: 2012-10-17
-        Statement:
-          - Effect: Allow
-            Action:
-              - sts:AssumeRole
-            Principal:
-              Service:
-                - !Sub "appsync.${AWS::URLSuffix}"
-      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
-      Policies:
-        - PolicyName: lambda
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action:
-                  - lambda:InvokeFunction
-                Resource: !GetAtt UpdateChatButtonConfigResolverFunction.Arn
-
-  UpdateChatButtonConfigLambdaDataSource:
-    Type: AWS::AppSync::DataSource
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      Name: UpdateChatButtonConfigFunction
-      Description: Lambda data source backing the updateChatButtonConfig mutation
-      Type: AWS_LAMBDA
-      ServiceRoleArn: !GetAtt AppSyncUpdateChatButtonConfigLambdaRole.Arn
-      LambdaConfig:
-        LambdaFunctionArn: !GetAtt UpdateChatButtonConfigResolverFunction.Arn
 
   ##########################################################################
   # Nova Sonic Config - Lambda, IAM, DataSources
@@ -725,40 +637,6 @@ Resources:
                   StringEquals:
                     "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
 
-  AppSyncUpdateNovaSonicConfigLambdaRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: 2012-10-17
-        Statement:
-          - Effect: Allow
-            Action:
-              - sts:AssumeRole
-            Principal:
-              Service:
-                - !Sub "appsync.${AWS::URLSuffix}"
-      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
-      Policies:
-        - PolicyName: lambda
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action:
-                  - lambda:InvokeFunction
-                Resource: !GetAtt UpdateNovaSonicConfigResolverFunction.Arn
-
-  UpdateNovaSonicConfigLambdaDataSource:
-    Type: AWS::AppSync::DataSource
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      Name: UpdateNovaSonicConfigFunction
-      Description: Lambda function for updateNovaSonicConfig with input validation
-      Type: AWS_LAMBDA
-      ServiceRoleArn: !GetAtt AppSyncUpdateNovaSonicConfigLambdaRole.Arn
-      LambdaConfig:
-        LambdaFunctionArn: !GetAtt UpdateNovaSonicConfigResolverFunction.Arn
-
   ##########################################################################
   # ASR runtime config (the asr_engine section) - Lambda, IAM, DataSources
   #
@@ -853,26 +731,6 @@ Resources:
                   StringEquals:
                     "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
 
-  AppSyncUpdateAsrConfigLambdaRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: 2012-10-17
-        Statement:
-          - Effect: Allow
-            Action: sts:AssumeRole
-            Principal:
-              Service: !Sub "appsync.${AWS::URLSuffix}"
-      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
-      Policies:
-        - PolicyName: InvokeLambda
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action: lambda:InvokeFunction
-                Resource: !GetAtt UpdateAsrConfigResolverFunction.Arn
-
   # ----------------------------------------------------------------------------
   # Speaker name resolution
   #
@@ -902,9 +760,7 @@ Resources:
       Environment:
         Variables:
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
-          APPSYNC_GRAPHQL_URL: !Ref AppSyncGraphQLUrl
-          # The LMA API through its REST API's IAM route (lma_api_client); AppSync,
-          # still deployed, is not called.
+          # The LMA API through its REST API's IAM route (lma_api_client).
           LMA_API_TRANSPORT: rest
           LMA_API_URL: !Ref LMAApiUrl
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
@@ -960,7 +816,7 @@ Resources:
           PolicyDocument:
             Version: 2012-10-17
             Statement:
-              # Read only: the names are written back through AppSync, so that
+              # Read only: the names are written back through the LMA API, so that
               # open meeting pages re-label from the onUpdateCall publish.
               - Effect: Allow
                 Action:
@@ -977,10 +833,6 @@ Resources:
                   ForAllValues:StringLike:
                     "dynamodb:LeadingKeys":
                       - "mtr#*"
-              - Effect: Allow
-                Action:
-                  - appsync:GraphQL
-                Resource: !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/updateSpeakerIdentities"
               # Read-only, on the shared configuration table: the model is read
               # from its Amazon Bedrock Models section. The KMS grant below
               # covers decrypting it.
@@ -1011,37 +863,6 @@ Resources:
                   StringEquals:
                     "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
 
-  AppSyncSpeakerNameResolverLambdaRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: 2012-10-17
-        Statement:
-          - Effect: Allow
-            Action: sts:AssumeRole
-            Principal:
-              Service: !Sub "appsync.${AWS::URLSuffix}"
-      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
-      Policies:
-        - PolicyName: !Sub ${AIStackName}-AppSyncInvokeSpeakerNameResolver
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action: lambda:InvokeFunction
-                Resource: !GetAtt SpeakerNameResolverFunction.Arn
-
-  SpeakerNameResolverLambdaDataSource:
-    Type: AWS::AppSync::DataSource
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      Name: SpeakerNameResolverFunction
-      Description: Lambda function for resolveSpeakerNames
-      Type: AWS_LAMBDA
-      ServiceRoleArn: !GetAtt AppSyncSpeakerNameResolverLambdaRole.Arn
-      LambdaConfig:
-        LambdaFunctionArn: !GetAtt SpeakerNameResolverFunction.Arn
-
   # ----------------------------------------------------------------------------
   # Agenda derivation
   #
@@ -1062,8 +883,8 @@ Resources:
       Description: Derives a meeting's agenda from its transcript when one was stated
       MemorySize: 512
       # One model call over a bounded transcript, plus the paged transcript read.
-      # The on-demand pass answers an AppSync request, which AppSync abandons at
-      # 30 seconds. The transcript bound in pure.py keeps the call short, but a
+      # The on-demand pass answers an API request, which the REST API abandons
+      # at 29 seconds. The transcript bound in pure.py keeps the call short, but a
       # reasoning model or Bedrock retries can still outlast that; the function
       # then usually finishes on its own within this timeout, any agenda it
       # finds arrives through onUpdateCall, and the Agenda panel says so.
@@ -1071,9 +892,7 @@ Resources:
       Environment:
         Variables:
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
-          APPSYNC_GRAPHQL_URL: !Ref AppSyncGraphQLUrl
-          # The LMA API through its REST API's IAM route (lma_api_client); AppSync,
-          # still deployed, is not called.
+          # The LMA API through its REST API's IAM route (lma_api_client).
           LMA_API_TRANSPORT: rest
           LMA_API_URL: !Ref LMAApiUrl
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
@@ -1130,7 +949,7 @@ Resources:
             Version: 2012-10-17
             Statement:
               # The meeting record and its transcript segments. The agenda itself
-              # is written back through AppSync, so open meeting pages update.
+              # is written back through the LMA API, so open meeting pages update.
               - Effect: Allow
                 Action:
                   - dynamodb:GetItem
@@ -1158,10 +977,6 @@ Resources:
                   ForAllValues:StringLike:
                     "dynamodb:LeadingKeys":
                       - "mtr#*"
-              - Effect: Allow
-                Action:
-                  - appsync:GraphQL
-                Resource: !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/updateCallAgenda"
               # Read-only, on the shared configuration table: the model is read
               # from its Amazon Bedrock Models section. The KMS grant below
               # covers decrypting it.
@@ -1187,37 +1002,6 @@ Resources:
                 Condition:
                   StringEquals:
                     "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
-
-  AppSyncAgendaDeriverLambdaRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: 2012-10-17
-        Statement:
-          - Effect: Allow
-            Action: sts:AssumeRole
-            Principal:
-              Service: !Sub "appsync.${AWS::URLSuffix}"
-      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
-      Policies:
-        - PolicyName: !Sub ${AIStackName}-AppSyncInvokeAgendaDeriver
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action: lambda:InvokeFunction
-                Resource: !GetAtt AgendaDeriverFunction.Arn
-
-  AgendaDeriverLambdaDataSource:
-    Type: AWS::AppSync::DataSource
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      Name: AgendaDeriverFunction
-      Description: Lambda function for deriveCallAgenda
-      Type: AWS_LAMBDA
-      ServiceRoleArn: !GetAtt AppSyncAgendaDeriverLambdaRole.Arn
-      LambdaConfig:
-        LambdaFunctionArn: !GetAtt AgendaDeriverFunction.Arn
 
   # ----------------------------------------------------------------------------
   # Live guidance. Reads a meeting in progress, marks its checklist items covered
@@ -1250,9 +1034,7 @@ Resources:
       Environment:
         Variables:
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
-          APPSYNC_GRAPHQL_URL: !Ref AppSyncGraphQLUrl
-          # The LMA API through its REST API's IAM route (lma_api_client); AppSync,
-          # still deployed, is not called.
+          # The LMA API through its REST API's IAM route (lma_api_client).
           LMA_API_TRANSPORT: rest
           LMA_API_URL: !Ref LMAApiUrl
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
@@ -1355,14 +1137,6 @@ Resources:
                   ForAllValues:StringLike:
                     "dynamodb:LeadingKeys":
                       - "mtr#*"
-              # Checklist progress and guidance go through AppSync, so open
-              # meeting pages update and the resolvers' own rules apply.
-              - Effect: Allow
-                Action:
-                  - appsync:GraphQL
-                Resource:
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/updateCallChecklistItem"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/publishMeetingNotification"
               # Read-only, on the shared configuration table: the Live guidance
               # settings, the model and the transcript retention.
               - Effect: Allow
@@ -1467,37 +1241,6 @@ Resources:
               - !GetAtt LiveGuidanceAnalyzerFunction.Arn
               - !GetAtt MeetingWhiteboardsFunction.Arn
 
-  AppSyncLiveGuidanceAnalyzerLambdaRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: 2012-10-17
-        Statement:
-          - Effect: Allow
-            Action: sts:AssumeRole
-            Principal:
-              Service: !Sub "appsync.${AWS::URLSuffix}"
-      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
-      Policies:
-        - PolicyName: !Sub ${AIStackName}-AppSyncInvokeLiveGuidanceAnalyzer
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action: lambda:InvokeFunction
-                Resource: !GetAtt LiveGuidanceAnalyzerFunction.Arn
-
-  LiveGuidanceAnalyzerLambdaDataSource:
-    Type: AWS::AppSync::DataSource
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      Name: LiveGuidanceAnalyzerFunction
-      Description: Lambda function for requestMeetingDigest
-      Type: AWS_LAMBDA
-      ServiceRoleArn: !GetAtt AppSyncLiveGuidanceAnalyzerLambdaRole.Arn
-      LambdaConfig:
-        LambdaFunctionArn: !GetAtt LiveGuidanceAnalyzerFunction.Arn
-
   # ----------------------------------------------------------------------------
   # Meeting whiteboards. The resolver for the whiteboard queries and mutations
   # (one transaction per write, judged against the meeting at the moment of the
@@ -1528,9 +1271,7 @@ Resources:
       Environment:
         Variables:
           EVENT_SOURCING_TABLE: !Ref EventSourcingTable
-          APPSYNC_GRAPHQL_URL: !Ref AppSyncGraphQLUrl
-          # The LMA API through its REST API's IAM route (lma_api_client); AppSync,
-          # still deployed, is not called.
+          # The LMA API through its REST API's IAM route (lma_api_client).
           LMA_API_TRANSPORT: rest
           LMA_API_URL: !Ref LMAApiUrl
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
@@ -1667,18 +1408,6 @@ Resources:
                   ForAllValues:StringLike:
                     "dynamodb:LeadingKeys":
                       - "mtr#*"
-              # The assistant's changes go through AppSync, so open meeting pages
-              # update and the resolver's rules apply to it as to anyone; so do
-              # a playbook's whiteboards, its removal of the ones nobody changed,
-              # and a playbook applied to a new meeting.
-              - Effect: Allow
-                Action:
-                  - appsync:GraphQL
-                Resource:
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/createMeetingWhiteboard"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/updateMeetingWhiteboard"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/deleteMeetingWhiteboard"
-                  - !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/applyMeetingPlaybook"
               # Read-only, on the skills table: the meeting playbooks.
               - Effect: Allow
                 Action:
@@ -1723,48 +1452,6 @@ Resources:
                 Condition:
                   StringEquals:
                     "iam:PassedToService": !Sub "scheduler.${AWS::URLSuffix}"
-
-  AppSyncMeetingWhiteboardsLambdaRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: 2012-10-17
-        Statement:
-          - Effect: Allow
-            Action: sts:AssumeRole
-            Principal:
-              Service: !Sub "appsync.${AWS::URLSuffix}"
-      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
-      Policies:
-        - PolicyName: !Sub ${AIStackName}-AppSyncInvokeMeetingWhiteboards
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action: lambda:InvokeFunction
-                Resource: !GetAtt MeetingWhiteboardsFunction.Arn
-
-  MeetingWhiteboardsLambdaDataSource:
-    Type: AWS::AppSync::DataSource
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      Name: MeetingWhiteboardsFunction
-      Description: Lambda function for the meeting whiteboard queries and mutations
-      Type: AWS_LAMBDA
-      ServiceRoleArn: !GetAtt AppSyncMeetingWhiteboardsLambdaRole.Arn
-      LambdaConfig:
-        LambdaFunctionArn: !GetAtt MeetingWhiteboardsFunction.Arn
-
-  UpdateAsrConfigLambdaDataSource:
-    Type: AWS::AppSync::DataSource
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      Name: UpdateAsrConfigFunction
-      Description: Lambda function for updateAsrConfig with input validation
-      Type: AWS_LAMBDA
-      ServiceRoleArn: !GetAtt AppSyncUpdateAsrConfigLambdaRole.Arn
-      LambdaConfig:
-        LambdaFunctionArn: !GetAtt UpdateAsrConfigResolverFunction.Arn
 
   ##########################################################################
   # LLM Prompt Template Config - Lambda, IAM, DataSources
@@ -1860,40 +1547,6 @@ Resources:
                 Condition:
                   StringEquals:
                     "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
-
-  AppSyncUpdateLLMPromptTemplateLambdaRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: 2012-10-17
-        Statement:
-          - Effect: Allow
-            Action:
-              - sts:AssumeRole
-            Principal:
-              Service:
-                - !Sub "appsync.${AWS::URLSuffix}"
-      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
-      Policies:
-        - PolicyName: lambda
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action:
-                  - lambda:InvokeFunction
-                Resource: !GetAtt UpdateLLMPromptTemplateResolverFunction.Arn
-
-  UpdateLLMPromptTemplateLambdaDataSource:
-    Type: AWS::AppSync::DataSource
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      Name: UpdateLLMPromptTemplateFunction
-      Description: Lambda function for updateLLMPromptTemplate with input validation
-      Type: AWS_LAMBDA
-      ServiceRoleArn: !GetAtt AppSyncUpdateLLMPromptTemplateLambdaRole.Arn
-      LambdaConfig:
-        LambdaFunctionArn: !GetAtt UpdateLLMPromptTemplateResolverFunction.Arn
 
   ##########################################################################
   # Per-meeting cost estimate: Query.getCallCost computes an itemised estimate
@@ -2008,43 +1661,6 @@ Resources:
                 Condition:
                   StringEquals:
                     "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
-
-  AppSyncCallCostLambdaRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: 2012-10-17
-        Statement:
-          - Effect: Allow
-            Action:
-              - sts:AssumeRole
-            Principal:
-              Service:
-                - !Sub "appsync.${AWS::URLSuffix}"
-      PermissionsBoundary: !If
-        - HasPermissionsBoundary
-        - !Ref PermissionsBoundaryArn
-        - !Ref AWS::NoValue
-      Policies:
-        - PolicyName: lambda
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action:
-                  - lambda:InvokeFunction
-                Resource: !GetAtt CallCostResolverFunction.Arn
-
-  CallCostLambdaDataSource:
-    Type: AWS::AppSync::DataSource
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      Name: CallCostFunction
-      Description: Lambda function for the per-meeting cost estimate and its price table
-      Type: AWS_LAMBDA
-      ServiceRoleArn: !GetAtt AppSyncCallCostLambdaRole.Arn
-      LambdaConfig:
-        LambdaFunctionArn: !GetAtt CallCostResolverFunction.Arn
 
   ##########################################################################
   # Meeting preparation: a meeting's labels, audience, meeting context and
@@ -2171,43 +1787,6 @@ Resources:
                   StringEquals:
                     "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
 
-  AppSyncMeetingPreparationLambdaRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: 2012-10-17
-        Statement:
-          - Effect: Allow
-            Action:
-              - sts:AssumeRole
-            Principal:
-              Service:
-                - !Sub "appsync.${AWS::URLSuffix}"
-      PermissionsBoundary: !If
-        - HasPermissionsBoundary
-        - !Ref PermissionsBoundaryArn
-        - !Ref AWS::NoValue
-      Policies:
-        - PolicyName: lambda
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action:
-                  - lambda:InvokeFunction
-                Resource: !GetAtt MeetingPreparationResolverFunction.Arn
-
-  MeetingPreparationLambdaDataSource:
-    Type: AWS::AppSync::DataSource
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      Name: MeetingPreparationFunction
-      Description: Lambda function for a meeting's labels, audience, meeting context, checklist and summary profile
-      Type: AWS_LAMBDA
-      ServiceRoleArn: !GetAtt AppSyncMeetingPreparationLambdaRole.Arn
-      LambdaConfig:
-        LambdaFunctionArn: !GetAtt MeetingPreparationResolverFunction.Arn
-
   ##########################################################################
   # Meeting reopen: reopenMeeting allows one more capture session on an
   # existing meeting, for a streaming client that is to continue it. The
@@ -2323,43 +1902,6 @@ Resources:
                   StringEquals:
                     "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
 
-  AppSyncMeetingReopenLambdaRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: 2012-10-17
-        Statement:
-          - Effect: Allow
-            Action:
-              - sts:AssumeRole
-            Principal:
-              Service:
-                - !Sub "appsync.${AWS::URLSuffix}"
-      PermissionsBoundary: !If
-        - HasPermissionsBoundary
-        - !Ref PermissionsBoundaryArn
-        - !Ref AWS::NoValue
-      Policies:
-        - PolicyName: lambda
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action:
-                  - lambda:InvokeFunction
-                Resource: !GetAtt MeetingReopenResolverFunction.Arn
-
-  MeetingReopenLambdaDataSource:
-    Type: AWS::AppSync::DataSource
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      Name: MeetingReopenFunction
-      Description: Lambda function that allows the next capture session on a meeting
-      Type: AWS_LAMBDA
-      ServiceRoleArn: !GetAtt AppSyncMeetingReopenLambdaRole.Arn
-      LambdaConfig:
-        LambdaFunctionArn: !GetAtt MeetingReopenResolverFunction.Arn
-
   ##########################################################################
   # The configuration editor (read every section with its schema, save the
   # sections it changed) and the configuration history (list, read, compare,
@@ -2466,100 +2008,6 @@ Resources:
                   StringEquals:
                     "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
 
-  AppSyncConfigurationRevisionsLambdaRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: 2012-10-17
-        Statement:
-          - Effect: Allow
-            Action:
-              - sts:AssumeRole
-            Principal:
-              Service:
-                - !Sub "appsync.${AWS::URLSuffix}"
-      PermissionsBoundary: !If
-        - HasPermissionsBoundary
-        - !Ref PermissionsBoundaryArn
-        - !Ref AWS::NoValue
-      Policies:
-        - PolicyName: lambda
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action:
-                  - lambda:InvokeFunction
-                Resource: !GetAtt ConfigurationRevisionsResolverFunction.Arn
-
-  ConfigurationRevisionsLambdaDataSource:
-    Type: AWS::AppSync::DataSource
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      Name: ConfigurationRevisionsFunction
-      Description: Lambda function for the configuration editor and history
-      Type: AWS_LAMBDA
-      ServiceRoleArn: !GetAtt AppSyncConfigurationRevisionsLambdaRole.Arn
-      LambdaConfig:
-        LambdaFunctionArn: !GetAtt ConfigurationRevisionsResolverFunction.Arn
-
-  KnowledgeBaseDataSource:
-    Type: AWS::AppSync::DataSource
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      Name: KnowledgeBaseFunction
-      Description: Interface to Bedrock KB for meeting transcript queries
-      Type: AWS_LAMBDA
-      ServiceRoleArn: !GetAtt AppSyncLambdaRole.Arn
-      LambdaConfig:
-        LambdaFunctionArn: !GetAtt QueryKnowledgeBaseResolverFunction.Arn
-
-  StrandsChatDataSource:
-    Type: AWS::AppSync::DataSource
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      Name: StrandsChatFunction
-      Description: STRANDS Chat Interface for direct chat messages
-      Type: AWS_LAMBDA
-      ServiceRoleArn: !GetAtt AppSyncStrandsChatLambdaRole.Arn
-      LambdaConfig:
-        LambdaFunctionArn: !GetAtt StrandsChatInterfaceFunction.Arn
-
-  MeetingInvitationParserDataSource:
-    Type: AWS::AppSync::DataSource
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      Name: MeetingInvitationParserFunction
-      Description: Data source for parsing meeting invitations using Bedrock AI
-      Type: AWS_LAMBDA
-      ServiceRoleArn: !GetAtt AppSyncLambdaRole.Arn
-      LambdaConfig:
-        LambdaFunctionArn: !GetAtt MeetingInvitationParserFunction.Arn
-
-
-  AppSyncStrandsChatLambdaRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: 2012-10-17
-        Statement:
-          - Effect: Allow
-            Action:
-              - sts:AssumeRole
-            Principal:
-              Service:
-                - !Sub "appsync.${AWS::URLSuffix}"
-      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
-      Policies:
-        - PolicyName: lambda
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action:
-                  - lambda:InvokeFunction
-                Resource: !GetAtt StrandsChatInterfaceFunction.Arn
-
   ##########################################################################
   # MicroVM VNC auth tokens
   #
@@ -2664,7 +2112,7 @@ Resources:
           - id: W92
             reason: "Reserved concurrency not required; invoked once per viewer session"
     # checkov:skip=CKV_AWS_115: "Reserved concurrency not required"
-    # checkov:skip=CKV_AWS_116: "DLQ not required for a synchronous AppSync resolver"
+    # checkov:skip=CKV_AWS_116: "DLQ not required for a synchronous API resolver"
     # checkov:skip=CKV_AWS_117: "VPC access not required; AWS public APIs only"
     # checkov:skip=CKV_AWS_173: "Environment contains only table names"
     Properties:
@@ -2683,39 +2131,6 @@ Resources:
           - index.lambda_handler
       LoggingConfig:
         LogGroup: !Ref MicrovmVncTokenFunctionLogGroup
-
-  MicrovmVncTokenDataSourceRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: 2012-10-17
-        Statement:
-          - Effect: Allow
-            Action: sts:AssumeRole
-            Principal:
-              Service: !Sub "appsync.${AWS::URLSuffix}"
-      Policies:
-        - PolicyName: LambdaInvokePolicy
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action: lambda:InvokeFunction
-                Resource: !GetAtt MicrovmVncTokenFunction.Arn
-      PermissionsBoundary: !If
-        - HasPermissionsBoundary
-        - !Ref PermissionsBoundaryArn
-        - !Ref AWS::NoValue
-
-  MicrovmVncTokenDataSource:
-    Type: AWS::AppSync::DataSource
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      Name: MicrovmVncTokenManagerFunction
-      Type: AWS_LAMBDA
-      ServiceRoleArn: !GetAtt MicrovmVncTokenDataSourceRole.Arn
-      LambdaConfig:
-        LambdaFunctionArn: !GetAtt MicrovmVncTokenFunction.Arn
 
   ##########################################################################
   # Token minting for the /vnc/* CloudFront behavior
@@ -2809,7 +2224,7 @@ Resources:
           - id: W92
             reason: "Reserved concurrency not required; invoked once per viewer session"
     # checkov:skip=CKV_AWS_115: "Reserved concurrency not required"
-    # checkov:skip=CKV_AWS_116: "DLQ not required for a synchronous AppSync resolver"
+    # checkov:skip=CKV_AWS_116: "DLQ not required for a synchronous API resolver"
     # checkov:skip=CKV_AWS_117: "VPC access not required; AWS public APIs only"
     # checkov:skip=CKV_AWS_173: "Environment contains only table names and a secret ARN"
     Properties:
@@ -2828,39 +2243,6 @@ Resources:
           - index.lambda_handler
       LoggingConfig:
         LogGroup: !Ref VncEdgeTokenFunctionLogGroup
-
-  VncEdgeTokenDataSourceRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: 2012-10-17
-        Statement:
-          - Effect: Allow
-            Action: sts:AssumeRole
-            Principal:
-              Service: !Sub "appsync.${AWS::URLSuffix}"
-      Policies:
-        - PolicyName: LambdaInvokePolicy
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action: lambda:InvokeFunction
-                Resource: !GetAtt VncEdgeTokenFunction.Arn
-      PermissionsBoundary: !If
-        - HasPermissionsBoundary
-        - !Ref PermissionsBoundaryArn
-        - !Ref AWS::NoValue
-
-  VncEdgeTokenDataSource:
-    Type: AWS::AppSync::DataSource
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      Name: VncEdgeTokenManagerFunction
-      Type: AWS_LAMBDA
-      ServiceRoleArn: !GetAtt VncEdgeTokenDataSourceRole.Arn
-      LambdaConfig:
-        LambdaFunctionArn: !GetAtt VncEdgeTokenFunction.Arn
 
   ##########################################################################
   # A Participant's read-only view of the meetings shared with them
@@ -2909,7 +2291,7 @@ Resources:
           - id: W92
             reason: Customer can choose reserved concurrency based on their requirement.
     # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency as it scales based on demand"
-    # checkov:skip=CKV_AWS_116: "DLQ not required: AppSync returns the error to the caller"
+    # checkov:skip=CKV_AWS_116: "DLQ not required: the API returns the error to the caller"
     # checkov:skip=CKV_AWS_117: "Function does not require VPC access as it only interacts with AWS services via APIs"
     # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data - only table, bucket and prefix names"
     DependsOn:
@@ -2993,17 +2375,6 @@ Resources:
                       - !Sub "arn:${AWS::Partition}:s3:::${RecordingsBucketName}"
                       - !Sub "arn:${AWS::Partition}:s3:::${RecordingsBucketName}/*"
 
-  ParticipantMeetingLambdaDataSource:
-    Type: AWS::AppSync::DataSource
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      Name: ParticipantMeetingFunction
-      Description: A Participant's read-only view of the meetings shared with them
-      Type: AWS_LAMBDA
-      ServiceRoleArn: !GetAtt AppSyncLambdaRole.Arn
-      LambdaConfig:
-        LambdaFunctionArn: !GetAtt ParticipantMeetingResolverFunction.Arn
-
   ##########################################################################
   # Consent given in advance (listMyAdvanceConsents,
   # getAdvanceConsentInvitation, giveAdvanceConsent, withdrawAdvanceConsent,
@@ -3035,9 +2406,7 @@ Resources:
           VIRTUAL_PARTICIPANT_TABLE: !Ref VirtualParticipantTable
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
           USER_POOL_ID: !Ref UserPoolId
-          APPSYNC_GRAPHQL_URL: !Ref AppSyncGraphQLUrl
-          # The LMA API through its REST API's IAM route (lma_api_client); AppSync,
-          # still deployed, is not called.
+          # The LMA API through its REST API's IAM route (lma_api_client).
           LMA_API_TRANSPORT: rest
           LMA_API_URL: !Ref LMAApiUrl
           MEETING_RECORD_EXPIRATION_IN_DAYS: !Ref MeetingRecordExpirationInDays
@@ -3061,7 +2430,7 @@ Resources:
           - id: W92
             reason: Customer can choose reserved concurrency based on their requirement.
     # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency as it scales based on demand"
-    # checkov:skip=CKV_AWS_116: "DLQ not required: AppSync returns the error to the caller"
+    # checkov:skip=CKV_AWS_116: "DLQ not required: the API returns the error to the caller"
     # checkov:skip=CKV_AWS_117: "Function does not require VPC access as it only interacts with AWS services via APIs"
     # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data - only table, user pool and endpoint names and numbers of days"
     DependsOn:
@@ -3168,28 +2537,12 @@ Resources:
                 Action:
                   - cognito-idp:AdminGetUser
                 Resource: !Sub "arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${UserPoolId}"
-              # Tells a meeting's owner that someone asked to be added.
-              - Effect: Allow
-                Action:
-                  - appsync:GraphQL
-                Resource: !Sub "arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${AppSyncApiId}/types/Mutation/fields/publishMeetingNotification"
               # A withdrawn consent reaches the meetings in progress that
               # counted it, through the meeting consent resolver.
               - Effect: Allow
                 Action:
                   - lambda:InvokeFunction
                 Resource: !Ref MeetingConsentResolverFunctionArn
-
-  AdvanceConsentLambdaDataSource:
-    Type: AWS::AppSync::DataSource
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      Name: AdvanceConsentFunction
-      Description: Consent given in advance, by each signed-in person for themselves
-      Type: AWS_LAMBDA
-      ServiceRoleArn: !GetAtt AppSyncLambdaRole.Arn
-      LambdaConfig:
-        LambdaFunctionArn: !GetAtt AdvanceConsentResolverFunction.Arn
 
   # ----------------------------------------------------------------------------
   # Custom vocabulary suggestions
@@ -3355,426 +2708,6 @@ Resources:
                       - !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
                       - !Sub "s3.${AWS::Region}.${AWS::URLSuffix}"
 
-  AppSyncVocabularySuggestionsLambdaRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: 2012-10-17
-        Statement:
-          - Effect: Allow
-            Action: sts:AssumeRole
-            Principal:
-              Service: !Sub "appsync.${AWS::URLSuffix}"
-      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
-      Policies:
-        - PolicyName: !Sub ${AIStackName}-AppSyncInvokeVocabularySuggestions
-          PolicyDocument:
-            Version: 2012-10-17
-            Statement:
-              - Effect: Allow
-                Action: lambda:InvokeFunction
-                Resource: !GetAtt VocabularySuggestionsFunction.Arn
-
-  VocabularySuggestionsLambdaDataSource:
-    Type: AWS::AppSync::DataSource
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      Name: VocabularySuggestionsFunction
-      Description: Custom vocabulary suggestions, for Admins
-      Type: AWS_LAMBDA
-      ServiceRoleArn: !GetAtt AppSyncVocabularySuggestionsLambdaRole.Arn
-      LambdaConfig:
-        LambdaFunctionArn: !GetAtt VocabularySuggestionsFunction.Arn
-
-  ##########################################################################
-  # Moved here from lma-ai-stack.yaml to make room there for the REST and
-  # realtime API stacks; its Delete does nothing, so the move leaves the
-  # API's log group as it was.
-  # The GraphQL API's log group, /aws/appsync/apis/<api id>, is created by
-  # AppSync rather than declared here, so CloudFormation cannot set its
-  # retention; this custom resource does, creating the group first if AppSync
-  # has not yet, and again whenever CloudWatchLogsExpirationInDays changes. The
-  # group is left in place when the stack is deleted, as AppSync leaves it.
-  AppSyncLogRetentionRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: "2012-10-17"
-        Statement:
-          - Effect: Allow
-            Principal:
-              Service: !Sub "lambda.${AWS::URLSuffix}"
-            Action: sts:AssumeRole
-      ManagedPolicyArns:
-        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXRayDaemonWriteAccess"
-      PermissionsBoundary: !If
-        - HasPermissionsBoundary
-        - !Ref PermissionsBoundaryArn
-        - !Ref AWS::NoValue
-      Policies:
-        # Writes to its own declared log group only. No logs:CreateLogGroup:
-        # see the custom resource section of lma-ai-stack/test/test_log_destinations.py.
-        - PolicyName: FunctionLogGroup
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Effect: Allow
-                Action:
-                  - logs:CreateLogStream
-                  - logs:PutLogEvents
-                Resource: !GetAtt AppSyncLogRetentionFunctionLogGroup.Arn
-        - PolicyName: AppSyncLogRetention
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Effect: Allow
-                Action:
-                  - logs:CreateLogGroup
-                  - logs:PutRetentionPolicy
-                  - logs:AssociateKmsKey
-                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/appsync/apis/${AppSyncApiId}*"
-              # CloudWatch Logs checks a key passed as kmsKeyId (to CreateLogGroup
-              # or AssociateKmsKey) with the caller's own permissions, so the
-              # function needs kms:DescribeKey on it; without it AppSyncLogRetention
-              # fails with AccessDenied when it is created (a new stack, or the
-              # upgrade that adds it).
-              - Effect: Allow
-                Action:
-                  - kms:DescribeKey
-                Resource: !Ref CustomerManagedEncryptionKeyArn
-
-  AppSyncLogRetentionFunctionLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub "/${AIStackName}/resolvers/lambda/AppSyncLogRetentionFunction"
-      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
-      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
-
-  AppSyncLogRetentionFunction:
-    Type: AWS::Lambda::Function
-    DependsOn:
-      - AppSyncLogRetentionFunctionLogGroup
-    Metadata:
-      cfn_nag:
-        rules_to_suppress:
-          - id: W89
-            reason: Function does not require VPC access
-          - id: W92
-            reason: Function does not require reserved concurrency
-    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency"
-    # checkov:skip=CKV_AWS_116: "DLQ not required for custom resource function"
-    # checkov:skip=CKV_AWS_117: "Function does not require VPC access"
-    Properties:
-      Handler: index.handler
-      Runtime: python3.12
-      Timeout: 60
-      Role: !GetAtt AppSyncLogRetentionRole.Arn
-      LoggingConfig:
-        LogGroup: !Ref AppSyncLogRetentionFunctionLogGroup
-      TracingConfig:
-        Mode: Active
-      Code:
-        ZipFile: |
-          import logging
-
-          import boto3
-          import cfnresponse
-
-          logger = logging.getLogger()
-          logger.setLevel(logging.INFO)
-          logs = boto3.client("logs")
-
-
-          def handler(event, context):
-              try:
-                  if event["RequestType"] == "Delete":
-                      cfnresponse.send(event, context, cfnresponse.SUCCESS, {})
-                      return
-                  properties = event["ResourceProperties"]
-                  group = properties["LogGroupName"]
-                  key = properties.get("KmsKeyId") or ""
-                  try:
-                      if key:
-                          logs.create_log_group(logGroupName=group, kmsKeyId=key)
-                      else:
-                          logs.create_log_group(logGroupName=group)
-                  except logs.exceptions.ResourceAlreadyExistsException:
-                      if key:
-                          try:
-                              logs.associate_kms_key(logGroupName=group, kmsKeyId=key)
-                          except Exception as error:  # the retention still applies
-                              logger.warning("could not associate %s with %s: %s", key, group, error)
-                  logs.put_retention_policy(
-                      logGroupName=group, retentionInDays=int(properties["RetentionInDays"])
-                  )
-                  logger.info("%s keeps entries for %s days", group, properties["RetentionInDays"])
-                  cfnresponse.send(event, context, cfnresponse.SUCCESS, {}, physicalResourceId=group)
-              except Exception as error:
-                  logger.exception("could not set the retention")
-                  cfnresponse.send(event, context, cfnresponse.FAILED, {}, reason=str(error))
-
-  AppSyncLogRetention:
-    Type: Custom::AppSyncLogRetention
-    Properties:
-      ServiceToken: !GetAtt AppSyncLogRetentionFunction.Arn
-      LogGroupName: !Sub "/aws/appsync/apis/${AppSyncApiId}"
-      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
-      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
-
-  # Resolvers declared in this stack (see the header). Each names the API
-  # and a data source; the parent orders this stack after its schema.
-  ##########################################################################
-
-  # The Admins' custom vocabulary suggestions (vocabulary_suggestions).
-  ListVocabularySuggestionsAppSyncResolver:
-    Type: AWS::AppSync::Resolver
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      DataSourceName: !GetAtt VocabularySuggestionsLambdaDataSource.Name
-      TypeName: Query
-      FieldName: listVocabularySuggestions
-      RequestMappingTemplateS3Location: ../source/appsync/vocabularySuggestions.request.vtl
-      ResponseMappingTemplate: |
-        #if( $ctx.error )
-          $util.error($ctx.error.message, $ctx.error.type)
-        #end
-        $util.toJson($ctx.result)
-
-  AcceptVocabularySuggestionsAppSyncResolver:
-    Type: AWS::AppSync::Resolver
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      DataSourceName: !GetAtt VocabularySuggestionsLambdaDataSource.Name
-      TypeName: Mutation
-      FieldName: acceptVocabularySuggestions
-      RequestMappingTemplateS3Location: ../source/appsync/vocabularySuggestions.request.vtl
-      ResponseMappingTemplate: |
-        #if( $ctx.error )
-          $util.error($ctx.error.message, $ctx.error.type)
-        #end
-        $util.toJson($ctx.result)
-
-  RejectVocabularySuggestionsAppSyncResolver:
-    Type: AWS::AppSync::Resolver
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      DataSourceName: !GetAtt VocabularySuggestionsLambdaDataSource.Name
-      TypeName: Mutation
-      FieldName: rejectVocabularySuggestions
-      RequestMappingTemplateS3Location: ../source/appsync/vocabularySuggestions.request.vtl
-      ResponseMappingTemplate: |
-        #if( $ctx.error )
-          $util.error($ctx.error.message, $ctx.error.type)
-        #end
-        $util.toJson($ctx.result)
-
-  # A person's own names in meetings, kept by advance_consent_resolver.
-  UpdateMyAccountNamesAppSyncResolver:
-    Type: AWS::AppSync::Resolver
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      DataSourceName: !GetAtt AdvanceConsentLambdaDataSource.Name
-      TypeName: Mutation
-      FieldName: updateMyAccountNames
-      RequestMappingTemplateS3Location: ../source/appsync/advanceConsent.request.vtl
-      ResponseMappingTemplate: |
-        #if( $ctx.error )
-          $util.error($ctx.error.message, $ctx.error.type)
-        #end
-        $util.toJson($ctx.result)
-
-  # Everyone's consents given in advance, for Admins (advance_consent_resolver).
-  ListAllAdvanceConsentsAppSyncResolver:
-    Type: AWS::AppSync::Resolver
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      DataSourceName: !GetAtt AdvanceConsentLambdaDataSource.Name
-      TypeName: Query
-      FieldName: listAllAdvanceConsents
-      RequestMappingTemplateS3Location: ../source/appsync/advanceConsent.request.vtl
-      ResponseMappingTemplate: |
-        #if( $ctx.error )
-          $util.error($ctx.error.message, $ctx.error.type)
-        #end
-        $util.toJson($ctx.result)
-
-  WithdrawAdvanceConsentAsAdminAppSyncResolver:
-    Type: AWS::AppSync::Resolver
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      DataSourceName: !GetAtt AdvanceConsentLambdaDataSource.Name
-      TypeName: Mutation
-      FieldName: withdrawAdvanceConsentAsAdmin
-      RequestMappingTemplateS3Location: ../source/appsync/advanceConsent.request.vtl
-      ResponseMappingTemplate: |
-        #if( $ctx.error )
-          $util.error($ctx.error.message, $ctx.error.type)
-        #end
-        $util.toJson($ctx.result)
-
-  DeleteAdvanceConsentRecordsAppSyncResolver:
-    Type: AWS::AppSync::Resolver
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      DataSourceName: !GetAtt AdvanceConsentLambdaDataSource.Name
-      TypeName: Mutation
-      FieldName: deleteAdvanceConsentRecords
-      RequestMappingTemplateS3Location: ../source/appsync/advanceConsent.request.vtl
-      ResponseMappingTemplate: |
-        #if( $ctx.error )
-          $util.error($ctx.error.message, $ctx.error.type)
-        #end
-        $util.toJson($ctx.result)
-
-  # The participant list's account search and an Admin's change of a user's
-  # names, answered by user_management in the parent.
-  SearchAccountsResolver:
-    Type: AWS::AppSync::Resolver
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      TypeName: Query
-      FieldName: searchAccounts
-      DataSourceName: !Ref UserManagementDataSourceName
-      RequestMappingTemplate: |
-        {
-          "version": "2018-05-29",
-          "operation": "Invoke",
-          "payload": {
-            "arguments": $utils.toJson($context.arguments),
-            "identity": $utils.toJson($context.identity),
-            "info": {
-              "fieldName": "searchAccounts"
-            }
-          }
-        }
-      ResponseMappingTemplate: |
-        #if($ctx.error)
-          $util.error($ctx.error.message, $ctx.error.type)
-        #end
-        $util.toJson($ctx.result)
-
-  SetUserAccountNamesResolver:
-    Type: AWS::AppSync::Resolver
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      TypeName: Mutation
-      FieldName: setUserAccountNames
-      DataSourceName: !Ref UserManagementDataSourceName
-      RequestMappingTemplate: |
-        {
-          "version": "2018-05-29",
-          "operation": "Invoke",
-          "payload": {
-            "arguments": $utils.toJson($context.arguments),
-            "identity": $utils.toJson($context.identity),
-            "info": {
-              "fieldName": "setUserAccountNames"
-            }
-          }
-        }
-      ResponseMappingTemplate: |
-        #if($ctx.error)
-          $util.error($ctx.error.message, $ctx.error.type)
-        #end
-        $util.toJson($ctx.result)
-
-  # Meeting playbooks, answered by the meeting whiteboards function above;
-  # applyMeetingPlaybook is published to onUpdateCall, so it answers through the
-  # template that shapes SharedWith for the subscription's filter. See
-  # docs/meeting-playbooks.md.
-  ApplyMeetingPlaybookAppSyncResolver:
-    Type: AWS::AppSync::Resolver
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      DataSourceName: !GetAtt MeetingWhiteboardsLambdaDataSource.Name
-      TypeName: Mutation
-      FieldName: applyMeetingPlaybook
-      RequestMappingTemplateS3Location: ../source/appsync/meetingWhiteboards.request.vtl
-      ResponseMappingTemplateS3Location: ../source/appsync/dDbPutCondition.response.vtl
-
-  MeetingPlaybookOptionsAppSyncResolver:
-    Type: AWS::AppSync::Resolver
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      DataSourceName: !GetAtt MeetingWhiteboardsLambdaDataSource.Name
-      TypeName: Query
-      FieldName: meetingPlaybookOptions
-      RequestMappingTemplateS3Location: ../source/appsync/meetingWhiteboards.request.vtl
-      ResponseMappingTemplate: |
-        #if( $ctx.error )
-          $util.error($ctx.error.message, $ctx.error.type)
-        #end
-        $util.toJson($ctx.result)
-
-  # Start now: the Virtual Participant manager in the parent launches a new
-  # Virtual Participant for its owner or an Admin, through the resolver code it
-  # shares with end, rejoin and Join again (the operation is the field name).
-  StartVirtualParticipantResolver:
-    Type: AWS::AppSync::Resolver
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      TypeName: Mutation
-      FieldName: startVirtualParticipant
-      DataSourceName: !Ref VirtualParticipantManagerDataSourceName
-      Runtime:
-        Name: APPSYNC_JS
-        RuntimeVersion: 1.0.0
-      CodeS3Location: ../source/appsync/endVirtualParticipant.js
-
-  # A meeting's live guidance status (on or off, its checks, its last run), read
-  # by the live guidance analyzer for the people who see the meeting's guidance.
-  MeetingGuidanceStatusAppSyncResolver:
-    Type: AWS::AppSync::Resolver
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      DataSourceName: !GetAtt LiveGuidanceAnalyzerLambdaDataSource.Name
-      TypeName: Query
-      FieldName: meetingGuidanceStatus
-      RequestMappingTemplate: |
-        {
-          "version": "2018-05-29",
-          "operation": "Invoke",
-          "payload": {
-            "field": "meetingGuidanceStatus",
-            "arguments": $util.toJson($ctx.arguments),
-            "identity": $util.toJson($ctx.identity)
-          }
-        }
-      ResponseMappingTemplate: |
-        #if( $ctx.error )
-          $util.error($ctx.error.message, $ctx.error.type)
-        #end
-        $util.toJson($ctx.result)
-
-  # The files a person attaches to their meeting assistant conversation
-  # (docs/meeting-assistant.md): the upload link, for Admins and Users, and the
-  # meeting assistant's read, for backend roles. Both are answered by the
-  # parent's chat attachments resolver, through its data source, with the
-  # request getChatAttachments sends.
-  CreateAssistantAttachmentUploadAppSyncResolver:
-    Type: AWS::AppSync::Resolver
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      DataSourceName: !Ref ChatAttachmentsDataSourceName
-      TypeName: Mutation
-      FieldName: createAssistantAttachmentUpload
-      Runtime:
-        Name: APPSYNC_JS
-        RuntimeVersion: 1.0.0
-      CodeS3Location: ../source/appsync/chatAttachmentsLambda.js
-
-  GetAssistantAttachmentAppSyncResolver:
-    Type: AWS::AppSync::Resolver
-    Properties:
-      ApiId: !Ref AppSyncApiId
-      DataSourceName: !Ref ChatAttachmentsDataSourceName
-      TypeName: Query
-      FieldName: getAssistantAttachment
-      Runtime:
-        Name: APPSYNC_JS
-        RuntimeVersion: 1.0.0
-      CodeS3Location: ../source/appsync/chatAttachmentsLambda.js
-
 Outputs:
   # The roles of the resolvers that call the API with their own credentials,
   # which the API stack gives execute-api:Invoke on their fields of its IAM route.
@@ -3792,44 +2725,6 @@ Outputs:
   # the transcript knowledge base.
   QueryKnowledgeBaseResolverFunctionName:
     Value: !Ref QueryKnowledgeBaseResolverFunction
-  UpdateChatButtonConfigLambdaDataSourceName:
-    Value: !GetAtt UpdateChatButtonConfigLambdaDataSource.Name
-  UpdateNovaSonicConfigLambdaDataSourceName:
-    Value: !GetAtt UpdateNovaSonicConfigLambdaDataSource.Name
-  SpeakerNameResolverLambdaDataSourceName:
-    Value: !GetAtt SpeakerNameResolverLambdaDataSource.Name
-  AgendaDeriverLambdaDataSourceName:
-    Value: !GetAtt AgendaDeriverLambdaDataSource.Name
-  LiveGuidanceAnalyzerLambdaDataSourceName:
-    Value: !GetAtt LiveGuidanceAnalyzerLambdaDataSource.Name
-  MeetingWhiteboardsLambdaDataSourceName:
-    Value: !GetAtt MeetingWhiteboardsLambdaDataSource.Name
-  UpdateAsrConfigLambdaDataSourceName:
-    Value: !GetAtt UpdateAsrConfigLambdaDataSource.Name
-  UpdateLLMPromptTemplateLambdaDataSourceName:
-    Value: !GetAtt UpdateLLMPromptTemplateLambdaDataSource.Name
-  CallCostLambdaDataSourceName:
-    Value: !GetAtt CallCostLambdaDataSource.Name
-  MeetingPreparationLambdaDataSourceName:
-    Value: !GetAtt MeetingPreparationLambdaDataSource.Name
-  MeetingReopenLambdaDataSourceName:
-    Value: !GetAtt MeetingReopenLambdaDataSource.Name
-  ConfigurationRevisionsLambdaDataSourceName:
-    Value: !GetAtt ConfigurationRevisionsLambdaDataSource.Name
-  KnowledgeBaseDataSourceName:
-    Value: !GetAtt KnowledgeBaseDataSource.Name
-  StrandsChatDataSourceName:
-    Value: !GetAtt StrandsChatDataSource.Name
-  ParticipantMeetingLambdaDataSourceName:
-    Value: !GetAtt ParticipantMeetingLambdaDataSource.Name
-  AdvanceConsentLambdaDataSourceName:
-    Value: !GetAtt AdvanceConsentLambdaDataSource.Name
-  MeetingInvitationParserDataSourceName:
-    Value: !GetAtt MeetingInvitationParserDataSource.Name
-  MicrovmVncTokenDataSourceName:
-    Value: !GetAtt MicrovmVncTokenDataSource.Name
-  VncEdgeTokenDataSourceName:
-    Value: !GetAtt VncEdgeTokenDataSource.Name
   SpeakerNameResolverFunctionArn:
     Value: !GetAtt SpeakerNameResolverFunction.Arn
   AgendaDeriverFunctionArn:

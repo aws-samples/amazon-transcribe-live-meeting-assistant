@@ -152,7 +152,7 @@ def tool(monkeypatch):
 
     def make(stored: List[Dict[str, Any]], model_id: str = CLAUDE, call_id: str = "m-1"):
         appsync = FakeAppSync(stored)
-        monkeypatch.setattr(handler_module, "new_appsync_client", lambda _url: appsync)
+        monkeypatch.setattr(handler_module, "new_appsync_client", lambda: appsync)
         read = handler_module.create_read_chat_attachment_tool(call_id=call_id, model_id=model_id, message_id="msg-1")
         return read, appsync
 

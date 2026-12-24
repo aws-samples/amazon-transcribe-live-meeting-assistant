@@ -12,8 +12,8 @@ meeting's chat or spoken. See docs/meeting-notifications.md.
 
 ``publish_meeting_notification`` sends the IAM-only ``publishMeetingNotification``
 mutation, signed with the calling function's role; no user token is involved.
-The function's role needs ``appsync:GraphQL`` on that field, and the function
-needs ``APPSYNC_GRAPHQL_URL``. A function that publishes category ``guidance``
+The function's role needs ``execute-api:Invoke`` on that field's IAM route,
+and the function needs ``LMA_API_URL`` (see ``lma_api_client``). A function that publishes category ``guidance``
 also needs ``CONFIGURATION_TABLE_NAME``, read access to the configuration
 table, and ``TRANSCRIPTION_RECORD_EXPIRATION_IN_DAYS``, from which
 ``transcript_expires_after`` reads the transcript's retention; without them
@@ -320,11 +320,10 @@ def build_input(  # pylint: disable=too-many-arguments,too-many-locals,redefined
     return item
 
 
-def appsync_graphql(
-    query: str, variables: Mapping[str, Any], timeout: float = 30
-) -> Dict[str, Any]:
+def api_graphql(query: str, variables: Mapping[str, Any], timeout: float = 30) -> Dict[str, Any]:
     """One request to the LMA API through ``lma_api_client``, signed with this
-    function's IAM role (AppSync unless ``LMA_API_TRANSPORT`` says otherwise).
+    function's IAM role (the REST API's IAM route unless ``LMA_API_TRANSPORT``
+    says otherwise).
 
     Returns the response's ``data``; raises NotificationError for its first error.
     """
@@ -382,8 +381,8 @@ def publish_meeting_notification(  # pylint: disable=too-many-arguments,too-many
         expires_at: when the page stops showing it (a datetime or ISO 8601 string).
         actions: up to two ``{"label", "kind": "copy" | "mutation", "payload"}``.
         created_by: the user it is published on behalf of, if any.
-        graphql: for tests, a stand-in for the signed AppSync request.
-        timeout: seconds the AppSync request may take; 30 when not given.
+        graphql: for tests, a stand-in for the signed API request.
+        timeout: seconds the API request may take; 30 when not given.
 
     Returns:
         The stored notification as the mutation answers it, with ``Created``
@@ -406,9 +405,9 @@ def publish_meeting_notification(  # pylint: disable=too-many-arguments,too-many
     if graphql is not None:
         data = graphql(PUBLISH_MEETING_NOTIFICATION, {"input": item})
     elif timeout is not None:
-        data = appsync_graphql(PUBLISH_MEETING_NOTIFICATION, {"input": item}, timeout=timeout)
+        data = api_graphql(PUBLISH_MEETING_NOTIFICATION, {"input": item}, timeout=timeout)
     else:
-        data = appsync_graphql(PUBLISH_MEETING_NOTIFICATION, {"input": item})
+        data = api_graphql(PUBLISH_MEETING_NOTIFICATION, {"input": item})
     stored = data.get("publishMeetingNotification") or {}
     LOGGER.info(
         "published a meeting notification: callId=%s category=%s type=%s created=%s",

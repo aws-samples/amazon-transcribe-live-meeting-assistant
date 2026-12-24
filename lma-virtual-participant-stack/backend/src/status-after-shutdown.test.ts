@@ -45,7 +45,7 @@ const harness = (
     VirtualParticipantStatusManager,
   },
 ) => {
-  process.env.GRAPHQL_ENDPOINT = 'https://example.invalid/graphql';
+  process.env.LMA_API_URL = 'https://example.invalid/prod';
   const manager: any = new module.VirtualParticipantStatusManager(VP_ID);
   const sent: SentRequest[] = [];
   manager.signAndSendGraphQLRequest = async (query: string, variables: any) => {

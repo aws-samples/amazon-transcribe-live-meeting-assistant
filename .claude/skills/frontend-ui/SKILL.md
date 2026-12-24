@@ -162,8 +162,8 @@ logger.error('error', error);
 
 ## GraphQL / AppSync
 
-- **Schema** lives at `lma-ai-stack/source/appsync/schema.graphql`
-  (server-side). Resolvers under `lma-ai-stack/source/appsync/`.
+- **Schema** lives at `lma-ai-stack/source/api/schema.graphql`
+  (server-side). Routes in `lma_api/specs/api_routes.json`.
 - **Client mutations** are auto-generated into
   `lma-ai-stack/source/ui/src/graphql/mutations.js` (file starts with
   `/* eslint-disable */` and the comment "this is an auto generated

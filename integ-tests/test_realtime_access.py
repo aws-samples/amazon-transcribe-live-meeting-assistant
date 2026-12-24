@@ -88,7 +88,6 @@ def realtime_url(deployment) -> str:
 @pytest.fixture(scope="module")
 def transports(deployment) -> api.Transports:
     return api.Transports(
-        deployment.appsync_url,
         deployment.outputs["ApiBaseUrl"].rstrip("/"),
         deployment.session,
     )

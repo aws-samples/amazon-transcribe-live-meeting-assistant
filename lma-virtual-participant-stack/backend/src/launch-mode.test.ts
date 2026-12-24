@@ -230,9 +230,9 @@ test('redactPerMeetingConfig hides the third-party integration credentials', () 
         ACS_CONNECTION_STRING: 'endpoint=https://x/;accesskey=acs-secret',
         ELEVENLABS_API_KEY: 'sk-elevenlabs',
         SIMLI_API_KEY: 'simli-secret',
-        GRAPHQL_ENDPOINT: 'https://example.invalid/graphql',
+        LMA_API_URL: 'https://example.invalid/prod',
     } as never);
-    assert.equal(red.GRAPHQL_ENDPOINT, 'https://example.invalid/graphql');
+    assert.equal(red.LMA_API_URL, 'https://example.invalid/prod');
     const serialized = JSON.stringify(red);
     for (const value of ['zoom-secret', 'acs-secret', 'sk-elevenlabs', 'simli-secret']) {
         assert.ok(!serialized.includes(value), `${value} was not redacted`);
@@ -285,7 +285,7 @@ test('isAllowedConfigKey accepts stack config but blocks process-hijack vars', (
     // allow-listed by shape rather than enumerated — adding a template variable
     // must not require a container change.
     for (const ok of [
-        'GRAPHQL_ENDPOINT',
+        'LMA_API_URL',
         'RECORDINGS_BUCKET_NAME',
         'TRANSCRIBE_LANGUAGE_CODE',
         'NOVA_SYSTEM_PROMPT',
@@ -318,7 +318,7 @@ test('parseRunHookPayload accepts static stack config alongside per-meeting keys
     const parsed = parseRunHookPayload({
         runHookPayload: JSON.stringify({
             MEETING_ID: '42',
-            GRAPHQL_ENDPOINT: 'https://x.appsync-api.us-west-2.amazonaws.com/graphql',
+            LMA_API_URL: 'https://x.execute-api.us-west-2.amazonaws.com/prod',
             RECORDINGS_BUCKET_NAME: 'my-bucket',
             PATH: '/evil',
             LD_PRELOAD: '/evil.so',
@@ -326,11 +326,11 @@ test('parseRunHookPayload accepts static stack config alongside per-meeting keys
     });
     assert.equal(parsed.MEETING_ID, '42');
     assert.equal(
-        (parsed as Record<string, string>).GRAPHQL_ENDPOINT,
-        'https://x.appsync-api.us-west-2.amazonaws.com/graphql',
+        (parsed as Record<string, string>).LMA_API_URL,
+        'https://x.execute-api.us-west-2.amazonaws.com/prod',
     );
     assert.equal((parsed as Record<string, string>).RECORDINGS_BUCKET_NAME, 'my-bucket');
-    // The blocked keys must not survive: this is what a missing GRAPHQL_ENDPOINT
+    // The blocked keys must not survive: this is what a missing API URL
     // taught us to check, and what stops a tampered payload replacing PATH.
     assert.equal((parsed as Record<string, string>).PATH, undefined);
     assert.equal((parsed as Record<string, string>).LD_PRELOAD, undefined);
@@ -340,9 +340,9 @@ test('applyPerMeetingConfig applies static config keys too', () => {
     const env: Record<string, string | undefined> = {};
     const applied = applyPerMeetingConfig(env, {
         MEETING_ID: '7',
-        GRAPHQL_ENDPOINT: 'https://gql',
+        LMA_API_URL: 'https://api',
     } as Record<string, string>);
     assert.equal(env.MEETING_ID, '7');
-    assert.equal(env.GRAPHQL_ENDPOINT, 'https://gql');
+    assert.equal(env.LMA_API_URL, 'https://api');
     assert.equal(applied.length, 2);
 });

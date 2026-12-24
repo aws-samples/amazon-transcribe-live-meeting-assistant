@@ -126,14 +126,11 @@ def _publisher(deployment: Deployment):
         sys.path.insert(0, str(LAYER))
     import lma_notifications  # pylint: disable=import-outside-toplevel
 
-    names = ("APPSYNC_GRAPHQL_URL", "LMA_API_TRANSPORT", "LMA_API_URL", "AWS_REGION")
+    names = ("LMA_API_TRANSPORT", "LMA_API_URL", "AWS_REGION")
     saved = {name: os.environ.get(name) for name in names}
-    if ".execute-api." in deployment.graphql_url:
-        # The REST API's IAM route, as the stack's own publishers call it.
-        os.environ["LMA_API_TRANSPORT"] = "rest"
-        os.environ["LMA_API_URL"] = deployment.graphql_url
-    else:
-        os.environ["APPSYNC_GRAPHQL_URL"] = deployment.graphql_url
+    # The REST API's IAM route, as the stack's own publishers call it.
+    os.environ["LMA_API_TRANSPORT"] = "rest"
+    os.environ["LMA_API_URL"] = deployment.graphql_url
     os.environ["AWS_REGION"] = deployment.session.region_name or ""
     try:
         yield lma_notifications

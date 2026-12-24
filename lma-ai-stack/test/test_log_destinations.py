@@ -77,16 +77,13 @@ MAKE_VARIABLES = {
     "$(WEBSOCKET_DIR)": "lma-websocket-transcriber-stack",
 }
 
-# Linted, but instantiated by no template, so nothing in them reaches a
+# Linted, but instantiated by no template, so nothing in it reaches a
 # deployment. They are exempt from the rules below as whole templates rather
 # than per-resource, and `test_the_exempt_templates_are_still_not_deployed`
-# keeps that honest: wiring either one in anywhere fails that test, which is the
+# keeps that honest: wiring it in anywhere fails that test, which is the
 # point at which its log destinations have to comply. The value of each entry is
 # the string whose absence from every other template is the evidence.
 TEMPLATES_NOT_DEPLOYED = {
-    "lma-ai-stack/deployment/virtual-participant-enhancements.yaml": (
-        "virtual-participant-enhancements"
-    ),
     "lma-bedrockagent-stack/template.yaml": "lma-bedrockagent-stack",
 }
 

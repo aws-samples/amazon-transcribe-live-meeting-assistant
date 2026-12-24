@@ -5,20 +5,18 @@
 """Every AWSJSON value this Lambda returns reaches the client encoded once.
 
 The same check as ``mcp_server_manager/test_awsjson_encoding.py``, for the skills
-manager. Between the handler and the client, the response template
-``$util.toJson($ctx.result)`` writes the result as JSON, AppSync parses it back,
-and AppSync serializes each AWSJSON value as JSON again (a string becomes a JSON
-string). So the handler returns AWSJSON values as objects, and these tests run
-the real handler for every field of this Lambda whose result holds AWSJSON, push
-the result through that template and serialization, and parse each value once
-as a client does. A new field of that kind fails
+manager. The REST dispatcher passes the handler's result through and carries
+each AWSJSON value as JSON text (serializing a value that is not a string), so
+the handler returns AWSJSON values as objects, and these tests run the real
+handler for every field of this Lambda whose result holds AWSJSON, carry the
+result as JSON, and parse each value once as a client does.
+A new field of that kind fails
 ``test_every_awsjson_field_of_this_lambda_is_evaluated`` until it has a case here.
 """
 
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Tuple
 
@@ -35,11 +33,19 @@ from graphql import (
 from test_skills_manager import IAM, SKILL, USER, call, table  # noqa: F401 (fixture)
 
 AI_STACK = Path(__file__).resolve().parents[3]
-TEMPLATE = AI_STACK / "deployment" / "lma-ai-stack.yaml"
-SCHEMA = AI_STACK / "source" / "appsync" / "schema.graphql"
-DATA_SOURCE = "SkillsManagerDataSource"
+SCHEMA = AI_STACK / "source" / "api" / "schema.graphql"
+ROUTES = (
+    AI_STACK
+    / "source"
+    / "lambda_layers"
+    / "configuration_layer"
+    / "lma_api"
+    / "specs"
+    / "api_routes.json"
+)
+FUNCTION = "SkillsManagerFunction"
 
-# The scalars and directives AppSync declares implicitly, so graphql-core can
+# The AWS scalars and auth directives the schema uses, so graphql-core can
 # build the schema. Nothing about the schema's own types is changed.
 PRELUDE = """
 scalar AWSDate
@@ -59,11 +65,6 @@ directive @aws_api_key on OBJECT | FIELD_DEFINITION
 directive @aws_oidc on OBJECT | FIELD_DEFINITION
 directive @aws_lambda on OBJECT | FIELD_DEFINITION
 """
-
-TO_JSON_TEMPLATE = re.compile(
-    r"\s*#if\(\$ctx\.error\)\s*\$util\.error\(\$ctx\.error\.message, \$ctx\.error\.type\)\s*"
-    r"#end\s*\$util\.toJson\(\$ctx\.result\)\s*"
-)
 
 SCHEMA_OBJECT = build_ast_schema(parse(PRELUDE + SCHEMA.read_text(encoding="utf-8")))
 
@@ -98,21 +99,14 @@ def _awsjson_values(graphql_type: Any, value: Any) -> Iterator[Any]:
 
 
 def _resolvers() -> Dict[Tuple[str, str], str]:
-    """(type, field) -> response mapping template, for this data source's resolvers."""
-    found = {}
-    for block in re.split(r"\n  (?=\w+:\n)", TEMPLATE.read_text(encoding="utf-8")):
-        if (
-            "Type: AWS::AppSync::Resolver" not in block
-            or f"!GetAtt {DATA_SOURCE}.Name" not in block
-        ):
-            continue
-        type_name = re.search(r"^      TypeName: (\S+)", block, re.M).group(1)
-        field_name = re.search(r"^      FieldName: (\S+)", block, re.M).group(1)
-        template = re.search(
-            r"^      ResponseMappingTemplate: \|\n((?:        .*\n|\s*\n)+)", block + "\n", re.M
-        )
-        found[(type_name, field_name)] = template.group(1) if template else ""
-    return found
+    """(type, field) -> how the REST dispatcher shapes the result, for this
+    Lambda's fields (``api_routes.json``)."""
+    fields = json.loads(ROUTES.read_text(encoding="utf-8"))["fields"]
+    return {
+        (route["type"], name): route.get("response", "")
+        for name, route in fields.items()
+        if route.get("route") == "lambda" and route.get("function") == FUNCTION
+    }
 
 
 RESOLVERS = _resolvers()
@@ -157,7 +151,7 @@ CASES: Dict[Tuple[str, str], Tuple[Callable[[], Any], bool]] = {
 
 def _as_the_client_reads_it(field: Tuple[str, str], result: Any) -> List[Any]:
     """The AWSJSON values of ``result`` as a client has them after one JSON parse."""
-    value = json.loads(json.dumps(result))  # $util.toJson, then AppSync parses it
+    value = json.loads(json.dumps(result))  # the dispatcher's JSON, read back
     graphql_type = SCHEMA_OBJECT.type_map[field[0]].fields[field[1]].type
     # Each AWSJSON value is serialized as JSON; the client parses it once.
     return [json.loads(json.dumps(item)) for item in _awsjson_values(graphql_type, value)]
@@ -176,9 +170,10 @@ def test_every_awsjson_field_of_this_lambda_is_evaluated() -> None:
 
 
 @pytest.mark.parametrize("field", list(CASES), ids=lambda field: ".".join(field))
-def test_the_response_template_writes_the_result_as_json(field: Tuple[str, str]) -> None:
-    # The model above holds for this template only; another needs its own case.
-    assert TO_JSON_TEMPLATE.fullmatch(RESOLVERS[field]), RESOLVERS[field]
+def test_the_dispatcher_passes_the_result_through(field: Tuple[str, str]) -> None:
+    # The model above holds for a result passed through unchanged; another
+    # response shape needs its own case.
+    assert RESOLVERS[field] == "error_passthrough", RESOLVERS[field]
 
 
 @pytest.mark.parametrize("field", list(CASES), ids=lambda field: ".".join(field))

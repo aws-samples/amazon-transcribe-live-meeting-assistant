@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Amazon.com
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
-"""Every backend that may call the LMA API calls it on the REST API, not AppSync.
+"""Every backend that may call the LMA API calls it on the REST API.
 
 Each function whose role is granted fields of the API (``test_api_iam_grants.py``
 lists them) sets ``LMA_API_TRANSPORT``: ``inprocess`` for the call event
@@ -78,8 +78,14 @@ def _role_of(resource: dict) -> str | None:
     return None
 
 
+def _function_key(role: tuple) -> tuple:
+    """A role SAM names for its function (``<Function>Role``) is keyed by the function."""
+    template, name = role
+    return (template, name[: -len("Role")] if name.endswith("FunctionRole") else name)
+
+
 def test_every_ai_stack_role_with_an_api_grant_is_listed() -> None:
-    listed = {key for key in grants.ROLES if key[0].endswith(".yaml")}
+    listed = {_function_key(role) for role in grants.ROLES.values() if role}
     assert set(FUNCTIONS) == listed
 
 

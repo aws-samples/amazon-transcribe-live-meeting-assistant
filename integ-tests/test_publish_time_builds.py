@@ -92,9 +92,7 @@ def test_web_ui_serves_its_runtime_config(client, outputs) -> None:
         pytest.fail(f"/runtime-config.json is not JSON (got {body[:120]!r})")
     assert isinstance(config, dict)
     assert config.get("VITE_AWS_REGION") == client.region
-    graphql = outputs.get("AppSyncGraphQLUrl") or outputs.get("GraphQLUrl")
-    if graphql:
-        assert config.get("VITE_APPSYNC_GRAPHQL_URL") == graphql
+    assert "VITE_APPSYNC_GRAPHQL_URL" not in config
     assert config.get("VITE_USER_POOL_ID", "").startswith(f"{client.region}_")
     assert all(isinstance(v, str) for v in config.values())
     # The REST and realtime APIs the web UI calls, and how it receives live updates.

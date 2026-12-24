@@ -113,7 +113,6 @@ def test_the_template_parses_at_the_expected_scale(resources: dict):
     """
     assert len(resources) >= 250, f"only parsed {len(resources)} resources"
     assert len(_functions(resources)) >= 30
-    assert len(_of_type(resources, "AWS::AppSync::Resolver")) >= 70
 
 
 # ── references that must resolve, or the deploy fails ───────────────────────
@@ -467,49 +466,6 @@ def _inline_statements(role: dict) -> list:
     ]
 
 
-def test_a_function_that_passes_a_key_to_cloudwatch_logs_can_describe_it(resources: dict):
-    """CloudWatch Logs checks a ``kmsKeyId`` given to CreateLogGroup or
-    AssociateKmsKey with the caller's own permissions, so the caller needs
-    ``kms:DescribeKey`` on that key. The key policy granting the Logs service
-    does not cover it. Without the grant the call is denied, and a custom
-    resource that runs on create (AppSyncLogRetention) fails its stack: a new
-    deployment, and equally the update that first adds the resource, which an
-    upgrade from v0.3.x is. A later update that leaves its properties unchanged
-    does not run it, so an already-deployed stack does not show the gap.
-
-    The grant is asserted as a plain statement on the customer-managed key: an
-    ``Fn::If`` around it, or a wildcard resource, would not be found here.
-    """
-    roles = _of_type(resources, "AWS::IAM::Role")
-    callers = {
-        name: function
-        for name, function in _functions(resources).items()
-        if "kmsKeyId=" in str(((function.get("Properties") or {}).get("Code") or {}).get("ZipFile"))
-    }
-    assert "AppSyncLogRetentionFunction" in callers, "the check no longer finds its known caller"
-
-    without = []
-    for name, function in callers.items():
-        role = _role_of(function)
-        granted = any(
-            statement.get("Effect") == "Allow"
-            and "kms:DescribeKey" in _as_list(statement.get("Action") or [])
-            and CUSTOMER_MANAGED_KEY in _as_list(statement.get("Resource") or [])
-            for statement in _inline_statements(roles.get(role, {}))
-        )
-        if not granted:
-            without.append(f"{name} (role {role})")
-    assert not without, f"functions passing kmsKeyId without kms:DescribeKey on the key: {without}"
-
-
-def test_the_appsync_log_group_is_encrypted_with_the_key_its_role_can_describe(resources: dict):
-    """The key the custom resource hands its function is the one the role's grant
-    names; a different key would be denied just the same."""
-    properties = resources["AppSyncLogRetention"]["Properties"]
-    assert properties["KmsKeyId"] == CUSTOMER_MANAGED_KEY
-    assert properties["ServiceToken"] == {"Fn::GetAtt": "AppSyncLogRetentionFunction.Arn"}
-
-
 def test_every_cfn_nag_suppression_gives_a_reason(resources: dict):
     """A suppression without a rationale cannot be reviewed, only trusted."""
     unexplained = []
@@ -664,19 +620,6 @@ def test_configuration_readers_are_ordered_behind_the_seeder(resources: dict):
     assert len(readers) >= 2, f"only found {len(readers)} functions reading the config table"
 
 
-def test_the_web_ui_is_deployed_after_the_graphql_schema(resources: dict):
-    """The UI's queries name fields the schema in the same update adds, and AppSync
-    refuses a query that names a field its schema lacks. Ordering the UI deployment
-    behind the schema keeps an update from serving a page whose queries fail."""
-    assert resources["AppSyncSchema"]["Type"] == "AWS::AppSync::GraphQLSchema"
-    assert "Condition" not in resources["AppSyncSchema"]
-    deployment = resources["WebUIDeployment"]
-    assert "WebUIDeployerFunction" in str(deployment["Properties"]["ServiceToken"])
-    declared = deployment.get("DependsOn")
-    declared = [declared] if isinstance(declared, str) else (declared or [])
-    assert "AppSyncSchema" in declared
-
-
 def test_no_codebuild_project_but_the_mcp_layer_builder(resources: dict):
     """The stack builds nothing while it deploys: the web UI is built at publish.
     The MCP layer builder is the one project left, and it runs when an admin
@@ -753,17 +696,13 @@ def test_the_asr_engine_resolvers_exist_without_the_on_demand_engine(resources: 
     """getAsrConfig is how a Virtual Participant reads its voice separation switch.
 
     That switch is honoured on Amazon Transcribe as well, so a deployment without
-    the on-demand engine still needs the read; with no resolver attached AppSync
+    the on-demand engine still needs the read; with no function deployed the API
     answers the field with null and the VP reads the switch as off.
     """
     chain = [
         "UpdateAsrConfigResolverFunction",
         "UpdateAsrConfigResolverFunctionLogGroup",
         "UpdateAsrConfigResolverFunctionExecutionRole",
-        "AppSyncUpdateAsrConfigLambdaRole",
-        "UpdateAsrConfigLambdaDataSource",
-        "GetAsrConfigResolver",
-        "UpdateAsrConfigResolver",
     ]
     conditional = {
         name: resources[name].get("Condition") for name in chain if resources[name].get("Condition")
@@ -866,9 +805,9 @@ def test_iam_roles_carry_the_permissions_boundary_conditional(resources: dict):
         for name, resource in roles.items()
         if "PermissionsBoundary" not in resource.get("Properties", {})
     }
-    assert len(without) == 21, (
+    assert len(without) == 10, (
         f"{len(without)} of {len(roles)} IAM roles do not reference "
-        f"PermissionsBoundaryArn, expected 21. If a role was added, give it the "
+        f"PermissionsBoundaryArn, expected 10. If a role was added, give it the "
         f"`!If [HasPermissionsBoundary, ...]` block; if one was fixed, lower this "
         f"number and update docs/cloudformation-service-role.md. Roles: "
         f"{sorted(without)}"
@@ -900,28 +839,6 @@ def test_partition_and_endpoint_literals_do_not_increase(raw: str):
         f"{endpoint_literals} lines hardcode 'amazonaws.com' (was 63). Use "
         f'!Sub "service.${{AWS::URLSuffix}}" instead.'
     )
-
-
-VP_ENHANCEMENTS = TEMPLATE.parent / "virtual-participant-enhancements.yaml"
-
-
-def test_the_vp_enhancements_template_hardcodes_no_partition_or_endpoint():
-    """A template no stack nests (only the Makefile's ``CFN_TEMPLATES`` lint list
-    names it), so the AI stack's ratchet does not read it; it is held to none at all.
-
-    A service principal such as ``lambda.amazonaws.com`` is the same in every
-    partition, so only those lines may name ``amazonaws.com``.
-    """
-    offending = [
-        line.strip()
-        for line in VP_ENHANCEMENTS.read_text().splitlines()
-        if not line.strip().startswith("#")
-        and (
-            "arn:aws:" in line
-            or ("amazonaws.com" in line and not line.strip().startswith("Service:"))
-        )
-    ]
-    assert offending == [], offending
 
 
 # AppSync's Velocity parser rejects a method call made directly on a list

@@ -5,7 +5,7 @@
  */
 
 /**
- * The LMA roles in the web UI, as lma-ai-stack/source/appsync/role-matrix.json
+ * The LMA roles in the web UI, as lma-ai-stack/source/api/role-matrix.json
  * defines them; roles.test.js holds this file to it.
  *
  * A caller's role comes from their Cognito groups: Admin when they include

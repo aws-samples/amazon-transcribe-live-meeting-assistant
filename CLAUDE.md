@@ -23,7 +23,7 @@ that `lma publish` builds (`lib/lma_sdk/lma_sdk/_core/lambda_build.py`), so the 
 `lma-ai-stack/Makefile` (`make build`, `package`, `deploy`, `publish`, `release` and
 `test-local-invoke-default`) now stop with an error pointing to `lma deploy --from-code .`. Instead:
 - deploy or update a dev stack with `lma deploy --from-code .` from the repository root (or `make remote-deploy`);
-- run the Lambda unit tests with `make test-lambdas` and the template and AppSync tests with `make test-ai-stack`,
+- run the Lambda unit tests with `make test-lambdas` and the template and API contract tests with `make test-ai-stack`,
   both from the repository root;
 - `make install` in `lma-ai-stack/` still sets up the venvs and npm dependencies its `lint-*` targets use, and
   `make ui-bundle` builds the web UI zip the publish uploads.
@@ -144,7 +144,7 @@ all; the runner only changes where it runs.
 
 | Stack | Purpose | Language |
 |-------|---------|----------|
-| `lma-ai-stack/` | Core stack: Lambda functions, AppSync GraphQL API, Cognito auth, DynamoDB, UI (React/CloudFront) | Python (Lambdas), React (UI) |
+| `lma-ai-stack/` | Core stack: Lambda functions, the LMA REST API and realtime WebSocket API (API Gateway), Cognito auth, DynamoDB, UI (React/CloudFront) | Python (Lambdas), React (UI) |
 | `lma-websocket-transcriber-stack/` | WebSocket server on ECS Fargate ingesting stereo audio, streaming to Amazon Transcribe, writing to Kinesis | TypeScript/Fastify |
 | `lma-virtual-participant-stack/` | Headless CloakBrowser/Chromium (Playwright) on ECS Fargate joining meetings, optional voice assistant + avatar | TypeScript |
 | `lma-asr-microvm-stack/` | On-demand streaming ASR + speaker diarization on Lambda MicroVMs, an alternative to Amazon Transcribe (the default engine) that an admin selects per meeting source; deployed by default where Lambda MicroVMs are available | Python (sherpa-onnx) |
@@ -156,13 +156,13 @@ all; the runner only changes where it runs.
 | `lma-chat-button-config-stack/` | Chat UI button configuration | CloudFormation |
 | `lma-nova-sonic-config-stack/` | Nova Sonic voice assistant config | CloudFormation |
 
-**Data flow:** Browser audio -> WebSocket server (Fargate) -> speech engine (Amazon Transcribe by default, or an ASR MicroVM) -> Kinesis Data Stream -> Call Event Processor Lambda (Strands Agents SDK) -> DynamoDB + AppSync (real-time GraphQL subscriptions) -> React UI.
+**Data flow:** Browser audio -> WebSocket server (Fargate) -> speech engine (Amazon Transcribe by default, or an ASR MicroVM) -> Kinesis Data Stream -> Call Event Processor Lambda (Strands Agents SDK) -> DynamoDB + realtime WebSocket API (API Gateway, live updates) -> React UI.
 
 The speech engine is pluggable. By default meetings are transcribed by Amazon Transcribe: the Transcription Engine section of the Configuration page ships with every meeting source on it. `EnableMicrovmAsr` defaults to `true`, so the ASR stack is deployed in Regions with AWS Lambda MicroVMs, and an admin can move a meeting source onto an ASR MicroVM (one per meeting, one WebSocket session per audio channel), which returns text and speaker labels together. Amazon Transcribe is also the fallback where the ASR stack is not deployed or a MicroVM cannot start. Both engines emit identical `ADD_TRANSCRIPT_SEGMENT` events, so nothing downstream of Kinesis is engine-aware. See `docs/microvm-asr.md`.
 
 **Key source locations:**
 - Lambda functions: `lma-ai-stack/source/lambda_functions/` (19 functions)
-- AppSync resolvers: `lma-ai-stack/source/appsync/` (39 resolvers)
+- LMA API definition: `lma-ai-stack/source/api/` (`schema.graphql`, `role-matrix.json`); routes in `lma_api/specs/api_routes.json`
 - React UI: `lma-ai-stack/source/ui/`
 - Lambda layers: `lma-ai-stack/source/lambda_layers/`
 - CloudFormation templates: `lma-ai-stack/deployment/`

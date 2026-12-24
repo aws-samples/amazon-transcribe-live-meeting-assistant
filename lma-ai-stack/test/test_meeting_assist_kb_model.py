@@ -399,7 +399,7 @@ def _kb_call(strands_module, monkeypatch) -> MagicMock:
     client = MagicMock()
     client.retrieve_and_generate.return_value = {"output": {"text": "an answer"}}
     monkeypatch.setattr(strands_module, "bedrock_agent_runtime", client)
-    monkeypatch.setattr(strands_module, "APPSYNC_GRAPHQL_URL", "")
+    monkeypatch.setattr(strands_module, "LMA_API_CONFIGURED", False)
     monkeypatch.setattr(strands_module, "LMA_API_CONFIGURED", False)
     return client
 
@@ -562,7 +562,7 @@ def test_the_handler_gives_the_knowledge_base_tools_the_knowledge_base_model(
     # No MCP servers, no AppSync and no DynamoDB table, so this invocation needs
     # nothing but the stubs below.
     monkeypatch.setattr(strands_module, "MCP_LOADER_AVAILABLE", False)
-    monkeypatch.setattr(strands_module, "APPSYNC_GRAPHQL_URL", "")
+    monkeypatch.setattr(strands_module, "LMA_API_CONFIGURED", False)
     monkeypatch.setattr(strands_module, "LMA_API_CONFIGURED", False)
     monkeypatch.setattr(strands_module, "VP_COMMAND_TABLE", "")
     _kb_call(strands_module, monkeypatch)

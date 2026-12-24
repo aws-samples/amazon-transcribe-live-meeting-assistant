@@ -40,7 +40,7 @@ This guide details the security controls implemented in the Live Meeting Assista
 | **Meeting owner** | DynamoDB meeting record creator | Full meeting access, sharing, deletion |
 | **Shared user** | DynamoDB access grant | Read access to specific meetings |
 
-**Role matrix**: `lma-ai-stack/source/appsync/role-matrix.json` names the roles of every GraphQL operation and entry point; the schema and services are tested against it.
+**Role matrix**: `lma-ai-stack/source/api/role-matrix.json` names the roles of every GraphQL operation and entry point; the schema and services are tested against it.
 
 **Enforcement layers**:
 1. **AppSync resolver authorization**: Every operation names the roles that may call it, and resolvers apply their per-meeting rules on top
@@ -358,7 +358,7 @@ This guide details the security controls implemented in the Live Meeting Assista
 
 ### Post-Deployment
 
-- [ ] Verify every GraphQL operation's roles match `lma-ai-stack/source/appsync/role-matrix.json`
+- [ ] Verify every GraphQL operation's roles match `lma-ai-stack/source/api/role-matrix.json`
 - [ ] Check the web UI's response headers (`integ-tests/test_response_headers.py`)
 - [ ] Choose `MeetingDataPointInTimeRecoveryDays` and the Retention deletion settings for the deployment's retention policy
 - [ ] Decide **Meeting Sharing › Share meetings with their listed participants** and **Allow consent given in advance**

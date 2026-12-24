@@ -1,18 +1,17 @@
 # Copyright (c) 2025 Amazon.com
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
-"""The REST dispatcher's specs agree with schema.graphql, the role matrix and the templates.
+"""The REST dispatcher's specs agree with schema.graphql and the role matrix.
 
-``scripts/api/generate_api_specs.py`` writes five JSON files into
-``lma_api/specs/`` (configuration layer) from ``schema.graphql``,
-``role-matrix.json`` and the resolver inventory that
-``scripts/api/inventory_appsync.py`` reads from the templates. The dispatcher
-and the realtime publisher read only those files, so these tests hold them to
-their sources:
+``scripts/api/generate_api_specs.py`` writes four JSON files into
+``lma_api/specs/`` (configuration layer) from
+``lma-ai-stack/source/api/schema.graphql`` and ``role-matrix.json``, and holds
+the fifth, the hand-maintained ``api_routes.json``, to the schema. The
+dispatcher and the realtime publisher read only those files, so these tests
+hold them to their sources:
 
-* the committed specs and inventory are what the generators produce now;
-* the inventory has every resolver of the three templates, 196, in the
-  categories the migration is planned around (until AppSync is removed);
+* the committed specs are what the generator produces now, and the routes
+  pass its check (and a broken route table fails it);
 * the group floor admits exactly the roles the role matrix lists for each
   field, and IAM callers exactly where the matrix says SigV4 is accepted;
 * every Query and Mutation field has a route and every Subscription field a
@@ -22,7 +21,6 @@ their sources:
 from __future__ import annotations
 
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -34,7 +32,9 @@ SCRIPTS = REPO / "scripts" / "api"
 sys.path.insert(0, str(SCRIPTS))
 
 import generate_api_specs  # noqa: E402
-import inventory_appsync  # noqa: E402
+
+sys.path.insert(0, str(REPO / "lma-ai-stack" / "source" / "lambda_layers" / "configuration_layer"))
+from lma_api import payloads as lma_payloads  # noqa: E402
 
 SPECS = generate_api_specs.SPECS_DIR
 MATRIX = role_matrix.load()
@@ -49,7 +49,6 @@ ROUTES = _spec("api_routes.json")
 VALIDATION = _spec("api_validation_spec.json")
 TYPES = _spec("api_type_spec.json")
 SUBSCRIPTIONS = _spec("subscription_map.json")
-INVENTORY = json.loads(inventory_appsync.INVENTORY_OUT.read_text(encoding="utf-8"))
 
 
 # ── drift ───────────────────────────────────────────────────────────────────
@@ -60,97 +59,49 @@ def test_the_committed_specs_are_what_the_generator_writes() -> None:
     for name, spec in built.items():
         committed = (SPECS / name).read_text(encoding="utf-8")
         assert committed == generate_api_specs.dump(spec), (
-            f"{name} is out of date; run python3 scripts/api/inventory_appsync.py && "
-            "python3 scripts/api/generate_api_specs.py"
+            f"{name} is out of date; run python3 scripts/api/generate_api_specs.py"
         )
-
-
-def test_the_committed_inventory_is_what_the_templates_declare() -> None:
-    assert inventory_appsync.INVENTORY_OUT.read_text(encoding="utf-8") == (
-        inventory_appsync.render()
-    ), "appsync_inventory.json is out of date; run python3 scripts/api/inventory_appsync.py"
 
 
 def test_the_check_mode_reports_no_drift(capsys) -> None:
     assert generate_api_specs.main(["--check"]) == 0, capsys.readouterr().err
 
 
-# ── the inventory ───────────────────────────────────────────────────────────
+# ── the route table's check ─────────────────────────────────────────────────
 
 
-def test_every_appsync_resolver_is_inventoried() -> None:
-    """196 resolvers until AppSync is removed: 178 in the AI stack, 15 in its
-    nested resolvers stack and 3 in the template no stack nests. A resolver
-    added or removed changes this pin and the categories below, and needs a
-    route (or a removal) in the REST dispatcher as well."""
-    summary = INVENTORY["summary"]
-    assert summary["total"] == 196
-    assert summary["deployed"] == 193
-    assert summary["by_template"] == {
-        "lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml": 15,
-        "lma-ai-stack/deployment/lma-ai-stack.yaml": 178,
-        "lma-ai-stack/deployment/virtual-participant-enhancements.yaml": 3,
-    }
-    assert summary["by_category"] == {
-        "pipeline/APPSYNC_JS": 5,
-        "pipeline/VTL": 6,
-        "subscription/AMAZON_DYNAMODB": 4,
-        "subscription/NONE": 12,
-        "unit/AMAZON_DYNAMODB/APPSYNC_JS": 2,
-        "unit/AMAZON_DYNAMODB/VTL": 26,
-        "unit/AWS_LAMBDA/APPSYNC_JS": 49,
-        "unit/AWS_LAMBDA/VTL": 90,
-        "unit/NONE/APPSYNC_JS": 1,
-        "unit/NONE/VTL": 1,
-    }
-    assert summary["by_port"] == {
-        "lambda": 136,
-        "none": 3,
-        "ops": 39,
-        "publish": 2,
-        "subscription": 16,
-    }
+def _broken(mutate) -> dict:
+    routes = json.loads(json.dumps(ROUTES))
+    mutate(routes)
+    return routes
 
 
-def test_each_field_has_one_resolver() -> None:
-    keys = [(row["type"], row["field"]) for row in INVENTORY["resolvers"]]
-    assert len(keys) == len(set(keys))
-
-
-def test_the_undeployed_resolvers_are_on_fields_the_schema_does_not_declare() -> None:
-    undeployed = {row["field"] for row in INVENTORY["resolvers"] if not row["deployed"]}
-    assert undeployed == {
-        "getVirtualParticipantEnhanced",
-        "getVirtualParticipantMetrics",
-        "updateVirtualParticipantStatus",
-    }
-    assert not undeployed & set(MANIFEST["fields"])
-
-
-def test_an_unclassified_request_template_is_an_error() -> None:
-    with pytest.raises(inventory_appsync.InventoryError):
-        inventory_appsync.classify_payload(
-            '{"version": "2018-05-29", "operation": "Invoke", "payload": $util.toJson($ctx.source)}',
-            "someField",
-        )
-    with pytest.raises(inventory_appsync.InventoryError):
-        inventory_appsync.classify_response("$util.toJson($ctx.result.items)", "someField", None)
-
-
-def test_comments_and_layout_do_not_change_a_classification() -> None:
-    template = """
-    ## the arguments and identity
-    {
-      "version" : "2018-05-29",
-      "operation": "Invoke",
-      "payload": {
-        "arguments": $utils.toJson($context.arguments),
-        "identity": $util.toJson($ctx.identity),
-        "info": { "fieldName": "listUsers" }
-      }
-    }
-    """
-    assert inventory_appsync.classify_payload(template, "listUsers") == "std"
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        pytest.param(lambda r: r["fields"].pop("getCall"), id="field-without-route"),
+        pytest.param(
+            lambda r: r["fields"].__setitem__("notInTheSchema", dict(r["fields"]["getCall"])),
+            id="route-without-field",
+        ),
+        pytest.param(
+            lambda r: r["fields"]["getCall"].__setitem__("type", "Mutation"), id="wrong-type"
+        ),
+        pytest.param(
+            lambda r: r["fields"]["listUsers"].__setitem__("function", "NoSuchFunction"),
+            id="unknown-function",
+        ),
+        pytest.param(
+            lambda r: r["fields"]["getCall"].__setitem__("route", "native"), id="not-native"
+        ),
+        pytest.param(lambda r: r["fields"]["getCall"].__setitem__("route", "x"), id="bad-kind"),
+    ],
+)
+def test_a_route_table_that_does_not_match_the_schema_is_refused(mutate) -> None:
+    _, schema = generate_api_specs.load_schema()
+    generate_api_specs.check_routes(schema, ROUTES)
+    with pytest.raises(generate_api_specs.SpecError):
+        generate_api_specs.check_routes(schema, _broken(mutate))
 
 
 # ── the group floor and the role matrix ─────────────────────────────────────
@@ -244,12 +195,16 @@ def test_every_query_and_mutation_field_has_a_route_and_nothing_else_does() -> N
 
 
 def test_every_lambda_route_names_a_known_function_payload_and_response() -> None:
-    payloads = set(inventory_appsync.PAYLOAD_PROFILES) | {"direct"}
-    responses = (
-        set(inventory_appsync.RESPONSE_SHAPES)
-        | set(inventory_appsync.RESPONSE_SHAPE_FILES.values())
-        | set(inventory_appsync.JS_RESPONSE_SHAPES.values())
-    )
+    payloads = {
+        "std",
+        "args_identity",
+        "std_user_agent",
+        "field_args_identity",
+        "vp_operation",
+        "context",
+        "direct",
+    }
+    responses = set(lma_payloads.SHAPES)
     for field, route in ROUTES["fields"].items():
         if route["route"] != "lambda":
             continue
@@ -266,8 +221,7 @@ def test_the_python_ports_and_publish_only_fields_are_the_planned_set() -> None:
     publish = sorted(f for f, r in ROUTES["fields"].items() if r["route"] == "publish")
     assert len(ops) == 39
     assert publish == ["addChatToken", "unshareCall"]
-    pipelines = {row["field"] for row in INVENTORY["resolvers"] if row["kind"] == "PIPELINE"}
-    assert pipelines == {
+    assert {
         "createVirtualParticipant",
         "listMeetingNotifications",
         "getMyMeetingNotificationState",
@@ -279,7 +233,7 @@ def test_the_python_ports_and_publish_only_fields_are_the_planned_set() -> None:
         "updateMyMeetingNotificationState",
         "updateScheduledVirtualParticipant",
         "updateSpeakerIdentities",
-    }
+    } <= set(ops)
     assert ROUTES["fields"]["createVirtualParticipant"]["invokes"] == [
         "MeetingPreparationResolverFunction"
     ]
@@ -330,12 +284,21 @@ def test_every_subscription_has_a_plan_fed_by_declared_mutations() -> None:
     assert set(SUBSCRIPTIONS["mutations"]) == fed
 
 
-def test_the_participant_transcript_carries_only_the_fields_its_resolver_allows() -> None:
-    source = (
-        REPO / "lma-ai-stack" / "source" / "appsync" / "participantTranscriptSubscription.js"
-    ).read_text(encoding="utf-8")
-    allowed = re.search(r"const ALLOWED_FIELDS = \[(.*?)\];", source, re.S).group(1)
+def test_the_participant_transcript_carries_only_the_fields_its_view_allows() -> None:
+    """The Participant view of a transcript: these fields and no others (the
+    list participantTranscriptSubscription.js allowed when AppSync served it)."""
     plan = SUBSCRIPTIONS["subscriptions"]["onAddParticipantTranscriptSegment"]
-    assert plan["fields"] == [f for f in re.findall(r"'(\w+)'", allowed) if f != "__typename"]
+    assert plan["fields"] == [
+        "CallId",
+        "SegmentId",
+        "StartTime",
+        "EndTime",
+        "Transcript",
+        "IsPartial",
+        "Channel",
+        "Speaker",
+        "LanguageCode",
+        "CreatedAt",
+    ]
     assert plan["family"] == "C"
     assert plan["roles"] == ["Participant"]

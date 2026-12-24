@@ -1,11 +1,9 @@
 # Copyright (c) 2025 Amazon.com
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
-"""Every backend reaches the LMA API through its language's one client.
+"""Every backend reaches the LMA API through its language's one client, on the REST API.
 
-A backend calls the API with its IAM role, so a request it builds itself is
-recognisable by its signature: it is signed for the ``appsync`` service. Only
-the clients may do that:
+A backend calls the API with its IAM role through one client per language:
 
 * Python: ``lma_api_client`` (configuration layer), with the gql clients built
   on it (``appsync_utils`` in the transcript enrichment layer, and the meeting
@@ -13,14 +11,13 @@ the clients may do that:
 * TypeScript: ``lma-api.ts``, one copy each in the transcriber and the Virtual
   Participant (test_api_client_copies_agree.py).
 
-Each of those sends to AppSync by default and to the REST API when
-``LMA_API_TRANSPORT`` says so, which is why a request built anywhere else would
-stay on AppSync when a stack moves off it. Tests are not scanned (they build
-requests to probe the API), nor are the clients that call the API with a
-signed-in user's token (the web UI, the browser extension, the desktop app),
-which do not sign for ``appsync``.
+They sign for ``execute-api`` (the REST API's IAM route). No source signs a
+request for the ``appsync`` service any more, the clients included: the stack
+has no AppSync API to receive it. Tests are not scanned (they build requests to
+probe the API), nor are the clients that call the API with a signed-in user's
+token (the web UI, the browser extension, the desktop app).
 
-Nothing sends to the AppSync Events API either: the Virtual Participant's
+Nothing sends to an AppSync Events API either: the Virtual Participant's
 browser commands are queued in the realtime table (``lma_realtime.vp_commands``).
 """
 
@@ -36,8 +33,7 @@ REPO = Path(__file__).resolve().parents[2]
 SIGNED_FOR_APPSYNC = re.compile(
     r"SigV4Auth\((?:[^()]|\([^()]*\))*?['\"]appsync['\"]"  # botocore
     r"|AppSyncIAMAuthentication\("  # gql's AppSync auth
-    r"|service:\s*['\"]appsync['\"]"  # aws-sigv4-fetch, @smithy/signature-v4
-    r"|AIOHTTPTransport\(|RequestsHTTPTransport\(",  # gql's HTTP transports, AppSync-signed here
+    r"|service:\s*['\"]appsync['\"]",  # aws-sigv4-fetch, @smithy/signature-v4
     re.S,
 )
 
@@ -83,13 +79,12 @@ def _signatures(path: str) -> int:
     return len(SIGNED_FOR_APPSYNC.findall(text))
 
 
-def test_no_backend_builds_its_own_appsync_request():
-    found = {path: n for path in _sources() if (n := _signatures(path))}
-    outside = sorted(set(found) - CLIENTS)
-    assert outside == [], (
-        "These files sign their own AppSync request; send it through the API client "
-        "(lma_api_client, appsync_utils, the SDK's client.api, or lma-api.ts) instead: "
-        + ", ".join(outside)
+def test_no_source_signs_a_request_for_appsync():
+    found = sorted(path for path in _sources() if _signatures(path))
+    assert found == [], (
+        "These files sign a request for the appsync service, which the stack no longer "
+        "has; call the REST API through the API client (lma_api_client, appsync_utils, "
+        "the SDK's client.api, or lma-api.ts) instead: " + ", ".join(found)
     )
 
 
@@ -117,7 +112,6 @@ def test_the_pattern_recognises_each_form_of_signature():
         "auth = AppSyncIAMAuthentication(host=host)",
         "createSignedFetcher({ service: 'appsync', region })",
         "new SignatureV4({\n    service: 'appsync',\n    region,",
-        "RequestsHTTPTransport(url=url, auth=auth)",
     ):
         assert SIGNED_FOR_APPSYNC.search(snippet), snippet
     assert not SIGNED_FOR_APPSYNC.search('SigV4Auth(credentials, "execute-api", region)')

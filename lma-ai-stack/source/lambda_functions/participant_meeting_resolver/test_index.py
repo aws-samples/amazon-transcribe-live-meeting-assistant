@@ -565,7 +565,7 @@ def test_the_list_resumes_after_the_last_row_it_returned(table) -> None:
 # ── the allowlist, the schema and the documentation agree ───────────────────
 
 REPO = HERE.parents[3]
-SCHEMA = (REPO / "lma-ai-stack" / "source" / "appsync" / "schema.graphql").read_text()
+SCHEMA = (REPO / "lma-ai-stack" / "source" / "api" / "schema.graphql").read_text()
 DOC = (REPO / "docs" / "user-based-access-control.md").read_text()
 
 

@@ -10,7 +10,7 @@ Offline, always:
     analysis and dependency checks. See docs/security-scanning.md.
 ``static-roles``
     the offline role checks: the role matrix against the schema, the Cognito
-    template and the docs (lma-ai-stack/test/test_role_matrix.py), the AppSync
+    template and the docs (lma-ai-stack/test/test_role_matrix.py), the API
     contract and SharedWith tests, and the unit tests of the live tests' helpers.
 
 With ``--stack-name`` (``STACK=``), also against that deployed stack:
@@ -61,7 +61,7 @@ OUT_DIR = REPO_ROOT / "scratch" / "security-results"
 
 STATIC_ROLE_TESTS = (
     "lma-ai-stack/test/test_role_matrix.py",
-    "lma-ai-stack/test/test_appsync_contract.py",
+    "lma-ai-stack/test/test_api_contract.py",
     "lma-ai-stack/test/test_shared_with_access.py",
     "integ-tests/test_security_helpers.py",
     "scripts/security/tests",

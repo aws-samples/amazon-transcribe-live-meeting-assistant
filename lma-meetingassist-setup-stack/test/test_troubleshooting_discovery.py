@@ -22,8 +22,7 @@ STACK = "LMA-Test"
 AISTACK = f"{STACK}-AISTACK-1A2B3C4D5E6F"
 VPSTACK = f"{STACK}-VIRTUALPARTICIPANTSTACK-9Z8Y7X"
 TRANSCRIBERSTACK = f"{STACK}-WEBSOCKETTRANSCRIBERSTACK-Q1W2E3"
-APPSYNC_API_ID = "abcdefghijklmnopqrstuvwxyz"
-APPSYNC_GROUP = "/aws/appsync/apis/abcdefghijklmnopqrstuvwxyz"
+API_DISPATCHER_GROUP = f"/{AISTACK}/api/lambda/ApiDispatcherFunction"
 
 # (name, storedBytes). Mirrors what describe_log_groups returns.
 REAL_GROUPS: List[tuple[str, int]] = [
@@ -50,8 +49,8 @@ REAL_GROUPS: List[tuple[str, int]] = [
     # Outside the stack-name namespace altogether.
     (f"/aws/lambda-microvms/{STACK}-vp-logs", 88888),
     (f"/aws/lambda-microvms/{STACK}-asr-logs", 0),
-    # Service-managed, named after the API id.
-    (APPSYNC_GROUP, 77),
+    # The REST API's dispatcher, under the AI stack's api/ segment.
+    (API_DISPATCHER_GROUP, 77),
 ]
 
 
@@ -89,7 +88,6 @@ NESTED_STACKS = [AISTACK, VPSTACK, TRANSCRIBERSTACK]
 def discover_result(client: Any = None, **kwargs: Any) -> discovery.DiscoveryResult:
     options: Dict[str, Any] = {
         "max_log_groups": 500,
-        "appsync_api_id": APPSYNC_API_ID,
         "nested_stack_names": NESTED_STACKS,
     }
     options.update(kwargs)
@@ -234,58 +232,13 @@ def test_an_unresolved_discovery_says_a_neighbour_may_be_included() -> None:
     assert "may appear here" in caveats
 
 
-# ── the AppSync group ───────────────────────────────────────────────────────
+# ── the API's groups ────────────────────────────────────────────────────────
 
 
-def test_the_appsync_group_is_named_from_the_stacks_api_id_and_verified() -> None:
-    """Deriving a candidate and confirming it is not the same as guessing.
+def test_the_api_groups_are_found_under_the_ai_stack() -> None:
+    found = by_name(discover())
 
-    AppSync's group is named after the API id, which the deployment passes in
-    as a parameter -- the same value the IAM grant for that group is scoped
-    to, so the two cannot disagree. The name is then looked up, so a
-    deployment with AppSync logging off reports no group rather than a name
-    the agent will fail to search.
-    """
-    assert discovery.appsync_log_group_candidate(APPSYNC_API_ID) == APPSYNC_GROUP
-    assert APPSYNC_GROUP in by_name(discover())
-
-
-def test_the_appsync_group_is_not_reported_when_it_does_not_exist() -> None:
-    client = FakeLogsClient([(f"/{AISTACK}/lambda/CallEventProcessorFunction", 1)])
-
-    assert APPSYNC_GROUP not in by_name(discover(client))
-
-
-@pytest.mark.parametrize(
-    "api_id",
-    [
-        "",
-        "   ",
-        # Not an api id: these would be interpolated into a log group name.
-        "short",
-        "has-a-hyphen-in-it",
-        "has/a/slash",
-        "HasUpperCase",
-        "a" * 100,
-        "../../etc/passwd",
-    ],
-)
-def test_a_value_that_is_not_an_api_id_yields_no_candidate(api_id: str) -> None:
-    """A parameter value interpolated into a log group name is worth checking,
-    and an absent id means no AppSync group rather than a guessed one."""
-    assert discovery.appsync_log_group_candidate(api_id) is None
-
-
-def test_surrounding_whitespace_on_the_api_id_is_tolerated() -> None:
-    assert (
-        discovery.appsync_log_group_candidate(f"  {APPSYNC_API_ID}  ") == APPSYNC_GROUP
-    )
-
-
-def test_discovery_works_without_an_appsync_api_id() -> None:
-    found = by_name(discover(appsync_api_id=""))
-
-    assert APPSYNC_GROUP not in found
+    assert API_DISPATCHER_GROUP in found
     assert f"/{AISTACK}/lambda/CallEventProcessorFunction" in found
 
 
@@ -329,7 +282,11 @@ def test_discovery_works_without_an_appsync_api_id() -> None:
         ),
         (f"/{AISTACK}/lambda/BedrockSummaryLambda", discovery.MEETING_ASSISTANT),
         (f"/{STACK}/lambda/MCPServerAnalytics", discovery.MEETING_ASSISTANT),
-        (APPSYNC_GROUP, discovery.GRAPHQL_API),
+        (API_DISPATCHER_GROUP, discovery.LMA_API),
+        (f"/{AISTACK}/api/apigateway/RestApi", discovery.LMA_API),
+        (f"/{AISTACK}/realtime/lambda/ApiAuthorizerFunction", discovery.LMA_API),
+        (f"/{AISTACK}/realtime/lambda/RealtimeHandlerFunction", discovery.LMA_API),
+        (f"/{AISTACK}/realtime/apigateway/RealtimeWebSocketApi", discovery.LMA_API),
         (f"/{AISTACK}/lambda/CognitoCustomMessageFunction", discovery.AUTH),
         (f"/{AISTACK}/lambda/VoiceEnrollmentManagerFunction", discovery.VOICE_ENROLLMENT),
         (f"/{AISTACK}/lambda/LLMPromptUploadFunction", discovery.DEPLOYMENT),

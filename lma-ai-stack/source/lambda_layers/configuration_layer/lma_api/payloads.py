@@ -7,9 +7,9 @@ AppSync invoked a resolver Lambda with whatever its request template built,
 and passed the result through its response template. The Lambdas are unchanged
 behind the REST API, so the dispatcher builds the same payloads and applies
 the same response shapes. ``specs/api_routes.json`` names both for each field
-(``payload`` and ``response``), as ``scripts/api/inventory_appsync.py``
-classified the templates; ``lma-ai-stack/test/test_api_ops_match_appsync.py``
-holds both to what AppSync's evaluate API rendered for each template.
+(``payload`` and ``response``), as the templates were classified when AppSync
+was removed; ``lma-ai-stack/test/test_api_ops_match_appsync.py`` holds both to
+what AppSync's evaluate API rendered for each template (recorded fixtures).
 
 Payload profiles:
 

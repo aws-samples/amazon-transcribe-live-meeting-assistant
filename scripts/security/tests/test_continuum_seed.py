@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import continuum_seed as seed  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SCHEMA = REPO_ROOT / "lma-ai-stack" / "source" / "appsync" / "schema.graphql"
+SCHEMA = REPO_ROOT / "lma-ai-stack" / "source" / "api" / "schema.graphql"
 
 
 @pytest.fixture(scope="module")

@@ -21,9 +21,9 @@ const rejoined: VpCallSession = { callId: 'call-1', sessionNumber: 2, sessionTim
 
 /** A status manager whose GraphQL requests are answered by `answer`. */
 const managerAnswering = (answer: () => Promise<any>) => {
-    process.env.GRAPHQL_ENDPOINT = 'https://example.invalid/graphql';
+    process.env.LMA_API_URL = 'https://example.invalid/prod';
     const manager: any = new VirtualParticipantStatusManager('vp-1');
-    manager.graphqlEndpoint = 'https://example.invalid/graphql';
+    manager.graphqlEndpoint = 'https://example.invalid/prod';
     manager.signAndSendGraphQLRequest = answer;
     return manager as VirtualParticipantStatusManager;
 };

@@ -15,7 +15,7 @@ the upload_meeting_finalizer. This lets us:
 
 2. **Drive live-style concurrent tests** without a Transcribe bill —
    scenarios that don't care about audio fidelity can emit this synthetic
-   traffic to smoke-test the event-processor / DDB / AppSync subscription
+   traffic to smoke-test the event-processor / DDB / realtime subscription
    fan-out path.
 
 ### Ordering guarantees — why we emit in phases

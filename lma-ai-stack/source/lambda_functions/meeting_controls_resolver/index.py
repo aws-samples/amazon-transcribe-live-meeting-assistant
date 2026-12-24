@@ -34,8 +34,7 @@ SEGMENT_CONCURRENCY = int(environ.get("DELETE_SEGMENT_CONCURRENCY", "16"))
 S3_BATCH_DELETE_LIMIT = 1000
 
 
-APPSYNC_GRAPHQL_URL = environ["APPSYNC_GRAPHQL_URL"]
-appsync_client = AppsyncRequestsGqlClient(url=APPSYNC_GRAPHQL_URL, fetch_schema_from_transport=True)
+appsync_client = AppsyncRequestsGqlClient(fetch_schema_from_transport=True)
 
 # grab environment variables
 LCA_CALL_EVENTS_TABLE = environ["LCA_CALL_EVENTS_TABLE"]
@@ -829,30 +828,14 @@ def delete_consent_evidence(callid):
 # Delete Meetings
 
 
-def _tune_requests_pool(appsync_session, size: int) -> None:
-    """Expand the underlying urllib3 connection pool so concurrent GraphQL
-    requests don't serialise on the default 10-connection cap.  Safe no-op
-    if the transport internals change in a future gql version.
-    """
-    try:
-        from requests.adapters import HTTPAdapter
-
-        rs = appsync_session.transport.session  # type: ignore[attr-defined]
-        adapter = HTTPAdapter(pool_connections=size, pool_maxsize=size, max_retries=0)
-        rs.mount("https://", adapter)
-        rs.mount("http://", adapter)
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("Could not tune requests pool: %s", exc)
-
-
 def delete_meetings(calls, owner):
     """Delete multiple meetings in parallel.
 
-    We open a single AppSync session (schema fetch is ~200 ms; amortised
-    across the batch) and fan the per-meeting work across a ThreadPoolExecutor.
-    gql's SyncClientSession.execute() ultimately calls requests.Session.send()
-    which is thread-safe for concurrent callers, so sharing the session across
-    workers is OK at our cap of ``MEETING_CONCURRENCY`` threads.
+    We open a single gql session on the LMA API client (the schema is read
+    once for the batch) and fan the per-meeting work across a
+    ThreadPoolExecutor. The client's transport sends each request through a
+    shared, thread-safe urllib3 pool, so sharing the session across workers is
+    OK at our cap of ``MEETING_CONCURRENCY`` threads.
 
     Failures in any single meeting propagate (after waiting for in-flight
     futures) so the overall response still reports the failure rather than
@@ -868,13 +851,8 @@ def delete_meetings(calls, owner):
 
     with appsync_client as appsync_session:
         if not appsync_session.client.schema:
-            raise ValueError("invalid AppSync schema")
+            raise ValueError("invalid LMA API schema")
         schema = DSLSchema(appsync_session.client.schema)
-
-        # Expand the underlying requests pool so the MEETING_CONCURRENCY
-        # meetings' GraphQL calls don't serialise on the default 10-connection
-        # limit. Each meeting makes them one at a time.
-        _tune_requests_pool(appsync_session, MEETING_CONCURRENCY + 4)
 
         # Single meeting: skip the thread pool so we don't pay the pool
         # overhead for the common delete-one-meeting-from-detail-page path.
@@ -1649,7 +1627,7 @@ def _tell_unshared(appsync_session, schema, call_id: str, removed: list) -> None
 def _notify_unshared(call_id: str, removed: list) -> None:
     with appsync_client as appsync_session:
         if not appsync_session.client.schema:
-            raise ValueError("invalid AppSync schema")
+            raise ValueError("invalid LMA API schema")
         schema = DSLSchema(appsync_session.client.schema)
         _tell_unshared(appsync_session, schema, call_id, removed)
 

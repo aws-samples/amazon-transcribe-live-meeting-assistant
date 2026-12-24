@@ -17,6 +17,7 @@ through the function.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -175,7 +176,7 @@ def test_meeting_json_holds_only_fields_get_call_answers() -> None:
     -- every listed field one of them -- never the consent record."""
     import re
 
-    schema = (REPO_ROOT / "lma-ai-stack" / "source" / "appsync" / "schema.graphql").read_text()
+    schema = (REPO_ROOT / "lma-ai-stack" / "source" / "api" / "schema.graphql").read_text()
     body = re.search(r"\ntype Call implements[^{]*\{(.*?)\n\}", schema, re.S).group(1)
     call_fields = set(re.findall(r"^\s+([A-Za-z]+)\s*[:(]", body, re.M))
     source = (
@@ -251,19 +252,19 @@ def test_the_role_may_use_the_recordings_bucket_key(ai_stack: dict) -> None:
 
 
 @pytest.mark.parametrize(
-    ("resolver", "type_name", "field"),
-    [
-        ("PrepareMeetingArchiveAppSyncResolver", "Mutation", "prepareMeetingArchive"),
-        ("GetMeetingArchiveAppSyncResolver", "Query", "getMeetingArchive"),
-    ],
+    ("type_name", "field"),
+    [("Mutation", "prepareMeetingArchive"), ("Query", "getMeetingArchive")],
 )
-def test_both_fields_resolve_through_the_archive_function(
-    ai_stack: dict, resolver, type_name, field
-) -> None:
-    props = ai_stack[resolver]["Properties"]
-    assert (props["TypeName"], props["FieldName"]) == (type_name, field)
-    assert props["DataSourceName"] == {"Fn::GetAtt": "MeetingArchiveLambdaDataSource.Name"}
-    source = ai_stack["MeetingArchiveLambdaDataSource"]["Properties"]
-    assert source["LambdaConfig"]["LambdaFunctionArn"] == {
-        "Fn::GetAtt": "MeetingArchiveFunction.Arn"
-    }
+def test_both_fields_resolve_through_the_archive_function(type_name, field) -> None:
+    routes = json.loads(
+        (
+            REPO_ROOT
+            / "lma-ai-stack/source/lambda_layers/configuration_layer/lma_api/specs/api_routes.json"
+        ).read_text()
+    )["fields"]
+    route = routes[field]
+    assert (route["type"], route["route"], route["function"]) == (
+        type_name,
+        "lambda",
+        "MeetingArchiveFunction",
+    )

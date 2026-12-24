@@ -774,7 +774,7 @@ def running(table, monkeypatch):
             raise index.NotificationError(str(error), error.error_type) from error
         return {field: result}
 
-    monkeypatch.setattr(index, "appsync_graphql", appsync)
+    monkeypatch.setattr(index, "api_graphql", appsync)
     calls: List[Dict[str, Any]] = []
     answers: List[Any] = []
 

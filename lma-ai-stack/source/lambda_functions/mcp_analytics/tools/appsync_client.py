@@ -4,8 +4,9 @@
 
 """One GraphQL request to the LMA API, signed with this function's IAM role.
 
-Sent through the configuration layer's ``lma_api_client`` (to AppSync unless
-``LMA_API_TRANSPORT`` says otherwise), for every tool that calls the API. The
+Sent through the configuration layer's ``lma_api_client`` (the REST API's IAM
+route unless ``LMA_API_TRANSPORT`` says otherwise), for every tool that calls
+the API. The
 API treats the role as a backend caller, so the tool making the request checks
 the MCP caller's access first (tools/access.py).
 """

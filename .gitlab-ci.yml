@@ -143,9 +143,9 @@ code_checks:
     # VP CloudFormation template invariants (state machine renders for each
     # launch type; ECS paths unchanged by the MICROVM addition).
     - if ci_run VP_TEMPLATE; then make test-vp-template; fi
-    # Static AI stack tests: the AppSync contract (every resolver attaches to a
-    # field schema.graphql declares, every UI operation validates against it) and
-    # the CloudFormation template's invariants (every Ref/GetAtt resolves,
+    # Static AI stack tests: the API contract (every Query and Mutation field
+    # schema.graphql declares has a route, every UI operation validates against
+    # it) and the CloudFormation template's invariants (every Ref/GetAtt resolves,
     # lma-main.yaml's expected outputs are still declared).
     - if ci_run AI_STACK; then make test-ai-stack; fi
     # Unit tests for the scheduled integration run's own machinery (credential
@@ -462,7 +462,7 @@ ai_mr_review:
 # ── scheduled_integration: build the branch, deploy it, then test it ───────
 # Runs ONLY from a pipeline schedule. The suite in integ-tests/ is the only
 # thing in this repository that exercises the WebSocket transcriber, Amazon
-# Transcribe, Kinesis, the Call Event Processor and AppSync together, and until
+# Transcribe, Kinesis, the Call Event Processor and the LMA API together, and until
 # these jobs existed it ran only when someone remembered to.
 #
 # THREE STAGES, in order: publish → deploy → tests. The split is not cosmetic.
@@ -1083,9 +1083,8 @@ nightly_integ_report:
 
 
 # ── zap_dast: an OWASP ZAP scan of the integration stack, weekly or by hand ──
-# scripts/security/zap_scan.py against lma-integtest1: the AppSync GraphQL API
-# (as a throwaway Admin, queries only), the CloudFront web UI and the MCP API key
-# endpoint. See docs/security-testing.md.
+# scripts/security/zap_scan.py against lma-integtest1: the CloudFront web UI
+# and the MCP API key endpoint. See docs/security-testing.md.
 #
 # Not on pushes or merge requests, as in the IDP project: a scan takes up to half
 # an hour, needs AWS credentials and a deployed stack, and what it reports is

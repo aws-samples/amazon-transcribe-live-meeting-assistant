@@ -22,7 +22,6 @@ from lma_api_client import Client, DocumentError, LmaApiError, transport_name
 from lma_api_client.document import parse_root_field, select
 
 REPO = Path(__file__).resolve().parents[5]
-APPSYNC_URL = "https://abc123.appsync-api.us-west-2.amazonaws.com/graphql"
 API_URL = "https://r3st4p1.execute-api.us-west-2.amazonaws.com/prod/"
 #: An assumed-role ARN, assembled so that no account id appears as one literal.
 ACCOUNT = "1" * 12
@@ -59,9 +58,7 @@ class Recorder:
 def _client(transport, send, **kwargs):
     if transport == "inprocess":
         kwargs.setdefault("allowed_fields", "*")
-    return Client(
-        transport, appsync_url=APPSYNC_URL, api_url=API_URL, session=_Session(), send=send, **kwargs
-    )
+    return Client(transport, api_url=API_URL, session=_Session(), send=send, **kwargs)
 
 
 # ── the document reader ─────────────────────────────────────────────────────
@@ -206,9 +203,9 @@ def test_every_backend_document_reads_as_graphql_core_reads_it():
 # ── the transport setting ───────────────────────────────────────────────────
 
 
-def test_transport_defaults_to_appsync():
-    assert transport_name({}) == "appsync"
-    assert transport_name({"LMA_API_TRANSPORT": ""}) == "appsync"
+def test_transport_defaults_to_rest():
+    assert transport_name({}) == "rest"
+    assert transport_name({"LMA_API_TRANSPORT": ""}) == "rest"
     assert transport_name({"LMA_API_TRANSPORT": " REST "}) == "rest"
     assert transport_name({"LMA_API_TRANSPORT": "inprocess"}) == "inprocess"
 
@@ -218,57 +215,18 @@ def test_unknown_transport_is_refused():
         transport_name({"LMA_API_TRANSPORT": "graphql"})
 
 
+def test_appsync_transport_is_refused_with_its_reason():
+    with pytest.raises(ValueError, match="REST API only"):
+        transport_name({"LMA_API_TRANSPORT": "appsync"})
+
+
 def test_default_client_follows_the_environment(monkeypatch):
     monkeypatch.delenv("LMA_API_TRANSPORT", raising=False)
-    monkeypatch.setenv("APPSYNC_GRAPHQL_URL", APPSYNC_URL)
-    assert client_module.default_client().transport_name == "appsync"
-    assert client_module.default_client() is client_module.default_client()
-    monkeypatch.setenv("LMA_API_TRANSPORT", "rest")
     monkeypatch.setenv("LMA_API_URL", API_URL)
     assert client_module.default_client().transport_name == "rest"
-
-
-# ── appsync ─────────────────────────────────────────────────────────────────
-
-
-def test_appsync_sends_the_document_unchanged_and_signed_for_appsync():
-    send = Recorder((200, {"data": {"getCall": {"CallId": "c"}}}))
-    query = "query ($CallId: ID!) { getCall(CallId: $CallId) { CallId } }"
-    data = _client("appsync", send).graphql(query, {"CallId": "c"})
-    assert data == {"getCall": {"CallId": "c"}}
-    request = send.requests[0]
-    assert request["url"] == APPSYNC_URL
-    assert request["body"] == {"query": query, "variables": {"CallId": "c"}}
-    assert "/us-west-2/appsync/aws4_request" in request["headers"]["Authorization"]
-
-
-def test_appsync_answers_errors_as_given():
-    errors = [
-        {
-            "message": "conditional request failed",
-            "errorType": "DynamoDB:ConditionalCheckFailedException",
-        }
-    ]
-    send = Recorder((200, {"data": {"updateCallAgenda": None}, "errors": errors}))
-    answer = _client("appsync", send).execute("mutation { updateCallAgenda(input: {}) { CallId } }")
-    assert answer["errors"] == errors
-    with pytest.raises(LmaApiError) as raised:
-        _client("appsync", Recorder((200, {"data": None, "errors": errors}))).graphql("query { a }")
-    assert raised.value.error_type == "DynamoDB:ConditionalCheckFailedException"
-    assert raised.value.message == "conditional request failed"
-
-
-def test_appsync_body_that_is_not_json_is_an_error():
-    answer = _client("appsync", Recorder((502, b"<html>bad gateway</html>"))).execute("query { a }")
-    assert answer == {
-        "data": None,
-        "errors": [{"message": "HTTP 502 from the AppSync API", "errorType": "HttpError"}],
-    }
-
-
-def test_appsync_needs_its_url():
-    with pytest.raises(LmaApiError):
-        Client("appsync", appsync_url="", session=_Session(), send=Recorder())
+    assert client_module.default_client() is client_module.default_client()
+    monkeypatch.setenv("LMA_API_TRANSPORT", "inprocess")
+    assert client_module.default_client().transport_name == "inprocess"
 
 
 # ── rest ────────────────────────────────────────────────────────────────────

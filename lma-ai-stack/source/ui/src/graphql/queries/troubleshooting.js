@@ -7,7 +7,7 @@
 // The troubleshooting agent's two operations. A diagnosis takes minutes, so it
 // is a job: startTroubleshooting returns it at once, PENDING, and
 // getTroubleshootingJob is read until its Status is COMPLETED or FAILED.
-// Written out in full rather than sharing a fragment, so test_appsync_contract.py
+// Written out in full rather than sharing a fragment, so test_api_contract.py
 // validates both against the schema.
 
 export const startTroubleshooting = /* GraphQL */ `

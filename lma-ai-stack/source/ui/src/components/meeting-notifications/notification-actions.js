@@ -14,9 +14,9 @@
  * an operation, and its arguments never choose the meeting: the meeting is the
  * notification's own CallId. A name that is not listed here shows no button.
  *
- * The publish resolver (appsync/notificationPublishMeeting.js) refuses a
- * MUTATION action whose name is not on its own list;
- * test_appsync_contract.py holds the two lists to each other.
+ * The API's publish (MUTATION_ACTIONS in lma_api/ops/notifications.py) refuses
+ * a MUTATION action whose name is not on its own list;
+ * lma-ai-stack/test/test_api_contract.py holds the two lists to each other.
  */
 import updateCallChecklistItem from '../../graphql/queries/updateCallChecklistItem';
 import { ITEM_ID, STATUS_DISPLAY } from '../common/meeting-preparation';

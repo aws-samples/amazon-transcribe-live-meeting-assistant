@@ -2133,44 +2133,38 @@ def test_the_realtime_mode_reaches_the_page_before_its_scripts(monkeypatch) -> N
         ui_browser.realtime_mode()
 
 
-def test_a_rest_answer_is_read_as_appsync_answered_it() -> None:
+def test_a_rest_answer_is_read_in_the_graphql_shape() -> None:
     import lma_api_http as h
 
     root = h._root("query Q($c: ID!) { getCall(CallId: $c) { CallId Owner } }", {"c": "c-1"})
     assert root.name == "getCall" and root.arguments == {"CallId": "c-1"}
     # A value: reduced to the document's selection.
-    assert h.appsync_shaped(200, {"CallId": "c-1", "Owner": "o", "Status": "s"}, root) == (
+    assert h.graphql_shaped(200, {"CallId": "c-1", "Owner": "o", "Status": "s"}, root) == (
         200,
         {"data": {"getCall": {"CallId": "c-1", "Owner": "o"}}},
     )
-    # A field's error: status 200 and the field null, as AppSync answered it.
+    # A field's error: status 200 and the field null.
     refused = [{"errorType": "Unauthorized", "message": "Not Authorized to access getCall on type Query"}]
-    assert h.appsync_shaped(403, {"errors": refused}, root) == (200, {"data": {"getCall": None}, "errors": refused})
+    assert h.graphql_shaped(403, {"errors": refused}, root) == (200, {"data": {"getCall": None}, "errors": refused})
     # API Gateway refusing the request: its status, and no data.
-    status, body = h.appsync_shaped(401, {"message": "Unauthorized"}, root)
+    status, body = h.graphql_shaped(401, {"message": "Unauthorized"}, root)
     assert status == 401 and "data" not in body
     assert body["errors"][0]["errorType"] == "UnauthorizedException"
     assert h.is_rest_url("https://abc.execute-api.us-gov-west-1.amazonaws.com/prod")
-    assert not h.is_rest_url("https://abc.appsync-api.us-east-1.amazonaws.com/graphql")
 
 
-def test_the_probes_call_the_rest_api_unless_told_otherwise(monkeypatch) -> None:
+def test_the_probes_call_the_rest_api() -> None:
     import lma_api_http as h
 
     outputs = {
         "ApiBaseUrl": "https://r.execute-api.us-east-1.amazonaws.com/prod/",
         "RealtimeUrl": "wss://w.execute-api.us-east-1.amazonaws.com/live",
-        "LocalUITestingEnv": "VITE_X=1 VITE_APPSYNC_GRAPHQL_URL=https://a.appsync-api.us-east-1.amazonaws.com/graphql",
     }
-    monkeypatch.delenv("LMA_TEST_API_TRANSPORT", raising=False)
     assert h.api_url(outputs) == "https://r.execute-api.us-east-1.amazonaws.com/prod"
     assert h.realtime_url(outputs) == "wss://w.execute-api.us-east-1.amazonaws.com/live"
-    assert h.appsync_url(outputs) == "https://a.appsync-api.us-east-1.amazonaws.com/graphql"
-    monkeypatch.setenv("LMA_TEST_API_TRANSPORT", "appsync")
-    assert h.api_url(outputs) == "https://a.appsync-api.us-east-1.amazonaws.com/graphql"
-    monkeypatch.delenv("LMA_TEST_API_TRANSPORT")
-    older = {"LocalUITestingEnv": outputs["LocalUITestingEnv"]}
-    assert h.api_url(older) == "https://a.appsync-api.us-east-1.amazonaws.com/graphql"
+    assert h.api_url({}) is None
+    with pytest.raises(ValueError):
+        h.graphql_call("https://a.example.com/graphql", "query { listUsers { Username } }")
 
 
 def test_the_realtime_subscriber_reads_the_field_and_arguments_from_the_document() -> None:

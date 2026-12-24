@@ -1,5 +1,5 @@
 {
-  "_comment": "Template CloudWatch dashboard for LMA Load Simulator observability. Substitute ${region}, ${call_data_stream}, ${cep_function}, ${appsync_api_id} and ${vp_cluster} before posting with put-dashboard — the README's 'CloudWatch observability' section has the exact commands that resolve each one. Every placeholder here must be filled: an unsubstituted one leaves a widget querying a metric that does not exist, which renders as an empty graph rather than an error. Dimension sets are likewise exact — ConcurrentStreamsCount is published only with all three of Domain, ServiceType and Operation, and the cluster-wide ECS task metric is TaskCount, since RunningTaskCount is published per service. For a dashboard that needs no substitution at all, use the one the stack deploys (<stack-name>-<region>) — see docs/monitoring.md.",
+  "_comment": "Template CloudWatch dashboard for LMA Load Simulator observability. Substitute ${region}, ${call_data_stream}, ${cep_function}, ${rest_api_name} and ${vp_cluster} before posting with put-dashboard — the README's 'CloudWatch observability' section has the exact commands that resolve each one. Every placeholder here must be filled: an unsubstituted one leaves a widget querying a metric that does not exist, which renders as an empty graph rather than an error. Dimension sets are likewise exact — ConcurrentStreamsCount is published only with all three of Domain, ServiceType and Operation, and the cluster-wide ECS task metric is TaskCount, since RunningTaskCount is published per service. For a dashboard that needs no substitution at all, use the one the stack deploys (<stack-name>-<region>) — see docs/monitoring.md.",
   "widgets": [
     {
       "type": "metric",
@@ -70,12 +70,12 @@
     {
       "type": "metric",
       "properties": {
-        "title": "AppSync 4xx/5xx",
+        "title": "LMA REST API 4xx/5xx",
         "region": "${region}",
         "metrics": [
-          ["AWS/AppSync", "4XXError", "GraphQLAPIId", "${appsync_api_id}"],
-          [".",           "5XXError", ".", "."],
-          [".",           "Latency",  ".", "."]
+          ["AWS/ApiGateway", "4XXError", "ApiName", "${rest_api_name}", "Stage", "prod"],
+          [".",              "5XXError", ".",       ".",                ".",     "."],
+          [".",              "Latency",  ".",       ".",                ".",     "."]
         ],
         "stat": "Sum",
         "period": 60

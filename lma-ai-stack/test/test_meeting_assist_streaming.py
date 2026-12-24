@@ -68,7 +68,7 @@ FUNCTION_SRC = REPO / "lma-meetingassist-setup-stack" / "src"
 # imports lma_config from.
 CONFIGURATION_LAYER = REPO / "lma-ai-stack" / "source" / "lambda_layers" / "configuration_layer"
 
-APPSYNC_URL = "https://example.test/graphql"
+API_URL = "https://example.test/prod"
 
 # The three payload shapes that reach this function, by caller. Only the first
 # two carry an id a subscriber could be listening on, and only the chat path
@@ -140,8 +140,8 @@ class FakeClientFactory:
         self.fail_next = False
         self.raise_on_close = False
 
-    def __call__(self, url: str) -> FakeClient:
-        client = FakeClient(self, url)
+    def __call__(self) -> FakeClient:
+        client = FakeClient(self, API_URL)
         with self.lock:
             self.clients.append(client)
         return client
@@ -242,7 +242,7 @@ def strands_module(strands_stub, appsync_client_stub):
 def clients(strands_module, monkeypatch) -> FakeClientFactory:
     factory = FakeClientFactory()
     monkeypatch.setattr(strands_module, "new_appsync_client", factory)
-    monkeypatch.setattr(strands_module, "APPSYNC_GRAPHQL_URL", APPSYNC_URL)
+    monkeypatch.setattr(strands_module, "LMA_API_CONFIGURED", True)
     monkeypatch.setattr(strands_module, "LMA_API_CONFIGURED", True)
     # The answer the tests below publish directly is for REQUESTER.
     strands_module.register_answer_requester("chat-0b7f", REQUESTER)
@@ -297,7 +297,7 @@ def test_the_mutation_selects_the_requester(strands_module):
 
 
 def test_every_token_of_one_answer_goes_out_on_one_connection(strands_module, clients):
-    publisher = strands_module.AppsyncPublisher(APPSYNC_URL)
+    publisher = strands_module.AppsyncPublisher()
     for sequence in range(5):
         strands_module.send_chat_token_to_appsync(
             call_id="call-1",
@@ -314,7 +314,7 @@ def test_every_token_of_one_answer_goes_out_on_one_connection(strands_module, cl
 
 
 def test_the_publisher_releases_its_connection_when_the_answer_ends(strands_module, clients):
-    publisher = strands_module.AppsyncPublisher(APPSYNC_URL)
+    publisher = strands_module.AppsyncPublisher()
     strands_module.send_chat_token_to_appsync(
         "call-1", "chat-0b7f", "a token", False, 0, publisher=publisher
     )
@@ -324,7 +324,7 @@ def test_the_publisher_releases_its_connection_when_the_answer_ends(strands_modu
 
 def test_closing_twice_closes_the_connection_once(strands_module, clients):
     """`close()` is called from a finally and again by whatever ends the stream."""
-    publisher = strands_module.AppsyncPublisher(APPSYNC_URL)
+    publisher = strands_module.AppsyncPublisher()
     strands_module.send_chat_token_to_appsync(
         "call-1", "chat-0b7f", "a token", False, 0, publisher=publisher
     )
@@ -336,7 +336,7 @@ def test_closing_twice_closes_the_connection_once(strands_module, clients):
 def test_a_connection_that_cannot_be_closed_does_not_end_the_answer(strands_module, clients):
     """The connection is being abandoned either way; raising here would mask the cause."""
     clients.raise_on_close = True
-    publisher = strands_module.AppsyncPublisher(APPSYNC_URL)
+    publisher = strands_module.AppsyncPublisher()
     strands_module.send_chat_token_to_appsync(
         "call-1", "chat-0b7f", "a token", False, 0, publisher=publisher
     )
@@ -350,7 +350,7 @@ def test_a_failed_token_leaves_the_rest_of_the_answer_publishable(strands_module
     token opens a fresh one. So a single transport failure costs one reconnect
     rather than every token after it.
     """
-    publisher = strands_module.AppsyncPublisher(APPSYNC_URL)
+    publisher = strands_module.AppsyncPublisher()
     strands_module.send_chat_token_to_appsync(
         "call-1", "chat-0b7f", "first", False, 0, publisher=publisher
     )

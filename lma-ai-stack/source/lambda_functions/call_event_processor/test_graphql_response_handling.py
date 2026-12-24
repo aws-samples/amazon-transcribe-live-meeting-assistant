@@ -8,7 +8,7 @@
 ``graphql_helpers/test_response.py`` covers the helpers on their own. These
 tests drive the three functions in ``call_event_processor`` that read a field out
 of a response, each with the real query built against
-``source/appsync/schema.graphql`` and only the GraphQL transport replaced, so
+``source/api/schema.graphql`` and only the GraphQL transport replaced, so
 what is under test is the decision each one makes:
 
 * ``get_call_status`` is documented as fail-open -- an unknown status means the
@@ -53,7 +53,7 @@ HERE = Path(__file__).parent
 SOURCE = HERE.parents[1]
 LAYER = SOURCE / "lambda_layers" / "transcript_enrichment_layer"
 CONFIG_LAYER = SOURCE / "lambda_layers" / "configuration_layer"
-SCHEMA_FILE = SOURCE / "appsync" / "schema.graphql"
+SCHEMA_FILE = SOURCE / "api" / "schema.graphql"
 for path in (str(HERE), str(LAYER), str(CONFIG_LAYER)):
     if path not in sys.path:
         sys.path.insert(0, path)
@@ -651,15 +651,25 @@ def test_a_rejected_write_is_recognised_from_the_exception_gql_raises(message, r
     assert cep.is_put_condition_failure(error) is True, resolver
 
 
-def test_both_resolver_messages_are_the_ones_the_templates_raise():
-    """Pins the constant to the resolvers, which is where the strings come from."""
-    appsync = SOURCE / "appsync"
-    for name, expected in (
-        ("dDbPutCondition.response.vtl", "item put condition failure"),
-        ("createCall.response.vtl", "Item already exists"),
-    ):
-        template = (appsync / name).read_text(encoding="utf-8")
-        assert f'$util.error("{expected}")' in template, name
+def test_both_resolver_messages_are_the_ones_the_api_raises():
+    """Pins the constant to the API's writes (the Python ports in ``lma_api.ops``),
+    which is where the strings come from."""
+    # pylint: disable=import-outside-toplevel
+    from lma_api.appsync import AppSyncError, Context
+    from lma_api.ops import meeting_writes
+
+    condition_failed = Context(error={"type": "DynamoDB:ConditionalCheckFailedException"})
+    with pytest.raises(AppSyncError) as raised:
+        meeting_writes.shared_with_published_response(condition_failed)
+    assert raised.value.message == "item put condition failure"
+    transaction_cancelled = Context(
+        error={"type": "DynamoDB:TransactionCanceledException", "message": "cancelled"},
+        result={"cancellationReasons": [{"type": "ConditionalCheckFailed"}]},
+    )
+    with pytest.raises(AppSyncError) as raised:
+        meeting_writes.create_call_response(transaction_cancelled)
+    assert raised.value.message == "Item already exists"
+    for expected in ("item put condition failure", "Item already exists"):
         assert expected in cep.PUT_CONDITION_FAILURE_MESSAGES
 
 
@@ -2588,10 +2598,16 @@ def test_a_meeting_with_nothing_to_summarise_does_not_start_the_summary_deletion
     assert hook.invocations == []
 
 
-def test_the_shared_update_template_writes_no_blank_value():
+def test_the_shared_update_writes_no_blank_value():
     """What a failed summary's write relies on to leave the stored text alone."""
-    template = (SOURCE / "appsync" / "updateCall.request.vtl").read_text(encoding="utf-8")
-    assert "!$util.isNullOrBlank($entry.value)" in template
+    # pylint: disable=import-outside-toplevel
+    from lma_api.appsync import Context
+    from lma_api.ops import meeting_writes
+
+    request = meeting_writes.update_call_request(
+        Context(arguments={"input": {"CallId": "c", "CallSummaryText": ""}}, identity={})
+    )
+    assert "CallSummaryText" not in request["update"]["expressionNames"].values()
 
 
 # ── the language of each segment, and the meeting's detected languages ──────

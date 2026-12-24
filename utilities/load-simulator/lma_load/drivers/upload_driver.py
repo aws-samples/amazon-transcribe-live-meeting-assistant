@@ -4,7 +4,7 @@
 
 Flow per meeting (mirrors the UI's Upload Audio feature):
 
-1. Call the ``createUploadMeeting`` AppSync mutation as the synthetic user —
+1. Call the ``createUploadMeeting`` mutation as the synthetic user —
    backend returns a presigned S3 PUT URL scoped to
    ``lma-uploads-pending/<callId>/<filename>``.
 2. PUT the WAV fixture bytes directly to S3.
@@ -105,7 +105,7 @@ async def _upload_one(
     try:
         async with aiohttp.ClientSession() as session:
             # 1) The createUploadMeeting mutation as the user (ID token), on
-            #    the REST API (or AppSync on a stack without it).
+            #    the REST API.
             body = await user_request(
                 session, stack, _CREATE_UPLOAD_MEETING, {"input": input_obj}, jwt_id
             )

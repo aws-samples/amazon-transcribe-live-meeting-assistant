@@ -268,7 +268,7 @@ DEPLOYER_INDEX = (
 MINTER_INDEX = (
     TEMPLATE.parents[1] / "source" / "lambda_functions" / "vnc_edge_token" / "index.py"
 )
-SCHEMA = TEMPLATE.parents[1] / "source" / "appsync" / "schema.graphql"
+SCHEMA = TEMPLATE.parents[1] / "source" / "api" / "schema.graphql"
 
 
 @pytest.fixture(scope="module")

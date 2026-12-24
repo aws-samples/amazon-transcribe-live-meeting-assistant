@@ -29,7 +29,7 @@ dependencies = [
     # typically enables ALLOW_USER_SRP_AUTH only (not USER_PASSWORD_AUTH).
     # Required by the websocket driver's SyntheticUserPool.
     "pycognito>=2024.5",
-    # lma-sdk provides the IAM-signed AppSync + VP helpers used by the
+    # lma-sdk provides the IAM-signed LMA API + VP helpers used by the
     # vp driver (``client.vp.create(...)``).
     "lma-sdk>=0.3.0",
     # `websocket` is the primary concurrent driver for LMA load tests, so
@@ -69,7 +69,7 @@ upload = [
     "aiohttp>=3.9",
     "gql[aiohttp]>=3.5",
 ]
-# The `vp` driver no longer needs extras — it talks to AppSync and Step
+# The `vp` driver no longer needs extras — it talks to the LMA API and Step
 # Functions directly using boto3/SigV4 (via ``lma-sdk``). Kept for
 # backward-compatibility of ``pip install 'lma-load-simulator[vp]'``.
 vp = []

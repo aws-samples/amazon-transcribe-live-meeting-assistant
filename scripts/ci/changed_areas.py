@@ -68,7 +68,7 @@ AREAS: dict[str, str] = {
     "ui": "React UI (lma-ai-stack/source/ui)",
     "lambdas": "Python Lambda functions and the meeting-assist stack",
     "layers": "Lambda layers shared by the Lambda functions",
-    "appsync": "AppSync schema and resolvers",
+    "api_definition": "LMA API definition: schema and role matrix (lma-ai-stack/source/api)",
     "vp": "Virtual Participant backend",
     "vp_template": "Virtual Participant template, Lambdas and static tests",
     "asr": "ASR MicroVM stack",
@@ -276,7 +276,7 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
     (f"{UI}/**", "ui"),
     (f"{FUNCTIONS}/**", "lambdas"),
     (f"{LAYERS}/**", "layers"),
-    ("lma-ai-stack/source/appsync/**", "appsync"),
+    ("lma-ai-stack/source/api/**", "api_definition"),
     ("lma-ai-stack/deployment/**", "templates"),
     ("lma-ai-stack/test/**", "ai_stack_tests"),
     ("lma-meetingassist-setup-stack/template.yaml", ("lambdas", "templates")),
@@ -490,7 +490,7 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     ("lma-main.yaml", "security_tests"),
     ("docs/user-based-access-control.md", "security_tests"),
     ("docs/meeting-consent.md", "security_tests"),
-    ("lma-ai-stack/source/appsync/role-matrix.json", "security_tests"),
+    ("lma-ai-stack/source/api/role-matrix.json", "security_tests"),
     ("threat-modeling/architecture/*.md", "security_tests"),
     ("threat-modeling/threat-analysis/stride-analysis.md", "security_tests"),
     ("threat-modeling/feature-threats/*.md", "security_tests"),
@@ -522,7 +522,7 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     (f"{FUNCTIONS}/microvm_vnc_token/**", "vp_template"),
     (f"{FUNCTIONS}/vnc_edge_token/**", "vp_template"),
     (f"{FUNCTIONS}/edge_auth_deployer/**", "vp_template"),
-    ("lma-ai-stack/source/appsync/schema.graphql", "vp_template"),
+    ("lma-ai-stack/source/api/schema.graphql", "vp_template"),
     # ...and hold the voice assistant's default model, wherever it is written out,
     # to the shipped Nova Sonic settings (test_nova_sonic_default_model.py).
     (f"{FUNCTIONS}/configuration_seeder/defaults/NovaSonicConfig.json", "vp_template"),
@@ -531,19 +531,19 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # role rule and their admitted roles to it, and the integration plumbing tests
     # build the role access probe's calls from it and from the schema.
     (
-        "lma-ai-stack/source/appsync/role-matrix.json",
+        "lma-ai-stack/source/api/role-matrix.json",
         ("ui", "transcriber", "lambdas", "integ_plumbing"),
     ),
-    ("lma-ai-stack/source/appsync/schema.graphql", "integ_plumbing"),
+    ("lma-ai-stack/source/api/schema.graphql", "integ_plumbing"),
     # The Participant view resolver's tests hold its allowlist to the schema's
     # Participant types and to the list of what a Participant is shown.
-    ("lma-ai-stack/source/appsync/schema.graphql", "lambdas"),
+    ("lma-ai-stack/source/api/schema.graphql", "lambdas"),
     ("docs/user-based-access-control.md", "lambdas"),
     ("README.md", "vp_template"),
     # The synthetic meeting kit's tests hold its START fields, channel names and
     # WebSocket START frame to the schema, the configuration layer and the
     # transcriber's CallMetaData (scripts/tests/test_synthetic_meetings.py).
-    ("lma-ai-stack/source/appsync/schema.graphql", "demo_recorder"),
+    ("lma-ai-stack/source/api/schema.graphql", "demo_recorder"),
     (f"{LAYERS}/configuration_layer/lma_channels/__init__.py", "demo_recorder"),
     (f"{TRANSCRIBER}/source/app/src/calleventdata/eventtypes.ts", "demo_recorder"),
     # ...and its cleanup to the partitions the meeting delete removes.
@@ -692,7 +692,7 @@ STEPS: dict[str, Step] = {
         "Lambda function unit tests",
         "lambdas",
         "layers",
-        "appsync",
+        "api_definition",
         "config_stacks",
         "test_fixtures",
     ),
@@ -711,7 +711,7 @@ STEPS: dict[str, Step] = {
         "ui",
         "lambdas",
         "layers",
-        "appsync",
+        "api_definition",
         "vp",
         "vp_template",
         "transcriber",

@@ -34,7 +34,7 @@ its authorizer (``api_authorizer``, in ``lma-ai-realtime.yaml``, which verifies
 ID tokens with PyJWT in its own ``id_tokens`` module) use this package
 serve the web UI, the capture clients and the backends; the call event
 processor and the meeting assistant run it in process (``lma_api_client``,
-``inprocess``). AppSync is still deployed but nothing calls it; this package is
-held to AppSync's recorded behaviour field by field
-(``integ-tests/test_transport_parity.py``) until AppSync is removed.
+``inprocess``). The ports are held offline to what AppSync rendered for each
+resolver template before it was removed (the recorded fixtures of
+``lma-ai-stack/test/test_api_ops_match_appsync.py``).
 """

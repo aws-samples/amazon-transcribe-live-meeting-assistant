@@ -150,7 +150,7 @@ for stack-specific conventions.
 - New/changed logic has tests where practical
 - Existing tests are not deleted or weakened without justification
 - Backward compatibility maintained for shared interfaces:
-  - AppSync GraphQL schema (`lma-ai-stack/source/appsync/schema.graphql`) and
+  - AppSync GraphQL schema (`lma-ai-stack/source/api/schema.graphql`) and
     the generated UI clients in `lma-ai-stack/source/ui/src/graphql/`
   - Lambda handler event/response contracts (Kinesis, SQS, AppSync resolvers)
   - DynamoDB item shapes (the EventSourcing table is append-only — schema
@@ -219,8 +219,8 @@ for stack-specific conventions.
 - Public functions/classes have docstrings
 - Complex logic has inline comments explaining *why*
 - If the AppSync schema changed
-  (`lma-ai-stack/source/appsync/schema.graphql`), the corresponding resolvers
-  under `lma-ai-stack/source/appsync/` and any UI consumers in
+  (`lma-ai-stack/source/api/schema.graphql`), the field's route in
+  `lma_api/specs/api_routes.json` and any UI consumers in
   `lma-ai-stack/source/ui/src/graphql/` are updated together
 
 ### 6. Safe to merge?
@@ -307,7 +307,7 @@ Flag these immediately when seen in any diff:
 - Missing copyright header (`Copyright (c) 2025 Amazon.com` + MIT license
   line) at the top of new Python / JS / TS / YAML files
 - AppSync `schema.graphql` change without matching updates to resolvers in
-  `lma-ai-stack/source/appsync/` or the UI clients in
+  `lma-ai-stack/source/api/` or the UI clients in
   `lma-ai-stack/source/ui/src/graphql/`
 - Secrets / access keys / JWTs in code, logs, or tests
 - Deleted tests without a replacement

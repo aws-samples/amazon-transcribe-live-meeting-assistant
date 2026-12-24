@@ -37,7 +37,6 @@
     "@smithy/signature-v4": "^5.7.4",
     "@zoom/meetingsdk": "6.10.5",
     "aws-amplify": "^6.22.3",
-    "aws-sigv4-fetch": "^5.0.2",
     "axios": "^1.22.0",
     "cloakbrowser": "0.6.5",
     "graphql": "^17.1.0",

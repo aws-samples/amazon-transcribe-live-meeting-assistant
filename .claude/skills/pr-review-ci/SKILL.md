@@ -245,7 +245,7 @@ convention — cross-reference the matching skill file:
 |---|---|---|
 | `lma-ai-stack/source/lambda_functions/`, `lambda_layers/` | Python (Powertools) | `../backend-lambda/SKILL.md` |
 | `lma-ai-stack/source/ui/` | React + Cloudscape | `../frontend-ui/SKILL.md` |
-| `lma-ai-stack/source/appsync/` | AppSync VTL/JS resolvers + `schema.graphql` | `../backend-lambda/SKILL.md` |
+| `lma-ai-stack/source/api/` | `schema.graphql` and `role-matrix.json` (the LMA API definition) | `../backend-lambda/SKILL.md` |
 | `lma-websocket-transcriber-stack/source/app/` | TypeScript / Fastify | — |
 | `lma-virtual-participant-stack/backend/` | TypeScript / Playwright | — |
 | `lma-asr-microvm-stack/source/` | Python (sherpa-onnx) | — |

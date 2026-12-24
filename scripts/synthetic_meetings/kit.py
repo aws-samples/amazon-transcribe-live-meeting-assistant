@@ -71,7 +71,7 @@ AUDIO_FAST_SPEED = 2.0
 LABEL_KEY = "synthetic-meeting"
 
 #: The START fields createCall accepts (CreateCallInput in
-#: lma-ai-stack/source/appsync/schema.graphql). The call event processor passes
+#: lma-ai-stack/source/api/schema.graphql). The call event processor passes
 #: the START record to createCall whole, so another field fails the write.
 START_FIELDS = frozenset(
     {

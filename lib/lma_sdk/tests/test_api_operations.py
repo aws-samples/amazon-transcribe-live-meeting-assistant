@@ -19,7 +19,6 @@ from lma_sdk.models.stack import StackOutput
 from lma_sdk.operations import api as api_module
 from lma_sdk.operations.appsync import AppSyncOperations
 
-APPSYNC_URL = "https://abc123.appsync-api.us-west-2.amazonaws.com/graphql"
 API_URL = "https://r3st4p1.execute-api.us-west-2.amazonaws.com/prod"
 
 
@@ -27,9 +26,6 @@ API_URL = "https://r3st4p1.execute-api.us-west-2.amazonaws.com/prod"
 def stack(client, monkeypatch):
     client.session.get_credentials.return_value = Credentials("AKIDEXAMPLE", "secret", "token")
     outputs = {
-        "LocalUITestingEnv": StackOutput(
-            key="LocalUITestingEnv", value=f"VITE_X=1 VITE_APPSYNC_GRAPHQL_URL={APPSYNC_URL}"
-        ),
         "ApiBaseUrl": StackOutput(key="ApiBaseUrl", value=API_URL + "/"),
     }
     stack_ops = MagicMock()
@@ -86,27 +82,15 @@ def test_default_transport_is_rest_when_the_rest_url_is_given(client, stack, sen
     assert client.api.transport == "rest"
 
 
-def test_default_transport_posts_the_document_to_appsync_on_an_older_stack(client, stack, sent):
-    del stack["ApiBaseUrl"]
-    sent.answers = [(200, {"data": {"getCall": {"CallId": "c"}}})]
-    query = "query ($c: ID!) { getCall(CallId: $c) { CallId } }"
-    assert client.api.graphql(query, {"c": "c"}) == {"getCall": {"CallId": "c"}}
-    assert sent[0]["url"] == APPSYNC_URL
-    assert sent[0]["body"] == {"query": query, "variables": {"c": "c"}}
-    assert "/us-west-2/appsync/aws4_request" in sent[0]["auth"]
-
-
-def test_an_explicit_appsync_transport_wins(client, stack, sent, monkeypatch):
+def test_an_appsync_transport_is_refused_with_its_reason(client, stack, sent, monkeypatch):
     monkeypatch.setenv("LMA_API_TRANSPORT", "appsync")
-    sent.answers = [(200, {"data": {"getCall": None}})]
-    client.api.graphql("query { getCall(CallId: \"c\") { CallId } }")
-    assert sent[0]["url"] == APPSYNC_URL
-    assert client._stack_ops.outputs.call_count == 1  # the URL lookup only
+    with pytest.raises(LMAConfigurationError, match="REST API only"):
+        client.api.graphql("query { getCall(CallId: \"c\") { CallId } }")
+    assert sent == []
 
 
-def test_appsync_errors_raise_with_their_type(client, stack, sent, monkeypatch):
-    monkeypatch.setenv("LMA_API_TRANSPORT", "appsync")
-    sent.answers = [(200, {"data": None, "errors": [{"message": "no", "errorType": "MeetingNotFound"}]})]
+def test_errors_raise_as_the_error_class_existing_callers_catch(client, stack, sent):
+    sent.answers = [(400, {"errors": [{"message": "no", "errorType": "MeetingNotFound"}]})]
     with pytest.raises(LMAAppSyncError) as raised:
         client.appsync.graphql("query { getCall(CallId: \"c\") { CallId } }")
     assert isinstance(raised.value, LMAApiError)
@@ -151,8 +135,11 @@ def test_the_rest_url_can_come_from_the_environment(client, stack, sent, monkeyp
 
 def test_a_stack_without_the_rest_api_says_so(client, stack, sent):
     del stack["ApiBaseUrl"]
-    with pytest.raises(LMAConfigurationError):
+    with pytest.raises(LMAConfigurationError, match="predates the LMA REST API"):
         client.api.call("getCall", {"CallId": "c"})
+    with pytest.raises(LMAConfigurationError, match="predates the LMA REST API"):
+        client.appsync.graphql("query { getCall(CallId: \"c\") { CallId } }")
+    assert sent == []
 
 
 def test_rest_refuses_a_document_it_cannot_serve(client, stack, sent, monkeypatch):
@@ -171,5 +158,5 @@ def test_an_unknown_transport_is_refused(client, stack, monkeypatch):
 
 def test_the_signing_region_comes_from_the_host_in_any_partition():
     assert api_module._region_of("abc.execute-api.cn-north-1.amazonaws.com.cn", "us-east-1") == "cn-north-1"
-    assert api_module._region_of("abc.appsync-api.us-gov-west-1.amazonaws.com", "us-east-1") == "us-gov-west-1"
+    assert api_module._region_of("abc.execute-api.us-gov-west-1.amazonaws.com", "us-east-1") == "us-gov-west-1"
     assert api_module._region_of("example.com", "eu-west-1") == "eu-west-1"

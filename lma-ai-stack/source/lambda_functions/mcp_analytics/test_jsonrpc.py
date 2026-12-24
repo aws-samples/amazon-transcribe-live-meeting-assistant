@@ -16,7 +16,7 @@ from unittest.mock import MagicMock, patch
 os.environ["LOG_LEVEL"] = "WARNING"
 os.environ.setdefault("GRAPHQL_API_ENDPOINT", "https://test.appsync.amazonaws.com/graphql")
 os.environ.setdefault("MEETINGS_TABLE_NAME", "test-meetings")
-os.environ.setdefault("APPSYNC_GRAPHQL_URL", "https://test.appsync.amazonaws.com/graphql")
+os.environ.setdefault("LMA_API_URL", "https://r3st4p1.execute-api.us-east-1.amazonaws.com/prod")
 os.environ.setdefault("LMA_WEB_APP_URL", "https://test-lma.example.com")
 
 # Mock tool imports before importing index

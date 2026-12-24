@@ -27,7 +27,7 @@ import run_meeting  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
-SCHEMA = ROOT / "lma-ai-stack/source/appsync/schema.graphql"
+SCHEMA = ROOT / "lma-ai-stack/source/api/schema.graphql"
 CHANNELS_MODULE = (
     ROOT / "lma-ai-stack/source/lambda_layers/configuration_layer/lma_channels/__init__.py"
 )

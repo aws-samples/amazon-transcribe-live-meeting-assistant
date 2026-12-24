@@ -1,32 +1,24 @@
 #!/usr/bin/env python3
 # Copyright (c) 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: MIT-0
-"""OWASP ZAP scans of a deployed LMA stack: the AppSync GraphQL API, the web UI and the MCP API key endpoint.
+"""OWASP ZAP scans of a deployed LMA stack: the web UI and the MCP API key endpoint.
 
-Three targets, each its own ZAP run (official ``ghcr.io/zaproxy/zaproxy`` image):
+Two targets, each its own ZAP run (official ``ghcr.io/zaproxy/zaproxy`` image):
 
-``graphql``
-    ``zap-api-scan.py -f graphql``, seeded with a plain SDL made from
-    ``lma-ai-stack/source/appsync/schema.graphql``: the AppSync directives are
-    dropped, the AWS scalars declared, and the Subscription type removed (ZAP
-    sends HTTP requests only). Authenticated: a throwaway Admin signs in through
-    SRP and its ID token is put on every request by ZAP's replacer, from a
-    config file rather than the command line.
 ``web``
     ``zap-baseline.py`` against the CloudFront web UI: spider plus the passive
     rules (security headers, Content-Security-Policy, cookies, caching).
 ``mcp``
     ``zap-api-scan.py -f openapi`` against the MCP server's API key endpoint,
     seeded with a one-operation OpenAPI document (a JSON-RPC ``tools/list``),
-    with a read key the throwaway Admin generates and revokes afterwards.
+    with a read key a throwaway Admin generates and revokes afterwards.
     Skipped when the stack has no MCP server.
 
-**Passive by default.** ZAP's ``-S`` (safe mode) skips the active scan, and the
-GraphQL seed holds the queries only, so a passive run sends no mutation. The
-queries that call a model are left out of every run. ``--active`` sends attack
-payloads, and the mutations too, so it is for a throwaway stack only: it can
-change and delete that stack's data. The mutations that start paid work or
-manage users are left out even then (``NEVER_SCANNED``).
+The LMA REST and realtime APIs are not a target of this script; their access
+checks are covered by the live access tests (``make stacktest-rbac``).
+
+**Passive by default.** ZAP's ``-S`` (safe mode) skips the active scan.
+``--active`` sends attack payloads, so it is for a throwaway stack only.
 
 **WARN-only.** A finding does not fail the run: the exit status is 0 when every
 scan wrote its report, 2 when a scan produced none (the image could not be
@@ -48,8 +40,6 @@ See docs/security-testing.md.
 from __future__ import annotations
 
 import argparse
-import copy
-import dataclasses
 import json
 import os
 import re
@@ -63,8 +53,6 @@ from urllib.parse import urlsplit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 INTEG_TESTS = REPO_ROOT / "integ-tests"
-SCHEMA_PATH = REPO_ROOT / "lma-ai-stack" / "source" / "appsync" / "schema.graphql"
-MATRIX_PATH = REPO_ROOT / "lma-ai-stack" / "source" / "appsync" / "role-matrix.json"
 RULES_PATH = Path(__file__).resolve().parent / "zap-rules.conf"
 DEFAULT_REPORT_DIR = REPO_ROOT / "scratch" / "zap-reports"
 # A release, by tag and digest; the zap_dast job in .gitlab-ci.yml uses the same.
@@ -72,130 +60,14 @@ ZAP_IMAGE = os.environ.get(
     "ZAP_DOCKER_IMAGE",
     "ghcr.io/zaproxy/zaproxy:2.17.0@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af",
 )
-TARGETS = ("graphql", "web", "mcp")
+TARGETS = ("web", "mcp")
 SCAN_MINUTES = 30
-
-AWS_SCALARS = (
-    "AWSDate",
-    "AWSTime",
-    "AWSDateTime",
-    "AWSTimestamp",
-    "AWSEmail",
-    "AWSJSON",
-    "AWSURL",
-    "AWSPhone",
-    "AWSIPAddress",
-)
-
-# Root fields no scan sends. The queries call a model (cost, and a placeholder
-# question tells nothing); the mutations start paid work (a Virtual
-# Participant, a model, a troubleshooting run, an upload pipeline) or manage
-# users, which an active scan on a stack's only Admin must not do.
-NEVER_SCANNED = frozenset(
-    {
-        "Query.queryKnowledgeBase",
-        "Query.parseMeetingInvitation",
-        "Mutation.createVirtualParticipant",
-        "Mutation.updateScheduledVirtualParticipant",
-        "Mutation.rejoinVirtualParticipant",
-        "Mutation.joinAgainVirtualParticipant",
-        "Mutation.regenerateCallSummary",
-        "Mutation.deriveCallAgenda",
-        "Mutation.resolveSpeakerNames",
-        "Mutation.requestMeetingDigest",
-        "Mutation.requestWhiteboardUpdate",
-        "Mutation.sendChatMessage",
-        "Mutation.startTroubleshooting",
-        "Mutation.createUploadMeeting",
-        "Mutation.prepareMeetingArchive",
-        "Mutation.enrolMyVoice",
-        "Mutation.createUser",
-        "Mutation.setUserRole",
-        "Mutation.deleteUser",
-    }
-)
-
-# The GraphQL add-on's generator: one request per root field, as a JSON POST,
-# which is how AppSync takes them. Observed against a local echo server: the
-# generator then sends each seeded query once, with its arguments inline and
-# placeholder values, and the replacer's header on every request.
-GRAPHQL_OPTIONS = {
-    "graphql.querySplitType": "ROOT_FIELD",
-    "graphql.requestMethod": "POST_JSON",
-}
 
 RISKS = {"3": "High", "2": "Medium", "1": "Low", "0": "Informational"}
 TALLY_LABELS = ("FAIL-NEW", "FAIL-INPROG", "WARN-NEW", "WARN-INPROG", "INFO", "IGNORE", "PASS")
 
 
-# ── the GraphQL seed ───────────────────────────────────────────────────────
-
-
-def zap_sdl(
-    schema_text: str, include_mutations: bool, exclude: frozenset[str] = NEVER_SCANNED
-) -> str:
-    """A plain SDL of the AppSync schema that ZAP's GraphQL parser accepts.
-
-    Drops every ``@aws_*`` directive and its definition, declares the AWS
-    scalars, removes the Subscription type (and the Mutation type unless
-    ``include_mutations``), and removes the root fields named in ``exclude``
-    ("Type.field"). The result parses and builds with plain graphql-core.
-    """
-    from graphql import (  # pylint: disable=import-outside-toplevel
-        DirectiveDefinitionNode,
-        DocumentNode,
-        ObjectTypeDefinitionNode,
-        ObjectTypeExtensionNode,
-        SchemaDefinitionNode,
-        parse,
-        print_ast,
-    )
-
-    prelude = "\n".join(f"scalar {name}" for name in AWS_SCALARS)
-    document = parse(prelude + "\n" + schema_text)
-    dropped_roots = {"Subscription"} | (set() if include_mutations else {"Mutation"})
-
-    def changed(node, **values):
-        """The node with ``values`` set: a copy, since graphql-core 3.3 freezes its AST nodes."""
-        if dataclasses.is_dataclass(node):
-            return dataclasses.replace(node, **values)
-        clone = copy.copy(node)
-        for key, value in values.items():
-            setattr(clone, key, value)
-        return clone
-
-    def strip(node):
-        directives = getattr(node, "directives", None)
-        if not directives:
-            return node
-        return changed(
-            node, directives=tuple(d for d in directives if not d.name.value.startswith("aws_"))
-        )
-
-    definitions = []
-    for definition in document.definitions:
-        if isinstance(definition, DirectiveDefinitionNode) and definition.name.value.startswith(
-            "aws_"
-        ):
-            continue
-        if isinstance(definition, SchemaDefinitionNode):
-            kept = tuple(
-                t for t in definition.operation_types if t.type.name.value not in dropped_roots
-            )
-            definitions.append(changed(definition, operation_types=kept))
-            continue
-        if isinstance(definition, (ObjectTypeDefinitionNode, ObjectTypeExtensionNode)):
-            name = definition.name.value
-            if name in dropped_roots:
-                continue
-            fields = tuple(
-                strip(field_node)
-                for field_node in definition.fields or ()
-                if f"{name}.{field_node.name.value}" not in exclude
-            )
-            definition = changed(definition, fields=fields)
-        definitions.append(strip(definition))
-    return print_ast(DocumentNode(definitions=tuple(definitions))) + "\n"
+# ── the MCP seed ───────────────────────────────────────────────────────────
 
 
 def mcp_openapi(endpoint: str) -> dict:
@@ -511,14 +383,12 @@ def _deployment(stack: str, region: str | None):
 class Endpoints:
     """The URLs the scans target, read from the stack before any credential exists."""
 
-    graphql: str
     web: str
     mcp: str  # "" when the stack has no MCP server
 
 
-def endpoints_of(graphql_url: str, outputs: dict) -> Endpoints:
+def endpoints_of(outputs: dict) -> Endpoints:
     return Endpoints(
-        graphql=str(graphql_url),
         web=str(outputs.get("ApplicationCloudfrontEndpoint") or ""),
         mcp=str(outputs.get("MCPServerApiKeyEndpoint") or ""),
     )
@@ -572,11 +442,6 @@ class ScanCredentials:
         return self._rbac.delete_role_users(self._deployment, self._users)
 
 
-def write_graphql_seed(workdir: Path, include_mutations: bool) -> None:
-    text = zap_sdl(SCHEMA_PATH.read_text(encoding="utf-8"), include_mutations=include_mutations)
-    (workdir / "schema.graphql").write_text(text, encoding="utf-8")
-
-
 def write_mcp_seed(workdir: Path, endpoint: str) -> None:
     (workdir / "mcp-openapi.json").write_text(json.dumps(mcp_openapi(endpoint)), encoding="utf-8")
 
@@ -618,13 +483,11 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one linear proce
     parser.add_argument(
         "--region", default=os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
     )
-    parser.add_argument(
-        "--targets", default=",".join(TARGETS), help="comma-separated: graphql, web, mcp"
-    )
+    parser.add_argument("--targets", default=",".join(TARGETS), help="comma-separated: web, mcp")
     parser.add_argument(
         "--active",
         action="store_true",
-        help="run ZAP's active scan and include mutations: for a throwaway stack only, it changes data",
+        help="run ZAP's active scan: for a throwaway stack only, it sends attack payloads",
     )
     parser.add_argument(
         "--report-dir", default=os.environ.get("LMA_ZAP_REPORT_DIR") or str(DEFAULT_REPORT_DIR)
@@ -650,14 +513,14 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one linear proce
     mode = "active" if args.active else "passive"
     if args.active:
         print(
-            "ACTIVE scan: ZAP sends attack payloads and mutations to this stack's API. "
+            "ACTIVE scan: ZAP sends attack payloads to this stack's endpoints. "
             "Use it on a throwaway stack only.",
             file=sys.stderr,
         )
 
     try:
         rbac, deployment = _deployment(args.stack_name, args.region)
-        endpoints = endpoints_of(deployment.graphql_url, deployment.outputs)
+        endpoints = endpoints_of(deployment.outputs)
     except Exception as error:  # noqa: BLE001 - reported, exit 1
         print(f"could not read stack {args.stack_name}: {type(error).__name__}", file=sys.stderr)
         return 1
@@ -678,40 +541,6 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one linear proce
     credentials: ScanCredentials | None = None
     try:
         credentials = ScanCredentials(rbac, deployment, stamp)
-
-        if "graphql" in results:
-            result = results["graphql"]
-            result.url = host_of(endpoints.graphql)
-            write_graphql_seed(workdir, include_mutations=args.active)
-            secrets_written.append(
-                write_secret_options(
-                    workdir / "graphql-options.prop",
-                    "Authorization",
-                    credentials.id_token,
-                    GRAPHQL_OPTIONS,
-                )
-            )
-            announce("graphql", mode)
-            scan(
-                "graphql",
-                "zap-api-scan.py",
-                [
-                    "-t",
-                    endpoints.graphql,
-                    "-f",
-                    "graphql",
-                    "--schema",
-                    "/zap/wrk/schema.graphql",
-                    "-z",
-                    zap_options(runner, "graphql", "graphql-options.prop"),
-                    *common_args("graphql", args.active),
-                ],
-                workdir,
-                runner,
-                result,
-                ignore,
-                out_of_scope,
-            )
 
         if "web" in results:
             result = results["web"]

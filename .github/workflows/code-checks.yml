@@ -197,9 +197,9 @@ jobs:
         if: steps.areas.outputs.vp_template != 'false'
         run: make test-vp-template
 
-      # Static AI stack tests: the AppSync contract (every resolver attaches to
-      # a field schema.graphql declares, every UI operation validates against
-      # it) and the CloudFormation template's invariants (every Ref/GetAtt
+      # Static AI stack tests: the API contract (every Query and Mutation field
+      # schema.graphql declares has a route, every UI operation validates
+      # against it) and the CloudFormation template's invariants (every Ref/GetAtt
       # resolves, lma-main.yaml's expected outputs are still declared). Both are
       # deploy-time or run-time failures otherwise.
       - name: AI stack static tests

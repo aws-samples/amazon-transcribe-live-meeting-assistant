@@ -16,6 +16,7 @@ prove the behaviour, but they do fail if somebody removes a guard.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -25,10 +26,10 @@ from ai_stack_templates import flattened
 
 AI_STACK = Path(__file__).resolve().parents[1]
 TEMPLATE = AI_STACK / "deployment" / "lma-ai-stack.yaml"
-APPSYNC = AI_STACK / "source" / "appsync"
-SCHEMA = APPSYNC / "schema.graphql"
-SUMMARY_VTL = APPSYNC / "updateCallSummaryText.request.vtl"
-IDENTITIES_VTL = APPSYNC / "updateSpeakerIdentities.request.vtl"
+SCHEMA = AI_STACK / "source" / "api" / "schema.graphql"
+LAYER = AI_STACK / "source" / "lambda_layers" / "configuration_layer"
+ROUTES = json.loads((LAYER / "lma_api" / "specs" / "api_routes.json").read_text())["fields"]
+IAM_GRANTS = Path(__file__).resolve().parent / "fixtures" / "api_iam_grants.json"
 REGENERATOR = AI_STACK / "source" / "lambda_functions" / "summary_regenerator" / "index.py"
 CALL_FIELDS = (
     AI_STACK
@@ -68,11 +69,6 @@ def regenerator() -> str:
     return REGENERATOR.read_text(encoding="utf-8")
 
 
-@pytest.fixture(scope="module")
-def summary_vtl() -> str:
-    return SUMMARY_VTL.read_text(encoding="utf-8")
-
-
 # ── the two Lambdas' timeouts have to agree ─────────────────────────────────
 
 
@@ -102,9 +98,9 @@ def test_the_regenerator_keeps_enough_of_its_deadline_to_record_an_outcome(
     """The whole budget: the wait for the summariser plus the worst case of
     storing the result has to fit inside this function's timeout, or a run that
     went wrong ends as a killed Lambda and no explanation on the meeting."""
-    attempts = _constant(regenerator, "APPSYNC_WRITE_ATTEMPTS")
-    per_attempt = _constant(regenerator, "APPSYNC_WRITE_TIMEOUT_SECONDS")
-    backoff_base = _constant(regenerator, "APPSYNC_WRITE_BACKOFF_SECONDS")
+    attempts = _constant(regenerator, "API_WRITE_ATTEMPTS")
+    per_attempt = _constant(regenerator, "API_WRITE_TIMEOUT_SECONDS")
+    backoff_base = _constant(regenerator, "API_WRITE_BACKOFF_SECONDS")
     # Backoff doubles and does not follow the final attempt.
     backoff = sum(backoff_base * 2**attempt for attempt in range(attempts - 1))
     worst_case = _read_timeout(resources) + attempts * per_attempt + backoff
@@ -171,18 +167,15 @@ def _actions(statement: dict) -> list[str]:
     return [action] if isinstance(action, str) else list(action)
 
 
-def test_the_regenerator_can_only_write_its_two_graphql_fields(resources: dict) -> None:
+def test_the_regenerator_can_only_write_its_two_graphql_fields() -> None:
     """Scoped the way the speaker name resolver is: the Lambda writes with its
-    own IAM credentials, which take the backend branch of the mutation's access
-    condition, so the fields it may call are the boundary: the summary, and the
-    meeting's summary_ready notification."""
-    role = resources["SummaryRegeneratorFunctionExecutionRole"]
-    graphql = [s for s in _statements(role) if "appsync:GraphQL" in _actions(s)]
-    assert len(graphql) == 1
-    fields = sorted(entry["Fn::Sub"].rsplit("/", 1)[-1] for entry in graphql[0]["Resource"])
-    assert fields == ["publishMeetingNotification", "updateCallSummaryText"]
-    for entry in graphql[0]["Resource"]:
-        assert "/types/Mutation/fields/" in entry["Fn::Sub"]
+    own IAM credentials, so the fields it may call on the API's IAM route are
+    the boundary: the summary, and the meeting's summary_ready notification."""
+    grants = json.loads(IAM_GRANTS.read_text(encoding="utf-8"))
+    assert grants["lma-ai-api.yaml:SummaryRegeneratorApiCallerPolicy"] == {
+        "allowed": ["publishMeetingNotification", "updateCallSummaryText"],
+        "denied": [],
+    }
 
 
 def test_the_regenerator_may_publish_only_lma_events_to_the_meeting_event_bus(
@@ -221,50 +214,12 @@ def test_the_regenerator_has_no_model_access_of_its_own(resources: dict) -> None
 
 
 def test_the_regenerator_role_carries_the_permissions_boundary(resources: dict) -> None:
-    for name in ("SummaryRegeneratorFunctionExecutionRole", "AppSyncSummaryRegeneratorLambdaRole"):
+    for name in ("SummaryRegeneratorFunctionExecutionRole",):
         boundary = resources[name]["Properties"]["PermissionsBoundary"]
         assert boundary["Fn::If"][0] == "HasPermissionsBoundary"
 
 
 # ── the access rule, stated the same way in every language ──────────────────
-
-
-def test_the_summary_write_has_its_own_request_template(resources: dict) -> None:
-    """The shared updateCall template SETs every key in its input and applies no
-    per-caller condition, which is safe only for the IAM-only mutations that use
-    it. This field is written from a browser."""
-    resolver = resources["UpdateCallSummaryTextAppSyncResolver"]["Properties"]
-    assert resolver["FieldName"] == "updateCallSummaryText"
-    write_id = resolver["PipelineConfig"]["Functions"][-1]["Fn::GetAtt"].split(".")[0]
-    assert resources[write_id]["Properties"]["RequestMappingTemplateS3Location"].endswith(
-        "updateCallSummaryText.request.vtl"
-    )
-
-
-# The block every signed-in meeting write states its condition in; its one text
-# across the three templates is held in test_shared_with_access.py.
-WRITE_CONDITION = "## BEGIN SharedWith write condition"
-
-
-def test_the_summary_write_restricts_a_signed_in_caller(summary_vtl: str) -> None:
-    """Admin, the meeting's owner, or a user it has been shared with -- the same
-    rule getCall applies on the way out, expressed as a DynamoDB condition so
-    the check and the write are one operation."""
-    assert WRITE_CONDITION in summary_vtl
-    assert 'groups.contains("Admin")' in summary_vtl
-    assert '"condition"' in summary_vtl
-
-
-def test_the_summary_write_states_the_rule_exactly_as_the_identity_write_does(
-    summary_vtl: str,
-) -> None:
-    """Two templates drifting apart would leave two different answers to the
-    same question about the same meeting."""
-    identities = IDENTITIES_VTL.read_text(encoding="utf-8")
-    detection = '$context.identity.userArn.contains(":assumed-role/")'
-    for source in (summary_vtl, identities):
-        assert WRITE_CONDITION in source
-        assert detection in source
 
 
 def test_the_two_lambdas_apply_one_access_rule_line_for_line() -> None:
@@ -287,15 +242,10 @@ def test_the_two_lambdas_apply_one_access_rule_line_for_line() -> None:
     assert bodies[0] == bodies[1], "the two copies of caller_may_edit have drifted apart"
 
 
-def test_the_share_list_rule_is_stated_where_each_path_applies_it(summary_vtl: str) -> None:
-    """Both paths say how they read `SharedWith`.
-
-    The template's condition follows authorizeCallWrite, which reads the
-    entries of every stored shape; the Lambda reads the attribute in Python and
-    compares entry by entry. The fixture table covering the Python side is
-    `SHARED_WITH_CASES` in the regenerator's own test file.
+def test_the_share_list_rule_is_stated_where_each_path_applies_it() -> None:
+    """Both Lambdas say how they read `SharedWith`: entry by entry. The fixture
+    table covering it is `SHARED_WITH_CASES` in the regenerator's own test file.
     """
-    assert "authorizeCallWrite" in summary_vtl
     for name in ("summary_regenerator", "speaker_name_resolver"):
         source = (AI_STACK / "source" / "lambda_functions" / name / "index.py").read_text(
             encoding="utf-8"
@@ -304,19 +254,6 @@ def test_the_share_list_rule_is_stated_where_each_path_applies_it(summary_vtl: s
         rule = rule[: rule.index("\ndef ")]
         # Whitespace-normalised: the phrase is in a docstring and so wraps.
         assert "entry by entry" in " ".join(rule.split()), name
-
-
-def test_the_summary_write_only_touches_the_summary_attributes(summary_vtl: str) -> None:
-    """The write is scoped to the summary: its text, its state and the action
-    items listed with it are the only attributes it assigns, and the rest of the
-    meeting row keeps whatever the pipeline put there."""
-    # From where the update expression starts being built, so the access
-    # condition's own `#Owner = :caller` is not mistaken for an assignment.
-    update = summary_vtl[summary_vtl.index('$expression = "SET"') :]
-    assigned = set(re.findall(r"#(\w+) = :", update))
-    assert assigned == {"CallSummaryText", "CallSummaryState", "ActionItems"}, assigned
-    # The action items belong to the text they were listed with.
-    assert "ActionItems are written only with CallSummaryText" in summary_vtl
 
 
 def test_the_regeneration_applies_the_same_rule_in_the_lambda(regenerator: str) -> None:
@@ -336,15 +273,13 @@ def test_the_regeneration_applies_the_same_rule_in_the_lambda(regenerator: str) 
 
 
 def test_the_two_lambda_resolvers_carry_only_the_arguments_and_the_identity() -> None:
-    """Both resolvers name their payload rather than forwarding the context.
+    """Both fields name their payload rather than forwarding the context.
 
     Those two fields are the whole of what either Lambda reads, so the
     invocation carries the data they work from and nothing else.
     """
-    for name in ("regenerateCallSummary.js", "resolveSpeakerNames.js"):
-        source = (APPSYNC / name).read_text(encoding="utf-8")
-        assert "payload: { arguments: ctx.arguments, identity: ctx.identity }" in source, name
-        assert "payload: ctx," not in source, name
+    for field in ("regenerateCallSummary", "resolveSpeakerNames"):
+        assert ROUTES[field]["payload"] == "args_identity", field
 
 
 def test_each_resolver_lambda_logs_the_fields_that_identify_the_work() -> None:

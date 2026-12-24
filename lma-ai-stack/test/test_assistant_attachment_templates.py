@@ -28,7 +28,6 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List
 
 import pytest
-import yaml
 from ai_stack_templates import flattened, load
 
 REPO = Path(__file__).resolve().parents[2]
@@ -93,40 +92,35 @@ def test_the_resolver_can_encrypt_and_decrypt_through_s3(ai) -> None:
     assert "kms:GenerateDataKey" in rendered and "kms:Decrypt" in rendered and '"s3.' in rendered
 
 
+ROUTES = json.loads(
+    (
+        REPO
+        / "lma-ai-stack/source/lambda_layers/configuration_layer/lma_api/specs/api_routes.json"
+    ).read_text()
+)["fields"]
+IAM_GRANTS = Path(__file__).resolve().parent / "fixtures" / "api_iam_grants.json"
+
+
 @pytest.mark.parametrize(
-    "logical_id, type_name, field",
-    [
-        ("CreateAssistantAttachmentUploadAppSyncResolver", "Mutation", "createAssistantAttachmentUpload"),
-        ("GetAssistantAttachmentAppSyncResolver", "Query", "getAssistantAttachment"),
-    ],
+    "type_name, field",
+    [("Mutation", "createAssistantAttachmentUpload"), ("Query", "getAssistantAttachment")],
 )
-def test_the_two_fields_resolve_through_the_parents_chat_attachments_data_source(
-    logical_id: str, type_name: str, field: str
+def test_the_two_fields_resolve_through_the_chat_attachments_function(
+    type_name: str, field: str
 ) -> None:
-    resolver = load(RESOLVERS)["Resources"][logical_id]["Properties"]
-    assert (resolver["TypeName"], resolver["FieldName"]) == (type_name, field)
-    assert resolver["DataSourceName"] == {"Ref": "ChatAttachmentsDataSourceName"}
-    assert resolver["CodeS3Location"] == "../source/appsync/chatAttachmentsLambda.js"
-    parameters = load(AI)["Resources"]["LambdaResolversStack"]["Properties"]["Parameters"]
-    assert parameters["ChatAttachmentsDataSourceName"] == {
-        "Fn::GetAtt": "ChatAttachmentsLambdaDataSource.Name"
-    }
-
-
-def test_neither_field_has_a_resolver_in_the_parent() -> None:
-    fields = {
-        r["Properties"].get("FieldName")
-        for r in load(AI)["Resources"].values()
-        if r["Type"] == "AWS::AppSync::Resolver"
-    }
-    assert not fields & {"createAssistantAttachmentUpload", "getAssistantAttachment"}
+    route = ROUTES[field]
+    assert (route["type"], route["route"], route["function"]) == (
+        type_name,
+        "lambda",
+        "ChatAttachmentsResolverFunction",
+    )
 
 
 def test_the_meeting_assistant_may_call_the_read_field() -> None:
-    role = load(MEETING_ASSIST)["Resources"]["StrandsMeetingAssistFunctionRole"]
-    rendered = json.dumps(role, default=str)
-    assert "types/Query/fields/getAssistantAttachment" in rendered
-    assert "createAssistantAttachmentUpload" not in rendered
+    grants = json.loads(IAM_GRANTS.read_text(encoding="utf-8"))
+    allowed = grants["meetingassist:StrandsMeetingAssistFunctionRole"]["allowed"]
+    assert "getAssistantAttachment" in allowed
+    assert "createAssistantAttachmentUpload" not in allowed
 
 
 def test_transcript_deletion_can_remove_every_version_in_the_folder(ai) -> None:

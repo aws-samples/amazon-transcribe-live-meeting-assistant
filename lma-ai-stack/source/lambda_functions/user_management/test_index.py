@@ -76,7 +76,7 @@ with mock.patch("boto3.client"):
 ADMIN_GROUP = "Admin"
 PARTICIPANT_GROUP = "Participant"
 CALLER = "admin@example.com"
-ROLE_MATRIX = Path(__file__).resolve().parents[2] / "appsync" / "role-matrix.json"
+ROLE_MATRIX = Path(__file__).resolve().parents[2] / "api" / "role-matrix.json"
 
 
 # ---------------------------------------------------------------------------

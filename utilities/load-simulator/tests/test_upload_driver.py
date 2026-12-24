@@ -90,15 +90,12 @@ def test_an_upload_reports_the_meeting_id_the_backend_made(monkeypatch) -> None:
     assert result == {**result, "callId": SERVER_ID, "status": "ok"}
 
 
-def test_an_older_stack_is_called_through_appsync(monkeypatch) -> None:
+def test_a_stack_without_the_rest_api_sends_nothing(monkeypatch) -> None:
     sent: list = []
     monkeypatch.setitem(sys.modules, "aiohttp", _fake_aiohttp(sent))
-    stack = LMAStackInfo("s", "us-east-1", appsync_graphql_url="https://appsync.example/graphql")
-    result = _upload(stack)
-    [(url, request)] = sent
-    assert url == "https://appsync.example/graphql"
-    assert "callId" not in request["variables"]["input"]
-    assert result == {**result, "callId": SERVER_ID, "status": "ok"}
+    result = _upload(LMAStackInfo("s", "us-east-1"))
+    assert sent == []
+    assert result["status"] != "ok"
 
 
 def test_the_upload_topic_starts_the_backends_id_with_the_run_marker() -> None:

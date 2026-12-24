@@ -7,7 +7,7 @@ A meeting's labels, audience, meeting context and checklist are fields on the
 meeting record, written through five browser-reachable mutations answered by
 one Lambda, and given to a Virtual Participant at creation through a pipeline
 that checks them with the same Lambda. What has to hold is spread across the
-schema, the request templates, the stack template, the Virtual Participant and
+schema, the API routes, the stack template, the Virtual Participant and
 the browser, so these tests read them all and assert the parts that would fail
 silently if they drifted. The rules themselves are tested in the configuration
 layer (lma_meeting_preparation/test_rules.py) and the resolver beside it.
@@ -15,16 +15,19 @@ layer (lma_meeting_preparation/test_rules.py) and the resolver beside it.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 from ai_stack_templates import flattened, function_layers, function_source
 
 AI_STACK = Path(__file__).resolve().parents[1]
-APPSYNC = AI_STACK / "source" / "appsync"
-SCHEMA = APPSYNC / "schema.graphql"
-VALIDATE_VTL = APPSYNC / "validateMeetingPreparation.request.vtl"
-SCHEDULED_EDIT_VTL = APPSYNC / "updateScheduledVirtualParticipant.request.vtl"
+SCHEMA = AI_STACK / "source" / "api" / "schema.graphql"
+ROUTES = json.loads(
+    (
+        AI_STACK / "source/lambda_layers/configuration_layer/lma_api/specs/api_routes.json"
+    ).read_text()
+)["fields"]
 UI_QUERIES = AI_STACK / "source" / "ui" / "src" / "graphql" / "queries"
 VP_SRC = AI_STACK.parent / "lma-virtual-participant-stack" / "backend" / "src"
 
@@ -61,17 +64,6 @@ def schema_sdl() -> str:
 def _block(sdl: str, header: str) -> str:
     start = sdl.index(header)
     return sdl[start : sdl.index("\n}", start)]
-
-
-def _resolver(resources: dict, field: str) -> dict:
-    (props,) = [
-        r["Properties"]
-        for r in resources.values()
-        if r.get("Type") == "AWS::AppSync::Resolver"
-        and r["Properties"].get("TypeName") == "Mutation"
-        and r["Properties"].get("FieldName") == field
-    ]
-    return props
 
 
 # ── the schema ──────────────────────────────────────────────────────────────
@@ -113,7 +105,11 @@ def test_the_item_types_have_the_fixed_fields_and_are_readable_by_backend_roles(
     for header, fields in expected.items():
         block = _block(schema_sdl, header)
         assert "@aws_cognito_user_pools" in block and "@aws_iam" in block, header
-        declared = [line.strip() for line in block.splitlines()[2:] if line.strip() and not line.strip().startswith("#")]
+        declared = [
+            line.strip()
+            for line in block.splitlines()[2:]
+            if line.strip() and not line.strip().startswith("#")
+        ]
         assert declared == fields, header
 
 
@@ -131,7 +127,10 @@ def test_each_mutation_is_for_signed_in_users_and_backend_roles_and_published(sc
 
 
 def test_a_virtual_participant_takes_the_four_inputs_at_creation_and_in_an_edit(schema_sdl):
-    for header in ("input CreateVirtualParticipantInput", "input UpdateScheduledVirtualParticipantInput"):
+    for header in (
+        "input CreateVirtualParticipantInput",
+        "input UpdateScheduledVirtualParticipantInput",
+    ):
         block = _block(schema_sdl, header)
         for line in (
             "labels: [CallLabelInput!]",
@@ -148,12 +147,19 @@ def test_a_virtual_participant_takes_the_four_inputs_at_creation_and_in_an_edit(
 # ── the stack template ──────────────────────────────────────────────────────
 
 
-def test_each_mutation_is_answered_by_the_lambda_in_the_subscription_s_form(resources):
+def test_each_mutation_is_answered_by_the_lambda_in_the_subscription_s_form():
     for mutation in MUTATIONS:
-        props = _resolver(resources, mutation)
-        assert props["DataSourceName"] == {"Fn::GetAtt": "MeetingPreparationLambdaDataSource.Name"}
-        assert props["RequestMappingTemplateS3Location"].endswith("meetingPreparation.request.vtl")
-        assert props["ResponseMappingTemplateS3Location"].endswith("dDbPutCondition.response.vtl")
+        route = ROUTES[mutation]
+        assert (route["route"], route["function"], route["response"]) == (
+            "lambda",
+            "MeetingPreparationResolverFunction",
+            "shared_with_published",
+        ), mutation
+
+
+def test_a_virtual_participant_is_checked_before_it_is_stored():
+    for field in ("createVirtualParticipant", "updateScheduledVirtualParticipant"):
+        assert ROUTES[field]["invokes"] == ["MeetingPreparationResolverFunction"], field
 
 
 def test_the_lambda_writes_meeting_rows_only(resources):
@@ -167,44 +173,6 @@ def test_the_lambda_writes_meeting_rows_only(resources):
     assert function_source(function).endswith("meeting_preparation_resolver")
 
 
-def test_a_virtual_participant_is_checked_before_it_is_stored(resources):
-    create = _resolver(resources, "createVirtualParticipant")
-    assert create["Kind"] == "PIPELINE"
-    assert create["PipelineConfig"]["Functions"] == [
-        {"Fn::GetAtt": "ValidateMeetingPreparationAppSyncFunction.FunctionId"},
-        # Meeting Recording › Record Virtual Participant meeting video
-        # (test_vp_video_recording_setting.py).
-        {"Fn::GetAtt": "CheckVirtualParticipantVideoRecordingAppSyncFunction.FunctionId"},
-        {"Fn::GetAtt": "CreateVirtualParticipantAppSyncFunction.FunctionId"},
-    ]
-    edit = _resolver(resources, "updateScheduledVirtualParticipant")
-    assert edit["PipelineConfig"]["Functions"][0] == {
-        "Fn::GetAtt": "ValidateMeetingPreparationAppSyncFunction.FunctionId"
-    }
-    validate = resources["ValidateMeetingPreparationAppSyncFunction"]["Properties"]
-    assert validate["DataSourceName"] == {"Fn::GetAtt": "MeetingPreparationLambdaDataSource.Name"}
-
-
-def test_the_check_is_sent_the_four_inputs_only_and_skipped_without_them():
-    vtl = VALIDATE_VTL.read_text(encoding="utf-8")
-    # Never the rest of the request, which can hold a meeting password.
-    assert "meetingPassword" not in vtl
-    assert "$ctx.arguments" not in vtl and "$ctx.args.input)" not in vtl
-    assert '#return({ "present": [] })' in vtl
-    assert '"fieldName": "validateMeetingPreparation"' in vtl
-
-
-def test_the_writes_store_what_the_check_returned(resources):
-    request = resources["CreateVirtualParticipantAppSyncFunction"]["Properties"]["RequestMappingTemplate"]
-    create = request["Fn::Sub"] if isinstance(request, dict) else request
-    assert "$ctx.stash.preparation" in create
-    assert "$util.qr($input.put($name, $preparation.get($name)))" in create
-    edit = SCHEDULED_EDIT_VTL.read_text(encoding="utf-8")
-    assert "$ctx.stash.preparation" in edit
-    assert "$util.qr( $removeNames.add($name) )" in edit
-    assert "$util.qr( $setValues.put($name, $preparation.get($name)) )" in edit
-
-
 # ── the Virtual Participant ─────────────────────────────────────────────────
 
 
@@ -213,7 +181,12 @@ def test_the_vp_reads_the_four_inputs_with_the_agenda_and_sends_them_in_start():
     stream = (VP_SRC / "kinesis-stream.ts").read_text(encoding="utf-8")
     getter = status_manager[status_manager.index("STARTUP_FIELDS = `") :]
     getter = getter[: getter.index("`;")]
-    for field in ("labels { Key Value }", "audience", "meetingContext", "checklist { ItemId Text Kind Priority Source }"):
+    for field in (
+        "labels { Key Value }",
+        "audience",
+        "meetingContext",
+        "checklist { ItemId Text Kind Priority Source }",
+    ):
         assert field in getter
     # A failed read with the preparation falls back to the CallId and session
     # alone, so the preparation never fails a launch.

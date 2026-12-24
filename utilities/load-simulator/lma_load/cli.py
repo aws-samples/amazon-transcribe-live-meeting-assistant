@@ -564,7 +564,6 @@ def stackinfo_cmd(stack, region, profile, run_id, results_dir, dry_run, force, v
                 f"ws_endpoint:          {info.ws_endpoint}",
                 f"api_base_url:         {info.api_base_url}",
                 f"realtime_url:         {info.realtime_url}",
-                f"appsync_graphql_url:  {info.appsync_graphql_url}",
                 f"user_pool_id:         {info.user_pool_id}",
                 f"user_pool_client_id:  {info.user_pool_client_id}",
                 f"call_data_stream:     {info.call_data_stream_name}",

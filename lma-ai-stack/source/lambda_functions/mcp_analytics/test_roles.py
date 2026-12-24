@@ -23,7 +23,7 @@ from unittest.mock import MagicMock
 os.environ["LOG_LEVEL"] = "WARNING"
 os.environ.setdefault("GRAPHQL_API_ENDPOINT", "https://test.appsync.amazonaws.com/graphql")
 os.environ.setdefault("MEETINGS_TABLE_NAME", "test-meetings")
-os.environ.setdefault("APPSYNC_GRAPHQL_URL", "https://test.appsync.amazonaws.com/graphql")
+os.environ.setdefault("LMA_API_URL", "https://r3st4p1.execute-api.us-east-1.amazonaws.com/prod")
 os.environ.setdefault("LMA_WEB_APP_URL", "https://test-lma.example.com")
 
 TOOL_MODULES = [
@@ -63,7 +63,7 @@ def _load_index():
 
 index = _load_index()
 
-ROLE_MATRIX = Path(__file__).resolve().parents[2] / "appsync" / "role-matrix.json"
+ROLE_MATRIX = Path(__file__).resolve().parents[2] / "api" / "role-matrix.json"
 LIST = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
 
 

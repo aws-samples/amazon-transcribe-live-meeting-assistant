@@ -305,7 +305,7 @@ def test_the_notification_request_carries_the_short_timeout(monkeypatch):
         seen["timeout"] = timeout
         return {"publishMeetingNotification": {"Created": True}}
 
-    monkeypatch.setattr(lma_notifications, "appsync_graphql", request)
+    monkeypatch.setattr(lma_notifications, "api_graphql", request)
     assert lma_events.notify_summary_ready("call-1") is True
     assert seen["timeout"] == lma_events.NOTIFICATION_TIMEOUT_SECONDS
     assert lma_events.NOTIFICATION_TIMEOUT_SECONDS <= 5
