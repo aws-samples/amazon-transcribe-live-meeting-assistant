@@ -106,15 +106,15 @@ def test_the_main_template_passes_the_parameter_to_the_ai_stack(entry) -> None:
 
 @pytest.mark.parametrize("entry", ENTRIES, ids=_ids)
 def test_the_seeder_is_given_the_parameter(entry) -> None:
-    given = AI["Resources"]["SeedConfiguration"]["Properties"]["ParameterDefaults"]
+    given = AI["Resources"]["ConfigurationSeed"]["Properties"]["ParameterDefaults"]
     assert given.get(entry.parameter) == {"Ref": entry.parameter}, (
-        f"SeedConfiguration.ParameterDefaults does not pass {entry.parameter}, so the "
+        f"ConfigurationSeed.ParameterDefaults does not pass {entry.parameter}, so the "
         f"{entry.section} › {entry.setting} default never reaches the configuration"
     )
 
 
 def test_the_seeder_is_given_nothing_the_file_does_not_name() -> None:
-    given = AI["Resources"]["SeedConfiguration"]["Properties"]["ParameterDefaults"]
+    given = AI["Resources"]["ConfigurationSeed"]["Properties"]["ParameterDefaults"]
     assert set(given) == {entry.parameter for entry in ENTRIES}
 
 

@@ -10,8 +10,9 @@ invitation message and signed in through SRP, as in test_upload_meeting_id.py.
 
 - ``createUploadMeeting`` refuses a content type outside the supported list and
   a ``meetingDateTime`` outside 1970-01-01 to one day ahead, and accepts a
-  supported type with parameters, signing and returning the media type alone
-  and keying the pending file with its format's extension. Nothing is PUT.
+  supported type with parameters and a QuickTime movie (keyed as mp4),
+  signing and returning the media type alone and keying the pending file with
+  its format's extension. Nothing is PUT.
 - A meeting the User owns is stored through the CallDataStream, with an audio
   recording whose object was stored with a different Content-Type and a
   Content-Disposition of its own. The link ``getMeetingRecordingLinks`` signs
@@ -84,11 +85,12 @@ def _key(prefix: str, call_id: str) -> dict:
 @pytest.mark.parametrize(
     "overrides",
     [
+        {"contentType": "audio/aac"},
         {"contentType": "audio/x-unlisted"},
         {"meetingDateTime": "9999-12-31T23:59:59.999Z"},
         {"meetingDateTime": "1969-12-31T00:00:00.000Z"},
     ],
-    ids=["unlisted-audio", "far-future-date", "date-before-1970"],
+    ids=["raw-aac", "unlisted-audio", "far-future-date", "date-before-1970"],
 )
 def test_rejects_upload_outside_the_supported_range(deployment, uploader, overrides) -> None:
     response = probe.call(deployment, uploader, CREATE_UPLOAD, _upload_input(**overrides))

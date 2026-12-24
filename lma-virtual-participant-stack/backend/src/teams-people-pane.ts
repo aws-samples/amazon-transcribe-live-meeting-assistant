@@ -43,6 +43,30 @@ export const PEOPLE_TREE_WAIT_MS = 3000;
 /** The People pane is opened for the participant list at most this often. */
 export const PEOPLE_READ_INTERVAL_MS = 60_000;
 
+/**
+ * How long the People pane is kept open for one reading, and how its list is
+ * read while it is. On the light-meetings client the live roster reaches the
+ * page only while the People pane is open (measured 2026-11-15: no roster in
+ * the network traffic otherwise), so the list it shows on opening can be the
+ * one from when it was last open, and a change since then arrives a moment
+ * later. A list read the instant it appears and the pane then closed can
+ * therefore keep showing an attendee who has left, at every reading (#1126).
+ * So the list is read again every PEOPLE_SETTLE_POLL_MS for at least
+ * PEOPLE_SETTLE_MIN_OPEN_MS, until it has stayed the same for
+ * PEOPLE_SETTLE_STABLE_MS, and never for longer than PEOPLE_SETTLE_MAX_OPEN_MS;
+ * the last list read is the reading (readSettledPeopleTree).
+ */
+export const PEOPLE_SETTLE_MIN_OPEN_MS = 4000;
+
+/** How long the list must stay the same before the reading is taken. */
+export const PEOPLE_SETTLE_STABLE_MS = 2000;
+
+/** The longest the People pane is kept open for one reading. */
+export const PEOPLE_SETTLE_MAX_OPEN_MS = 10_000;
+
+/** How often the list is read while the People pane is open. */
+export const PEOPLE_SETTLE_POLL_MS = 500;
+
 /** One treeitem of the People pane's list, as the page script reads it. */
 export interface PeopleTreeRow {
     /** Its aria-level: 1 for a section header, 2 for a participant. */
@@ -161,4 +185,65 @@ export class PeoplePaneGuard {
         this.off = true;
         this.lastNames = null;
     }
+}
+
+/** One settled reading of the People pane's list (readSettledPeopleTree). */
+export interface SettledPeopleTree {
+    /** The last list read, or null when none could be read. */
+    rows: PeopleTreeRow[] | null;
+    /** Whether the list read last differs from the first one read. */
+    changed: boolean;
+    /** How long the list was read for, in milliseconds. */
+    openMs: number;
+}
+
+export interface SettleOptions {
+    clock?: () => number;
+    sleep?: (ms: number) => Promise<void>;
+    minOpenMs?: number;
+    stableMs?: number;
+    maxOpenMs?: number;
+    pollMs?: number;
+}
+
+const rowsKey = (rows: PeopleTreeRow[] | null): string => (rows === null ? 'null' : JSON.stringify(rows));
+
+/**
+ * Reads the open People pane's list (`read`) until it has settled, as
+ * PEOPLE_SETTLE_MIN_OPEN_MS describes, and answers the last list read. A
+ * read that gives nothing (the list went away) ends the wait at once with
+ * the last list that was read. Never throws when `read` does not.
+ */
+export async function readSettledPeopleTree(
+    read: () => Promise<PeopleTreeRow[] | null>,
+    options: SettleOptions = {},
+): Promise<SettledPeopleTree> {
+    const clock = options.clock ?? Date.now;
+    const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    const minOpenMs = options.minOpenMs ?? PEOPLE_SETTLE_MIN_OPEN_MS;
+    const stableMs = options.stableMs ?? PEOPLE_SETTLE_STABLE_MS;
+    const maxOpenMs = options.maxOpenMs ?? PEOPLE_SETTLE_MAX_OPEN_MS;
+    const pollMs = options.pollMs ?? PEOPLE_SETTLE_POLL_MS;
+    const startedAt = clock();
+    const first = await read();
+    if (first === null) return { rows: null, changed: false, openMs: clock() - startedAt };
+    const firstKey = rowsKey(first);
+    let last = first;
+    let lastKey = firstKey;
+    let sameSince = clock();
+    for (;;) {
+        const now = clock();
+        if (now - startedAt >= maxOpenMs) break;
+        if (now - startedAt >= minOpenMs && now - sameSince >= stableMs) break;
+        await sleep(pollMs);
+        const rows = await read();
+        if (rows === null) break;
+        const key = rowsKey(rows);
+        if (key !== lastKey) {
+            last = rows;
+            lastKey = key;
+            sameSince = clock();
+        }
+    }
+    return { rows: last, changed: lastKey !== firstKey, openMs: clock() - startedAt };
 }

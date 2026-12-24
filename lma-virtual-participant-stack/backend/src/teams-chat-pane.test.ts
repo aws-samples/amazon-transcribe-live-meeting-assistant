@@ -230,7 +230,7 @@ test('the People pane is read only under the chat lock, when it is free, and nev
     assert.match(body, /if \(opened !== 'no-button'\) await this\.closePeoplePane\(page\);/, 'what was opened is closed, and the chat checked');
     assert.match(body, /meetingConsent\.noteAttendeeCount\(reading\.count\);/);
     const close = source.slice(source.indexOf('private async closePeoplePane('), source.indexOf('private async readPeopleRoster('));
-    assert.match(close, /if \(verdict === 'give-up'\) \{\s+this\.peopleGuard\.disable\(\);\s+log\.always\(/);
+    assert.match(close, /if \(verdict === 'give-up'\) \{\s+this\.peopleGuard\.disable\(\);[\s\S]{0,200}?this\.lastPeopleCount = null;\s+log\.always\(/);
     assert.match(close, /void meetingConsent\.noteParticipantListLost\(\);/);
     assert.match(close, /if \(verdict === 'chat-turned-off'\) void meetingConsent\.noteChatTurnedOff\(\);/);
     assert.ok(!close.includes('chatLock') && !close.includes('this.sendMessages('), 'work under the lock takes it again');

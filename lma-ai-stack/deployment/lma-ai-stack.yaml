@@ -867,7 +867,7 @@ Outputs:
       templates customized before the upgrade were not carried across and have
       to be applied again from the Transcript Summary section of the
       Configuration page.
-    Value: !GetAtt SeedConfiguration.ProfileOrigin
+    Value: !GetAtt ConfigurationSeed.ProfileOrigin
   ConfigurationSectionAdoption:
     Description: >-
       For each configuration store moved into the configuration table after
@@ -878,7 +878,7 @@ Outputs:
       before the upgrade were not carried across yet: the section is left unset
       and the next deployment that runs the seeder tries again, and saving the
       settings from their page in the meantime makes that unnecessary.
-    Value: !GetAtt SeedConfiguration.SectionAdoption
+    Value: !GetAtt ConfigurationSeed.SectionAdoption
   ConfigurationBucketName:
     Description: >-
       The S3 bucket holding the bodies of configuration revisions, under
@@ -894,7 +894,7 @@ Outputs:
       revision. 'not-started' means the history could not be written at deploy
       time: nothing is lost, and the first save from a configuration page
       records the profile before replacing it, but check the seeder's log.
-    Value: !GetAtt SeedConfiguration.RevisionHistory
+    Value: !GetAtt ConfigurationSeed.RevisionHistory
   EventSourcingTableName:
     Description:
       The Name for the DynamoDB that is used to store transcriptions and
@@ -1540,7 +1540,7 @@ Resources:
     Type: AWS::Events::Rule
     Condition: ShouldEnableVoiceEnrollment
     Properties:
-      Name: !Sub "${AWS::StackName}-VoiceEnrollmentRetention"
+      Name: !Sub "${LMAStackName}-VoiceEnrollmentRetention"
       Description: >-
         Deletes voiceprints whose consent has lapsed. Daily is enough: the
         retention period is measured in days, so a few hours either side of the
@@ -2664,7 +2664,7 @@ Resources:
       # Ordered behind the seeding custom resource so that a stack update cannot
       # put this code live before the configuration baseline it reads exists. A
       # summary run in that window would have no prompts to work from.
-      - SeedConfiguration
+      - ConfigurationSeed
 
   BedrockSummaryLambdaLogGroup:
     Type: AWS::Logs::LogGroup
@@ -2812,7 +2812,7 @@ Resources:
     DependsOn:
       - AsyncAgentAssistOrchestratorLogGroup
       # Ordered behind the seeder, like every configuration reader.
-      - SeedConfiguration
+      - ConfigurationSeed
 
   AsyncAgentAssistOrchestratorLogGroup:
     Type: AWS::Logs::LogGroup
@@ -2966,7 +2966,7 @@ Resources:
     DependsOn:
       - AsyncTranscriptSummaryOrchestratorLogGroup
       # Ordered behind the seeder, like every configuration reader.
-      - SeedConfiguration
+      - ConfigurationSeed
 
   AsyncTranscriptSummaryOrchestratorLogGroup:
     Type: AWS::Logs::LogGroup
@@ -3363,7 +3363,7 @@ Resources:
     DependsOn:
       - CallEventProcessorFunctionLogGroup
       # Ordered behind the seeder, like every configuration reader.
-      - SeedConfiguration
+      - ConfigurationSeed
 
   CallEventProcessorFunctionLogGroup:
     Type: AWS::Logs::LogGroup
@@ -3483,7 +3483,11 @@ Resources:
   ConfigurationSeederFunction:
     Type: AWS::Serverless::Function
     Properties:
-      FunctionName: !Sub "${AWS::StackName}-ConfigurationSeeder"
+      # Named from the root stack's name, which lma-main.yaml bounds, so the
+      # name fits Lambda's 64 characters (test_resource_name_lengths.py). A new
+      # name is a new ARN, which ConfigurationSeed cannot follow: renaming this
+      # function means giving that custom resource a new logical id too.
+      FunctionName: !Sub "${LMAStackName}-ConfigurationSeeder"
       Handler: lambda_function.handler
       Runtime: python3.12
       CodeUri: ../source/lambda_functions/configuration_seeder
@@ -3614,7 +3618,12 @@ Resources:
                   StringEquals:
                     "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
 
-  SeedConfiguration:
+  # CloudFormation refuses to change a custom resource's ServiceToken, so this
+  # logical id goes with ConfigurationSeederFunction's name: a new function name
+  # needs a new logical id here. An update then creates this resource against
+  # the new function and deletes the old one, whose Delete the seeder answers
+  # without writing.
+  ConfigurationSeed:
     Type: AWS::CloudFormation::CustomResource
     Properties:
       ServiceToken: !GetAtt ConfigurationSeederFunction.Arn
@@ -3894,7 +3903,7 @@ Resources:
     DependsOn:
       - MeetingControlsResolverFunctionLogGroup
       # It reads the Meeting Sharing section, which the seeder writes.
-      - SeedConfiguration
+      - ConfigurationSeed
 
   # Meeting Sharing: each write of a meeting record reaches the meeting controls
   # function, which shares the meeting with the people on its participant list
@@ -4149,7 +4158,7 @@ Resources:
     DependsOn:
       - UploadMeetingInitiatorFunctionLogGroup
       # Ordered behind the seeder, like every configuration reader.
-      - SeedConfiguration
+      - ConfigurationSeed
 
   UploadMeetingInitiatorFunctionLogGroup:
     Type: AWS::Logs::LogGroup
@@ -4412,7 +4421,7 @@ Resources:
     DependsOn:
       - UploadMeetingFinalizerFunctionLogGroup
       # Ordered behind the seeder, like every configuration reader.
-      - SeedConfiguration
+      - ConfigurationSeed
 
   UploadMeetingFinalizerFunctionLogGroup:
     Type: AWS::Logs::LogGroup
@@ -4516,7 +4525,7 @@ Resources:
   UploadMeetingFinalizerEventRule:
     Type: AWS::Events::Rule
     Properties:
-      Name: !Sub "${AWS::StackName}-UploadMeetingFinalizer"
+      Name: !Sub "${LMAStackName}-UploadMeetingFinalizer"
       Description: Fires upload_meeting_finalizer on every Transcribe job COMPLETED/FAILED
       EventPattern:
         source:
@@ -4599,7 +4608,7 @@ Resources:
     DependsOn:
       - StaleMeetingReaperFunctionLogGroup
       # Ordered behind the seeder, like every configuration reader.
-      - SeedConfiguration
+      - ConfigurationSeed
 
   StaleMeetingReaperFunctionLogGroup:
     Type: AWS::Logs::LogGroup
@@ -4670,7 +4679,7 @@ Resources:
   StaleMeetingReaperScheduleRule:
     Type: AWS::Events::Rule
     Properties:
-      Name: !Sub "${AWS::StackName}-StaleMeetingReaper"
+      Name: !Sub "${LMAStackName}-StaleMeetingReaper"
       Description: >-
         Runs the stale meeting reaper. The interval bounds how long after the
         Meeting Processing inactivity timeout a meeting keeps showing as in progress.
@@ -4758,7 +4767,7 @@ Resources:
     DependsOn:
       - TranscriptDeletionFunctionLogGroup
       # Ordered behind the seeder, like every configuration reader.
-      - SeedConfiguration
+      - ConfigurationSeed
 
   TranscriptDeletionFunctionLogGroup:
     Type: AWS::Logs::LogGroup
@@ -5023,7 +5032,7 @@ Resources:
     DependsOn:
       - ChatAttachmentSummarizerFunctionLogGroup
       # Ordered behind the seeder, like every configuration reader.
-      - SeedConfiguration
+      - ConfigurationSeed
 
   ChatAttachmentSummarizerFunctionLogGroup:
     Type: AWS::Logs::LogGroup
@@ -5155,7 +5164,7 @@ Resources:
     DependsOn:
       - KeyframeTextExtractorFunctionLogGroup
       # Ordered behind the seeder, like every configuration reader.
-      - SeedConfiguration
+      - ConfigurationSeed
 
   KeyframeTextExtractorFunctionLogGroup:
     Type: AWS::Logs::LogGroup
@@ -5260,7 +5269,7 @@ Resources:
       # The second leg of a regeneration is an asynchronous self-invoke: a
       # model call per prompt template routinely outlives the 30 seconds
       # AppSync allows a resolver, so the mutation starts the run and returns.
-      FunctionName: !Sub "${AWS::StackName}-SummaryRegenerator"
+      FunctionName: !Sub "${LMAStackName}-SummaryRegenerator"
       Handler: index.handler
       Role: !GetAtt SummaryRegeneratorFunctionExecutionRole.Arn
       Runtime: python3.12
@@ -5327,7 +5336,7 @@ Resources:
     DependsOn:
       - SummaryRegeneratorFunctionLogGroup
       # Ordered behind the seeder, like every configuration reader.
-      - SeedConfiguration
+      - ConfigurationSeed
 
   SummaryRegeneratorFunctionLogGroup:
     Type: AWS::Logs::LogGroup
@@ -5403,7 +5412,7 @@ Resources:
               - Effect: Allow
                 Action:
                   - lambda:InvokeFunction
-                Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-SummaryRegenerator"
+                Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${LMAStackName}-SummaryRegenerator"
               - !If
                 - ShouldEnableBedrockSummarizer
                 - Effect: Allow
@@ -6368,7 +6377,7 @@ Resources:
     DependsOn:
       - MeetingConsentResolverFunctionLogGroup
       # Ordered behind the seeder, like every configuration reader.
-      - SeedConfiguration
+      - ConfigurationSeed
 
   MeetingConsentResolverFunctionLogGroup:
     Type: AWS::Logs::LogGroup
@@ -6566,7 +6575,7 @@ Resources:
     DependsOn:
       - ConsentEvidenceVerifierFunctionLogGroup
       # Ordered behind the seeder, like every configuration reader.
-      - SeedConfiguration
+      - ConfigurationSeed
 
   ConsentEvidenceVerifierFunctionLogGroup:
     Type: AWS::Logs::LogGroup
@@ -6650,7 +6659,7 @@ Resources:
   AppSyncEventApi:
     Type: AWS::AppSync::Api
     Properties:
-      Name: !Sub "MCPEvents-${AWS::StackName}"
+      Name: !Sub "MCPEvents-${LMAStackName}"
       EventConfig:
         AuthProviders:
           - AuthType: AWS_IAM
@@ -6964,7 +6973,7 @@ Resources:
     # before the seeder has written the configuration they read. It also
     # declares a few resolvers, which need the schema's fields to exist.
     DependsOn:
-      - SeedConfiguration
+      - ConfigurationSeed
       - AppSyncSchema
     Properties:
       TemplateURL: ../deployment/lma-ai-lambda-resolvers.yaml
@@ -8198,7 +8207,7 @@ Resources:
     # checkov:skip=CKV_AWS_117: "Function does not require VPC access"
     # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data"
     Properties:
-      FunctionName: !Sub "${AWS::StackName}-ListCallsGsiResolver"
+      FunctionName: !Sub "${LMAStackName}-ListCallsGsiResolver"
       Handler: index.handler
       Runtime: python3.12
       CodeUri: ../source/lambda_functions/list_calls_gsi_resolver
@@ -10799,7 +10808,7 @@ Resources:
     # checkov:skip=CKV_AWS_117: "VPC access not required; reaches AWS public APIs only"
     # checkov:skip=CKV_AWS_173: "Environment contains only non-sensitive table names, stream names, schedule group names, and ARNs; AWS-owned key encryption is sufficient"
     Properties:
-      FunctionName: !Sub "${AWS::StackName}-VirtualParticipantManager"
+      FunctionName: !Sub "${LMAStackName}-VirtualParticipantManager"
       Handler: index.lambda_handler
       Runtime: python3.12
       CodeUri: ../source/lambda_functions/virtual_participant_manager
@@ -10929,7 +10938,7 @@ Resources:
     DependsOn:
       - VirtualParticipantManagerLogGroup
       # Join again reads the summary profiles (test_ai_stack_template.py).
-      - SeedConfiguration
+      - ConfigurationSeed
     Metadata:
       cfn_nag:
         rules_to_suppress:
@@ -11787,7 +11796,7 @@ Resources:
   ZoomCredentialsManagerFunction:
     Type: AWS::Serverless::Function
     Properties:
-      FunctionName: !Sub "${AWS::StackName}-ZoomCredentialsManager"
+      FunctionName: !Sub "${LMAStackName}-ZoomCredentialsManager"
       Handler: index.handler
       Runtime: python3.12
       CodeUri: ../source/lambda_functions/zoom_credentials_manager
@@ -12070,7 +12079,7 @@ Resources:
     DependsOn:
       - UserManagementFunctionLogGroup
       # It reads the Meeting Consent section (CONFIGURATION_TABLE_NAME).
-      - SeedConfiguration
+      - ConfigurationSeed
 
   UserManagementFunctionLogGroup:
     Type: AWS::Logs::LogGroup
@@ -12702,7 +12711,7 @@ Resources:
     DependsOn:
       - MCPServerAnalyticsLogGroup
       # Ordered behind the seeder, like every configuration reader.
-      - SeedConfiguration
+      - ConfigurationSeed
 
   # MCP Server Gateway (Native CloudFormation)
   MCPServerGateway:
@@ -14153,15 +14162,10 @@ Resources:
         Statement:
           # The distribution reads the bucket through origin access control
           # (WebAppOriginAccessControlId): CloudFront signs each request as its
-          # service principal, on behalf of a distribution in this account.
+          # service principal, on behalf of this stack's distribution.
           # s3:ListBucket lets S3 answer 404 rather than 403 for a key that
           # does not exist; the distribution's CustomErrorResponses map both
           # to /index.html.
-          #
-          # The condition names the account's distributions rather than this
-          # stack's one because naming the distribution's ARN here would make
-          # this policy depend on the distribution, and the distribution must
-          # be updated after this policy (see its DependsOn), not before.
           - Sid: AllowCloudFrontOriginAccessControl
             Effect: Allow
             Principal:
@@ -14175,18 +14179,7 @@ Resources:
             Condition:
               ArnLike:
                 "aws:SourceArn": !Sub
-                  "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*"
-          # The origin access identity the distribution used before origin
-          # access control. Kept for one release, so that the distribution can
-          # read the bucket throughout the update that moves it to origin
-          # access control; removed, with CloudFrontOriginAccessIdentity, in a
-          # later release.
-          - Sid: AllowCloudFrontOriginAccessIdentity
-            Effect: Allow
-            Principal:
-              CanonicalUser: !GetAtt CloudFrontOriginAccessIdentity.S3CanonicalUserId
-            Action: s3:GetObject
-            Resource: !Sub "${WebAppBucket.Arn}/*"
+                  "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${WebAppCloudFrontDistribution}"
           - Effect: "Deny"
             Action:
               - "s3:*"
@@ -14329,31 +14322,18 @@ Resources:
             # CloudFront then sends its own "Server: CloudFront".
             - Header: Server
 
-  # Not referenced by the distribution, which uses origin access control. Kept,
-  # with its grant in WebAppBucketPolicy, so that a stack updated from a release
-  # whose distribution used it can read the bucket until the update completes;
-  # removed in a later release.
-  CloudFrontOriginAccessIdentity:
-    Type: AWS::CloudFront::CloudFrontOriginAccessIdentity
-    Properties:
-      CloudFrontOriginAccessIdentityConfig:
-        Comment: !Sub "CloudFront OAI for ${WebAppBucket}"
-
   WebAppCloudFrontDistribution:
     Type: AWS::CloudFront::Distribution
-    # The bucket policy must allow origin access control before the
-    # distribution signs requests with it, on a stack update as on a create.
+    # checkov:skip=CKV_AWS_86: "CloudFront access logging configured via Logging property"
+    # checkov:skip=CKV_AWS_174: "TLS v1.2 enforced via ViewerCertificate configuration"
+    # checkov:skip=CKV_AWS_68: "WAF protection is optional for this distribution based on customer requirements"
     # CloudFormation deletes a resource before the resources it depends on, so on
     # stack delete the distribution is deleted before RemoveWebAppBucketOnDelete
     # empties and deletes its origin bucket. On create that custom resource does
     # nothing, so creating it first costs nothing.
     # test_distribution_deletion_order.py checks this for every distribution.
     DependsOn:
-      - WebAppBucketPolicy
       - RemoveWebAppBucketOnDelete
-    # checkov:skip=CKV_AWS_86: "CloudFront access logging configured via Logging property"
-    # checkov:skip=CKV_AWS_174: "TLS v1.2 enforced via ViewerCertificate configuration"
-    # checkov:skip=CKV_AWS_68: "WAF protection is optional for this distribution based on customer requirements"
     Properties:
       DistributionConfig:
         Comment: !Sub "Web app cloudfront distribution ${AWS::StackName}"

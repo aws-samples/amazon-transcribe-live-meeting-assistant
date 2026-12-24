@@ -75,6 +75,7 @@ PYTHON_LINT_PATHS := \
 	$(CURDIR)/scripts/cloudformation_parameters_doc.py \
 	$(CURDIR)/scripts/bedrock_inference_catalog.py \
 	$(CURDIR)/scripts/release.py \
+	$(CURDIR)/scripts/remote_run.py \
 	$(CURDIR)/scripts/ux_recorder.py \
 	$(CURDIR)/scripts/ux_recorder_cdp.py \
 	$(CURDIR)/scripts/ux_recorder_render.py \
@@ -106,7 +107,8 @@ CFN_TEMPLATES := \
 	$(VP_DIR)/template.yaml \
 	lma-vpc-stack/template.yaml \
 	$(WEBSOCKET_DIR)/deployment/lma-websocket-transcriber.yaml \
-	scripts/security/continuum/continuum-proxy.yml
+	scripts/security/continuum/continuum-proxy.yml \
+	scripts/ci/cfn/remote-runner.yml
 
 # Discover Python Lambda function directories (those with .py files)
 LAMBDA_FUNCTION_DIRS := $(sort $(dir $(wildcard $(LAMBDA_FUNCTIONS_DIR)/*/*.py)))
@@ -537,7 +539,7 @@ test-ai-stack: ## Static AppSync contract + AI stack template tests (no AWS)
 # tested anything — credential resolution and the --no-skips hook.
 test-integ-plumbing: ## Unit tests for the scheduled integ-test machinery and the security test tooling (no AWS)
 	@echo "Running integration-test plumbing unit tests..."
-	$(PYTHON) -m pytest integ-tests/test_ci_plumbing.py integ-tests/test_security_helpers.py integ-tests/test_config_readers.py -q
+	$(PYTHON) -m pytest integ-tests/test_ci_plumbing.py integ-tests/test_security_helpers.py integ-tests/test_config_readers.py integ-tests/test_notifications_probe_offline.py -q
 	$(PYTHON) -m pytest scripts/security/tests -q
 	@echo -e "$(GREEN)✅ Integration-test plumbing tests passed!$(NC)"
 
@@ -576,10 +578,10 @@ solution-profile-build: ## Build the solution-profile release tarball, .sha256 a
 # The CI step selection (scripts/ci/changed_areas.py): which steps of the "Lint and
 # unit tests" job a pull request's changed files need, plus the check that every
 # gated step in code-checks.yml and .gitlab-ci.yml names a real selection key.
-test-ci-tooling: ## Unit tests for the CI step selection (scripts/ci; no AWS)
+test-ci-tooling: ## Unit tests for the CI step selection and the remote runner (scripts/ci; no AWS)
 	@echo "Running CI step-selection tests..."
 	$(PYTHON) -m pytest scripts/ci -q
-	@echo -e "$(GREEN)✅ CI step-selection tests passed!$(NC)"
+	@echo -e "$(GREEN)✅ CI step-selection and remote runner tests passed!$(NC)"
 
 # The built browser extension loaded into headless Chromium with Playwright
 # (lma-browser-extension-stack/e2e). Needs `npm run build` in the extension first.
@@ -717,6 +719,24 @@ test-vp-microvm-e2e: ## VP MicroVM launch-path e2e against a local container (no
 	@echo -e "$(CYAN)Running VP MicroVM launch-path e2e...$(NC)"
 	@bash $(VP_BACKEND_DIR)/test/microvm-e2e.sh lma-vp-microvm-e2e
 	@echo -e "$(GREEN)✅ VP MicroVM e2e passed!$(NC)"
+
+##@ Remote Runner
+# CPU-heavy work on CodeBuild in a development account instead of on this host:
+# see docs/remote-runner.md (scripts/remote_run.py, scripts/ci/cfn/remote-runner.yml).
+# One-time setup: python3 scripts/remote_run.py configure --account <id> --region <region>.
+# TARGET reaches the client through the environment rather than the command line,
+# so a value holding quotes arrives intact. REMOTE_ARGS passes client options
+# (e.g. --compute-type BUILD_GENERAL1_XLARGE, --timeout-minutes 60).
+REMOTE_RUN := python3 scripts/remote_run.py
+.PHONY: remote remote-deploy
+remote: export REMOTE_RUN_TARGET = $(TARGET)
+remote: ## Run make targets remotely, no AWS credentials (Usage: make remote TARGET="test-ui" [REMOTE_ARGS=...])
+	@test -n "$$REMOTE_RUN_TARGET" || { echo 'usage: make remote TARGET="<make targets and arguments>"' >&2; exit 2; }
+	@$(REMOTE_RUN) run $(REMOTE_ARGS)
+
+remote-deploy: ## lma deploy --from-code . remotely (Usage: make remote-deploy STACK=<name> PREFIX=<prefix> [ADMIN_EMAIL=<email>] [REGION=<region>] [REMOTE_ARGS=...])
+	@test -n "$(STACK)" || { echo 'usage: make remote-deploy STACK=<name> PREFIX=<prefix> [ADMIN_EMAIL=<email>]' >&2; exit 2; }
+	@$(REMOTE_RUN) deploy --stack-name "$(STACK)" $(if $(PREFIX),--prefix "$(PREFIX)") $(if $(ADMIN_EMAIL),--admin-email "$(ADMIN_EMAIL)") $(if $(REGION),--region "$(REGION)") $(REMOTE_ARGS)
 
 ##@ Integration Testing
 # End-to-end tests against a LIVE deployed stack (see integ-tests/README.md and

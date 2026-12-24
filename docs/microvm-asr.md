@@ -1305,22 +1305,56 @@ stack update that changes the image source) picks it up.
 **The image build fails with "MicroVM terminated before it started".** The image is built
 once per Graviton generation, and each build writes one log stream,
 `<image version>/<build id>`, to `/aws/lambda-microvms/<stack>-asr-logs`. In a build that
-completed, the stream shows `ready warm=True` and the `/ready` 200, then, from the MicroVM
-restored from that snapshot, `resumed after about <n>s paused`, `validate requested
-(request 1)` and `validate workloadExercised=True`, or, when the replay is slower than the
-request's wait, `answering 200 while the replay is still running`. On a live build the
-`resumed after` line appeared within a second or two of the restore, before the first
-request from Lambda. In each failure recorded so far, one
-build's stream ends at its `/ready` 200 while the other build's validation runs or has
-completed, and the model
-load before it took anything from 16 seconds to 11 minutes, so the load time is not what
-decides it. A stream that ends at `/ready` 200 with no `resumed after` line means the
-restored MicroVM most likely never ran the image's code; one that shows `resumed after` but no
-`validate requested` means the validation request never reached it. Both happen before
-anything this stack controls, and running the same deployment again builds the image
-again; see [Troubleshooting](troubleshooting.md#update-rolls-back-with-microvm-terminated-before-it-started).
-On a new stack the failed create rolls back and deletes the log group with it, so keep a
-copy of the stream while the rollback runs if you want to report it.
+completed, the stream shows `ready warm=True` and the `/ready` 200, which is when Lambda
+takes the snapshot, then, from the MicroVM restored from that snapshot, `resumed after
+about <n>s paused`, `validate requested (request 1)` and `validate workloadExercised=True`,
+or, when the replay is slower than the request's wait, `answering 200 while the replay is
+still running`. In a failed build, one or both generations' streams end at their `/ready` 200:
+the MicroVM restored from that snapshot never ran the image's code, and Lambda marks the whole
+image version failed with this message. A stream that shows `resumed after` but no
+`validate requested` would mean the validation request never reached it; no build
+recorded so far has failed that way.
+
+What was measured about this failure (December 2026, us-west-2):
+
+- **It happens in Lambda's restore step, outside the image's code.** Of 21 builds of
+  this image made directly with the Lambda MicroVMs API, outside CloudFormation, 5
+  failed, and 6 of their 42 restores (one per Graviton generation per build) never ran
+  the image's code. Both generations fail. Through CloudFormation, the image failed this
+  way in 21 of 178 builds in one account (us-west-2 and us-east-1), including 4 of 10
+  stack creates in one evening. The failed version is reported 43 to 64 seconds after
+  the snapshot, about when a passing build finishes, so the build is not waiting out a
+  timeout. The model load before the snapshot took from 16 seconds to 11
+  minutes across the recorded failures, so the load time does not decide it either.
+- **It does not depend on how many images build at once.** Builds failed at the same
+  rate one at a time, two or three at a time from parallel stack creates, and eight at
+  a time, all below the Region's quota of concurrent MicroVM image builds (Service
+  Quotas: Lambda, *Number of concurrent MicroVM image builds*, 10 by default).
+- **Disabling the `Validate` hook does not avoid the restore.** With `Validate: DISABLED`,
+  Lambda still restores a MicroVM from the snapshot during the build and only stops
+  sending the validation request (4 such builds passed, too few to show a different
+  rate). The hook stays enabled so that launches prefetch the pages the replay touches.
+- **It is specific to large memory snapshots, as far as the data goes.** Lambda reports
+  each build's `memorySnapshotSizeInBytes` (`aws lambda-microvms get-microvm-image-build`).
+  The ASR image's is about 8 GB: the loaded model and the page cache of its files. The
+  Virtual Participant image's is about 0.9 GB, and it has not failed this way in more
+  than 260 builds in the same account. A test build of the ASR image that answered its
+  hooks without loading the model (a 1.1 GB snapshot) restored in 11 to 13 seconds,
+  against 25 to 44 seconds for the real image, and passed all 12 times. The page cache
+  cannot be taken out of the snapshot from inside the MicroVM: `/proc/sys/vm/drop_caches`
+  is read-only there, and pages released with `posix_fadvise` still count towards the
+  snapshot. That snapshot size is the cause is inferred from this correlation, not proven.
+- **Launches from a built image are not affected in the same way.** Over 60 days, 2 of
+  157 ASR MicroVM launches on two development stacks ended with `Internal service error`
+  before running, and the launcher started another MicroVM each time.
+
+Running the same deployment again builds the image again, and `lma deploy --wait` does
+that up to twice by itself; see
+[Troubleshooting](troubleshooting.md#update-rolls-back-with-microvm-terminated-before-it-started).
+On a new stack the failed create rolls back and deletes the log group with it, and
+CloudFormation reports only that the resource `did not stabilize` (`NotStabilized`), not
+the image's reason, so keep a copy of the stream while the rollback runs if you want to
+report it.
 
 **The image build fails for another reason.** Check `/aws/lambda-microvms/<stack>-asr-logs`. A `SHA256
 mismatch` means the pinned checksum does not match the download (for a model pinned

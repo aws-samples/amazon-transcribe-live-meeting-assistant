@@ -154,6 +154,11 @@ make docker-build-check        # transcriber image (fast; runs tsc + eslint)
 make docker-build-check-all    # + Virtual Participant image (heavy)
 ```
 
+On a shared host, run these and the deploy itself on the remote runner
+(`docs/remote-runner.md`): `make remote TARGET="docker-build-check-all"`, then
+`make remote-deploy STACK=<stack> PREFIX=<prefix>` in place of the deploy half of
+`make integ-deploy-and-test`, and `make integ-tests STACK=<stack>` from here.
+
 ## What it validates (and the regressions each guards)
 
 | Test | Validates | Guards |

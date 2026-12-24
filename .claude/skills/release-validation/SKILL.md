@@ -160,6 +160,22 @@ or **NOT RUN (not asked)**, never started.
    listing every stack, user, secret, artifact prefix and background process the run
    creates, as it creates them. Teardown works from that list.
 
+On a shared host, run the one publish below and the offline tier's heavy targets
+on the remote runner (`docs/remote-runner.md`), and keep every deploy from the
+template URL local (they build nothing):
+
+```bash
+python3 scripts/remote_run.py deploy --repo ../lma-rc-<x.y.z> -- \
+  lma publish --source-dir . --prefix lma-rc-<x.y.z> --region us-east-1 --force \
+  > ../lma-rc-<x.y.z>/scratch/release-validation/publish.log 2>&1
+make remote TARGET="<targets>"
+```
+
+Do not use `make remote-deploy` for the candidate stacks: it rebuilds every stack
+per deploy, so the stacks would not run identical artifacts. Remote builds do not
+share a host, so the one-build-at-a-time rule below applies only to builds on this
+host.
+
 ## Build once, deploy three times
 
 Build the candidate once and deploy every stack from the same template, so the
@@ -351,6 +367,7 @@ run. Run them as `AWS_PROFILE=default LMA_TEST_USER_SECRET_ID=<secret> <FLAG>=1
 | `LMA_TEST_RECORDING_PLAYBACK` | `test_recording_header.py` (the playback case) | Chromium |
 | `LMA_TEST_GUIDANCE_CHECKS` | `test_guidance_checks.py` | about 10 minutes |
 | `LMA_TEST_GUIDANCE_TIMING` | `test_guidance_timing.py` | about 4 minutes |
+| `LMA_TEST_ASR_SESSIONS` | `test_asr_listening_session.py` | the ASR MicroVM stack; about 3 minutes of MicroVM time |
 | `LMA_TEST_ASSISTANT_PROFILE` | `test_assistant_profile.py` | an installed, active MCP server for its per-server check |
 | `LMA_TEST_ASSISTANT_SKILLS` | `test_assistant_skills.py` | |
 | `LMA_TEST_HOSTING_ASSISTANT` | `test_hosting_presets.py` (the requester check) | |

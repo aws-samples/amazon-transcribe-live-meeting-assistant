@@ -71,6 +71,12 @@ let SOURCE_SAMPLING_RATE;
 const logger = new ConsoleLogger('StreamAudio');
 const DEFAULT_BLANK_FIELD_MSG = 'This will be set back to the default value if left blank.';
 
+// Shown when the share chosen in the browser's picker carries no audio.
+export const NO_SHARED_AUDIO =
+  'The shared tab, window or screen has no audio, so nothing was streamed. Click Start Streaming again and, ' +
+  'in the browser\'s share picker, turn on the audio switch: "Share tab audio" for a tab, or ' +
+  '"Also share system audio" for a window or the entire screen.';
+
 // Mode values for the top-of-page Tiles selector (only shown when the
 // `mode` prop is not provided).
 const MODE_STREAM = 'stream';
@@ -631,8 +637,21 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
         // Recorded as video: 5 frames a second, the long edge at most 1920.
         video: videoOn ? VIDEO_CONSTRAINTS : true,
         audio: true,
+        // Offer the screen's system audio in the picker where the browser can.
+        systemAudio: 'include',
         selfBrowserSurface: 'exclude',
       });
+      // The share picker's audio toggle is off by default for a window or a
+      // screen. Without it the share has no audio track: say so, before START,
+      // so no meeting is created that would never receive audio.
+      if (!displayStream.current.getAudioTracks().length) {
+        displayStream.current.getTracks().forEach((track) => track.stop());
+        displayStream.current = null;
+        audioContext.current?.close?.();
+        setStartError(NO_SHARED_AUDIO);
+        setRecording(false);
+        return;
+      }
       if (videoOn) {
         const [videoTrack] = displayStream.current.getVideoTracks();
         const surface = videoTrack?.getSettings?.().displaySurface;

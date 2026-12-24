@@ -21,6 +21,10 @@ import {
     peopleCloseVerdict,
     PeoplePaneGuard,
     PeopleTreeRow,
+    PEOPLE_SETTLE_MAX_OPEN_MS,
+    PEOPLE_SETTLE_MIN_OPEN_MS,
+    PEOPLE_SETTLE_STABLE_MS,
+    readSettledPeopleTree,
     TEAMS_PEOPLE_BUTTON_SELECTORS,
     TEAMS_PEOPLE_TREE_SELECTOR,
 } from './teams-people-pane.js';
@@ -131,10 +135,109 @@ test('once disabled, the People pane is never opened again and no list is answer
 
 test('teams.ts leaves out the name the VP joined Teams under, as well as the configured one', () => {
     const source = readFileSync(new URL('../src/teams.ts', import.meta.url), 'utf8');
-    assert.match(source, /const ownNames = \[details\.lmaIdentity, details\.scribeIdentity, details\.scribeName, sanitizeTeamsDisplayName\(details\.scribeIdentity\)\];/);
+    assert.match(source, /private ownPeopleNames\(\): string\[\] \{\s*return \[details\.lmaIdentity, details\.scribeIdentity, details\.scribeName, sanitizeTeamsDisplayName\(details\.scribeIdentity\)\];/);
+    // Both readings of the pane leave them out.
+    assert.match(source, /const ownNames = this\.ownPeopleNames\(\);/);
+    assert.match(source, /parsePeopleTree\(settled\.rows, this\.ownPeopleNames\(\)\)/);
 });
 
 test('teams.ts treats a chat lost after the People pane like a chat turned off', () => {
     const source = readFileSync(new URL('../src/teams.ts', import.meta.url), 'utf8');
-    assert.match(source, /this\.peopleGuard\.disable\(\);[\s\S]{0,700}this\.chatTurnedOff = true;\s+void meetingConsent\.noteChatTurnedOff\(\);\s+void meetingConsent\.noteParticipantListLost\(\);/);
+    assert.match(source, /this\.peopleGuard\.disable\(\);[\s\S]{0,900}this\.chatTurnedOff = true;\s+void meetingConsent\.noteChatTurnedOff\(\);\s+void meetingConsent\.noteParticipantListLost\(\);/);
+});
+
+/**
+ * A fake pane whose list is `lists[k]` from `at[k]` ms after it opened, read on
+ * a fake clock that the settle loop's sleeps advance.
+ */
+const fakePane = (timeline: Array<{ at: number; rows: PeopleTreeRow[] | null }>) => {
+    let now = 0;
+    let reads = 0;
+    return {
+        clock: () => now,
+        sleep: async (ms: number) => {
+            now += ms;
+        },
+        read: async () => {
+            reads += 1;
+            let current = timeline[0].rows;
+            for (const step of timeline) if (now >= step.at) current = step.rows;
+            return current;
+        },
+        reads: () => reads,
+    };
+};
+
+const twoInMeeting = [header('In this meeting (2)'), person('LMA Bot'), person('Ana')];
+const vpAlone = [header('In this meeting (1)'), person('LMA Bot')];
+
+test('a list that changes soon after the pane opens is read as it is after the change', async () => {
+    // The old list is shown on opening; the departure arrives 1.5 s later.
+    const pane = fakePane([
+        { at: 0, rows: twoInMeeting },
+        { at: 1500, rows: vpAlone },
+    ]);
+    const settled = await readSettledPeopleTree(pane.read, { clock: pane.clock, sleep: pane.sleep });
+    assert.deepEqual(settled.rows, vpAlone);
+    assert.equal(settled.changed, true);
+    const reading = parsePeopleTree(settled.rows!, ['LMA Bot']);
+    assert.deepEqual(reading, { ok: true, count: 1, names: [] });
+});
+
+test('a list that does not change is kept open for the minimum time, then read', async () => {
+    const pane = fakePane([{ at: 0, rows: twoInMeeting }]);
+    const settled = await readSettledPeopleTree(pane.read, { clock: pane.clock, sleep: pane.sleep });
+    assert.deepEqual(settled.rows, twoInMeeting);
+    assert.equal(settled.changed, false);
+    assert.ok(settled.openMs >= PEOPLE_SETTLE_MIN_OPEN_MS, `open ${settled.openMs} ms`);
+    assert.ok(settled.openMs < PEOPLE_SETTLE_MAX_OPEN_MS, `open ${settled.openMs} ms`);
+    assert.ok(pane.reads() > 1);
+});
+
+test('a change late in the wait is waited out until the list has stayed the same', async () => {
+    const lateAt = PEOPLE_SETTLE_MIN_OPEN_MS - 500;
+    const pane = fakePane([
+        { at: 0, rows: twoInMeeting },
+        { at: lateAt, rows: vpAlone },
+    ]);
+    const settled = await readSettledPeopleTree(pane.read, { clock: pane.clock, sleep: pane.sleep });
+    assert.deepEqual(settled.rows, vpAlone);
+    assert.ok(settled.openMs >= lateAt + PEOPLE_SETTLE_STABLE_MS, `open ${settled.openMs} ms`);
+});
+
+test('a list that keeps changing is read for no longer than the maximum', async () => {
+    const timeline = Array.from({ length: 40 }, (_, k) => ({
+        at: k * 500,
+        rows: k % 2 === 0 ? twoInMeeting : vpAlone,
+    }));
+    const pane = fakePane(timeline);
+    const settled = await readSettledPeopleTree(pane.read, { clock: pane.clock, sleep: pane.sleep });
+    assert.ok(settled.openMs <= PEOPLE_SETTLE_MAX_OPEN_MS + 500, `open ${settled.openMs} ms`);
+    assert.notEqual(settled.rows, null);
+});
+
+test('a list that goes away keeps the last list read; none read at all gives none', async () => {
+    const gone = fakePane([
+        { at: 0, rows: twoInMeeting },
+        { at: 1000, rows: null },
+    ]);
+    const settled = await readSettledPeopleTree(gone.read, { clock: gone.clock, sleep: gone.sleep });
+    assert.deepEqual(settled.rows, twoInMeeting);
+    const never = fakePane([{ at: 0, rows: null }]);
+    const none = await readSettledPeopleTree(never.read, { clock: never.clock, sleep: never.sleep });
+    assert.equal(none.rows, null);
+    assert.equal(never.reads(), 1);
+});
+
+test('the VP reads the People pane, and takes its participant-list screenshot, from the settled list', () => {
+    const source = readFileSync(new URL('../src/teams.ts', import.meta.url), 'utf8');
+    const roster = source.slice(source.indexOf('private async readPeopleRoster'), source.indexOf('/** The toolbar DOM has been logged'));
+    assert.match(roster, /settled = await readSettledPeopleTree\(\(\) => this\.readPeopleRows\(page\)\);\s*rows = settled\.rows;/);
+    const shot = source.slice(source.indexOf('showParticipants: async'), source.indexOf('restore: async'));
+    assert.match(shot, /this\.notePeopleSettled\(await readSettledPeopleTree\(\(\) => this\.readPeopleRows\(page\)\)\);\s*return true;/);
+});
+
+test('a People pane given up on leaves no count from it for the watchdog', () => {
+    const source = readFileSync(new URL('../src/teams.ts', import.meta.url), 'utf8');
+    assert.match(source, /if \(verdict === 'give-up'\) \{\s*this\.peopleGuard\.disable\(\);[\s\S]{0,200}this\.lastPeopleCount = null;/);
 });

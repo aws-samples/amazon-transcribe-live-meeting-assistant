@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Callable
 
-from lma_sdk._core.stack import StackManager
+from lma_sdk._core.stack import StackManager, is_retryable_microvm_image_failure
 from lma_sdk.models.stack import (
     FailureAnalysis,
     LogEntry,
@@ -217,6 +217,29 @@ class StackOperations:
                 print(f"{cause.stack_path} → {cause.resource}: {cause.reason}")
         """
         return self._manager.get_failure_analysis(stack_name, deploy_start_time)
+
+    def microvm_image_build_failed(
+        self,
+        stack_name: str | None = None,
+        deploy_start_time: datetime | None = None,
+    ) -> bool:
+        """Whether the last deployment failed only because a MicroVM image build did.
+
+        A MicroVM image (the ASR engine's, for example) can fail to build when
+        the MicroVM restored from its snapshot never starts, and the same
+        deployment run again usually passes. This tells that failure apart
+        from any other, so a caller can run the deployment again.
+
+        Args:
+            stack_name: Stack name override.
+            deploy_start_time: UTC timestamp when deployment started.
+
+        Returns:
+            True when every root cause is a MicroVM image that did not stabilize.
+        """
+        return is_retryable_microvm_image_failure(
+            self._manager.get_failure_analysis(stack_name, deploy_start_time)
+        )
 
     def delete(self, stack_name: str | None = None, wait: bool = True) -> StackDeleteResult:
         """Delete the LMA stack.

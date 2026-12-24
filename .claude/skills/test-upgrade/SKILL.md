@@ -94,6 +94,19 @@ only parameter of `lma-main.yaml` without a default). It passes
   fine. The same applies to two builds in one checkout, which delete each
   other's `.aws-sam` files.
 
+On a shared host, run each `--from-code` deploy below on the remote runner instead
+(`docs/remote-runner.md`). Use the client from a current `develop` checkout and
+point it at the tree to deploy, which may be an older release that predates the
+runner: `python3 scripts/remote_run.py deploy --repo ../lma-v0.4.0 --stack-name
+<stack> --region <region> --prefix <prefix> [--admin-email <email>] [-- <more lma
+deploy options>]`. The client uploads its own copy of the build script; the tree
+needs `.nvmrc` and the `setup-python` and `setup-cli-dev` make targets, and the
+remote command is that tree's own `lma deploy`; every release from v0.4.0 on has
+all of these, and its `lma deploy` takes `--region`, `--prefix`, `--admin-email`
+and `--parameter`. It builds in CodeBuild and waits for CloudFormation
+from here, and remote builds cannot collide on QEMU registration. Deploys of a
+published template (no `--from-code`) build nothing and stay local.
+
 ## 3. Deploy FROM
 
 ```bash

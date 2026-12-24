@@ -31,6 +31,36 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# A MicroVM image build that stops after its snapshot is taken: the MicroVM
+# restored from the snapshot never runs the image's code, and CloudFormation
+# reports the image as not stabilized. Running the same deployment again
+# builds the image again and usually passes (docs/troubleshooting.md).
+MICROVM_IMAGE_TYPE = "AWS::Lambda::MicrovmImage"
+MICROVM_IMAGE_RETRYABLE_REASONS = (
+    "did not stabilize",
+    "MicroVM terminated before it started",
+)
+
+
+def is_retryable_microvm_image_failure(analysis: FailureAnalysis) -> bool:
+    """Whether a failed deployment failed only because a MicroVM image build did.
+
+    True when at least one root cause is a MicroVM image that did not
+    stabilize, and every other root cause is too: a deployment that also failed
+    for another reason is not retried. "did not stabilize" is matched
+    deliberately broadly, so an image that never builds is retried too before
+    it is reported.
+    """
+    causes = [c for c in analysis.root_causes if not c.is_cascade]
+    if not causes:
+        return False
+    return all(
+        c.resource_type == MICROVM_IMAGE_TYPE
+        and any(reason in (c.reason or "") for reason in MICROVM_IMAGE_RETRYABLE_REASONS)
+        for c in causes
+    )
+
+
 # Terminal states for stack operations
 COMPLETE_STATES = {
     "CREATE_COMPLETE",

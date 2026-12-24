@@ -1,0 +1,571 @@
+# Copyright (c) 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+
+# The LMA remote runner: two CodeBuild projects in a development account that run
+# CPU-heavy developer work (test suites, lint, Docker and SAM builds, whole
+# `lma deploy --from-code` and publish runs) on on-demand compute, so a loaded
+# shared development host does not have to. It is developer tooling, not part of
+# the product: no LMA template refers to it and no CI job uses it. The client is
+# scripts/remote_run.py (`make remote TARGET=...`, `make remote-deploy STACK=...`),
+# the build half is scripts/ci/remote_runner_build.sh, and docs/remote-runner.md
+# describes the whole thing, including how broad the deploy role is.
+#
+# Every name this stack creates starts with `lma-remote-runner`.
+#
+#   lma-remote-runner-gate    runs a command with no AWS credentials in its
+#                             environment. Its role can write its log stream, read
+#                             uploaded sources and write run results, nothing else.
+#   lma-remote-runner-deploy  runs `lma deploy --from-code` / `lma publish` /
+#                             publish.sh with a role that can create, update and
+#                             delete LMA stacks in this account.
+#
+# Deploy:
+#   aws cloudformation deploy --stack-name lma-remote-runner \
+#     --template-file scripts/ci/cfn/remote-runner.yml \
+#     --capabilities CAPABILITY_NAMED_IAM --region us-west-2
+
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  LMA remote runner (developer tooling, not part of the product): CodeBuild projects
+  that run tests, builds and from-code deploys from an uploaded working tree.
+
+Parameters:
+  GateComputeType:
+    Type: String
+    Default: BUILD_GENERAL1_LARGE
+    AllowedValues:
+      - BUILD_GENERAL1_MEDIUM
+      - BUILD_GENERAL1_LARGE
+      - BUILD_GENERAL1_XLARGE
+      - BUILD_GENERAL1_2XLARGE
+    Description: >-
+      Default compute type of the gate project. The client can override it per run
+      with --compute-type. See docs/remote-runner.md for the measurements.
+  DeployComputeType:
+    Type: String
+    Default: BUILD_GENERAL1_XLARGE
+    AllowedValues:
+      - BUILD_GENERAL1_MEDIUM
+      - BUILD_GENERAL1_LARGE
+      - BUILD_GENERAL1_XLARGE
+      - BUILD_GENERAL1_2XLARGE
+    Description: >-
+      Default compute type of the deploy project (the SAM build runs functions in
+      parallel, so it uses the cores).
+  BuildImage:
+    Type: String
+    Default: public.ecr.aws/docker/library/python:3.13-bookworm
+    Description: >-
+      The build image of both projects: the image the GitLab code_checks job runs
+      in, and the Python version GitHub CI sets up.
+  UpstreamRepositoryUrl:
+    Type: String
+    Default: https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant.git
+    Description: >-
+      The public repository a build clones history from. The client uploads a git
+      bundle holding only the commits this repository does not have.
+  PermissionsBoundaryArn:
+    Type: String
+    Default: ""
+    Description: >-
+      (Optional) ARN of an IAM managed policy to set as the permissions boundary of
+      both build roles, for accounts that require one on every role.
+  ObjectExpirationDays:
+    Type: Number
+    Default: 3
+    MinValue: 1
+    MaxValue: 30
+    Description: Days after which uploaded sources and run results are deleted.
+  LogRetentionDays:
+    Type: Number
+    Default: 14
+    AllowedValues: [1, 3, 5, 7, 14, 30, 60, 90]
+    Description: Days the build logs are kept.
+  ConcurrentBuildLimit:
+    Type: Number
+    Default: 20
+    MinValue: 1
+    MaxValue: 100
+    Description: >-
+      Builds each project runs at once. Past it a build queues, and after 30
+      minutes in the queue CodeBuild ends it (the client reports no verdict).
+
+Conditions:
+  HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, ""]]
+
+Resources:
+  StagingBucket:
+    Type: AWS::S3::Bucket
+    Metadata:
+      cfn_nag:
+        rules_to_suppress:
+          - id: W35
+            reason: "Short-lived staging objects for a developer tool; every object expires within days"
+          - id: W51
+            reason: "The bucket policy below requires TLS; the bucket has no cross-account or public grant"
+      checkov:
+        skip:
+          - id: CKV_AWS_18
+            comment: "Short-lived staging objects for a developer tool; every object expires within days"
+          - id: CKV_AWS_21
+            comment: "Objects are disposable run inputs and outputs that expire within days"
+    Properties:
+      BucketName: !Sub "lma-remote-runner-${AWS::AccountId}-${AWS::Region}"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+            BucketKeyEnabled: true
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: lma-remote-runner-expire-objects
+            Status: Enabled
+            ExpirationInDays: !Ref ObjectExpirationDays
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+      Tags:
+        - Key: Purpose
+          Value: lma-remote-runner
+
+  StagingBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref StagingBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: EnforceSSLOnly
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt StagingBucket.Arn
+              - !Sub "${StagingBucket.Arn}/*"
+            Condition:
+              Bool:
+                "aws:SecureTransport": false
+
+  BuildLogGroup:
+    Type: AWS::Logs::LogGroup
+    Metadata:
+      checkov:
+        skip:
+          - id: CKV_AWS_158
+            comment: "Build output from public source code; CloudWatch Logs encrypts it at rest with a service key"
+          - id: CKV_AWS_338
+            comment: "Build logs of a developer tool are useful for days, not a year"
+    Properties:
+      LogGroupName: lma-remote-runner-builds
+      RetentionInDays: !Ref LogRetentionDays
+
+  # What every build needs, whichever project runs it: its own log stream, the
+  # source zip the client uploaded and the run's result files.
+  RunnerBasePolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub "lma-remote-runner-base-${AWS::Region}"
+      Description: Log, source and result access every lma-remote-runner build needs
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: WriteBuildLogs
+            Effect: Allow
+            Action:
+              - logs:CreateLogStream
+              - logs:PutLogEvents
+            Resource:
+              - !GetAtt BuildLogGroup.Arn
+              - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${BuildLogGroup}:log-stream:*"
+          - Sid: ReadSources
+            Effect: Allow
+            Action:
+              - s3:GetObject
+              - s3:GetObjectVersion
+            Resource: !Sub "${StagingBucket.Arn}/sources/*"
+          - Sid: WriteResults
+            Effect: Allow
+            Action:
+              - s3:PutObject
+            Resource: !Sub "${StagingBucket.Arn}/runs/*"
+          - Sid: LocateStagingBucket
+            Effect: Allow
+            Action:
+              - s3:GetBucketAcl
+              - s3:GetBucketLocation
+            Resource: !GetAtt StagingBucket.Arn
+
+  GateRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "lma-remote-runner-gate-${AWS::Region}"
+      Description: Service role of the lma-remote-runner-gate CodeBuild project
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: !Sub "codebuild.${AWS::URLSuffix}"
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                "aws:SourceAccount": !Ref AWS::AccountId
+              ArnLike:
+                "aws:SourceArn": !Sub "arn:${AWS::Partition}:codebuild:${AWS::Region}:${AWS::AccountId}:project/lma-remote-runner-gate"
+      ManagedPolicyArns:
+        - !Ref RunnerBasePolicy
+
+  # The deploy role. A from-code deploy creates the whole LMA stack set with the
+  # caller's credentials (lma deploy passes no CloudFormation service role), so
+  # this role needs the control-plane actions of every service an LMA template
+  # creates resources in, plus IAM role management and iam:PassRole for the roles
+  # those templates create. That is equivalent to administrator access, so the
+  # stack is for development accounts only, and StartBuild on the deploy project
+  # is for principals that already hold administrator access there. The deny
+  # statements below keep routine mistakes away from IAM users, access keys,
+  # account and organization settings, and this runner's own stack and roles.
+  # docs/remote-runner.md says the same.
+  DeployPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Metadata:
+      cfn_nag:
+        rules_to_suppress:
+          - id: F5
+            reason: "Developer deploy role: deploys every LMA nested stack, whose resource types span these services"
+          - id: F39
+            reason: "LMA templates create roles that their Lambda functions, ECS tasks and other services assume"
+          - id: W13
+            reason: "LMA stack names, and so the resource names, are chosen per deploy"
+          - id: W28
+            reason: "Not applicable: this is a managed policy, not a named resource"
+      checkov:
+        skip:
+          - id: CKV_AWS_107
+            comment: "The deploy needs to create and pass roles for the stacks it deploys"
+          - id: CKV_AWS_108
+            comment: "The deploy needs to create and pass roles for the stacks it deploys"
+          - id: CKV_AWS_109
+            comment: "The deploy needs to create and pass roles for the stacks it deploys"
+          - id: CKV_AWS_110
+            comment: "The deploy needs to create and pass roles for the stacks it deploys"
+          - id: CKV_AWS_111
+            comment: "LMA stack names, and so the resource names, are chosen per deploy"
+    Properties:
+      ManagedPolicyName: !Sub "lma-remote-runner-deploy-${AWS::Region}"
+      Description: What a from-code deploy of LMA stacks needs in a development account
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DeployLmaServices
+            Effect: Allow
+            Action:
+              - apigateway:*
+              - application-autoscaling:*
+              - appsync:*
+              - autoscaling:*
+              - bedrock:*
+              - bedrock-agentcore:*
+              - cloudformation:*
+              - cloudfront:*
+              - cloudwatch:*
+              - codebuild:*
+              - cognito-identity:*
+              - cognito-idp:*
+              - dynamodb:*
+              - ec2:*
+              - ecr:*
+              - ecs:*
+              - elasticloadbalancing:*
+              - events:*
+              - kinesis:*
+              - kms:*
+              - lambda:*
+              - logs:*
+              - s3:*
+              - s3vectors:*
+              - scheduler:*
+              - secretsmanager:*
+              - sns:*
+              - sqs:*
+              - ssm:*
+              - states:*
+              - sts:GetCallerIdentity
+              - tag:GetResources
+              - transcribe:*
+              - xray:*
+            Resource: "*"
+          - Sid: ManageStackRoles
+            Effect: Allow
+            Action:
+              - iam:AddRoleToInstanceProfile
+              - iam:AttachRolePolicy
+              - iam:CreateInstanceProfile
+              - iam:CreateOpenIDConnectProvider
+              - iam:CreatePolicy
+              - iam:CreatePolicyVersion
+              - iam:CreateRole
+              - iam:CreateServiceLinkedRole
+              - iam:DeleteInstanceProfile
+              - iam:DeleteOpenIDConnectProvider
+              - iam:DeletePolicy
+              - iam:DeletePolicyVersion
+              - iam:DeleteRole
+              - iam:DeleteRolePermissionsBoundary
+              - iam:DeleteRolePolicy
+              - iam:DetachRolePolicy
+              - iam:Get*
+              - iam:List*
+              - iam:PassRole
+              - iam:PutRolePermissionsBoundary
+              - iam:PutRolePolicy
+              - iam:RemoveRoleFromInstanceProfile
+              - iam:TagInstanceProfile
+              - iam:TagOpenIDConnectProvider
+              - iam:TagPolicy
+              - iam:TagRole
+              - iam:UntagInstanceProfile
+              - iam:UntagOpenIDConnectProvider
+              - iam:UntagPolicy
+              - iam:UntagRole
+              - iam:UpdateAssumeRolePolicy
+              - iam:UpdateOpenIDConnectProviderThumbprint
+              - iam:UpdateRole
+              - iam:UpdateRoleDescription
+            Resource: "*"
+          - Sid: NoUsersKeysOrAccountSettings
+            Effect: Deny
+            Action:
+              - iam:*AccessKey*
+              - iam:*LoginProfile*
+              - iam:*User*
+              - iam:*Group*
+              - iam:*AccountPassword*
+              - iam:*SAMLProvider*
+              - iam:*ServerCertificate*
+              - iam:*SSHPublicKey*
+              - iam:*MFADevice*
+              - iam:CreateAccountAlias
+              - iam:DeleteAccountAlias
+              - account:*
+              - organizations:*
+            Resource: "*"
+          - Sid: LeaveTheRunnerAlone
+            Effect: Deny
+            Action:
+              - cloudformation:CreateChangeSet
+              - cloudformation:CreateStack
+              - cloudformation:DeleteChangeSet
+              - cloudformation:DeleteStack
+              - cloudformation:ExecuteChangeSet
+              - cloudformation:UpdateStack
+              - codebuild:CreateProject
+              - codebuild:CreateWebhook
+              - codebuild:DeleteProject
+              - codebuild:DeleteResourcePolicy
+              - codebuild:DeleteWebhook
+              - codebuild:PutResourcePolicy
+              - codebuild:UpdateProject
+              - codebuild:UpdateProjectVisibility
+              - codebuild:UpdateWebhook
+              - iam:AttachRolePolicy
+              - iam:CreatePolicyVersion
+              - iam:DeletePolicy
+              - iam:DeletePolicyVersion
+              - iam:DeleteRole
+              - iam:DeleteRolePermissionsBoundary
+              - iam:DeleteRolePolicy
+              - iam:DetachRolePolicy
+              - iam:PutRolePermissionsBoundary
+              - iam:PutRolePolicy
+              - iam:UpdateAssumeRolePolicy
+              - s3:DeleteBucket
+              - s3:DeleteBucketPolicy
+              - s3:PutBucketAcl
+              - s3:PutBucketOwnershipControls
+              - s3:PutBucketPolicy
+              - s3:PutBucketPublicAccessBlock
+              - s3:PutBucketVersioning
+              - s3:PutEncryptionConfiguration
+              - s3:PutLifecycleConfiguration
+            Resource:
+              - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AWS::StackName}/*"
+              - !Sub "arn:${AWS::Partition}:codebuild:${AWS::Region}:${AWS::AccountId}:project/lma-remote-runner-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/lma-remote-runner-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/lma-remote-runner-*"
+              - !GetAtt StagingBucket.Arn
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "lma-remote-runner-deploy-${AWS::Region}"
+      Description: Service role of the lma-remote-runner-deploy CodeBuild project
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: !Sub "codebuild.${AWS::URLSuffix}"
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                "aws:SourceAccount": !Ref AWS::AccountId
+              ArnLike:
+                "aws:SourceArn": !Sub "arn:${AWS::Partition}:codebuild:${AWS::Region}:${AWS::AccountId}:project/lma-remote-runner-deploy"
+      ManagedPolicyArns:
+        - !Ref RunnerBasePolicy
+        - !Ref DeployPolicy
+
+  # The two projects differ only in name, role, default compute type and the
+  # mode the build script is told to run in. Neither has a webhook, a build
+  # badge or a VPC: builds start only from StartBuild calls in this account.
+  GateProject:
+    Type: AWS::CodeBuild::Project
+    Metadata:
+      checkov:
+        skip:
+          - id: CKV_AWS_147
+            comment: "Inputs are this public repository's source and outputs are test reports; S3 and CloudWatch encrypt both at rest"
+    Properties:
+      Name: lma-remote-runner-gate
+      Description: Runs an LMA make target or command from an uploaded working tree, with no AWS credentials
+      ServiceRole: !GetAtt GateRole.Arn
+      TimeoutInMinutes: 120
+      QueuedTimeoutInMinutes: 30
+      ConcurrentBuildLimit: !Ref ConcurrentBuildLimit
+      BadgeEnabled: false
+      EncryptionKey: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:alias/aws/s3"
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: !Ref GateComputeType
+        Image: !Ref BuildImage
+        ImagePullCredentialsType: CODEBUILD
+        # A Docker daemon for `make docker-build-check*` and anything else that
+        # runs containers.
+        PrivilegedMode: true
+        EnvironmentVariables:
+          - Name: LMA_REMOTE_UPSTREAM
+            Value: !Ref UpstreamRepositoryUrl
+          - Name: LMA_REMOTE_MODE
+            Value: gate
+      Source:
+        Type: S3
+        Location: !Sub "${StagingBucket}/sources/placeholder.zip"
+        BuildSpec: |
+          version: 0.2
+          phases:
+            build:
+              commands:
+                # The zip holds meta.json, worktree.tar.gz, remote_runner_build.sh
+                # and, when the tree has commits the upstream lacks, history.bundle.
+                # The build script is the client's copy, not the uploaded tree's.
+                - bash remote_runner_build.sh "$CODEBUILD_SRC_DIR" /lma-remote/work
+          artifacts:
+            base-directory: /lma-remote/results
+            files:
+              - "**/*"
+      Artifacts:
+        Type: S3
+        Location: !Ref StagingBucket
+        Path: runs
+        NamespaceType: BUILD_ID
+        Packaging: NONE
+        Name: results
+        EncryptionDisabled: false
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: !Ref BuildLogGroup
+        S3Logs:
+          Status: DISABLED
+      Tags:
+        - Key: Purpose
+          Value: lma-remote-runner
+
+  DeployProject:
+    Type: AWS::CodeBuild::Project
+    Metadata:
+      checkov:
+        skip:
+          - id: CKV_AWS_147
+            comment: "Inputs are this public repository's source; S3 and CloudWatch encrypt inputs and logs at rest"
+    Properties:
+      Name: lma-remote-runner-deploy
+      Description: Runs an LMA from-code deploy or publish from an uploaded working tree
+      ServiceRole: !GetAtt DeployRole.Arn
+      TimeoutInMinutes: 180
+      QueuedTimeoutInMinutes: 30
+      ConcurrentBuildLimit: !Ref ConcurrentBuildLimit
+      BadgeEnabled: false
+      EncryptionKey: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:alias/aws/s3"
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: !Ref DeployComputeType
+        Image: !Ref BuildImage
+        ImagePullCredentialsType: CODEBUILD
+        # SAM builds the Lambda bundles in its build containers (and registers
+        # QEMU for the arm64 functions), which needs a Docker daemon.
+        PrivilegedMode: true
+        EnvironmentVariables:
+          - Name: LMA_REMOTE_UPSTREAM
+            Value: !Ref UpstreamRepositoryUrl
+          - Name: LMA_REMOTE_MODE
+            Value: deploy
+      Source:
+        Type: S3
+        Location: !Sub "${StagingBucket}/sources/placeholder.zip"
+        BuildSpec: |
+          version: 0.2
+          phases:
+            build:
+              commands:
+                - bash remote_runner_build.sh "$CODEBUILD_SRC_DIR" /lma-remote/work
+          artifacts:
+            base-directory: /lma-remote/results
+            files:
+              - "**/*"
+      Artifacts:
+        Type: S3
+        Location: !Ref StagingBucket
+        Path: runs
+        NamespaceType: BUILD_ID
+        Packaging: NONE
+        Name: results
+        EncryptionDisabled: false
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: !Ref BuildLogGroup
+        S3Logs:
+          Status: DISABLED
+      Tags:
+        - Key: Purpose
+          Value: lma-remote-runner
+
+Outputs:
+  GateProjectName:
+    Description: The CodeBuild project gate runs start builds on
+    Value: !Ref GateProject
+  DeployProjectName:
+    Description: The CodeBuild project deploy runs start builds on
+    Value: !Ref DeployProject
+  StagingBucketName:
+    Description: The bucket for uploaded sources and run results
+    Value: !Ref StagingBucket
+  LogGroupName:
+    Description: The build log group
+    Value: !Ref BuildLogGroup
+  GateRoleArn:
+    Description: The gate builds' service role
+    Value: !GetAtt GateRole.Arn
+  DeployRoleArn:
+    Description: The deploy builds' service role
+    Value: !GetAtt DeployRole.Arn

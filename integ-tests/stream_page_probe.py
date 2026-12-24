@@ -173,6 +173,20 @@ def meeting_tab_html(audio_file: str) -> str:
             f'<audio src="{audio_file}" autoplay loop controls></audio></body>')
 
 
+# Removes the audio track from every screen share the page makes, as the
+# browser does when its share picker's audio switch is left off.
+_SHARE_WITHOUT_AUDIO = """
+(() => {
+  const share = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
+  navigator.mediaDevices.getDisplayMedia = async (options) => {
+    const stream = await share(options);
+    stream.getAudioTracks().forEach((track) => { track.stop(); stream.removeTrack(track); });
+    return stream;
+  };
+})();
+"""
+
+
 @dataclass
 class AudioPageRun:
     call_id: str | None = None
@@ -183,6 +197,8 @@ class AudioPageRun:
     start_frame: dict = field(default_factory=dict)
     audio_frames: int = 0
     start_video_sent: bool = False
+    #: The message the page showed under its form when it did not start.
+    start_error: str = ""
     errors: list = field(default_factory=list)
     console: list = field(default_factory=list)
 
@@ -204,14 +220,17 @@ def _read_sent_frames(run: AudioPageRun, frames: list) -> None:
 
 def run_stream_page_audio(url: str, username: str, password: str, *, seconds: float, topic: str,
                           meeting_url: str, microphone_wav: str, confirm_notice: bool = False,
-                          headless: bool = False) -> AudioPageRun:
+                          share_without_audio: bool = False, headless: bool = False) -> AudioPageRun:
     """Stream ``seconds`` of audio from the Stream Audio/Video page, with screen video off.
 
     The page shares the stand-in meeting tab at ``meeting_url``, which
     ``--auto-select-tab-capture-source-by-title`` picks, so the tab's audio is
     the meeting's; Chromium's fake microphone plays ``microphone_wav``. With
     ``confirm_notice``, the consent step's notice is read and confirmed as
-    given in the meeting chat before Start.
+    given in the meeting chat before Start. With ``share_without_audio``, the
+    tab is shared without its audio track, as when the share picker's audio
+    switch is left off (Chromium's automatic picker cannot leave it off), and
+    the run records the message the page shows instead of streaming.
     """
     from playwright.sync_api import sync_playwright
 
@@ -234,6 +253,8 @@ def run_stream_page_audio(url: str, username: str, password: str, *, seconds: fl
         page.on("console", lambda m: run.console.append(m.text[:300]))
         page.on("dialog", lambda d: d.accept())
         page.on("websocket", lambda ws: ws.on("framesent", lambda payload: frames.append(payload)))
+        if share_without_audio:
+            page.add_init_script(_SHARE_WITHOUT_AUDIO)
         _open_stream_page(page, url, username, password)
         topic_field = page.get_by_label("Meeting Topic")
         topic_field.wait_for(timeout=30000)
@@ -251,6 +272,18 @@ def run_stream_page_audio(url: str, username: str, password: str, *, seconds: fl
             except Exception as err:  # noqa: BLE001 — reported by the test, with the page's state
                 run.errors.append(f"no consent notice: {err}")
         page.get_by_role("button", name="Start Streaming").click()
+        if share_without_audio:
+            message = page.get_by_text(re.compile("has no audio"))
+            try:
+                message.first.wait_for(timeout=45000)
+                run.start_error = message.first.inner_text().strip()
+            except Exception as err:  # noqa: BLE001 — reported by the test, with the page's state
+                run.errors.append(f"no message about the share's audio: {err}")
+            # Long enough for a START, had the page sent one, to have gone out.
+            page.wait_for_timeout(5000)
+            browser.close()
+            _read_sent_frames(run, frames)
+            return run
         stop = page.get_by_role("button", name="Stop Streaming")
         try:
             stop.wait_for(timeout=45000)

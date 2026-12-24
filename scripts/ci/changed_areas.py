@@ -98,6 +98,10 @@ AREAS: dict[str, str] = {
         "profile names as evidence"
     ),
     "solution_profile_check": "the solution profile's check and build (scripts/solution_profile)",
+    "remote_runner": (
+        "the remote runner (scripts/remote_run.py, its build script and template, "
+        "and its tests in scripts/ci, which the always-run CI tooling step runs)"
+    ),
     "python_tooling": "Python generators the AI stack static tests run",
     "ai_stack_tests": "AI stack static tests (lma-ai-stack/test)",
     "ai_stack_inputs": "files elsewhere that the AI stack static tests scan wholesale",
@@ -246,6 +250,13 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
     (".github/workflows/**", "workflow"),
     (".github/ISSUE_TEMPLATE/**", "docs"),
     (".gitlab-ci.yml", "workflow"),
+    # The remote runner is developer tooling that no CI job runs. Its tests sit in
+    # scripts/ci, so the always-run CI tooling step runs them; ruff and cfn-lint
+    # cover the client and the template. Listed before the rule below so that a
+    # change to it is not a change to the CI configuration.
+    ("scripts/ci/remote_runner_build.sh", "remote_runner"),
+    ("scripts/ci/test_remote_runner.py", "remote_runner"),
+    ("scripts/ci/cfn/remote-runner.yml", "remote_runner"),
     ("scripts/ci/**", "workflow"),
     ("Makefile", "shared"),
     (".nvmrc", "shared"),
@@ -320,6 +331,7 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
     ("scripts/tests/**", "demo_recorder"),
     # make release; its tests are scripts/tests/test_release.py.
     ("scripts/release.py", "release_tooling"),
+    ("scripts/remote_run.py", "remote_runner"),
     ("scripts/cloudformation_parameters_doc.py", "python_tooling"),
     # The REST API's spec generators and the resolver inventory, run by the AI stack
     # static tests (test_api_specs.py, test_graphql_documents.py).
@@ -478,6 +490,9 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # test_continuum_seed.py holds; and the proxy template is in the cfn-lint list.
     ("scripts/synthetic_meetings/kit.py", "security_tests"),
     ("scripts/security/continuum/*.yml", "templates"),
+    # The AI stack's log-destination and log-level tests check every template the
+    # Makefile's CFN_TEMPLATES lists, which includes the remote runner's.
+    ("scripts/ci/cfn/remote-runner.yml", "ai_stack_inputs"),
     # The AI stack's static tests hold the recorded scan decisions for its templates
     # to resources those templates declare (test_srt_decisions_match_templates.py).
     (".srt/suppressions.json", "ai_stack_tests"),
@@ -640,7 +655,9 @@ def _step(title: str, *areas: str) -> Step:
 #: Keyed by the name both CI configurations use: the GitHub step output
 #: ``steps.areas.outputs.<key>`` and the GitLab variable ``CI_RUN_<KEY>``.
 STEPS: dict[str, Step] = {
-    "cfn_lint": _step("Lint CloudFormation templates", "templates", "config_stacks"),
+    "cfn_lint": _step(
+        "Lint CloudFormation templates", "templates", "config_stacks", "remote_runner"
+    ),
     "python_lint": _step(
         "Lint Python (ruff)",
         "lambdas",
@@ -652,6 +669,7 @@ STEPS: dict[str, Step] = {
         "release_tooling",
         "extension_e2e_python",
         "security_tests",
+        "remote_runner",
     ),
     "sdk_cli": _step(
         "LMA SDK and CLI unit tests", "sdk_cli", "templates", "config_stacks", "test_fixtures"
