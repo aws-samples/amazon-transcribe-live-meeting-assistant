@@ -320,10 +320,9 @@ public sealed class CaptureController
 
     /// <summary>
     /// Whether this download can continue an existing meeting: its
-    /// lma-config.json names LMA's REST API (apiEndpoint) or, from an older
-    /// stack, its AppSync endpoint (graphqlEndpoint).
+    /// lma-config.json names LMA's REST API (apiEndpoint).
     /// </summary>
-    public bool CanContinueMeetings => MeetingReopen.ChooseTarget(Config.ApiEndpoint, Config.GraphqlEndpoint) != null;
+    public bool CanContinueMeetings => MeetingReopen.ChooseTarget(Config.ApiEndpoint) != null;
 
     /// <summary>
     /// Ask LMA to reopen an existing meeting for one more capture session
@@ -335,14 +334,12 @@ public sealed class CaptureController
         if (!CanContinueMeetings)
             return MeetingReopen.Result.Fail(new MeetingReopen.Failure(MeetingReopen.FailureKind.NotConfigured));
         if (_tokenStore is { NeedsRefreshBeforeUse: true }) await _tokenStore.RefreshIfNeededAsync();
-        var idToken = _tokenStore?.IdToken ?? Config.IdToken;
-        // The REST API takes the ID token only; AppSync also took the access token.
-        var onRest = MeetingReopen.ChooseTarget(Config.ApiEndpoint, Config.GraphqlEndpoint)?.Rest == true;
-        var token = string.IsNullOrEmpty(idToken) && !onRest ? (_tokenStore?.AccessToken ?? Config.AccessToken) : idToken;
+        // The REST API takes the ID token only.
+        var token = _tokenStore?.IdToken ?? Config.IdToken;
         if (string.IsNullOrEmpty(token))
             return MeetingReopen.Result.Fail(new MeetingReopen.Failure(MeetingReopen.FailureKind.Unavailable,
                 Message: "You are not signed in."));
-        return await MeetingReopen.ReopenAsync(Config.ApiEndpoint, Config.GraphqlEndpoint, token, callId);
+        return await MeetingReopen.ReopenAsync(Config.ApiEndpoint, token, callId);
     }
 
     /// <summary>

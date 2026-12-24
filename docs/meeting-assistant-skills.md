@@ -272,7 +272,7 @@ lma --stack-name LMA-other skills import-library skills.json
 ## Who Can Read and Change Skills
 
 - **Reading** (`listSkills`, `getSkill`, `exportSkill`) is open to every signed-in user and to IAM-signed callers, as the installed MCP server list is. The skills shape the answers every user of the meeting assistant gets, the meeting page shows each `load_skill` call, and a skill holds no credential, so there is nothing in a skill that a user of the assistant should not be able to read.
-- **Changing** (`createSkill`, `updateSkill`, `deleteSkill`, `importSkill`, `importSkillLibrary`) and **exporting the whole library** (`exportSkillLibrary`) are for the Admin group and for IAM-signed callers, which is how the SDK and CLI call AppSync; an IAM caller is a principal with `appsync:GraphQL` permission on the deployment's API. The Skills Manager function checks the Admin group again for a user-pool caller. The roles the stacks create for their own functions and for the Virtual Participant, some of which may call every other mutation, are denied the skill writes explicitly, as they are the MCP server library import.
+- **Changing** (`createSkill`, `updateSkill`, `deleteSkill`, `importSkill`, `importSkillLibrary`) and **exporting the whole library** (`exportSkillLibrary`) are for the Admin group and for IAM-signed callers, which is how the SDK and CLI call the API; an IAM caller is a principal allowed `execute-api:Invoke` on the field's path of the REST API's IAM route (`/prod/POST/iam/op/<field>`). The Skills Manager function checks the Admin group again for a user-pool caller. The roles the stacks create for their own functions and for the Virtual Participant, some of which may call every other mutation, are denied the skill writes explicitly, as they are the MCP server library import.
 - The Skills page is in the navigation's **Configuration** section, which only Admins see, as the MCP Servers page is.
 
 ## Who Made Each Change
@@ -292,7 +292,7 @@ A skill's `CreatedBy` and `UpdatedBy` name who created it and who saved it last,
 | An imported zip | 512 KB |
 | Entries in one library document | 40 |
 
-Sizes are bytes of UTF-8. The limits keep each skill within one DynamoDB item and the whole library within one AppSync response.
+Sizes are bytes of UTF-8. The limits keep each skill within one DynamoDB item and the whole library within one API response.
 
 ## Related Documentation
 

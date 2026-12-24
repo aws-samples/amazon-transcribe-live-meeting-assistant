@@ -166,6 +166,8 @@ code_checks:
     # The product demo recorder (scripts/ux_recorder*.py), its stack-session
     # helper and the demo skill's storyboard file. No AWS, Chrome or network.
     - if ci_run DEMO_RECORDER; then make test-ux-recorder; fi
+    # Local mode (scripts/local): unit tests; the AWS Emulator smoke test skips here.
+    - if ci_run LOCAL_MODE; then make test-local-mode; fi
     # The solution profile: the vendored contract validator, the cross-checks
     # against the code, and the tests of the check and the release build.
     - if ci_run SOLUTION_PROFILE; then make solution-profile-check test-solution-profile; fi

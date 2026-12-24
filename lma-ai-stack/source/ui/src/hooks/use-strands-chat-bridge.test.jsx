@@ -22,6 +22,8 @@ vi.mock('./use-user-groups', () => ({
 
 // eslint-disable-next-line import/first
 import useStrandsChatBridge, {
+  ANSWER_CATCH_UPS,
+  ANSWER_QUIET_MS,
   ON_ADD_CHAT_TOKEN,
   SEND_CHAT_MESSAGE,
   mergeChatButtons,
@@ -131,6 +133,71 @@ describe('useStrandsChatBridge', () => {
     hook.unmount();
     hook = null;
     expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('finishes an answer from the journal when its stream stops before the completion marker', () => {
+    // The answer's first chunks arrive, then nothing more is received (the
+    // marker, which carries the whole answer, never comes live): once the
+    // stream has been quiet for ANSWER_QUIET_MS the journal is read, which
+    // holds the marker; the frame gets it and the stream is closed.
+    vi.useFakeTimers();
+    try {
+      let observer;
+      const unsubscribe = vi.fn();
+      const catchUp = vi.fn(() => {
+        observer.next({
+          data: { onAddChatToken: { MessageId: 'msg-1', Token: 'The whole answer.', IsComplete: true } },
+        });
+      });
+      const client = fakeClient(() => ({
+        subscribe: (o) => {
+          observer = o;
+          return { unsubscribe, catchUp };
+        },
+      }));
+      const source = { postMessage: vi.fn() };
+      hook = renderHook(() => useStrandsChatBridge('c-1', { client }));
+      ask(source, { type: 'STRANDS_SETUP_TOKEN_SUBSCRIPTION', callId: 'c-1', messageId: 'msg-1' });
+      expect(observer).toBeDefined();
+      observer.next({ data: { onAddChatToken: { MessageId: 'msg-1', Token: 'The ', IsComplete: false } } });
+      // Chunks still arriving keep it from reading the journal.
+      vi.advanceTimersByTime(ANSWER_QUIET_MS - 1);
+      observer.next({ data: { onAddChatToken: { MessageId: 'msg-1', Token: 'whole ', IsComplete: false } } });
+      vi.advanceTimersByTime(ANSWER_QUIET_MS - 1);
+      expect(catchUp).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(catchUp).toHaveBeenCalledTimes(1);
+      expect(source.postMessage).toHaveBeenLastCalledWith(
+        {
+          type: 'STRANDS_TOKEN_MESSAGE',
+          token: { MessageId: 'msg-1', Token: 'The whole answer.', IsComplete: true },
+        },
+        window.location.origin,
+      );
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(ANSWER_QUIET_MS * 5);
+      expect(catchUp).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps reading the journal of a quiet answer, for a bounded time', () => {
+    vi.useFakeTimers();
+    try {
+      const catchUp = vi.fn();
+      const unsubscribe = vi.fn();
+      const client = fakeClient(() => ({ subscribe: () => ({ unsubscribe, catchUp }) }));
+      hook = renderHook(() => useStrandsChatBridge('c-1', { client }));
+      ask({ postMessage: vi.fn() }, { type: 'STRANDS_SETUP_TOKEN_SUBSCRIPTION', callId: 'c-1', messageId: 'msg-1' });
+      vi.advanceTimersByTime(ANSWER_QUIET_MS * (ANSWER_CATCH_UPS + 5));
+      expect(catchUp).toHaveBeenCalledTimes(ANSWER_CATCH_UPS);
+      hook.unmount();
+      hook = null;
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('tells the page when an answer has finished streaming', async () => {

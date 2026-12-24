@@ -5,7 +5,7 @@
  */
 
 /**
- * The meeting consent API as the Virtual Participant calls it: the AppSync
+ * The meeting consent API as the Virtual Participant calls it: the LMA API
  * operations of docs/meeting-consent.md, signed with the task's role, which the
  * meeting consent resolver treats as a backend role.
  *

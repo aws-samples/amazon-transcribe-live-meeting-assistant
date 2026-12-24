@@ -23,7 +23,7 @@ const rejoined: VpCallSession = { callId: 'call-1', sessionNumber: 2, sessionTim
 const managerAnswering = (answer: () => Promise<any>) => {
     process.env.LMA_API_URL = 'https://example.invalid/prod';
     const manager: any = new VirtualParticipantStatusManager('vp-1');
-    manager.graphqlEndpoint = 'https://example.invalid/prod';
+    manager.apiUrl = 'https://example.invalid/prod';
     manager.signAndSendGraphQLRequest = answer;
     return manager as VirtualParticipantStatusManager;
 };

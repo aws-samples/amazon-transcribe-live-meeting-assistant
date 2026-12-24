@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import threading
 import time
@@ -58,7 +59,7 @@ TURNS: tuple[tuple[str, str, str, str], ...] = (
     ("left", "Joanna", "Understood. Let us also confirm the marketing launch date before Friday.", "marketing"),
     ("right", "Amy", "I will send the calendar invitation to the whole team this afternoon.", "invitation"),
     ("left", "Matthew", "One more thing. The volunteers asked for a list of the warehouse safety rules.", "volunteers"),
-    ("right", "Amy", "I can write that list. The code word for the visitors' entrance is marigold.", "marigold"),
+    ("right", "Amy", "I can write that list. The code word for the visitors' entrance is marigold.", "entrance"),
     ("left", "Joanna", "Perfect, that settles it. Goodbye for now, and see you all next week.", "goodbye"),
 )
 QUESTION = "What arrives on Thursday, and where? Answer in two sentences."
@@ -75,9 +76,26 @@ class Speech:
     turns: list
 
 
+#: Where the conversation is synthesized when the stack's Region has no neural
+#: voices (us-east-2 has none): the audio is test input, so any Region will do.
+POLLY_FALLBACK_REGION = "us-east-1"
+
+
+def polly_client(session: boto3.Session):
+    """Polly in the stack's Region if it has the neural voices the turns use,
+    otherwise in ``LMA_TEST_POLLY_REGION`` (default ``us-east-1``)."""
+    voices = {voice for _channel, voice, _text, _word in TURNS}
+    polly = session.client("polly")
+    found = {v["Id"] for v in polly.describe_voices(Engine="neural").get("Voices", [])}
+    if voices <= found:
+        return polly
+    region = os.environ.get("LMA_TEST_POLLY_REGION") or POLLY_FALLBACK_REGION
+    return session.client("polly", region_name=region)
+
+
 def synthesize(session: boto3.Session) -> Speech:
     """The conversation as interleaved 16-bit stereo PCM (left: meeting, right: microphone)."""
-    polly = session.client("polly")
+    polly = polly_client(session)
     left, right, turns, t = bytearray(), bytearray(), [], 2.0
     lead = bytes(int(2.0 * RATE) * 2)
     left += lead
@@ -225,6 +243,41 @@ def _ask(page, seen: dict) -> None:
     }
 
 
+def answer_frames(sockets: list, asked_at: float) -> dict[str, Any]:
+    """What the page's realtime sockets received about the answer, for diagnosis
+    when it does not arrive whole: the frames on its onAddChatToken
+    subscriptions after the question, by type, the time of the last one, the
+    other frames, and the sockets opened or closed meanwhile."""
+    chat_ids = set()
+    for socket in sockets:
+        for frame in socket.sent:
+            try:
+                message = json.loads(frame)
+            except ValueError:
+                continue
+            if isinstance(message, dict) and message.get("field") == "onAddChatToken":
+                chat_ids.add(message.get("id"))
+    chat: dict[str, int] = {}
+    other: dict[str, int] = {}
+    last_chat = None
+    for socket in sockets:
+        for at, kind, sub_id in socket.frames:
+            if at < asked_at:
+                continue
+            if sub_id in chat_ids:
+                chat[kind] = chat.get(kind, 0) + 1
+                last_chat = at if last_chat is None else max(last_chat, at)
+            else:
+                other[kind] = other.get(kind, 0) + 1
+    return {
+        "chat_frames": chat,
+        "last_chat_frame_s": round(last_chat - asked_at, 1) if last_chat else None,
+        "other_frames": other,
+        "sockets_opened": sum(1 for s in sockets if s.frames and s.frames[0][0] >= asked_at),
+        "sockets_closed": sum(1 for s in sockets if s.closed_at and s.closed_at >= asked_at),
+    }
+
+
 def run_probe(stack_name: str, region: str | None = None) -> dict[str, Any]:
     """Stream the meeting, watch it in the page, ask the assistant; what was observed."""
     from playwright.sync_api import sync_playwright  # pylint: disable=import-outside-toplevel
@@ -282,7 +335,11 @@ def run_probe(stack_name: str, region: str | None = None) -> dict[str, Any]:
             seen["page_loaded_at"] = time.time()
             _watch_words(page, streamer, speech, seen)
             streamer.join(timeout=LIVE_WAIT_S)
+            changes_before = operations.count("changesSince")
             _ask(page, seen)
+            seen["answer"]["changes_since_reads"] = operations.count("changesSince") - changes_before
+            if realtime:
+                seen["answer"]["realtime"] = answer_frames(sockets.to(realtime), seen["answer"]["asked_at"])
             seen["sockets"] = [
                 {"host": s.host, "received": s.received, "closed": s.closed} for s in sockets.sockets
             ]

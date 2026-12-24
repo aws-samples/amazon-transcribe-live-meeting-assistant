@@ -25,20 +25,6 @@ enum MeetingReopenSelfTest {
         check("a link with no meeting ID is refused",
               MeetingReopen.meetingId(from: "https://x/#/calls/") ?? "nil", "nil")
 
-        // The request.
-        let req = MeetingReopen.request(endpoint: "https://abc.appsync-api.us-east-1.amazonaws.com/graphql",
-                                        token: "id-token", callId: "m 1")
-        check("request is a POST", req?.httpMethod ?? "nil", "POST")
-        check("request carries the token as Authorization",
-              req?.value(forHTTPHeaderField: "Authorization") ?? "nil", "id-token")
-        let body = req?.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-        let input = ((body?["variables"] as? [String: Any])?["input"] as? [String: Any])?["CallId"] as? String
-        check("request names the meeting", input ?? "nil", "m 1")
-        check("request names the mutation",
-              "\((body?["query"] as? String)?.contains("reopenMeeting(input: $input)") ?? false)", "true")
-        check("an endpoint that is not https is refused",
-              "\(MeetingReopen.request(endpoint: "http://x/graphql", token: "t", callId: "m") == nil)", "true")
-
         // The answer.
         func parse(_ json: String, _ status: Int = 200) -> Result<MeetingReopen.Session, MeetingReopen.Failure> {
             MeetingReopen.parseResponse(Data(json.utf8), status: status)
@@ -79,16 +65,15 @@ enum MeetingReopenSelfTest {
         } else {
             check("a first-session answer is not a reopen", "false", "true")
         }
-        // The REST API (apiEndpoint), preferred over AppSync.
+        // The REST API (apiEndpoint).
         let api = "https://r.execute-api.us-east-1.amazonaws.com/prod"
-        let both = MeetingReopen.target(apiEndpoint: api, graphqlEndpoint: "https://g/graphql")
-        check("REST endpoint is preferred", "\(both == .rest(api))", "true")
-        let noRest = MeetingReopen.target(apiEndpoint: "", graphqlEndpoint: "https://g/graphql")
-        check("AppSync endpoint when the REST one is empty", "\(noRest == .graphql("https://g/graphql"))", "true")
-        let insecure = MeetingReopen.target(apiEndpoint: "http://r/prod", graphqlEndpoint: "https://g/graphql")
-        check("AppSync endpoint when the REST one is not https", "\(insecure == .graphql("https://g/graphql"))", "true")
-        let neither = MeetingReopen.target(apiEndpoint: "", graphqlEndpoint: "[placeholder]")
-        check("no endpoint, nothing to reopen with", "\(neither == nil)", "true")
+        check("REST endpoint is used", MeetingReopen.target(apiEndpoint: api) ?? "nil", api)
+        check("no REST endpoint, nothing to reopen with",
+              "\(MeetingReopen.target(apiEndpoint: "") == nil)", "true")
+        check("a REST endpoint that is not https is refused",
+              "\(MeetingReopen.target(apiEndpoint: "http://r/prod") == nil)", "true")
+        check("a placeholder endpoint is refused",
+              "\(MeetingReopen.target(apiEndpoint: "[placeholder]") == nil)", "true")
         let rest = MeetingReopen.restRequest(apiEndpoint: api + "/", token: "id-token", callId: "m 1")
         check("REST request goes to /op/reopenMeeting", rest?.url?.absoluteString ?? "nil", api + "/op/reopenMeeting")
         check("REST request carries the ID token", rest?.value(forHTTPHeaderField: "Authorization") ?? "nil", "id-token")

@@ -74,6 +74,10 @@ class Report:
     sent: int = 0
     journaled: int = 0
     failures: int = 0
+    #: Connections whose send was still running at the time budget: delivered
+    #: later if the process keeps running, and never if it is frozen first (a
+    #: Lambda that returns); logged, not counted as failures.
+    late: int = 0
     gone: list = field(default_factory=list)
     reauth: list = field(default_factory=list)
     over_budget: bool = False
@@ -336,6 +340,13 @@ class Publisher:
 
     def _forget(self, gone: list) -> None:
         """Delete the items of connections that have gone."""
+        if gone:
+            # Normal for a page that has just closed; logged so that a
+            # subscriber that stops receiving can be traced to it.
+            LOGGER.info(
+                "realtime: %d connections had gone; their subscriptions were removed",
+                len(set(gone)),
+            )
         for connection in set(gone):
             try:
                 self.store.delete_connection(connection)
@@ -367,6 +378,14 @@ class Publisher:
             if cancelled:
                 report.add("failures", cancelled)
                 LOGGER.warning("realtime: %d sends cancelled at the time budget", cancelled)
+            running = len(pending) - cancelled
+            if running:
+                report.add("late", running)
+                LOGGER.warning(
+                    "realtime: %d sends still running at the time budget; "
+                    "they are not delivered if this process is frozen first",
+                    running,
+                )
 
     @staticmethod
     def _metric(failures: int, sink=print) -> None:

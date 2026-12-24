@@ -102,6 +102,18 @@ export const CREATE_ASSISTANT_ATTACHMENT_UPLOAD = `
   }
 `;
 
+/**
+ * An answer whose stream has sent nothing for ANSWER_QUIET_MS before its
+ * completion marker arrived has the meeting's journal read for it
+ * (the subscription's catchUp, through changesSince), at most ANSWER_CATCH_UPS
+ * times. The completion marker carries the whole answer and is journaled, so
+ * an answer whose later chunks and marker were not delivered live is still
+ * shown whole. An answer still being worked on (a tool call) only costs one
+ * small read per period.
+ */
+export const ANSWER_QUIET_MS = 8000;
+export const ANSWER_CATCH_UPS = 15;
+
 const errorText = (error, fallback) => error?.message || error?.errors?.[0]?.message || fallback;
 
 /**
@@ -278,8 +290,9 @@ const useStrandsChatBridge = (callId, { client, onAnswerComplete, onQuestion } =
 
   useEffect(() => {
     const gql = clientRef.current;
-    // The answers still streaming; closed when the host goes away.
-    const subscriptions = new Set();
+    // The answers still streaming, each with the function that closes it;
+    // closed when the host goes away.
+    const answers = new Map();
 
     const handleMessage = async (event) => {
       if (event.origin !== window.location.origin) return;
@@ -377,23 +390,45 @@ const useStrandsChatBridge = (callId, { client, onAnswerComplete, onQuestion } =
         try {
           let subscription = null;
           let finished = false;
+          let quietTimer = null;
+          let catchUps = 0;
           const close = () => {
             finished = true;
+            clearTimeout(quietTimer);
             if (!subscription) return;
             subscription.unsubscribe?.();
-            subscriptions.delete(subscription);
+            answers.delete(subscription);
+          };
+          // Read again from the journal while the answer is quiet (see ANSWER_QUIET_MS).
+          const armQuietTimer = () => {
+            clearTimeout(quietTimer);
+            if (finished || catchUps >= ANSWER_CATCH_UPS) return;
+            quietTimer = setTimeout(() => {
+              if (finished || !subscription?.catchUp) return;
+              catchUps += 1;
+              logger.info(`no chunk of answer ${data.messageId} for ${ANSWER_QUIET_MS} ms; reading the journal`);
+              const failed = (error) => logger.warn('Reading the answer from the journal failed', error);
+              try {
+                Promise.resolve(subscription.catchUp()).catch(failed);
+              } catch (error) {
+                failed(error);
+              }
+              armQuietTimer();
+            }, ANSWER_QUIET_MS);
           };
           subscription = gql
             .graphql({ query: ON_ADD_CHAT_TOKEN, variables: { callId: data.callId, messageId: data.messageId } })
             .subscribe({
               next: (message) => {
                 const token = message?.data?.onAddChatToken;
-                if (!token) return;
+                if (!token || finished) return;
                 reply({ type: 'STRANDS_TOKEN_MESSAGE', token });
                 // One subscription per answer: close it once the answer is complete.
                 if (token.IsComplete) {
                   close();
                   onAnswerCompleteRef.current?.();
+                } else {
+                  armQuietTimer();
                 }
               },
               error: (error) => logger.error('Token subscription error', error),
@@ -402,7 +437,8 @@ const useStrandsChatBridge = (callId, { client, onAnswerComplete, onQuestion } =
             // The final token arrived before subscribe() returned.
             subscription.unsubscribe?.();
           } else {
-            subscriptions.add(subscription);
+            answers.set(subscription, close);
+            armQuietTimer();
           }
         } catch (error) {
           logger.error('Failed to set up token subscription', error);
@@ -413,7 +449,7 @@ const useStrandsChatBridge = (callId, { client, onAnswerComplete, onQuestion } =
     window.addEventListener('message', handleMessage);
     return () => {
       window.removeEventListener('message', handleMessage);
-      subscriptions.forEach((s) => s?.unsubscribe?.());
+      [...answers.values()].forEach((closeAnswer) => closeAnswer());
     };
   }, []);
 };

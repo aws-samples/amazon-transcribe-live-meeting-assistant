@@ -150,8 +150,10 @@ def handler(event: Dict[str, Any], context: LambdaContext) -> Dict[str, Any]:
 - **Direct invocation / API-style**: `{"statusCode": 200|400|500, "body": json.dumps(...)}`
 - **Kinesis / SQS / EventBridge sources**: return values are typically ignored;
   raise on failure so the source applies its own retry/DLQ semantics
-- **LMA API resolver Lambdas** (invoked by the API dispatcher with the
-  AppSync-shaped event recorded in `api_routes.json`'s payload profile):
+- **LMA API resolver Lambdas** (invoked by the API dispatcher with an
+  AppSync-shaped event: the shape earlier AppSync releases used, kept so the
+  resolvers did not change; each field's payload profile is recorded in
+  `lma-ai-stack/source/lambda_layers/configuration_layer/lma_api/specs/api_routes.json`):
   return the GraphQL field shape directly
 
 ## Lambda Layer (`lma-ai-stack/source/lambda_layers/transcript_enrichment_layer/`)

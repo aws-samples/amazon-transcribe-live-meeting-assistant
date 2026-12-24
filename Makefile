@@ -84,6 +84,7 @@ PYTHON_LINT_PATHS := \
 	$(CURDIR)/scripts/synthetic_meetings \
 	$(CURDIR)/scripts/tests \
 	$(CURDIR)/scripts/testing \
+	$(CURDIR)/scripts/local \
 	$(CURDIR)/scripts/solution_profile \
 	$(CURDIR)/lma-browser-extension-stack/e2e
 
@@ -442,7 +443,7 @@ build-vp: ## Build Virtual Participant (TypeScript)
 	@echo -e "$(GREEN)✅ Virtual Participant build complete!$(NC)"
 
 ##@ Testing
-test: test-ui test-sdk test-cli test-lambdas test-ai-stack test-integ-plumbing test-asr test-load-simulator test-pr-review test-ux-recorder test-ci-tooling test-solution-profile ## Run all tests (no AWS required)
+test: test-ui test-sdk test-cli test-lambdas test-ai-stack test-integ-plumbing test-asr test-load-simulator test-pr-review test-ux-recorder test-local-mode test-ci-tooling test-solution-profile ## Run all tests (no AWS required)
 
 test-sdk: ## Run LMA SDK unit tests
 	@echo "Running LMA SDK tests..."
@@ -607,6 +608,24 @@ test-ux-recorder: ## Unit tests for the product demo recorder, its session helpe
 	@echo "Running demo recorder tests..."
 	$(PYTHON) -m pytest scripts/tests -q
 	@echo -e "$(GREEN)✅ Demo recorder tests passed!$(NC)"
+
+# Local mode (scripts/local, docs/local-mode.md): the LMA API on this machine
+# against the AWS Emulator. The unit tests need no AWS; the smoke test starts
+# its own emulator and server and skips when `aws-emulator` is not installed.
+LOCAL_PORT ?= 8787
+LOCAL_PREFIX ?= lma-local
+test-local-mode: ## Unit tests (and, with the AWS Emulator installed, the smoke test) of local mode (no AWS)
+	@echo "Running local mode tests..."
+	$(PIP) install -q -r scripts/local/requirements.txt
+	$(PYTHON) -m pytest scripts/local -q
+	@echo -e "$(GREEN)✅ Local mode tests passed!$(NC)"
+
+local-bootstrap: ## Create local mode's tables, buckets and secret in the local AWS endpoint (AWS_ENDPOINT_URL)
+	$(PIP) install -q -r scripts/local/requirements.txt
+	$(PYTHON) scripts/local/bootstrap_tables.py --prefix $(LOCAL_PREFIX)
+
+local-api: local-bootstrap ## Serve the LMA API on 127.0.0.1:$(LOCAL_PORT) against the local AWS endpoint (see docs/local-mode.md)
+	$(PYTHON) scripts/local/api_server.py serve --port $(LOCAL_PORT) --prefix $(LOCAL_PREFIX)
 
 # Run one review locally and PRINT it rather than posting. Usage:
 #   make ai-pr-review PR=800

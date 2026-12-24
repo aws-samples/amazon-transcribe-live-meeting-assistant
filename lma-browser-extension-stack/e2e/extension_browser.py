@@ -48,7 +48,6 @@ PANEL_PAGE = "index.html"
 OFFLINE_CONFIG: dict[str, str] = {
     "wssEndpoint": "wss://transcriber.example.invalid/api/v1/ws",
     "apiEndpoint": "https://api.example.invalid/prod",
-    "graphqlEndpoint": "https://api.example.invalid/graphql",
     "clientId": "e2e-test-client",
     "cognitoDomain": "https://auth.example.invalid",
     "cloudfrontEndpoint": "https://app.example.invalid/",

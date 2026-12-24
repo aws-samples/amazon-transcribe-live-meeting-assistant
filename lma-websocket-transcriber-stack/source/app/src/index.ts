@@ -113,7 +113,7 @@ import {
     videoStartedFrame,
 } from './video-admission';
 
-import { CONSENT_REQUEST_TIMEOUT_MS, ConsentApi } from './consent/appsync';
+import { CONSENT_REQUEST_TIMEOUT_MS, ConsentApi } from './consent/api-client';
 import { createLmaApiCaller } from './lma-api';
 import {
     RETENTION_PLACEHOLDER,

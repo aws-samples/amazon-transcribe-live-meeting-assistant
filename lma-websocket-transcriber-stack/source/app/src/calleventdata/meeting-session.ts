@@ -23,7 +23,7 @@
  * as the Virtual Participant does. The call event processor then reopens the
  * meeting through the same session path as a rejoin (startCallSession).
  */
-import type { GraphqlCaller } from '../consent/appsync';
+import type { GraphqlCaller } from '../consent/api-client';
 import { MEETING_NOT_OWNED_MESSAGE } from '../consent/rules';
 
 /** The parts of the meeting record a START is checked against. */

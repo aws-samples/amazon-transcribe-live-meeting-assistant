@@ -241,6 +241,14 @@ jobs:
         if: steps.areas.outputs.demo_recorder != 'false'
         run: make test-ux-recorder
 
+      # Local mode (scripts/local): the local API server's checks (loopback bind,
+      # local endpoints, dev tokens, the IAM route's signature check, Host and
+      # Origin), the template reader and the local invoker. No AWS; the AWS
+      # Emulator smoke test skips here and is run locally.
+      - name: Local mode tests
+        if: steps.areas.outputs.local_mode != 'false'
+        run: make test-local-mode
+
       # The solution profile (solution-profile/): the vendored contract validator,
       # the cross-checks against the code, and the tests of the check and of the
       # deterministic release build. Runs for the profile, the files its checks

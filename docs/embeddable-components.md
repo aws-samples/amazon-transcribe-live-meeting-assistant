@@ -176,7 +176,7 @@ Enter your LMA CloudFront URL and an existing `callId`, and click **Apply**. The
 
 A companion demo page showcases the **Virtual Participant** flow end-to-end: create a VP from the
 parent app, watch it join a Zoom / Teams / Chime / WebEx meeting via the noVNC live view, and see
-the transcript and summary panels auto-populate via AppSync subscriptions — all with zero manual
+the transcript and summary panels auto-populate via realtime subscriptions — all with zero manual
 refreshes.
 
 **▶ [Open the live VP demo](https://aws-samples.github.io/amazon-transcribe-live-meeting-assistant/embeddable-vp-demo.html)**
@@ -933,7 +933,7 @@ once the meeting actually started.
 
 **Resolution**: This is now handled automatically. The transcript / summary /
 chat / call-details / vp-details embed components now subscribe to the
-`onCreateCall` and `onUpdateCall` AppSync subscriptions. If the meeting does
+`onCreateCall` and `onUpdateCall` realtime subscriptions. If the meeting does
 not yet exist when the iframe loads, the component shows a
 "Waiting for meeting to start..." spinner and auto-loads the meeting as soon as
 it appears — no page refresh needed.

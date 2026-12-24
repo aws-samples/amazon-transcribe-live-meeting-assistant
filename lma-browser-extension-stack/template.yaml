@@ -194,10 +194,6 @@ Resources:
         cognitoDomain: !Ref CognitoLoginUrl
         cloudfrontEndpoint: !Ref CloudfrontEndpoint
         apiEndpoint: !Ref ApiBaseUrl
-        # Kept, empty, for builds that read it before apiEndpoint: the stack no
-        # longer has a GraphQL endpoint, so such a build cannot reopen a meeting
-        # and must be downloaded again.
-        graphqlEndpoint: ""
         recordingDisclaimer: !Ref RecordingDisclaimer
         recordingMessage: !Ref StartRecordingMessage
         stopRecordingMessage: !Ref StopRecordingMessage

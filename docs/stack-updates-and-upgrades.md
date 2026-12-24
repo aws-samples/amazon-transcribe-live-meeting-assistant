@@ -15,6 +15,7 @@ title: "Stack Updates & Upgrades"
 - [What May Change](#what-may-change)
 - [Data Retention On Stack Deletion](#data-retention-on-stack-deletion)
 - [Version Migration Notes](#version-migration-notes)
+  - [Upgrading from 0.4.x](#upgrading-from-04x)
   - [v0.4.2](#v042)
   - [v0.4.1](#v041)
   - [v0.4.0](#v040)
@@ -161,6 +162,68 @@ changing the parameter on an existing stack only takes effect once the stack
 update that carries it has completed.
 
 ## Version Migration Notes
+
+### Upgrading from 0.4.x
+
+This section is for the first release after 0.4.2. In that release the LMA API
+moves from AWS AppSync to an Amazon API Gateway REST API (`ApiBaseUrl`) and a
+realtime WebSocket API (`RealtimeUrl`), and the stack no longer deploys AppSync.
+The update is in place, and no data needs migrating: the meetings, the
+configuration and the users stay as they are. CloudFormation creates the new
+APIs first and deletes the AppSync resources only in the update's cleanup
+phase, so an update that fails before then rolls back to the working AppSync
+API.
+
+**Before you upgrade**
+
+- **Upgrade with no meetings in progress.** A Virtual Participant or an audio
+  stream started before the update keeps sending its status and transcript
+  updates to AppSync, and those updates are lost once the update deletes it.
+  Meetings started after the update use the new APIs.
+- If you plan to set `ApiEndpointVisibility` to `PRIVATE`, or
+  `ApiAllowedIPv4Ranges` to anything other than `0.0.0.0/0`, those settings
+  decide where the web UI and the capture clients work. See
+  [Private endpoints and AWS WAF](api-and-realtime.md#private-endpoints-and-aws-waf).
+
+**After you upgrade**
+
+1. **Download the browser extension and the Desktop Capture App again** from
+   the web UI. Copies downloaded before the update still capture new meetings,
+   but cannot continue an existing meeting, because the endpoint they use for
+   that is gone.
+2. **Move your own scripts and tools off AppSync.** Anything that calls the
+   AppSync GraphQL endpoint (the removed `AppSyncGraphQLUrl` output) or the
+   AppSync Events API must call the REST API instead: `POST <ApiBaseUrl>/op/<field>`
+   with a user's ID token, or `POST <ApiBaseUrl>/iam/op/<field>` signed with
+   SigV4 for `execute-api`, with `{"arguments": {...}}` as the body. The
+   operation names and arguments are unchanged. Use the LMA SDK and `lma` CLI
+   of this release; earlier versions call AppSync. See
+   [LMA API: REST and Realtime WebSocket](api-and-realtime.md). IAM policies
+   that granted `appsync:GraphQL` on the API need `execute-api:Invoke` on
+   `…/prod/POST/iam/op/<field>` instead.
+3. **Remove the deprecated parameters** from your parameter files when
+   convenient: `EnableAppSyncApiCache`, `AppSyncApiCacheInstanceType` and
+   `AppSyncFieldLogLevel` are still accepted and have no effect. A later release
+   removes them.
+4. **Delete the GraphQL API's log group** if you do not need its history. AppSync
+   created it, so the stack does not own it and the update leaves it in place.
+   Nothing new is written to it. Once the update has reached `UPDATE_COMPLETE`,
+   find and delete it. The API id is the `AppSyncApiId` output the stack had
+   before the update; if you no longer have it, list the AppSync log groups and
+   pick the one whose id no longer exists in `aws appsync list-graphql-apis`:
+
+   ```bash
+   aws logs describe-log-groups --log-group-name-prefix /aws/appsync/apis/ \
+     --query 'logGroups[].logGroupName' --output text
+   aws logs delete-log-group --log-group-name /aws/appsync/apis/<AppSyncApiId>
+   ```
+
+   Entries in it expire under the retention it already had if you leave it.
+
+The update also replaces the `appsync-5xx-errors` alarm with `api-5xx-errors`,
+and the dashboard's GraphQL API widget with REST API and WebSocket API widgets.
+The `AppSyncGraphQLUrl`, `AppSyncApiId` and `AppSyncEventApi*` outputs are
+removed; read `ApiBaseUrl` and `RealtimeUrl`.
 
 ### v0.4.2
 

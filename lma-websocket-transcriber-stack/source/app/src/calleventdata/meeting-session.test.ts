@@ -12,7 +12,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import type { GraphqlCaller } from '../consent/appsync';
+import type { GraphqlCaller } from '../consent/api-client';
 import {
     MEETING_REFUSALS,
     MeetingRecordView,

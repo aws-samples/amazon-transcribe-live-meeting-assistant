@@ -2,7 +2,6 @@
   "wssEndpoint": "wss://REPLACE-ME.cloudfront.net/api/v1/ws",
   "webEndpoint": "https://REPLACE-ME-webapp.cloudfront.net/",
   "apiEndpoint": "https://REPLACE-ME.execute-api.us-east-1.amazonaws.com/prod",
-  "graphqlEndpoint": "",
   "userPoolId": "us-east-1_REPLACEME",
   "clientId": "REPLACEMECLIENTID",
   "region": "us-east-1",

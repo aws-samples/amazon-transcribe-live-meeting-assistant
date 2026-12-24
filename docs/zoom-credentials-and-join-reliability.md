@@ -28,7 +28,7 @@ Each LMA user can store **one** set of Zoom credentials. When a user starts a vi
 ### How it works
 
 - The credentials live in **AWS Secrets Manager** under `${StackName}/zoom-credentials/{cognitoSub}`, encrypted with your stack's customer-managed KMS key.
-- The Lambda that writes the secret runs as the user; the Cognito sub is taken from the AppSync identity, so a user can only set their own credentials.
+- The Lambda that writes the secret runs as the user; the Cognito sub is taken from the caller's verified ID token (the API's identity, never the request body), so a user can only set their own credentials.
 - The plaintext password is **never returned** to the React UI. The status query returns only `{ present, username, lastUpdatedAt }`.
 - The VP container reads the secret at runtime; it is not put on the task definition or in the Step Functions execution input.
 - Removing the credentials triggers a 7-day Secrets Manager scheduled-deletion **and** wipes the user's persisted Chromium profile prefix in S3 (so cached cookies don't outlive the credentials).

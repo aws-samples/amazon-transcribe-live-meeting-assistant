@@ -87,7 +87,8 @@ title: "LMA Documentation"
 
 ### Integration & API
 
-- [WebSocket Streaming API](websocket-streaming-api.md) — Full protocol specification for building custom streaming clients
+- [LMA API: REST and Realtime WebSocket](api-and-realtime.md) — For client authors: the REST routes (`/op/<field>` with an ID token, `/iam/op/<field>` with SigV4), error shapes, the realtime WebSocket protocol, catching up with `changesSince`, polling mode, limits, private endpoints, AWS WAF and access logs
+- [WebSocket Streaming API](websocket-streaming-api.md) — Full protocol specification for building custom audio streaming clients
 - [Embeddable Components](embeddable-components.md) — iframe embedding, postMessage API, authentication options
 - [Lambda Hook Functions](lambda-hook-functions.md) — Custom transcript processing, FetchTranscript utility, summarization hooks
 - [AWS Context Integration](aws-context.md) — Meeting summaries published to AWS Context, each readable only by the people who may read the meeting in LMA, and the meeting assistant's `business_context` tool that answers from AWS Context as the signed-in user; what is created, who may read what, cost, and turning it off
@@ -112,6 +113,7 @@ title: "LMA Documentation"
 
 - [Developer Guide](developer-guide.md) — Building from source, LMA CLI, local UI development, contributing
 - [Deployment Artifacts](deployment-artifacts.md) — What the publish builds, and what a stack does with it at deployment
+- [Local Mode](local-mode.md) — `make local-api`: the LMA REST and realtime APIs on `127.0.0.1` against the AWS Emulator, with the web UI from `vite`, for development without a deployed API
 - [Release Runbook](release-runbook.md) — For maintainers: what a release consists of, the order of `make release`'s steps (merge, tag, publish to every release Region, verify, GitHub Release, docs, next development version), and how to recover when one fails
 - [Remote Runner](remote-runner.md) — Running test suites, lint, Docker and SAM builds, and whole `lma deploy --from-code` and publish runs on AWS CodeBuild in a development account instead of on a shared host (`make remote`, `make remote-deploy`): setup, exit codes, what is uploaded, the deploy role's breadth, and measured times and costs
 - [Scheduled Integration Tests](scheduled-integration-tests.md) — The nightly end-to-end run against a live stack: what it covers, how failures surface, and the one-time GitLab schedule / CI role / test-user setup it needs
@@ -120,7 +122,7 @@ title: "LMA Documentation"
 - [Test Coverage](test-coverage.md) — `make test-coverage`: line coverage per component, how unimported files are accounted for, and the current baseline
 - [Virtual Participant Local Development](virtual-participant-local-dev.md) — Run the VP locally on EC2 via `make vp-start` with VSCode Remote-SSH + VNC
 - [LMA CLI Reference](lma-cli.md) — Command-line interface for deploy, publish, status, logs, Virtual Participant, and the `lma load` plugin
-- [LMA SDK Reference](lma-sdk.md) — Python SDK for programmatic LMA operations (stack, publish, AppSync, Virtual Participant)
+- [LMA SDK Reference](lma-sdk.md) — Python SDK for programmatic LMA operations (stack, publish, the LMA API, Virtual Participant)
 - [LMA Load Simulator](../utilities/load-simulator/README.md) — Stress-test a deployed LMA stack (concurrent meetings, historical backfill, RBAC-at-scale, deterministic cleanup) — exposed as `lma load …` via the CLI plugin mechanism
 
 

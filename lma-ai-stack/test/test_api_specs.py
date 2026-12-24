@@ -108,8 +108,8 @@ def test_a_route_table_that_does_not_match_the_schema_is_refused(mutate) -> None
 
 
 def _matrix_operations() -> dict[str, dict]:
-    roles = role_matrix.appsync_roles(MATRIX)
-    iam = set(MATRIX["alsoIam"]["appsync"]) | set(MATRIX["backendOnly"]["appsync"])
+    roles = role_matrix.api_roles(MATRIX)
+    iam = set(MATRIX["alsoIam"]["api"]) | set(MATRIX["backendOnly"]["api"])
     return {
         operation.split(".", 1)[1]: {
             "type": operation.split(".", 1)[0],
@@ -142,13 +142,13 @@ def test_iam_callers_are_admitted_exactly_where_the_matrix_accepts_sigv4() -> No
     iam = {name for name, entry in MANIFEST["fields"].items() if entry["iam"]}
     listed = {
         operation.split(".", 1)[1]
-        for operation in MATRIX["alsoIam"]["appsync"] + MATRIX["backendOnly"]["appsync"]
+        for operation in MATRIX["alsoIam"]["api"] + MATRIX["backendOnly"]["api"]
     }
     assert iam == listed
 
 
 def test_a_backend_only_field_admits_no_signed_in_role() -> None:
-    for operation in MATRIX["backendOnly"]["appsync"]:
+    for operation in MATRIX["backendOnly"]["api"]:
         assert MANIFEST["fields"][operation.split(".", 1)[1]]["cognito"] == []
 
 

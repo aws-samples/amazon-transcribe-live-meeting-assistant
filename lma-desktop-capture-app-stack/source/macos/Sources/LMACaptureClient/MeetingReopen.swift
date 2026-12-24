@@ -8,8 +8,8 @@ import FoundationNetworking
 ///
 /// Before streaming, the app asks LMA's API to reopen the meeting (the
 /// `reopenMeeting` mutation) with the signed-in user's Cognito ID token: on the
-/// REST API (`POST <apiEndpoint>/op/reopenMeeting`) when lma-config.json names
-/// it, otherwise on the AppSync endpoint an older stack baked in. The server checks that the signed-in user is
+/// REST API (`POST <apiEndpoint>/op/reopenMeeting`, apiEndpoint from
+/// lma-config.json). The server checks that the signed-in user is
 /// the meeting's owner or an Admin, that the meeting is not still being
 /// captured and that its transcript has not been deleted, and answers with the
 /// next capture session's number. The app then streams with the meeting's ID as
@@ -39,10 +39,6 @@ enum MeetingReopen {
         case unavailable(String)
     }
 
-    static let mutation =
-        "mutation ReopenMeeting($input: ReopenMeetingInput!) { "
-        + "reopenMeeting(input: $input) { CallId SessionNumber SessionOffsetSeconds ReopenedAt } }"
-
     /// The meeting ID in what the user pasted: the ID itself, or the link to the
     /// meeting's page in LMA (`https://…/#/calls/<encoded meeting ID>`). nil
     /// when there is nothing usable.
@@ -63,23 +59,17 @@ enum MeetingReopen {
         return text
     }
 
-    /// Where the request goes: the REST API when lma-config.json names a usable
-    /// one (apiEndpoint), otherwise the AppSync endpoint (graphqlEndpoint).
-    enum Target: Equatable {
-        case rest(String)
-        case graphql(String)
-    }
-
     private static func usable(_ endpoint: String) -> Bool {
         guard !endpoint.isEmpty, !endpoint.contains("[placeholder]"),
               let url = URL(string: endpoint) else { return false }
         return url.scheme?.lowercased() == "https"
     }
 
-    static func target(apiEndpoint: String, graphqlEndpoint: String) -> Target? {
-        if usable(apiEndpoint) { return .rest(apiEndpoint) }
-        if usable(graphqlEndpoint) { return .graphql(graphqlEndpoint) }
-        return nil
+    /// The REST API base URL the request goes to: apiEndpoint from
+    /// lma-config.json when it is a usable https URL, otherwise nil (a download
+    /// without one cannot continue meetings).
+    static func target(apiEndpoint: String) -> String? {
+        usable(apiEndpoint) ? apiEndpoint : nil
     }
 
     /// The POST to the REST API: `{"arguments": {"input": {"CallId": ...}}}` to
@@ -100,23 +90,8 @@ enum MeetingReopen {
         return req
     }
 
-    /// The POST to the AppSync endpoint, authorized with the user's Cognito token.
-    static func request(endpoint: String, token: String, callId: String) -> URLRequest? {
-        guard let url = URL(string: endpoint), url.scheme?.lowercased() == "https",
-              let body = try? JSONSerialization.data(withJSONObject: [
-                  "query": mutation,
-                  "variables": ["input": ["CallId": callId]],
-              ]) else { return nil }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue(token, forHTTPHeaderField: "Authorization")
-        req.httpBody = body
-        req.timeoutInterval = 20
-        return req
-    }
-
-    /// The answer to the mutation: the session, or why there is none.
+    /// The answer as `{"data": {"reopenMeeting": ...}, "errors": [...]}`: the
+    /// session, or why there is none.
     static func parseResponse(_ data: Data, status: Int) -> Result<Session, Failure> {
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return .failure(.unavailable("LMA answered with HTTP \(status)."))
@@ -135,8 +110,8 @@ enum MeetingReopen {
         return .success(Session(callId: callId, sessionNumber: number, offsetSeconds: offset))
     }
 
-    /// The REST API's answer, read as AppSync's: the body is the field's value,
-    /// or `{"errors": [...]}` with the same error types whatever the HTTP
+    /// The REST API's answer: the body is the field's value, or
+    /// `{"errors": [...]}` with the same error types whatever the HTTP
     /// status. A refusal from API Gateway itself (no `errors`) is reported by
     /// its status.
     static func parseRestResponse(_ data: Data, status: Int) -> Result<Session, Failure> {
@@ -184,18 +159,12 @@ enum MeetingReopen {
 
     /// Ask LMA to reopen the meeting. `token` is the user's Cognito ID token,
     /// which the REST API requires.
-    static func reopen(apiEndpoint: String, graphqlEndpoint: String, token: String, callId: String,
+    static func reopen(apiEndpoint: String, token: String, callId: String,
                        session: URLSession = .shared) async -> Result<Session, Failure> {
-        guard let destination = MeetingReopen.target(apiEndpoint: apiEndpoint,
-                                                     graphqlEndpoint: graphqlEndpoint) else {
+        guard let endpoint = MeetingReopen.target(apiEndpoint: apiEndpoint),
+              let req = restRequest(apiEndpoint: endpoint, token: token, callId: callId) else {
             return .failure(.notConfigured)
         }
-        let built: URLRequest?
-        switch destination {
-        case .rest(let endpoint): built = restRequest(apiEndpoint: endpoint, token: token, callId: callId)
-        case .graphql(let endpoint): built = request(endpoint: endpoint, token: token, callId: callId)
-        }
-        guard let req = built else { return .failure(.notConfigured) }
         do {
             // A data task rather than `data(for:)`, which swift-corelibs-foundation
             // lacks: the same code then builds for the Linux self-test check.
@@ -209,11 +178,7 @@ enum MeetingReopen {
                 }.resume()
             }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            if case .rest = destination { return parseRestResponse(data, status: status) }
-            if status == 401 || status == 403 {
-                return .failure(.unavailable("Your session was not accepted (HTTP \(status)); sign in again."))
-            }
-            return parseResponse(data, status: status)
+            return parseRestResponse(data, status: status)
         } catch {
             return .failure(.unavailable(error.localizedDescription))
         }

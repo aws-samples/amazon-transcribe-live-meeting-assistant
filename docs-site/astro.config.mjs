@@ -163,6 +163,10 @@ export default defineConfig({
           label: "Integration & API",
           items: [
             {
+              label: "LMA API: REST and Realtime WebSocket",
+              slug: "api-and-realtime",
+            },
+            {
               label: "WebSocket Streaming API",
               slug: "websocket-streaming-api",
             },
@@ -232,6 +236,7 @@ export default defineConfig({
           items: [
             { label: "Developer Guide", slug: "developer-guide" },
             { label: "Deployment Artifacts", slug: "deployment-artifacts" },
+            { label: "Local Mode", slug: "local-mode" },
             { label: "LMA CLI Reference", slug: "lma-cli" },
             { label: "LMA SDK Reference", slug: "lma-sdk" },
             { label: "Release Runbook", slug: "release-runbook" },

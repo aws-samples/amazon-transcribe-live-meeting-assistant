@@ -124,7 +124,7 @@ def test_the_scan_covers_the_backends():
         "lma-ai-stack/source/lambda_functions/mcp_analytics/tools/appsync_client.py",
         "lma-meetingassist-setup-stack/src/troubleshooting_agent_function.py",
         "lma-virtual-participant-stack/backend/src/status-manager.ts",
-        "lma-websocket-transcriber-stack/source/app/src/consent/appsync.ts",
+        "lma-websocket-transcriber-stack/source/app/src/consent/api-client.ts",
         "lib/lma_sdk/lma_sdk/operations/virtual_participant.py",
         "utilities/load-simulator/lma_load/drivers/vp_loader_driver.py",
     ):

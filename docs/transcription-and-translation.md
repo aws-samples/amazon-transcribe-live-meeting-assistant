@@ -36,8 +36,8 @@ LMA captures audio from the browser and processes it through a multi-stage pipel
 2. **WebSocket server (Fargate)** -- Audio is streamed over a WebSocket connection to a server running on AWS Fargate.
 3. **Amazon Transcribe** -- The Fargate server forwards the audio stream to Amazon Transcribe for real-time speech-to-text conversion.
 4. **Amazon Kinesis** -- Transcription results are published to a Kinesis Data Stream.
-5. **Call Event Processor Lambda** -- A Lambda function consumes events from the Kinesis stream, processes them, and writes results to DynamoDB and publishes updates via AppSync.
-6. **UI** -- The LMA web application receives real-time updates via AppSync subscriptions and renders the transcript for the user.
+5. **Call Event Processor Lambda** -- A Lambda function consumes events from the Kinesis stream, processes them, and writes results to DynamoDB and publishes updates through the realtime WebSocket API.
+6. **UI** -- The LMA web application receives real-time updates through realtime WebSocket subscriptions and renders the transcript for the user.
 
 ## Speaker Attribution
 
@@ -515,7 +515,7 @@ A term suggested again by a later meeting is added to the same pending suggestio
 
 The vocabulary is `PENDING` for a few minutes while Amazon Transcribe processes an update, then `READY`, or `FAILED` with Amazon Transcribe's reason, which the panel shows. A vocabulary that is being updated cannot be updated again until it is `READY`, and two accepts at once are taken one at a time: the second is refused until the first has finished. An update replaces the whole vocabulary, so when Amazon Transcribe gives no file to read the current rows from (a vocabulary that `FAILED` may have none), the accept is refused and the vocabulary is left as it is; fix or recreate it in Amazon Transcribe first. Accept between meetings where you can (the panel says so beside the Accept button): Amazon Transcribe uses a vocabulary only when it is `READY`, so a meeting that starts while it is being updated may not be able to use it, and LMA does not fall back to transcribing such a meeting without it. How a meeting that starts during an update behaves has not been measured.
 
-Only Admins see the panel and may list, accept or reject suggestions (`listVocabularySuggestions`, `acceptVocabularySuggestions` and `rejectVocabularySuggestions` on the AppSync API, checked at the field and again in the function); see [User-Based Access Control](user-based-access-control.md). Each accept and reject is recorded as an [administrative change](user-management.md#who-made-each-change), without the terms.
+Only Admins see the panel and may list, accept or reject suggestions (`listVocabularySuggestions`, `acceptVocabularySuggestions` and `rejectVocabularySuggestions` on the LMA API, checked at the field and again in the function); see [User-Based Access Control](user-based-access-control.md). Each accept and reject is recorded as an [administrative change](user-management.md#who-made-each-change), without the terms.
 
 **The rules a phrase is checked against.** These are Amazon Transcribe's rules for the table format of a custom vocabulary, as LMA applies them before an update:
 

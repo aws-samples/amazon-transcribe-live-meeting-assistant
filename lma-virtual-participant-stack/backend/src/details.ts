@@ -89,7 +89,7 @@ export interface MeetingDetails {
   recordingsBucketName: string;
   recordingsKeyPrefix: string;
   /** The LMA API's URL on the configured transport (lma-api.ts), or '' without one. */
-  graphqlEndpoint: string;
+  apiUrl: string;
   vpTaskRegistryTableName: string;
   domSelectorCacheTableName: string;
   bedrockDomResolverModelId: string;
@@ -263,7 +263,7 @@ class DetailsManager {
       callDataStreamName: process.env.CALL_DATA_STREAM_NAME || '',
       recordingsBucketName: process.env.RECORDINGS_BUCKET_NAME || '',
       recordingsKeyPrefix: process.env.RECORDINGS_KEY_PREFIX || 'lma-audio-recordings/',
-      graphqlEndpoint: lmaApiUrl(),
+      apiUrl: lmaApiUrl(),
       vpTaskRegistryTableName: process.env.VP_TASK_REGISTRY_TABLE_NAME || '',
       domSelectorCacheTableName: process.env.DOM_SELECTOR_CACHE_TABLE_NAME || '',
       bedrockDomResolverModelId: process.env.BEDROCK_DOM_RESOLVER_MODEL_ID || '',

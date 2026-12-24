@@ -3530,3 +3530,33 @@ def test_a_scheduled_vp_gets_as_long_to_write_its_meeting_as_a_launched_one_to_j
         test_meeting_preparation.SCHEDULED_JOIN_TO_RECORD_TIMEOUT_S
         >= test_vp_live_meeting.JOIN_TIMEOUT_S
     )
+
+
+def test_live_meeting_ui_probe_reports_the_answer_frames_it_received() -> None:
+    """The live meeting UI probe's diagnosis of an answer that did not arrive
+    whole: the frames of the page's chat token subscription after the question,
+    by type, and the other frames, sockets opened and closed meanwhile."""
+    from live_meeting_ui_probe import answer_frames  # pylint: disable=import-outside-toplevel
+    from ui_browser import Socket  # pylint: disable=import-outside-toplevel
+
+    socket = Socket("wss://ws.example.com/prod")
+    socket.sent = [
+        json.dumps({"action": "subscribe", "id": "s1", "field": "onUpdateCall", "args": {}}),
+        json.dumps({"action": "subscribe", "id": "s7", "field": "onAddChatToken", "args": {}}),
+    ]
+    socket.frames = [
+        (99.0, "data", "s1"),
+        (100.5, "ack", "s7"),
+        (101.0, "data", "s7"),
+        (102.5, "data", "s7"),
+        (103.0, "data", "s1"),
+        (104.0, "pong", None),
+    ]
+    socket.closed, socket.closed_at = True, 110.0
+    assert answer_frames([socket], asked_at=100.0) == {
+        "chat_frames": {"ack": 1, "data": 2},
+        "last_chat_frame_s": 2.5,
+        "other_frames": {"data": 1, "pong": 1},
+        "sockets_opened": 0,
+        "sockets_closed": 1,
+    }

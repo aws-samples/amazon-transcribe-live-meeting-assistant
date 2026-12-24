@@ -452,6 +452,14 @@ def test_a_gone_connection_is_removed() -> None:
     assert report.gone == ["k1"] and store.connection("k1") is None
 
 
+def test_a_gone_connection_is_logged(caplog) -> None:
+    store, sender = MemoryStore(), RecordingSender(gone={"k1"})
+    subscriber(store, "k1", "s1", "onUpdateCall", OWNER, "User")
+    with caplog.at_level("INFO", logger="lma_realtime.publisher"):
+        publisher(store, sender).publish("updateCallStatus", {"CallId": "c1", "Owner": OWNER})
+    assert "1 connections had gone" in caplog.text
+
+
 def test_a_publish_never_raises() -> None:
     class Broken(MemoryStore):
         def subscriptions(self, field, call_id):
@@ -586,6 +594,35 @@ def test_a_slow_connection_does_not_hold_the_write_past_its_budget() -> None:
     release.set()
     assert elapsed < 2, elapsed
     assert report.over_budget
+
+
+def test_a_send_still_running_at_the_budget_is_counted_and_logged(caplog) -> None:
+    import threading
+
+    release = threading.Event()
+
+    class Slow(RecordingSender):
+        def post(self, connection_id, data):
+            release.wait(5)
+            super().post(connection_id, data)
+
+    store, sender = MemoryStore(), Slow()
+    subscriber(
+        store, "k1", "s1", "onAddChatToken", OWNER, "User", {"CallId": "c1", "MessageId": "m1"}
+    )
+    pub = Publisher(
+        store, sender, sequence=keys.SequenceSource("w1"), workers=1, budget_seconds=0.1
+    )
+    try:
+        with caplog.at_level("WARNING", logger="lma_realtime.publisher"):
+            report = pub.publish(
+                "addChatToken",
+                {"CallId": "c1", "MessageId": "m1", "Token": "x", "Requester": OWNER},
+            )
+    finally:
+        release.set()
+    assert report.late == 1 and report.failures == 0
+    assert "1 sends still running at the time budget" in caplog.text
 
 
 # ── revocation ──────────────────────────────────────────────────────────────

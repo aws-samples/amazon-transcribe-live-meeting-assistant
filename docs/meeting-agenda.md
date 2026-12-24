@@ -165,8 +165,8 @@ applies within about five minutes, with no stack update. When the
 configuration cannot be read, the Call Event Processor uses 300 seconds. The
 **Derive agenda** button works either way.
 
-The button's request is answered within AppSync's 30-second limit in the usual
-case. If the model call takes longer, the panel says it is still reading the
+The button's request is answered within the REST API's 29-second limit in the
+usual case. If the model call takes longer, the panel says it is still reading the
 transcript; the pass usually finishes on its own, and an agenda it finds
 appears on the page without a reload.
 

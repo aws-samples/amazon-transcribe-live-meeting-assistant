@@ -114,7 +114,7 @@ Chromium and the Cognito test user) streams a two-channel Amazon Polly
 conversation of about a minute to the WebSocket transcriber while the meeting's
 page is open, and checks that the lines spoken after the page loaded appear in
 it while the meeting is live, that the page takes them from the realtime
-WebSocket API and sends nothing to AppSync, and that a question typed into the
+WebSocket API (and requests nothing from an AppSync endpoint), and that a question typed into the
 meeting assistant chat is answered with tokens streamed into the page. In poll
 mode it checks the lines and the whole answer instead.
 

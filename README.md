@@ -60,7 +60,7 @@ A meeting is captured by:
 - the Chrome extension;
 - the Desktop Capture App.
 
-Audio streams over a secure WebSocket to the transcriber service on AWS Fargate. That service sends it to the meeting's speech engine: Amazon Transcribe, or an on-demand ASR MicroVM. Transcript segments, chat lines and events flow through Amazon Kinesis Data Streams to the Call Event Processor Lambda. That Lambda works with the Strands Agents SDK, Amazon Bedrock and, optionally, Bedrock Knowledge Bases. Results are stored in Amazon DynamoDB and pushed to the React web app in real time through AWS AppSync subscriptions.
+Audio streams over a secure WebSocket to the transcriber service on AWS Fargate. That service sends it to the meeting's speech engine: Amazon Transcribe, or an on-demand ASR MicroVM. Transcript segments, chat lines and events flow through Amazon Kinesis Data Streams to the Call Event Processor Lambda. That Lambda works with the Strands Agents SDK, Amazon Bedrock and, optionally, Bedrock Knowledge Bases. Results are stored in Amazon DynamoDB and pushed to the React web app in real time through an Amazon API Gateway WebSocket API; the web app, the capture clients and the backends call the LMA API through an API Gateway REST API ([LMA API](docs/api-and-realtime.md)).
 
 See [Infrastructure & Security](./docs/infrastructure-and-security.md) for the full architecture.
 

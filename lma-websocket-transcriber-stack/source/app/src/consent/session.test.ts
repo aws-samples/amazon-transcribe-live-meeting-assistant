@@ -21,7 +21,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { ADD_EVIDENCE, ConsentApi, GraphqlCaller, START, VERIFY_EVIDENCE } from './appsync';
+import { ADD_EVIDENCE, ConsentApi, GraphqlCaller, START, VERIFY_EVIDENCE } from './api-client';
 import { parseClientConsent } from './rules';
 import { ConsentSession } from './session';
 

@@ -220,8 +220,9 @@ rather than raising the number:
 - A new resolver Lambda for an LMA API field goes in
   `lma-ai-lambda-resolvers.yaml` with its role and log group; the API stack's
   dispatcher invokes it by the ARN that stack outputs (add the field's route to
-  `api_routes.json` and the function to the field function map). The template
-  header says what qualifies.
+  `lma-ai-stack/source/lambda_layers/configuration_layer/lma_api/specs/api_routes.json`
+  and the function to the field function map). The template header says what
+  qualifies.
 - Anything else stateless and cohesive can move into a new nested stack declared
   the same way (`TemplateURL: ../deployment/<file>.yaml`, added to
   `CFN_TEMPLATES` in the root `Makefile`).

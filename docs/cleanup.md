@@ -56,7 +56,7 @@ begins with the name of the main stack:
 | The WebSocket transcriber's container log group | `/<stack-name>/fargate/TranscriberWebsocket` | Its entries expire under `CloudWatchLogsExpirationInDays`; the group stays until you delete it |
 | The Virtual Participant's container log group | `/<stack-name>/fargate/VirtualParticipant` | As above |
 | The scheduled Virtual Participant state machine's log group | `/aws/vendedlogs/states/<stack-name>` | Entries expire under `VPSchedulerStateMachineLogsExpirationInDays` |
-| The GraphQL API's log group | `/aws/appsync/apis/<api id>` | Created by AppSync, not owned by the stack. Entries expire under `CloudWatchLogsExpirationInDays` |
+| The GraphQL API's log group, on a stack first deployed with 0.4.x or earlier | `/aws/appsync/apis/<api id>` | Created by AppSync in those releases, not owned by the stack, and left by the update that removes AppSync. Nothing new is written to it; see [Stack updates and upgrades](stack-updates-and-upgrades.md#upgrading-from-04x) |
 | The voice enrollment table and the voice consent log (only with `EnableVoiceEnrollment=true`) | DynamoDB tables whose names begin with `<stack-name>-` | Until you delete them. The voice consent log is the audit trail of consent given and withdrawn |
 
 **Kept only when `EnableDataRetentionOnDelete` is `true`.** The MicroVM log
