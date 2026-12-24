@@ -668,6 +668,33 @@ Parameters:
       Logging level for Lambda functions. Set to DEBUG for troubleshooting,
       INFO for normal operation.
 
+  EnableAwsContext:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >-
+      Creates the AWS Context integration (lma-ai-aws-context.yaml): meeting
+      summaries published to an Agent Context with each meeting's readers as
+      their access list, and the meeting assistant's business_context tool. The
+      main stack passes true only where AWS Context is offered. See
+      docs/aws-context.md.
+  AwsContextIncludeParticipants:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >-
+      Whether a published meeting's readers include the Participant accounts it
+      is shared with.
+  AwsContextAgentContextArns:
+    Type: String
+    Default: ""
+    Description: >-
+      Comma-separated ARNs of other Agent Contexts the meeting assistant may
+      query for the signed-in user.
   EnableVoiceEnrollment:
     Type: String
     Default: "false"
@@ -805,6 +832,8 @@ Conditions:
   ShouldEnableBedrockSummarizer:
     !Equals [!Ref EndOfCallTranscriptSummary, "BEDROCK"]
   HasAsrConfigTable: !Not [!Equals [!Ref AsrConfigTableName, ""]]
+  # The AWS Context integration's resources exist only when this is true.
+  ShouldEnableAwsContext: !Equals [!Ref EnableAwsContext, "true"]
 
   IsTranscriptSummaryEnabled: !Or
     - !Condition ShouldEnableEndOfCallLambdaHookFunction
@@ -1045,6 +1074,16 @@ Outputs:
   VncOriginVerifyHeaderName:
     Description: Name of the header carrying the VNC origin-verify value
     Value: x-lma-vnc-origin-verify
+  AwsContextAgentContextArn:
+    Description: >-
+      This deployment's AWS Context Agent Context (its meeting summaries), or
+      empty without the AWS Context integration.
+    Value: !If [ShouldEnableAwsContext, !GetAtt AwsContextStack.Outputs.AgentContextArn, ""]
+  AwsContextUserRoleArn:
+    Description: >-
+      The role signed-in users federate into to query AWS Context, or empty
+      without the AWS Context integration.
+    Value: !If [ShouldEnableAwsContext, !GetAtt AwsContextStack.Outputs.UserRoleArn, ""]
   MCPServersTableName:
     Description: Name of the MCP Servers DynamoDB table
     Value: !Ref MCPServersTable
@@ -6515,6 +6554,7 @@ Resources:
         AIStackName: !Ref AWS::StackName
         LMAApiUrl: !GetAtt RealtimeStack.Outputs.ApiBaseUrl
         AsyncAgentAssistOrchestratorArn: !GetAtt AsyncAgentAssistOrchestrator.Arn
+        AwsContextUserRoleArn: !If [ShouldEnableAwsContext, !GetAtt AwsContextStack.Outputs.UserRoleArn, ""]
         AudioRecordingExpirationInDays: !Ref AudioRecordingExpirationInDays
         BedrockKnowledgeBaseID: !Ref BedrockKnowledgeBaseID
         CloudWatchLogsExpirationInDays: !Ref CloudWatchLogsExpirationInDays
@@ -6579,6 +6619,7 @@ Resources:
       TemplateURL: ../deployment/lma-ai-api.yaml
       Parameters:
         AIStackName: !Ref AWS::StackName
+        AwsContextEnabled: !Ref EnableAwsContext
         # The web UI's origin (on WebAppCustomDomainName when it is set).
         AllowedOrigins: !Sub
           - "https://${WebAppDomain}"
@@ -6674,6 +6715,34 @@ Resources:
         MeetingEventBusName: !Ref MeetingEventBusName
         PermissionsBoundaryArn: !Ref PermissionsBoundaryArn
         VirtualParticipantTableStreamArn: !GetAtt VirtualParticipantTable.StreamArn
+
+  # The AWS Context integration (docs/aws-context.md), only when it is on.
+  AwsContextStack:
+    Type: AWS::CloudFormation::Stack
+    Condition: ShouldEnableAwsContext
+    Properties:
+      TemplateURL: ../deployment/lma-ai-aws-context.yaml
+      Parameters:
+        AIStackName: !Ref AWS::StackName
+        AdditionalAgentContextArns: !Ref AwsContextAgentContextArns
+        CloudWatchLogsExpirationInDays: !Ref CloudWatchLogsExpirationInDays
+        CustomerManagedEncryptionKeyArn: !Ref CustomerManagedEncryptionKeyArn
+        EventSourcingTable: !Ref EventSourcingTable
+        EventSourcingTableArn: !GetAtt EventSourcingTable.Arn
+        EventSourcingTableStreamArn: !GetAtt EventSourcingTable.StreamArn
+        IncludeParticipants: !Ref AwsContextIncludeParticipants
+        LambdaImageRepositoryUri: !GetAtt LambdaImagesStack.Outputs.RepositoryUri
+        LMAStackName: !Ref LMAStackName
+        LogLevel: !Ref LogLevel
+        PermissionsBoundaryArn: !Ref PermissionsBoundaryArn
+        UserPoolId: !Ref UserPoolId
+        WebAppClientId: !Ref CognitoClientId
+        WebAppUrl: !Sub
+          - "https://${WebAppDomain}"
+          - WebAppDomain: !If
+              - HasWebAppCustomDomain
+              - !Ref WebAppCustomDomainName
+              - !GetAtt WebAppCloudFrontDistribution.DomainName
 
   # A meeting's preparation: labels, audience, meeting context and checklist.
   # Reachable by signed-in users; the Lambda applies the updateCallAgenda rule

@@ -354,3 +354,108 @@ def test_a_question_that_could_not_be_passed_on_is_given_back(ask, counter, monk
 )
 def test_the_orchestrator_is_told_who_asked(ask, username, groups) -> None:
     assert ask(username, groups, MEETING)["RequestedBy"] == username
+
+
+# ── AWS Context credentials (docs/aws-context.md) ───────────────────────────
+
+ROLE = "arn:aws:iam::123456789012:role/LMA-AwsContextUser"
+
+
+class Sts:
+    def __init__(self, fail=False):
+        self.calls = []
+        self.fail = fail
+
+    def assume_role_with_web_identity(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.fail:
+            raise ClientError(
+                {"Error": {"Code": "InvalidIdentityToken"}}, "AssumeRoleWithWebIdentity"
+            )
+        from datetime import datetime, timezone
+
+        return {
+            "Credentials": {
+                "AccessKeyId": "ASIAEXAMPLE",
+                "SecretAccessKey": "secret",
+                "SessionToken": "session",
+                "Expiration": datetime(2026, 12, 24, 12, 15, tzinfo=timezone.utc),
+            }
+        }
+
+
+@pytest.fixture
+def ask_with_token(monkeypatch):
+    sent = []
+
+    class Lambda:
+        def invoke(self, **kwargs):
+            sent.append(json.loads(kwargs["Payload"]))
+
+    monkeypatch.setattr(chat, "lambda_client", Lambda())
+    monkeypatch.setattr(
+        chat, "dynamodb", type("R", (), {"Table": lambda self, _n: Table(MEETING)})()
+    )
+
+    def run(username, groups, token="id-token", sts=None, role=ROLE):
+        if role:
+            monkeypatch.setenv("AWS_CONTEXT_USER_ROLE_ARN", role)
+        else:
+            monkeypatch.delenv("AWS_CONTEXT_USER_ROLE_ARN", raising=False)
+        run.sts = sts or Sts()
+        monkeypatch.setattr(chat, "sts_client", lambda: run.sts)
+        sent.clear()
+        event = {
+            "arguments": {"input": {"CallId": "m1", "Message": "what is our renewal ARR?"}},
+            "identity": {"username": username, "groups": groups, "sub": "1111-2222"},
+        }
+        if token is not None:
+            event["lmaIdToken"] = token
+        run.event = event
+        chat.lambda_handler(event, None)
+        return sent[0]
+
+    return run
+
+
+@pytest.mark.parametrize("username,groups", [(OWNER, ["User"]), ("admin@example.com", ["Admin"])])
+def test_a_users_question_carries_their_own_aws_context_credentials(
+    ask_with_token, username, groups
+) -> None:
+    payload = ask_with_token(username, groups)
+    assert payload["ContextCredentials"] == {
+        "AccessKeyId": "ASIAEXAMPLE",
+        "SecretAccessKey": "secret",
+        "SessionToken": "session",
+        "Expiration": "2026-12-24T12:15:00+00:00",
+    }
+    call = ask_with_token.sts.calls[0]
+    assert call["RoleArn"] == ROLE and call["WebIdentityToken"] == "id-token"
+    assert call["DurationSeconds"] == 900 and call["RoleSessionName"] == "lma-1111-2222"
+    # The token goes no further than this function.
+    assert "id-token" not in json.dumps(payload) and "lmaIdToken" not in ask_with_token.event
+
+
+@pytest.mark.parametrize(
+    "groups,token,role",
+    [
+        (["Participant"], "id-token", ROLE),
+        (["User"], None, ROLE),
+        (["User"], "", ROLE),
+        (["User"], "id-token", ""),
+    ],
+)
+def test_no_aws_context_credentials_without_the_integration_a_token_or_for_a_participant(
+    ask_with_token, groups, token, role
+) -> None:
+    username = PAT if groups == ["Participant"] else SHARED_USER
+    payload = ask_with_token(username, groups, token=token, role=role)
+    assert "ContextCredentials" not in payload
+    assert ask_with_token.sts.calls == []
+
+
+def test_a_refused_token_still_gets_an_answer_without_aws_context(ask_with_token) -> None:
+    payload = ask_with_token(OWNER, ["User"], sts=Sts(fail=True))
+    assert (
+        "ContextCredentials" not in payload and payload["Transcript"] == "what is our renewal ARR?"
+    )

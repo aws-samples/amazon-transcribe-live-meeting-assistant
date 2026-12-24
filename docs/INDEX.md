@@ -91,6 +91,7 @@ title: "LMA Documentation"
 - [WebSocket Streaming API](websocket-streaming-api.md) — Full protocol specification for building custom audio streaming clients
 - [Embeddable Components](embeddable-components.md) — iframe embedding, postMessage API, authentication options
 - [Lambda Hook Functions](lambda-hook-functions.md) — Custom transcript processing, FetchTranscript utility, summarization hooks
+- [AWS Context Integration](aws-context.md) — Meeting summaries published to AWS Context, each readable only by the people who may read the meeting in LMA, and the meeting assistant's `business_context` tool that answers from AWS Context as the signed-in user; what is created, who may read what, cost, and turning it off
 - [Meeting Lifecycle Events](meeting-events.md) — The stack's EventBridge event bus: Meeting Started, Meeting Ended, Summary Ready and Virtual Participant Status Changed, what each event carries (identifiers and states only), reopened meetings, deduplication, an example rule, and polling instead
 - [Solution Profile](solution-profile.md) — The machine-readable description of what LMA does, where it can be extended, where it stops and what to ask to judge fit, published with each GitHub Release: its files, the checks that keep it in step with the code, the deterministic release asset, and the review each release needs
 

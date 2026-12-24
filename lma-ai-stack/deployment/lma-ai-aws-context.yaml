@@ -1,0 +1,661 @@
+# Copyright (c) 2025 Amazon.com
+# This file is licensed under the MIT-0 License.
+# See the LICENSE file in the project root for full license information.
+
+---
+# AWS Context integration (docs/aws-context.md). A nested stack of
+# lma-ai-stack.yaml, created only when the deployment turns the integration on
+# (EnableAwsContext in lma-main.yaml, and only in the Regions AWS Context is
+# offered in), so a deployment without it has none of these resources and no
+# cost from them.
+#
+# Two directions:
+#
+# * Publish: each meeting summary becomes a document of a Managed Knowledge
+#   Base, with the meeting's readers as the document's access control list, and
+#   an Agent Context over that knowledge base (built-in Enterprise ontology)
+#   lets AWS Context answer from it for the signed-in user only.
+# * Consume: the meeting assistant's business_context tool queries Agent
+#   Contexts as the signed-in user. The user's Cognito ID token is federated,
+#   through the user pool's IAM OIDC provider with trusted identity
+#   propagation, into AwsContextUserRole, which may only run the four
+#   retrieval actions on this deployment's Agent Context and on those named in
+#   AdditionalAgentContextArns.
+#
+# AWS Context, Managed Knowledge Bases and the trusted identity propagation
+# settings of an OIDC provider have no CloudFormation resource types, so
+# AwsContextProvisionerFunction makes them through the SDK.
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+
+Description: Amazon Transcribe Live Meeting Assist - AI Stack - AWS Context integration
+
+Parameters:
+  AIStackName:
+    Type: String
+    Description: >-
+      The AI stack's own name. Prefixes this stack's log groups
+      (/<AI stack name>/aws-context/lambda/<function>) and names its inline
+      policies.
+  AdditionalAgentContextArns:
+    Type: String
+    Default: ""
+    Description: >-
+      Comma-separated ARNs of other Agent Contexts the meeting assistant may
+      query for the signed-in user, beside this deployment's own.
+  CloudWatchLogsExpirationInDays:
+    Type: Number
+  CustomerManagedEncryptionKeyArn:
+    Type: String
+  EventSourcingTable:
+    Type: String
+  EventSourcingTableArn:
+    Type: String
+  EventSourcingTableStreamArn:
+    Type: String
+  IncludeParticipants:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >-
+      Whether a meeting's published readers include the Participant accounts it
+      is shared with.
+  LambdaImageRepositoryUri:
+    Type: String
+    Description: >-
+      The AI stack's Lambda image repository, filled by its LambdaImagesStack
+      before this stack starts.
+  LMAStackName:
+    Type: String
+    Description: The LMA stack's name, which names the AWS Context resources.
+  LogLevel:
+    Type: String
+    Default: INFO
+    AllowedValues:
+      - DEBUG
+      - INFO
+      - WARN
+      - ERROR
+    Description: Logging level for Lambda functions.
+  PermissionsBoundaryArn:
+    Type: String
+  UserPoolId:
+    Type: String
+  WebAppClientId:
+    Type: String
+    Description: >-
+      The web UI's app client: the audience of the ID tokens users federate
+      with, and the only one the OIDC provider and the user role accept.
+  WebAppUrl:
+    Type: String
+    Description: The web UI's URL, for the meeting links the published documents carry.
+
+Conditions:
+  HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, ""]]
+  HasAdditionalAgentContexts: !Not [!Equals [!Ref AdditionalAgentContextArns, ""]]
+
+Globals:
+  Function:
+    Environment:
+      Variables:
+        LOG_LEVEL: !Ref LogLevel
+
+Resources:
+  ##########################################################################
+  # Provisioning (custom resources)
+  ##########################################################################
+  AwsContextProvisionerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Role: !GetAtt AwsContextProvisionerFunctionRole.Arn
+      Architectures:
+        - arm64
+      CodeUri: ../source/lambda_functions/aws_context_provisioner
+      Handler: index.handler
+      Runtime: python3.12
+      Description: Creates and deletes the AWS Context resources of an LMA deployment
+      MemorySize: 256
+      # Creating the knowledge base, the connection and the Agent Context waits
+      # for each to become active (a few minutes, measured).
+      Timeout: 900
+      LoggingConfig:
+        LogGroup:
+          Fn::Sub: /${AIStackName}/aws-context/lambda/AwsContextProvisionerFunction
+    Metadata:
+      # Bundles its requirements (a boto3 with the AWS Context and Managed
+      # Knowledge Base APIs), compiled to bytecode by the publish
+      # (lib/lma_sdk/lma_sdk/_core/lambda_build.py).
+      LmaZip: {}
+      cfn_nag:
+        rules_to_suppress:
+          - id: W89
+            reason: Customer can use VPC if desired
+          - id: W92
+            reason: Customer can choose reserved concurrency based on their requirement.
+    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency as it runs only for stack operations"
+    # checkov:skip=CKV_AWS_116: "DLQ not required - CloudFormation custom resource handler that always responds"
+    # checkov:skip=CKV_AWS_117: "Function does not require VPC access as it only interacts with AWS services via APIs"
+    # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data - only the log level"
+    DependsOn:
+      - AwsContextProvisionerFunctionLogGroup
+
+  AwsContextProvisionerFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName:
+        Fn::Sub: /${AIStackName}/aws-context/lambda/AwsContextProvisionerFunction
+      RetentionInDays:
+        Ref: CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  AwsContextProvisionerFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: AWS Context provisioner Lambda Role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: !Sub "lambda.${AWS::URLSuffix}"
+            Action:
+              - "sts:AssumeRole"
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
+      Policies:
+        # Writes to its own declared log group only. No logs:CreateLogGroup:
+        # see the custom resource section of lma-ai-stack/test/test_log_destinations.py.
+        - PolicyName: FunctionLogGroup
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt AwsContextProvisionerFunctionLogGroup.Arn
+        - PolicyName: !Sub ${AIStackName}-AwsContextProvisioner
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # The one OIDC provider: this user pool's.
+              - Effect: Allow
+                Action:
+                  - iam:CreateOpenIDConnectProvider
+                  - iam:DeleteOpenIDConnectProvider
+                  - iam:GetOpenIDConnectProvider
+                  - iam:AddClientIDToOpenIDConnectProvider
+                  - iam:RemoveClientIDFromOpenIDConnectProvider
+                  - iam:TagOpenIDConnectProvider
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${UserPoolId}"
+              - Effect: Allow
+                Action:
+                  - bedrock:CreateKnowledgeBase
+                  - bedrock:GetKnowledgeBase
+                  - bedrock:DeleteKnowledgeBase
+                  - bedrock:CreateDataSource
+                  - bedrock:GetDataSource
+                  - bedrock:DeleteDataSource
+                  - bedrock:ListDataSources
+                  - bedrock:TagResource
+                Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:knowledge-base/*"
+              - Effect: Allow
+                Action:
+                  - context:CreateConnection
+                  - context:GetConnection
+                  - context:DeleteConnection
+                  - context:CreateAgentContext
+                  - context:GetAgentContext
+                  - context:DeleteAgentContext
+                  - context:TagResource
+                  # Naming the connection in the Agent Context (measured).
+                  - context:PassConnection
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:context:${AWS::Region}:${AWS::AccountId}:connection/*"
+                  - !Sub "arn:${AWS::Partition}:context:${AWS::Region}:${AWS::AccountId}:agent-context/*"
+              # The built-in ontology the Agent Context extracts with.
+              - Effect: Allow
+                Action:
+                  - context:GetOntology
+                Resource: !Sub "arn:${AWS::Partition}:context:${AWS::Region}::ontology/enterprise"
+              # The knowledge base's service role. The connection's two roles
+              # are passed under AwsContextProvisionerPassConnectionRoles,
+              # which can only exist once the knowledge base does.
+              - Effect: Allow
+                Action:
+                  - iam:PassRole
+                Resource: !GetAtt AwsContextKnowledgeBaseRole.Arn
+
+  AwsContextProvisionerPassConnectionRoles:
+    Type: AWS::IAM::RolePolicy
+    Properties:
+      RoleName: !Ref AwsContextProvisionerFunctionRole
+      PolicyName: !Sub ${AIStackName}-AwsContextPassConnectionRoles
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action:
+              - iam:PassRole
+            Resource:
+              - !GetAtt AwsContextIngestionRole.Arn
+              - !GetAtt AwsContextDataAccessRole.Arn
+
+  AwsContextIdentityProvider:
+    Type: Custom::AwsContextIdentityProvider
+    Properties:
+      ServiceToken: !GetAtt AwsContextProvisionerFunction.Arn
+      Region: !Ref AWS::Region
+      UserPoolId: !Ref UserPoolId
+      ClientId: !Ref WebAppClientId
+      # The same issuer host the user role's trust policy names.
+      IssuerHost: !Sub "cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${UserPoolId}"
+      Tags:
+        lma:stack-name: !Ref LMAStackName
+
+  # Bedrock's role for the knowledge base (its managed embeddings).
+  AwsContextKnowledgeBaseRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      cfn_nag:
+        rules_to_suppress:
+          - id: W11
+            reason: "bedrock:ListFoundationModels and bedrock:ListCustomModels are list actions that take no resource ARN"
+    # checkov:skip=CKV_AWS_111: "bedrock:ListFoundationModels and bedrock:ListCustomModels are list actions that take no resource ARN"
+    Properties:
+      Description: Amazon Bedrock role of the LMA AWS Context knowledge base
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: !Sub "bedrock.${AWS::URLSuffix}"
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                "aws:SourceAccount": !Ref AWS::AccountId
+              ArnLike:
+                "aws:SourceArn": !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:knowledge-base/*"
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
+      Policies:
+        - PolicyName: !Sub ${AIStackName}-AwsContextKnowledgeBase
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - bedrock:ListFoundationModels
+                  - bedrock:ListCustomModels
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/*"
+
+  AwsContextKnowledgeBase:
+    Type: Custom::AwsContextKnowledgeBase
+    Properties:
+      ServiceToken: !GetAtt AwsContextProvisionerFunction.Arn
+      Name: !Sub "${LMAStackName}-meetings-context"
+      RoleArn: !GetAtt AwsContextKnowledgeBaseRole.Arn
+      Tags:
+        lma:stack-name: !Ref LMAStackName
+
+  # AWS Context's role for building the graph from the knowledge base.
+  AwsContextIngestionRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      cfn_nag:
+        rules_to_suppress:
+          - id: W11
+            reason: "context:IngestAgentContext is held to the one knowledge base by the context:SourceArn condition; the Agent Context it writes to is created after this role"
+    # checkov:skip=CKV_AWS_111: "context:IngestAgentContext is held to the one knowledge base by the context:SourceArn condition"
+    Properties:
+      Description: AWS Context ingestion role for the LMA meetings knowledge base
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: !Sub "bedrock.${AWS::URLSuffix}"
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                "aws:SourceAccount": !Ref AWS::AccountId
+              ArnLike:
+                "aws:SourceArn": !GetAtt AwsContextKnowledgeBase.KnowledgeBaseArn
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
+      Policies:
+        - PolicyName: !Sub ${AIStackName}-AwsContextIngestion
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # AWS Context authorizes this action by the source that sends it,
+              # which the condition names; its own resource is an Agent Context
+              # not yet created when this role is.
+              - Effect: Allow
+                Action: context:IngestAgentContext
+                Resource: "*"
+                Condition:
+                  ArnEquals:
+                    "context:SourceArn": !GetAtt AwsContextKnowledgeBase.KnowledgeBaseArn
+              - Effect: Allow
+                Action: bedrock:SendKnowledgeBaseEntities
+                Resource: !GetAtt AwsContextKnowledgeBase.KnowledgeBaseArn
+
+  # AWS Context's role for reading the knowledge base as the requesting user:
+  # sts:SetContext carries the user's identity to the knowledge base, which
+  # then returns only what the user may read.
+  AwsContextDataAccessRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: AWS Context data access role for the LMA meetings knowledge base
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: !Sub "context.${AWS::URLSuffix}"
+            Action:
+              - sts:AssumeRole
+              - sts:SetContext
+            Condition:
+              StringEquals:
+                "aws:SourceAccount": !Ref AWS::AccountId
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
+      Policies:
+        - PolicyName: !Sub ${AIStackName}-AwsContextDataAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - bedrock:Retrieve
+                  - bedrock:GetDocumentContent
+                  - bedrock:GetKnowledgeBase
+                  - bedrock:CheckIngestedDocumentAcl
+                Resource: !GetAtt AwsContextKnowledgeBase.KnowledgeBaseArn
+
+  AwsContextAgentContext:
+    Type: Custom::AwsContextAgentContext
+    DependsOn:
+      - AwsContextProvisionerPassConnectionRoles
+    Properties:
+      ServiceToken: !GetAtt AwsContextProvisionerFunction.Arn
+      Name: !Sub "${LMAStackName}-meetings"
+      Description: !Sub >-
+        Summaries of the meetings recorded in the LMA deployment ${LMAStackName}
+        (decisions, action items, topics), each readable only by the people who
+        may read the meeting in LMA.
+      KnowledgeBaseArn: !GetAtt AwsContextKnowledgeBase.KnowledgeBaseArn
+      IngestionRoleArn: !GetAtt AwsContextIngestionRole.Arn
+      DataAccessRoleArn: !GetAtt AwsContextDataAccessRole.Arn
+      OntologyArn: !Sub "arn:${AWS::Partition}:context:${AWS::Region}::ontology/enterprise"
+      Tags:
+        lma:stack-name: !Ref LMAStackName
+
+  ##########################################################################
+  # The role users federate into (business_context tool)
+  ##########################################################################
+  # Trusts only this user pool's OIDC provider, and only ID tokens issued to
+  # the web UI's app client. Allows only the four retrieval actions, and only on
+  # the Agent Contexts this deployment names; every result is still filtered by
+  # the signed-in user's identity, which the session carries.
+  AwsContextUserRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: The role LMA users federate into to query AWS Context as themselves
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument: !Sub
+        - |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Principal": {"Federated": "${ProviderArn}"},
+                "Action": "sts:AssumeRoleWithWebIdentity",
+                "Condition": {
+                  "StringEquals": {"cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${UserPoolId}:aud": "${WebAppClientId}"}
+                }
+              }
+            ]
+          }
+        - ProviderArn: !GetAtt AwsContextIdentityProvider.Arn
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
+      Policies:
+        - PolicyName: !Sub ${AIStackName}-AwsContextRetrieval
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - context:SearchAgentContext
+                  - context:TraverseAgentContext
+                  - context:AgenticRetrieve
+                  - context:AgenticRetrieveStream
+                Resource: !GetAtt AwsContextAgentContext.AgentContextArn
+              - !If
+                - HasAdditionalAgentContexts
+                - Effect: Allow
+                  Action:
+                    - context:SearchAgentContext
+                    - context:TraverseAgentContext
+                    - context:AgenticRetrieve
+                    - context:AgenticRetrieveStream
+                  Resource: !Split [",", !Ref AdditionalAgentContextArns]
+                - !Ref AWS::NoValue
+
+  ##########################################################################
+  # Publishing meeting summaries
+  ##########################################################################
+  # What each meeting's published document is (the digest of its readers and
+  # text), so a write that changes neither publishes nothing. Removed with this
+  # stack, as the knowledge base is.
+  AwsContextPublishedTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+        RecoveryPeriodInDays: 35
+      AttributeDefinitions:
+        - AttributeName: CallId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: CallId
+          KeyType: HASH
+      SSESpecification:
+        SSEEnabled: true
+        SSEType: KMS
+        KMSMasterKeyId: !Ref CustomerManagedEncryptionKeyArn
+      TimeToLiveSpecification:
+        AttributeName: ExpiresAfter
+        Enabled: true
+
+  AwsContextPublisherFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Role: !GetAtt AwsContextPublisherFunctionRole.Arn
+      Architectures:
+        - arm64
+      PackageType: Image
+      ImageUri: !Sub "${LambdaImageRepositoryUri}@<IMAGE_DIGEST:aws_context_publisher.arm64>"
+      ImageConfig:
+        Command:
+          - index.handler
+      Description: Publishes LMA meeting summaries, with their readers, to the AWS Context knowledge base
+      MemorySize: 256
+      Timeout: 300
+      Environment:
+        Variables:
+          EVENT_SOURCING_TABLE: !Ref EventSourcingTable
+          STATE_TABLE: !Ref AwsContextPublishedTable
+          USER_POOL_ID: !Ref UserPoolId
+          KNOWLEDGE_BASE_ID: !GetAtt AwsContextKnowledgeBase.KnowledgeBaseId
+          DATA_SOURCE_ID: !GetAtt AwsContextKnowledgeBase.DataSourceId
+          WEB_APP_URL: !Ref WebAppUrl
+          DEPLOYMENT_NAME: !Ref LMAStackName
+          INCLUDE_PARTICIPANTS: !Ref IncludeParticipants
+      LoggingConfig:
+        LogGroup:
+          Fn::Sub: /${AIStackName}/aws-context/lambda/AwsContextPublisherFunction
+    Metadata:
+      LmaImage:
+        Source: ../source/lambda_functions/aws_context_publisher
+      cfn_nag:
+        rules_to_suppress:
+          - id: W89
+            reason: Customer can use VPC if desired
+          - id: W92
+            reason: Customer can choose reserved concurrency based on their requirement.
+    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency as it scales based on demand"
+    # checkov:skip=CKV_AWS_116: "DLQ not required - a failed record is retried from the stream and its failure is logged"
+    # checkov:skip=CKV_AWS_117: "Function does not require VPC access as it only interacts with AWS services via APIs"
+    # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data - only resource names and ids"
+    DependsOn:
+      - AwsContextPublisherFunctionLogGroup
+
+  AwsContextPublisherFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName:
+        Fn::Sub: /${AIStackName}/aws-context/lambda/AwsContextPublisherFunction
+      RetentionInDays:
+        Ref: CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  AwsContextPublisherFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: AWS Context publisher Lambda Role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: !Sub "lambda.${AWS::URLSuffix}"
+            Action:
+              - "sts:AssumeRole"
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: !Sub ${AIStackName}-AwsContextPublisher
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:DescribeStream
+                  - dynamodb:GetRecords
+                  - dynamodb:GetShardIterator
+                  - dynamodb:ListStreams
+                Resource: !Ref EventSourcingTableStreamArn
+              # The meeting records only (c#), read-only.
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                Resource: !Ref EventSourcingTableArn
+                Condition:
+                  ForAllValues:StringLike:
+                    "dynamodb:LeadingKeys":
+                      - "c#*"
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:DeleteItem
+                Resource: !GetAtt AwsContextPublishedTable.Arn
+              # The event source mapping's failure destination.
+              - Effect: Allow
+                Action:
+                  - sqs:SendMessage
+                Resource: !GetAtt AwsContextPublishFailuresQueue.Arn
+              - Effect: Allow
+                Action:
+                  - kms:Decrypt
+                  - kms:Encrypt
+                  - kms:GenerateDataKey
+                  - kms:DescribeKey
+                Resource: !Ref CustomerManagedEncryptionKeyArn
+              # Whether an owner or sharing entry is an account, its verified
+              # email and its role.
+              - Effect: Allow
+                Action:
+                  - cognito-idp:AdminGetUser
+                  - cognito-idp:AdminListGroupsForUser
+                Resource: !Sub "arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${UserPoolId}"
+              # Ingesting and deleting documents is authorized as an
+              # ingestion job on the knowledge base (measured).
+              - Effect: Allow
+                Action:
+                  - bedrock:IngestKnowledgeBaseDocuments
+                  - bedrock:DeleteKnowledgeBaseDocuments
+                  - bedrock:StartIngestionJob
+                Resource: !GetAtt AwsContextKnowledgeBase.KnowledgeBaseArn
+
+  # The meeting table's stream, its second reader (the first is
+  # MeetingSharingEventSourceMapping in lma-ai-stack.yaml; DynamoDB recommends
+  # no more than two per shard). Only meeting records are passed, and of those
+  # only: one that holds a summary; one removed (deleted, or expired by its
+  # time to live); and an ended one without a summary. A live meeting's record,
+  # written many times a minute, has no summary yet and invokes nothing.
+  AwsContextPublisherEventSourceMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !Ref EventSourcingTableStreamArn
+      FunctionName: !GetAtt AwsContextPublisherFunction.Arn
+      StartingPosition: LATEST
+      BatchSize: 50
+      MaximumBatchingWindowInSeconds: 5
+      # With the function's pause before it reports a failure (index.py,
+      # RETRY_PAUSE_SECONDS), about five minutes of retries; a meeting still
+      # failing then is published on its record's next change.
+      MaximumRetryAttempts: 20
+      BisectBatchOnFunctionError: true
+      MaximumRecordAgeInSeconds: 3600
+      FunctionResponseTypes:
+        - ReportBatchItemFailures
+      # A record still failing after its retries is described here (which
+      # shard, which sequence numbers), so the meeting can be found and
+      # published again by changing its record (docs/aws-context.md).
+      DestinationConfig:
+        OnFailure:
+          Destination: !GetAtt AwsContextPublishFailuresQueue.Arn
+      FilterCriteria:
+        Filters:
+          - Pattern: '{"eventName": ["INSERT", "MODIFY"], "dynamodb": {"Keys": {"PK": {"S": [{"prefix": "c#"}]}}, "NewImage": {"CallSummaryText": {"S": [{"exists": true}]}}}}'
+          - Pattern: '{"eventName": ["REMOVE"], "dynamodb": {"Keys": {"PK": {"S": [{"prefix": "c#"}]}}}}'
+          - Pattern: '{"eventName": ["MODIFY"], "dynamodb": {"Keys": {"PK": {"S": [{"prefix": "c#"}]}}, "NewImage": {"Status": {"S": ["ENDED"]}, "CallSummaryText": {"S": [{"exists": false}]}}}}'
+
+  AwsContextPublishFailuresQueue:
+    Type: AWS::SQS::Queue
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      KmsMasterKeyId: !Ref CustomerManagedEncryptionKeyArn
+      KmsDataKeyReusePeriodSeconds: 300
+      # 14 days, the SQS maximum: each message names stream records whose
+      # meeting was not published.
+      MessageRetentionPeriod: 1209600
+
+Outputs:
+  PublishFailuresQueueName:
+    Description: Where the stream records whose meeting could not be published are described.
+    Value: !GetAtt AwsContextPublishFailuresQueue.QueueName
+  AgentContextArn:
+    Description: This deployment's Agent Context (its meeting summaries).
+    Value: !GetAtt AwsContextAgentContext.AgentContextArn
+  KnowledgeBaseId:
+    Description: The knowledge base the meeting summaries are published to.
+    Value: !GetAtt AwsContextKnowledgeBase.KnowledgeBaseId
+  IdentityProviderArn:
+    Description: The user pool's IAM OIDC provider, with trusted identity propagation.
+    Value: !GetAtt AwsContextIdentityProvider.Arn
+  UserRoleArn:
+    Description: The role signed-in users federate into to query AWS Context.
+    Value: !GetAtt AwsContextUserRole.Arn

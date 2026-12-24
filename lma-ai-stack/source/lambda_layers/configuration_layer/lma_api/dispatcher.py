@@ -38,7 +38,7 @@ from typing import Any, Callable, Mapping
 
 from . import authz, errors, ops, payloads, projection, specs, validation
 from .appsync import AppSyncError, Context
-from .identity import IAM, Request, normalize
+from .identity import COGNITO, IAM, Request, normalize
 from .ops import LambdaError
 
 LOGGER = logging.getLogger(__name__)
@@ -82,6 +82,29 @@ def allowed_origins() -> tuple:
     takes a bearer token in the Authorization header and no cookies."""
     configured = os.environ.get("LMA_API_ALLOWED_ORIGINS", "").strip()
     return tuple(o.strip() for o in configured.split(",") if o.strip()) or ("*",)
+
+
+def id_token_fields() -> frozenset:
+    """The Lambda-backed fields whose resolver is also given the caller's ID token.
+
+    From ``LMA_API_ID_TOKEN_FIELDS`` (comma-separated), empty when unset. The
+    AWS Context integration names ``sendChatMessage``: its resolver exchanges
+    the token for short-lived credentials that query AWS Context as the
+    signed-in user (docs/aws-context.md). The token is the one the authorizer
+    verified for this request, and only a Cognito-signed request has one.
+    """
+    configured = os.environ.get("LMA_API_ID_TOKEN_FIELDS", "")
+    return frozenset(f.strip() for f in configured.split(",") if f.strip())
+
+
+def bearer_token(value: Any) -> str:
+    """The token of an Authorization header value, with or without a ``Bearer`` prefix."""
+    if not isinstance(value, str):
+        return ""
+    token = value.strip()
+    if token[:7].lower() == "bearer ":
+        token = token[7:].strip()
+    return token
 
 
 def response(status: int, body: Any, origin: str | None = None) -> dict:
@@ -180,6 +203,11 @@ class Dispatcher:
             identity=request.identity,
             headers=request.headers,
         )
+        if request.auth_mode == COGNITO and field in id_token_fields():
+            # Beside the payload AppSync's template built, which is unchanged.
+            token = bearer_token(request.headers.get("authorization"))
+            if token:
+                payload["lmaIdToken"] = token
         if not self.invoker.deployed(route["function"]):
             # A field whose function this stack does not deploy has no resolver
             # in AppSync either, which answers it with null.

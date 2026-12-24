@@ -464,6 +464,49 @@ def test_a_lambda_field_receives_its_profiles_payload() -> None:
     assert seen["identity"]["username"] == OWNER and seen["identity"]["groups"] == ["Admin"]
 
 
+def _chat(seen):
+    def handler(event, context):
+        seen.update(event)
+        return {"MessageId": "chat-1", "Status": "PROCESSING", "CallId": "c1", "Requester": OWNER}
+
+    return {specs.routes()["fields"]["sendChatMessage"]["function"]: handler}
+
+
+def _with_token(event, value):
+    event["headers"]["Authorization"] = value
+    return event
+
+
+@pytest.mark.parametrize("header", ["header.payload.signature", "Bearer header.payload.signature"])
+def test_a_field_named_for_it_is_given_the_callers_id_token(monkeypatch, header) -> None:
+    monkeypatch.setenv("LMA_API_ID_TOKEN_FIELDS", "sendChatMessage")
+    seen = {}
+    event = _with_token(
+        rest_event("sendChatMessage", {"input": {"CallId": "c1", "Message": "hi"}}), header
+    )
+    answer = _dispatcher(functions=_chat(seen)).handle(event)
+    assert answer["statusCode"] == 200, answer
+    assert seen["lmaIdToken"] == "header.payload.signature"
+    # Beside the payload AppSync's template built, which is unchanged.
+    assert set(seen) == {"arguments", "identity", "lmaIdToken"}
+
+
+def test_no_field_is_given_the_id_token_unless_named(monkeypatch) -> None:
+    monkeypatch.delenv("LMA_API_ID_TOKEN_FIELDS", raising=False)
+    seen = {}
+    event = _with_token(
+        rest_event("sendChatMessage", {"input": {"CallId": "c1", "Message": "hi"}}), "tok"
+    )
+    _dispatcher(functions=_chat(seen)).handle(event)
+    assert "lmaIdToken" not in seen
+    monkeypatch.setenv("LMA_API_ID_TOKEN_FIELDS", "sendChatMessage")
+    seen.clear()
+    _dispatcher(functions=_chat(seen)).handle(
+        rest_event("sendChatMessage", {"input": {"CallId": "c1", "Message": "hi"}})
+    )
+    assert "lmaIdToken" not in seen
+
+
 def test_a_lambda_error_is_answered_as_appsync_types_it_with_the_status_of_its_class() -> None:
     """AppSync reports every error a resolver Lambda raises as Lambda:Unhandled
     (measured against AppSync before it was removed); the class still decides

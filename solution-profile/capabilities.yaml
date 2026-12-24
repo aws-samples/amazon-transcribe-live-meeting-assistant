@@ -983,6 +983,23 @@ capabilities:
     tags: [events, integration]
     related: [extension:meeting-event-rules]
 
+  - id: aws-context-integration
+    title: Meeting summaries as an AWS Context source, and a business context tool
+    description: >-
+      Off by default. With it on, each meeting summary is published to an AWS
+      Context Agent Context readable only by the meeting's owner and the Admin and
+      User accounts it is shared with (Participants optionally), so other
+      applications that query AWS Context as their users see only the meetings
+      those users may read in LMA. The meeting assistant's business_context tool
+      answers from AWS Context as the signed-in user. Available in us-east-1,
+      us-west-2 and eu-west-1.
+    evidence:
+      - docs/aws-context.md
+      - docs/aws-context.md#who-may-read-a-published-summary
+      - lma-ai-stack/deployment/lma-ai-aws-context.yaml
+    configuration: [EnableAwsContext, AwsContextIncludeParticipants, AwsContextAgentContextArns]
+    tags: [integration, meeting-assistant]
+
   - id: meeting-cost-estimate
     title: Itemised cost estimate on each meeting
     description: >-

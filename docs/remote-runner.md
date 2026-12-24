@@ -21,7 +21,13 @@ is on demand and costs money only while a build runs.
 It is a port of the remote gate runner in the
 [GenAI IDP Accelerator](https://github.com/aws-solutions-library-samples/accelerated-intelligent-document-processing-on-aws)
 repository, extended with a deploy mode. It is developer tooling: no LMA template
-refers to it, and neither CI uses it.
+refers to it. The GitLab nightly's publish runs on its deploy project, because
+the GitLab runners cannot run Docker (see
+[The publish in CodeBuild](scheduled-integration-tests.md#the-publish-in-codebuild)):
+`scripts/ci/gitlab_remote_run.sh` configures the client from the job's own
+credentials (`configure --account auto --create-if-missing`, which creates this
+stack in an account that lacks it and never updates an existing one) and runs
+`lma publish` remotely.
 
 | Piece | Path |
 |---|---|

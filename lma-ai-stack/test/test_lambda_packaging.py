@@ -45,6 +45,7 @@ REPOSITORY_URIS = {
     "lma-ai-stack.yaml": "${LambdaImagesStack.Outputs.RepositoryUri}",
     "lma-ai-lambda-resolvers.yaml": "${LambdaImageRepositoryUri}",
     "lma-ai-meeting-events.yaml": "${LambdaImageRepositoryUri}",
+    "lma-ai-aws-context.yaml": "${LambdaImageRepositoryUri}",
 }
 
 

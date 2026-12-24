@@ -43,6 +43,13 @@ Parameters:
     Description: >-
       The recordings' retention, in days. The text a person agrees to when
       consenting in advance may name it (its {retention} placeholder).
+  AwsContextUserRoleArn:
+    Type: String
+    Default: ""
+    Description: >-
+      The role a signed-in user's ID token is exchanged into for the meeting
+      assistant's business_context tool, or empty without the AWS Context
+      integration.
   BedrockKnowledgeBaseID:
     Type: String
   CloudWatchLogsExpirationInDays:
@@ -156,6 +163,10 @@ Resources:
           EVENT_SOURCING_TABLE_NAME: !Ref EventSourcingTable
           # The Meeting Assistant section's daily request limits.
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
+          # The AWS Context integration: an Admin's or a User's question is
+          # given short-lived credentials of this role, made from their own ID
+          # token, for the business_context tool. Empty without it.
+          AWS_CONTEXT_USER_ROLE_ARN: !Ref AwsContextUserRoleArn
       Timeout: 30
       MemorySize: 128
       PackageType: Image

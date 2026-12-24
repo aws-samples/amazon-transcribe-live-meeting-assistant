@@ -92,6 +92,7 @@ AI_STACK_TEMPLATES = (
     "lma-ai-stack.yaml",
     "lma-ai-lambda-resolvers.yaml",
     "lma-ai-meeting-events.yaml",
+    "lma-ai-aws-context.yaml",
     "lma-ai-realtime.yaml",
     "lma-ai-api.yaml",
 )

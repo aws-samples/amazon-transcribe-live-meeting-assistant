@@ -236,6 +236,14 @@ Parameters:
       no remote (streamable-http) MCP server is connected to, so those MCP
       servers are not loaded.
 
+  AwsContextAgentContextArns:
+    Type: String
+    Default: ""
+    Description: >-
+      (Optional) Comma-separated ARNs of the Agent Contexts the meeting
+      assistant's business_context tool may query for the signed-in user (the
+      AWS Context integration, docs/aws-context.md). Empty without it.
+
   # Resolved by CloudFormation each time this stack is created or updated. The
   # AI stack's MCP layer build records here the MCP servers layer version it
   # attached to the meeting assistant function at run time (when an admin
@@ -316,6 +324,8 @@ Conditions:
   ]
   # The MCP servers layer is listed only while the AI stack records one.
   HasMCPServersLayer: !Not [!Equals [!Ref MCPServersLayerArn, "none"]]
+  # The AWS Context integration's business_context tool.
+  HasAwsContext: !Not [!Equals [!Ref AwsContextAgentContextArns, ""]]
 
 Resources:
   Boto3Layer:
@@ -548,6 +558,19 @@ Resources:
                       "dynamodb:LeadingKeys":
                         - "mtr#*"
           - !Ref AWS::NoValue
+        # The names and descriptions of the Agent Contexts business_context
+        # may query, which the agent chooses between. Retrieval itself is
+        # signed with the asker's own credentials, never with this role.
+        - !If
+          - HasAwsContext
+          - PolicyName: AwsContextDescribePolicy
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action: "context:GetAgentContext"
+                  Resource: !Split [",", !Ref AwsContextAgentContextArns]
+          - !Ref AWS::NoValue
         # toggleVNCPreview, run in this function when it publishes in process
         # (ShouldPublishInProcess): the record of the preview being opened or
         # closed, PutItem only and only under the vnc# partitions.
@@ -659,6 +682,8 @@ Resources:
           # Who reads a meeting (Owner, SharedWith), for the past meetings
           # live guidance research may search. Read-only: DynamoDBPolicy.
           MEETINGS_TABLE_NAME: !Ref EventSourcingTableName
+          # The Agent Contexts business_context may query (docs/aws-context.md).
+          AWS_CONTEXT_AGENT_CONTEXT_ARNS: !Ref AwsContextAgentContextArns
       Code: ./src
       LoggingConfig:
         LogGroup:

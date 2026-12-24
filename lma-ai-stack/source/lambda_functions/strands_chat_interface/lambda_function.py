@@ -35,6 +35,15 @@ an Admin), once every other check has passed and just before it is passed on.
 A question over the limit is refused with the time the count starts again, and
 a question that could not be passed on is given back. The orchestrator is told
 who asked (``RequestedBy``), and the answer's metering records name them.
+
+With the AWS Context integration (``AWS_CONTEXT_USER_ROLE_ARN``; see
+docs/aws-context.md), an Admin's or a User's question is also given short-lived
+credentials (``ContextCredentials``) of the role users federate into, made from
+the ID token the REST API verified for the question (``lmaIdToken``). Their
+session carries the asker's identity, so the meeting assistant's
+business_context tool is answered with what the asker may read and nothing
+else. A Participant's question, and a question with no ID token, is given none.
+The token itself goes no further than this function.
 """
 
 import json
@@ -117,6 +126,52 @@ def shared_with_entries(value: object) -> list:
 
 
 # END shared_with_entries
+
+
+#: The shortest session STS allows; one answer fits well inside it.
+CONTEXT_SESSION_SECONDS = 900
+_UNSAFE_SESSION_CHARS = re.compile(r"[^\w+=,.@-]")
+_sts_client = None
+
+
+def sts_client():
+    global _sts_client  # pylint: disable=global-statement
+    if _sts_client is None:
+        _sts_client = boto3.client("sts")
+    return _sts_client
+
+
+def context_credentials(id_token, identity, role):
+    """Short-lived AWS Context credentials for the asker, or None.
+
+    None without the integration, for a Participant, without an ID token, and
+    when STS does not issue them (the question is still answered, without the
+    business_context tool). The session is named by the asker's ``sub``, never
+    their address.
+    """
+    role_arn = os.environ.get("AWS_CONTEXT_USER_ROLE_ARN", "")
+    if not role_arn or role == PARTICIPANT or not isinstance(id_token, str) or not id_token:
+        return None
+    label = _UNSAFE_SESSION_CHARS.sub("-", str(identity.get("sub") or "user"))
+    try:
+        issued = sts_client().assume_role_with_web_identity(
+            RoleArn=role_arn,
+            RoleSessionName=f"lma-{label}"[:64],
+            WebIdentityToken=id_token,
+            DurationSeconds=CONTEXT_SESSION_SECONDS,
+        )["Credentials"]
+    except Exception as error:  # pylint: disable=broad-except
+        logger.warning("No AWS Context credentials for this question: %s", type(error).__name__)
+        return None
+    expiration = issued.get("Expiration")
+    return {
+        "AccessKeyId": issued["AccessKeyId"],
+        "SecretAccessKey": issued["SecretAccessKey"],
+        "SessionToken": issued["SessionToken"],
+        "Expiration": expiration.isoformat()
+        if hasattr(expiration, "isoformat")
+        else str(expiration),
+    }
 
 
 def requester_role(identity):
@@ -252,6 +307,8 @@ def lambda_handler(event, context):
         arguments = event.get("arguments", {})
         input_data = arguments.get("input", {})
         identity = event.get("identity", {}) or {}
+        # Read once and not kept in the event: see context_credentials.
+        id_token = event.pop("lmaIdToken", None)
 
         call_id = input_data.get("CallId", "")
         message = input_data.get("Message", "")
@@ -310,6 +367,10 @@ def lambda_handler(event, context):
             # For the meeting assistant only: the orchestrator never puts it in
             # the transcript segments it writes.
             orchestrator_payload["AssistantAttachments"] = attachments
+        credentials = context_credentials(id_token, identity, role)
+        if credentials:
+            # For the meeting assistant only, like AssistantAttachments.
+            orchestrator_payload["ContextCredentials"] = credentials
 
         logger.info(
             f"STRANDS Chat Interface - Invoking AsyncAgentAssistOrchestrator: {orchestrator_arn}"

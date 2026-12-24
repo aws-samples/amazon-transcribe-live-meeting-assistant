@@ -97,6 +97,7 @@ CFN_TEMPLATES := \
 	$(AI_STACK_DIR)/deployment/lma-ai-realtime.yaml \
 	$(AI_STACK_DIR)/deployment/lma-ai-api.yaml \
 	$(AI_STACK_DIR)/deployment/lma-ai-meeting-events.yaml \
+	$(AI_STACK_DIR)/deployment/lma-ai-aws-context.yaml \
 	$(ASR_DIR)/template.yaml \
 	lma-bedrockagent-stack/template.yaml \
 	lma-bedrockkb-stack/template.yaml \
@@ -689,7 +690,7 @@ test-coverage-python: ## Coverage for the Python suites only (faster; no npm)
 # These target names collide with real paths (e.g. the integ-tests/ dir), so
 # declare them PHONY or make treats them as up-to-date files and skips them.
 .PHONY: docker-build-check docker-build-check-transcriber docker-build-check-vp \
-        docker-build-check-all integ-tests integ-tests-live integ-tests-nightly integ-tests-poll-mode \
+        docker-build-check-all images-smoke integ-tests integ-tests-live integ-tests-nightly integ-tests-poll-mode \
         integ-deploy-and-test test-lambdas \
         test-vp test-vp-template test-vp-microvm-e2e test-ai-stack \
         test-integ-plumbing test-coverage test-coverage-python test-asr \
@@ -704,9 +705,9 @@ test-coverage-python: ## Coverage for the Python suites only (faster; no npm)
 # reported as an error rather than skipped, because a check that skips quietly
 # reads the same as one that passed.
 DOCKER_BUILD_CHECK_PREFLIGHT = command -v docker >/dev/null 2>&1 \
-	|| { echo -e "$(RED)ERROR: docker CLI not found; docker-build-check needs Docker.$(NC)"; exit 1; }; \
+	|| { echo -e "$(RED)ERROR: docker CLI not found; $@ needs Docker.$(NC)"; exit 1; }; \
 	docker info >/dev/null 2>&1 \
-	|| { echo -e "$(RED)ERROR: Docker daemon not reachable (is it running?); docker-build-check needs it.$(NC)"; exit 1; }
+	|| { echo -e "$(RED)ERROR: Docker daemon not reachable (is it running?); $@ needs it.$(NC)"; exit 1; }
 
 docker-build-check: docker-build-check-transcriber ## Build container images locally from the publish's Dockerfiles (transcriber; use docker-build-check-all for VP too)
 	@echo -e "$(GREEN)✅ Docker build check passed!$(NC)"
@@ -727,6 +728,16 @@ docker-build-check-vp: ## Build the Virtual Participant image (heavy; downloads 
 
 docker-build-check-all: docker-build-check-transcriber docker-build-check-vp ## Build BOTH container images locally
 	@echo -e "$(GREEN)✅ All Docker build checks passed!$(NC)"
+
+# Every image `lma publish` builds (transcriber, Virtual Participant, the AI
+# stack's Lambda images and zips, the meeting assistant setup stack's zips and
+# layers), with the publish's own builders and --no-cache, uploading nothing.
+# Needs Docker with buildx and `make setup-python setup-cli`; no AWS. The GitHub
+# workflow's images-smoke job runs it; on a host without Docker,
+# `make remote TARGET=images-smoke` runs it on the remote runner's gate project.
+images-smoke: ## Build every publish-time image locally, upload nothing (needs Docker; IMAGES_SMOKE_ARGS=...)
+	@$(DOCKER_BUILD_CHECK_PREFLIGHT)
+	$(PYTHON) scripts/ci/images_smoke.py $(IMAGES_SMOKE_ARGS)
 
 # Container-level e2e for the MicroVM launch path. Needs no AWS: it drives the
 # Lambda MicroVMs lifecycle hooks against a locally-run container and asserts

@@ -7,9 +7,10 @@
 # pipeline gives: lint + unit tests + build checks that need neither AWS
 # credentials nor a Docker daemon.
 #
-# What is intentionally NOT here: the integration tests (integ-tests/) and
-# `make docker-build-check` need a live AWS account / Docker daemon and are run
-# locally — see docs/dependency-upgrade-validation-runbook.md. The security
+# What is intentionally NOT here: the integration tests (integ-tests/) need a
+# live AWS account and are run locally — see
+# docs/dependency-upgrade-validation-runbook.md. The publish-time image builds
+# do run here, in the images-smoke job at the end of this file. The security
 # review job and the nightly integration run stay GitLab-only: the latter needs
 # credentials for an account whose id cannot be committed to this public
 # repository (see docs/scheduled-integration-tests.md).
@@ -340,12 +341,13 @@ jobs:
   # the macOS build none); docs/desktop-capture-app.md#automated-builds says how
   # to point one at a stack.
   select:
-    name: Select the desktop app jobs
+    name: Select the desktop app and image build jobs
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       desktop_windows: ${{ steps.areas.outputs.desktop_windows }}
       desktop_macos: ${{ steps.areas.outputs.desktop_macos }}
+      images_smoke: ${{ steps.areas.outputs.images_smoke }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -485,3 +487,45 @@ jobs:
           path: ${{ runner.temp }}/LMACaptureClient-macos.zip
           if-no-files-found: error
           retention-days: 7
+
+  # Every image `lma publish` builds, built the way the publish builds it and
+  # uploaded nowhere (`make images-smoke`, scripts/ci/images_smoke.py): the
+  # transcriber and Virtual Participant images, the AI stack's Lambda images and
+  # zips, and the meeting assistant setup stack's zips and layers, each a
+  # `docker buildx build` with --no-cache. No AWS. The port of the IDP
+  # repository's images_smoke job. It is GitHub-only because it needs a Docker
+  # daemon: the GitLab runners are unprivileged, so a docker-in-docker service
+  # never comes up there (GITHUB_ONLY_STEPS in scripts/ci/changed_areas.py), and
+  # the GitLab nightly's publish builds the same images in CodeBuild instead.
+  # Selected like the desktop jobs, by what the change touches.
+  images-smoke:
+    name: Publish-time image builds
+    needs: select
+    if: ${{ !cancelled() && needs.select.outputs.images_smoke != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.13'
+
+      # The builds' layers, BuildKit's cache and the OCI layout outgrow the
+      # runner's free disk; these preinstalled toolchains are unused here.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker system prune -af >/dev/null
+          df -h /
+
+      - name: Install Python tooling and the LMA SDK
+        run: make setup-python setup-cli
+
+      - name: Build every publish-time image
+        run: |
+          docker buildx version
+          make images-smoke
