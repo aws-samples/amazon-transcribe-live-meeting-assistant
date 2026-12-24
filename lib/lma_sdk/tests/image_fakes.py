@@ -136,8 +136,13 @@ class FakeEcr:
         manifest = kw["imageManifest"].encode()
         digest = sha(manifest)
         document = json.loads(manifest)
-        for descriptor in [document["config"]] + document["layers"]:
-            assert descriptor["digest"] in self.blobs
+        if "manifests" in document:
+            # ECR refuses an index whose manifests it does not hold.
+            if any(m["digest"] not in self.images for m in document["manifests"]):
+                raise _client_error("ReferencedImagesNotFoundException", "manifest missing")
+        else:
+            for descriptor in [document["config"]] + document["layers"]:
+                assert descriptor["digest"] in self.blobs
         with self.lock:
             tags = self.images.setdefault(digest, (manifest, set()))[1]
             if kw.get("imageTag"):
@@ -154,10 +159,23 @@ class FakeEcr:
                 {
                     "imageDigest": i["imageDigest"],
                     "imageTags": sorted(self.images[i["imageDigest"]][1]),
-                    "imageManifestMediaType": OCI,
+                    "imageManifestMediaType": json.loads(self.images[i["imageDigest"]][0]).get(
+                        "mediaType", OCI
+                    ),
                 }
                 for i in kw["imageIds"]
             ]
+        }
+
+    def batch_get_image(self, **kw):
+        self._call("get", kw)
+        return {
+            "images": [
+                {"imageId": i, "imageManifest": self.images[i["imageDigest"]][0].decode()}
+                for i in kw["imageIds"]
+                if i["imageDigest"] in self.images
+            ],
+            "failures": [],
         }
 
     def batch_delete_image(self, **kw):
@@ -222,3 +240,39 @@ def publish_to_s3(s3: FakeS3, bucket: str, layout_prefix: str, images):
     key = f"{layout_prefix}/manifests/sha256-{hexdigest}.json"
     s3.objects[(bucket, key)] = (body, {"sha256": hexdigest})
     return key, hexdigest, records
+
+
+OCI_INDEX = "application/vnd.oci.image.index.v1+json"
+
+
+def soci_index_image(name: str):
+    """``(index bytes, {digest: bytes})``: an image and its SOCI index, as soci convert writes."""
+    image_manifest, blobs = image_blobs(name)
+    ztoc = f"ztoc of {name}".encode() * 10
+    empty = b"{}"
+    soci_manifest = json.dumps(
+        {
+            "schemaVersion": 2,
+            "mediaType": OCI,
+            "artifactType": "application/vnd.amazon.soci.index.v2+json",
+            "config": {"mediaType": "application/vnd.amazon.soci.index.v2+json", "digest": sha(empty), "size": 2},
+            "layers": [{"mediaType": "application/octet-stream", "digest": sha(ztoc), "size": len(ztoc)}],
+        },
+        sort_keys=True,
+    ).encode()
+    index = json.dumps(
+        {
+            "schemaVersion": 2,
+            "mediaType": OCI_INDEX,
+            "manifests": [
+                {"mediaType": OCI, "digest": sha(image_manifest), "size": len(image_manifest),
+                 "platform": {"architecture": "amd64", "os": "linux"}},
+                {"mediaType": OCI, "digest": sha(soci_manifest), "size": len(soci_manifest),
+                 "artifactType": "application/vnd.amazon.soci.index.v2+json",
+                 "platform": {"architecture": "amd64", "os": "linux"}},
+            ],
+        },
+        sort_keys=True,
+    ).encode()
+    blobs.update({sha(ztoc): ztoc, sha(empty): empty, sha(soci_manifest): soci_manifest, sha(index): index})
+    return index, blobs

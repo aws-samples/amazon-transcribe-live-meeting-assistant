@@ -16,7 +16,7 @@ This page describes what `lma publish` (and `lma deploy --from-code`, which publ
 | Browser extension | `npm install` and `npm run build` in `lma-browser-extension-stack` | `lma-browser-extension-stack/ext-<hash>.zip` | `ExtensionPackage` (browser extension stack) |
 | Desktop capture app | the `macos/` and `windows/` source trees, zipped | `lma-desktop-capture-app-stack/macos-<hash>.zip`, `windows-<hash>.zip` | `DesktopAppPackages` (desktop app stack) |
 | WebSocket transcriber image | `docker buildx`, `linux/amd64` | OCI image layout under `images/` | `ImageBootstrap` (transcriber stack) |
-| Virtual Participant image | `docker buildx`, `linux/amd64` | OCI image layout under `images/` | `ImageBootstrap` (VP stack, `EC2` and `FARGATE` launch types) |
+| Virtual Participant image | `docker buildx`, `linux/amd64`, then `soci convert` (a SOCI index) | OCI image layout under `images/` | `ImageBootstrap` (VP stack, `EC2` and `FARGATE` launch types) |
 
 Every key above is under the release's prefix, `<prefix>/<version>/`, in the artifacts bucket. Each zip is named by a hash of its sources, so a stack update changes the custom resource that uses it, and deploys it again, only when its sources (or, for the web UI, the version) changed.
 
@@ -61,6 +61,18 @@ A remote build of the Virtual Participant image took 8 minutes 34 seconds, and o
 
 The identity that publishes needs, in that account: `codebuild:BatchGetProjects`, `CreateProject`, `UpdateProject`, `StartBuild`, `BatchGetBuilds` and `StopBuild` on the project; `logs:CreateLogGroup`, `TagResource`, `ListTagsForResource`, `PutRetentionPolicy` and `FilterLogEvents` on the log group; `iam:GetRole`, `CreateRole`, `TagRole`, `UpdateAssumeRolePolicy`, `PutRolePolicy` and `PassRole` on the role; and `s3:PutObject`, `GetObject` and `DeleteObject` under `lma-remote-image-builds/` of the artifacts bucket. To publish without IAM write permission, create the role in advance with the trust and policies above and set `LMA_REMOTE_IMAGE_BUILDER_ROLE_ARN` to its ARN; the publish then uses it as it is and needs only `iam:PassRole` of it. `LMA_REMOTE_IMAGE_BUILDER_PERMISSIONS_BOUNDARY_ARN` sets an IAM managed policy as the permissions boundary of the role the publish creates (it then needs `iam:PutRolePermissionsBoundary` too), for accounts that require one. `LMA_REMOTE_IMAGE_BUILDER_NAME` names the three resources differently and `LMA_REMOTE_IMAGE_BUILDER_COMPUTE_TYPE` sets another compute type. CodeBuild charges per build minute; see [AWS CodeBuild pricing](https://aws.amazon.com/codebuild/pricing/). The resources cost nothing while idle; to remove them, delete the project, the role and the log group.
 
+### The Virtual Participant image's SOCI index
+
+A Fargate task normally pulls its whole image before it starts; with a [SOCI index](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-tasks-services.html#fargate-tasks-soci-images) beside the image it starts after a few seconds and loads the rest of the image as it reads it. The publish adds one to the Virtual Participant image after building it, with `soci convert --standalone` from [soci-snapshotter](https://github.com/awslabs/soci-snapshotter) 0.16.1, which it downloads once into `.lma-publish/images/tools/` and checks against the release's SHA-256. That writes a SOCI index manifest v2, the form Fargate accepts for accounts new to SOCI, and returns an image index listing two manifests: the image, with an annotation naming its SOCI index, and the SOCI index itself, whose layers are one table of contents per image layer of 10 MB or more. The image index is what the layout stores, what the template pins and what the stack's ECR repository holds; the image's layers are unchanged. Docker, which runs the image on the `EC2` launch type, picks the image from the index as it would from any multi-platform image and ignores the SOCI index. The soci CLI runs on Linux only, so publishing the Virtual Participant stack needs a Linux host (amd64 or arm64), with the image built locally or in CodeBuild.
+
+`ImageBootstrap` copies an image index by copying each manifest it lists first, then the index, each tagged with its content tag; its garbage collection keeps the manifests a kept index lists, which it reads with `ecr:BatchGetImage`. To see the SOCI index of a stack's image:
+
+```bash
+aws ecr batch-get-image --repository-name <repository> --image-ids imageDigest=<digest> \
+  --query 'images[0].imageManifest' --output text \
+  | jq '.manifests[] | select(.artifactType=="application/vnd.amazon.soci.index.v2+json")'
+```
+
 Both images are built for `linux/amd64`, the platform the transcriber's Fargate tasks and the Virtual Participant's ECS hosts and Fargate tasks run. The publish builds the Virtual Participant image even for a stack that will use the default `MICROVM` launch type, because the published template serves every launch type; under `MICROVM` the stack copies nothing and Lambda builds the MicroVM image from the backend source zip as before.
 
 ## What a stack does at deployment
@@ -84,4 +96,4 @@ aws ecr describe-images --repository-name <repository> \
 
 An update from a release that built these artifacts during deployment (0.4.2 and earlier) is an ordinary stack update. The update creates the new custom resources and removes the CodeBuild projects, their roles and log groups, and the custom resources that started them; removing those custom resources deletes nothing else. The transcriber's and Virtual Participant's task definitions get a new revision that names the image by digest, and their services roll to it. The image the earlier release built stays in each repository under its tag until the stack is deleted.
 
-The Fargate Virtual Participant image no longer has a SOCI index, which the earlier in-stack build added, so a Fargate task pulls the whole image before it starts rather than lazily. The `EC2` launch type, which pre-pulls the image on each host, and the default `MICROVM` launch type are unaffected.
+The Virtual Participant image's SOCI index, which the earlier in-stack build added as a SOCI index manifest v1 beside the `latest` tag, is now part of the published image as a manifest v2 (see [The Virtual Participant image's SOCI index](#the-virtual-participant-images-soci-index)), so a `FARGATE` Virtual Participant still starts lazily after the update.

@@ -31,6 +31,15 @@ Build
     (``remote_image_builder.py``); either way it produces the same OCI tarball,
     which is imported here.
 
+SOCI
+    An image whose spec sets ``soci`` (the Virtual Participant's, which Fargate
+    lazily loads) is converted after its build with ``soci convert --standalone``
+    (:data:`SOCI_RELEASE`, downloaded once and checked against its SHA-256), which
+    adds a SOCI index manifest v2 beside the image and returns both in an image
+    index. The index is what the layout stores and the template pins; its first
+    manifest is the image, annotated with the SOCI index's digest, so a runtime
+    that ignores SOCI (Docker on the EC2 launch type) runs the same image.
+
 Upload
     :func:`upload_layout` copies the blobs an image list needs to
     ``<layout prefix>/blobs/sha256/<hex>`` (a blob already there with the same size
@@ -57,6 +66,7 @@ import re
 import shutil
 import subprocess
 import tarfile
+import platform as host_platform
 import tempfile
 import urllib.error
 import urllib.parse
@@ -88,6 +98,14 @@ CACHE_SKIP_DIRS = frozenset(
 UPLOAD_WORKERS = 8
 #: Lines of build output kept for the error message of a failed build.
 ERROR_TAIL_LINES = 40
+#: The soci-snapshotter CLI that adds SOCI indexes, and the SHA-256 of each release
+#: tarball it is unpacked from.
+SOCI_RELEASE = "0.16.1"
+SOCI_TARBALL_SHA256 = {
+    "amd64": "2ad05a0430042885a7b2ab4a707a85250117dd39f41adc097e83a00a83ae4bc7",
+    "arm64": "8cea5bd515c5beda5d9e9ba3ddaadcf3e2a5fcd11ea3492630cbd91da68db8a3",
+}
+SOCI_INDEX_ARTIFACT_TYPE = "application/vnd.amazon.soci.index.v2+json"
 
 _INDEX_TYPES = (
     "application/vnd.oci.image.index.v1+json",
@@ -126,6 +144,8 @@ class ImageSpec:
     dockerfile: Path | None = None
     build_args: dict = field(default_factory=dict)
     stacks: tuple = ()
+    #: Add a SOCI index (manifest v2) after the build, for Fargate lazy loading.
+    soci: bool = False
 
     def __hash__(self) -> int:  # build_args is a dict; the key identifies the spec
         return hash(self.key)
@@ -171,8 +191,15 @@ class Manifest:
     size: int
     config: str
     layers: tuple
+    #: For an image index: the manifests it lists.
+    children: tuple = ()
 
     def blobs(self) -> list:
+        if self.children:
+            out = [self.digest]
+            for child in self.children:
+                out += [b for b in child.blobs() if b not in out]
+            return out
         return [self.digest, self.config, *(d for d, _ in self.layers)]
 
 
@@ -221,6 +248,21 @@ class Store:
     def manifest(self, digest: str) -> Manifest:
         raw = self.read(digest)
         data = json.loads(raw)
+        if data.get("mediaType") in _INDEX_TYPES:
+            children = []
+            for entry in data.get("manifests") or []:
+                child = self.manifest(entry["digest"])
+                if child.children:
+                    raise ImageBuildError(f"index {digest} lists another index")
+                children.append(child)
+            return Manifest(
+                digest=digest,
+                media_type=data["mediaType"],
+                size=len(raw),
+                config="",
+                layers=(),
+                children=tuple(children),
+            )
         return Manifest(
             digest=digest,
             media_type=data.get("mediaType", _DEFAULT_MANIFEST_TYPE),
@@ -237,6 +279,31 @@ class Store:
             return all(self.has(d) for d in self.manifest(manifest_digest).blobs())
         except (ValueError, KeyError, OSError, ImageBuildError):
             return False
+
+    def import_oci_index_tar(self, tar_path: Path) -> Manifest:
+        """Merge an OCI tarball whose one entry is an image index; return the index.
+
+        This is what ``soci convert`` writes: an index listing the image manifest
+        and its SOCI index manifest. Every blob of every listed manifest is stored.
+        """
+        with tarfile.open(tar_path) as archive:
+            index = json.load(_member(archive, "index.json"))
+            descriptors = index.get("manifests") or []
+            if len(descriptors) != 1 or descriptors[0].get("mediaType") not in _INDEX_TYPES:
+                raise ImageBuildError(f"{Path(tar_path).name}: expected one image index")
+            top = descriptors[0]["digest"]
+            raw = _member(archive, _blob_name(top)).read()
+            wanted = [top]
+            for entry in json.loads(raw).get("manifests") or []:
+                child = json.loads(_member(archive, _blob_name(entry["digest"])).read())
+                wanted += [
+                    entry["digest"],
+                    child["config"]["digest"],
+                    *(layer["digest"] for layer in child.get("layers") or []),
+                ]
+            for digest in dict.fromkeys(wanted):
+                self.put(digest, _member(archive, _blob_name(digest)))
+        return self.manifest(top)
 
     def import_oci_tar(self, tar_path: Path, platform: str) -> Manifest:
         """Merge one exported OCI tarball; return its one image manifest for ``platform``."""
@@ -334,6 +401,8 @@ def cache_key(spec: ImageSpec, bases: dict | None = None) -> str:
         add("arg", f"{name}={value}".encode())
     for ref, digest in sorted((bases or {}).items()):
         add("base", f"{ref}@{digest}".encode())
+    if spec.soci:
+        add("soci", SOCI_RELEASE.encode())
     for path in _context_files(context):
         add("path", path.relative_to(context).as_posix().encode())
         add("file", path.read_bytes())
@@ -635,6 +704,66 @@ def ensure_builder(runner: Runner) -> None:
         )
 
 
+# --------------------------------------------------------------------------- #
+# SOCI
+# --------------------------------------------------------------------------- #
+
+
+def _soci_architecture() -> str:
+    machine = host_platform.machine().lower()
+    return {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get(machine, machine)
+
+
+def soci_tool(tools_dir: Path, opener: Callable = urllib.request.urlopen) -> Path:
+    """The ``soci`` binary for this host, downloaded once into ``tools_dir`` and checked.
+
+    The release's static Linux build; another host (macOS) cannot run it and is
+    refused with a message, because the SOCI index needs it.
+    """
+    architecture = _soci_architecture()
+    if os.name != "posix" or host_platform.system() != "Linux" or architecture not in SOCI_TARBALL_SHA256:
+        raise ImageBuildError(
+            "adding the Virtual Participant image's SOCI index needs the soci CLI, which "
+            f"runs on Linux (amd64 or arm64) only; this host is {host_platform.system()} "
+            f"{host_platform.machine()}. Publish from Linux, or with --image-builder remote "
+            "from a Linux host"
+        )
+    tool = Path(tools_dir) / f"soci-{SOCI_RELEASE}-{architecture}"
+    if tool.is_file() and os.access(tool, os.X_OK):
+        return tool
+    name = f"soci-snapshotter-{SOCI_RELEASE}-linux-{architecture}-static.tar.gz"
+    url = f"https://github.com/awslabs/soci-snapshotter/releases/download/v{SOCI_RELEASE}/{name}"
+    try:
+        with opener(urllib.request.Request(url), timeout=120) as response:
+            data = response.read()
+    except (urllib.error.URLError, OSError) as error:
+        raise ImageBuildError(f"could not download the soci CLI from {url}: {error}") from error
+    if hashlib.sha256(data).hexdigest() != SOCI_TARBALL_SHA256[architecture]:
+        raise ImageBuildError(f"{url} does not have the SHA-256 this publish expects")
+    import io
+
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        member = archive.extractfile("soci")
+        if member is None:
+            raise ImageBuildError(f"{name} has no soci binary")
+        binary = member.read()
+    tool.parent.mkdir(parents=True, exist_ok=True)
+    tmp = tool.with_name(f".{tool.name}.{os.getpid()}")
+    tmp.write_bytes(binary)
+    tmp.chmod(0o755)
+    os.replace(tmp, tool)
+    return tool
+
+
+def soci_convert(tool: Path, tar_in: Path, tar_out: Path, run: Runner) -> None:
+    """Write ``tar_in``'s image with a SOCI index manifest v2 to ``tar_out``."""
+    code, output = run(
+        [str(tool), "convert", "--standalone", "--format", "oci-archive", str(tar_in), str(tar_out)]
+    )
+    if code != 0:
+        raise ImageBuildError(f"soci convert failed (exit {code}):\n{_tail(output)}")
+
+
 def _record(spec: ImageSpec, manifest: Manifest, bases: dict | None = None) -> dict:
     record = {
         "key": spec.key,
@@ -706,7 +835,15 @@ def build_images(
                     raise ImageBuildError(
                         f"docker buildx build of {spec.key} failed (exit {code}):\n{_tail(output)}"
                     )
-            manifest = store.import_oci_tar(tar_path, spec.platform)
+            if spec.soci:
+                tool = soci_tool(layout_dir / "tools")
+                log(f"[{spec.key}] adding a SOCI index with soci {SOCI_RELEASE}")
+                soci_tar = tmp_dir / "image-soci.tar"
+                soci_convert(tool, tar_path, soci_tar, run)
+                tar_path.unlink()
+                manifest = store.import_oci_index_tar(soci_tar)
+            else:
+                manifest = store.import_oci_tar(tar_path, spec.platform)
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
         _atomic_json(cached, {"digest": manifest.digest, "key": spec.key})
