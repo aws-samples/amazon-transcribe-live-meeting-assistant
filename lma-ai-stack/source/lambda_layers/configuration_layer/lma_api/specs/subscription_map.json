@@ -1,0 +1,544 @@
+{
+  "_comment": "GENERATED FILE - do not edit. Every Subscription field, the mutations that feed it and how lma_realtime checks, filters and journals its messages; and, per mutation, the subscriptions it feeds. From schema.graphql and the family table in scripts/api/generate_api_specs.py. Regenerate with python3 scripts/api/generate_api_specs.py.",
+  "version": 1,
+  "not_journaled": [
+    "addChatToken"
+  ],
+  "subscriptions": {
+    "onAddChatToken": {
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        },
+        {
+          "name": "MessageId",
+          "type": "ID!"
+        }
+      ],
+      "returns": "ChatToken",
+      "mutations": [
+        "addChatToken"
+      ],
+      "roles": [
+        "Admin",
+        "Participant",
+        "User"
+      ],
+      "family": "B",
+      "journal": [],
+      "required": [
+        "CallId",
+        "MessageId"
+      ],
+      "match": [
+        "MessageId"
+      ],
+      "requester": true
+    },
+    "onAddParticipantTranscriptSegment": {
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        }
+      ],
+      "returns": "TranscriptSegment",
+      "mutations": [
+        "addTranscriptSegment"
+      ],
+      "roles": [
+        "Participant"
+      ],
+      "family": "C",
+      "journal": [
+        "meeting"
+      ],
+      "required": [
+        "CallId"
+      ],
+      "journal_finals_only": true,
+      "excluded_channels": [
+        "AGENT_ASSISTANT",
+        "CHAT_ASSISTANT"
+      ],
+      "fields": [
+        "CallId",
+        "SegmentId",
+        "StartTime",
+        "EndTime",
+        "Transcript",
+        "IsPartial",
+        "Channel",
+        "Speaker",
+        "LanguageCode",
+        "CreatedAt"
+      ],
+      "match": []
+    },
+    "onAddTranscriptSegment": {
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID"
+        },
+        {
+          "name": "Channel",
+          "type": "String"
+        }
+      ],
+      "returns": "TranscriptSegment",
+      "mutations": [
+        "addTranscriptSegment"
+      ],
+      "roles": [
+        "Admin",
+        "User"
+      ],
+      "family": "A",
+      "journal": [
+        "meeting"
+      ],
+      "required": [
+        "CallId"
+      ],
+      "match": [
+        "Channel"
+      ],
+      "journal_finals_only": true
+    },
+    "onAddVideoKeyframe": {
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID"
+        }
+      ],
+      "returns": "VideoKeyframe",
+      "mutations": [
+        "addVideoKeyframe"
+      ],
+      "roles": [
+        "Admin",
+        "User"
+      ],
+      "family": "A",
+      "journal": [
+        "meeting"
+      ],
+      "required": [
+        "CallId"
+      ],
+      "match": []
+    },
+    "onCreateCall": {
+      "args": [],
+      "returns": "CreateCallOutput",
+      "mutations": [
+        "createCall"
+      ],
+      "roles": [
+        "Admin",
+        "User"
+      ],
+      "family": "A",
+      "journal": [
+        "list"
+      ],
+      "required": [],
+      "match": []
+    },
+    "onCreateVirtualParticipant": {
+      "args": [],
+      "returns": "VirtualParticipant",
+      "mutations": [
+        "createVirtualParticipant",
+        "joinAgainVirtualParticipant"
+      ],
+      "roles": [
+        "Admin",
+        "User"
+      ],
+      "family": "A",
+      "journal": [
+        "list"
+      ],
+      "required": [],
+      "match": []
+    },
+    "onDeleteCall": {
+      "args": [],
+      "returns": "DeleteCallOutput",
+      "mutations": [
+        "deleteCall"
+      ],
+      "roles": [
+        "Admin",
+        "User"
+      ],
+      "family": "A",
+      "journal": [
+        "list"
+      ],
+      "required": [],
+      "match": []
+    },
+    "onMeetingNotification": {
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID"
+        }
+      ],
+      "returns": "MeetingNotification",
+      "mutations": [
+        "publishMeetingNotification"
+      ],
+      "roles": [
+        "Admin",
+        "User"
+      ],
+      "family": "A",
+      "journal": [
+        "meeting",
+        "list"
+      ],
+      "required": [],
+      "match": []
+    },
+    "onMeetingWhiteboard": {
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID"
+        }
+      ],
+      "returns": "MeetingWhiteboard",
+      "mutations": [
+        "createMeetingWhiteboard",
+        "updateMeetingWhiteboard",
+        "deleteMeetingWhiteboard"
+      ],
+      "roles": [
+        "Admin",
+        "User"
+      ],
+      "family": "A",
+      "journal": [
+        "meeting"
+      ],
+      "required": [],
+      "match": []
+    },
+    "onSendChatMessage": {
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID"
+        }
+      ],
+      "returns": "SendChatMessageOutput",
+      "mutations": [
+        "sendChatMessage"
+      ],
+      "roles": [
+        "Admin",
+        "User"
+      ],
+      "family": "B",
+      "journal": [],
+      "required": [
+        "CallId"
+      ],
+      "requester": true,
+      "match": []
+    },
+    "onShareMeetings": {
+      "args": [],
+      "returns": "ShareMeetingsOutput",
+      "mutations": [
+        "shareMeetings"
+      ],
+      "roles": [
+        "Admin",
+        "User"
+      ],
+      "family": "A",
+      "journal": [
+        "list"
+      ],
+      "required": [],
+      "match": []
+    },
+    "onUnshareCall": {
+      "args": [],
+      "returns": "UnshareCallOutput",
+      "mutations": [
+        "unshareCall"
+      ],
+      "roles": [
+        "Admin",
+        "User"
+      ],
+      "family": "D",
+      "journal": [
+        "list"
+      ],
+      "required": [],
+      "match": []
+    },
+    "onUpdateCall": {
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID"
+        }
+      ],
+      "returns": "Call",
+      "mutations": [
+        "updateCallStatus",
+        "updateCallAggregation",
+        "updateRecordingUrl",
+        "updateVideoRecordingUrl",
+        "updateAgent",
+        "updateTranscriptionPause",
+        "updateSpeakerIdentities",
+        "updateCallSummaryText",
+        "updateCallAgenda",
+        "updateCallMeetingContext",
+        "updateCallChecklist",
+        "updateCallChecklistItem",
+        "updateCallLabels",
+        "updateCallAudience",
+        "updateCallSummaryProfile",
+        "updateCallGuidance",
+        "updateCallWhiteboards",
+        "applyMeetingPlaybook",
+        "addCallSummaryText",
+        "addCallDetectedLanguage",
+        "startCallSession"
+      ],
+      "roles": [
+        "Admin",
+        "User"
+      ],
+      "family": "A",
+      "journal": [
+        "meeting",
+        "list"
+      ],
+      "required": [],
+      "match": []
+    },
+    "onUpdateMeetingConsent": {
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID"
+        }
+      ],
+      "returns": "MeetingConsentUpdate",
+      "mutations": [
+        "startMeetingConsent",
+        "recordMeetingConsentNotice",
+        "setMeetingConsentParticipants",
+        "recordMeetingConsentEvent",
+        "attestMeetingConsent",
+        "addMeetingConsentEvidence",
+        "verifyMeetingConsentEvidence"
+      ],
+      "roles": [
+        "Admin",
+        "User"
+      ],
+      "family": "A",
+      "journal": [
+        "meeting"
+      ],
+      "required": [],
+      "match": []
+    },
+    "onUpdateVirtualParticipant": {
+      "args": [],
+      "returns": "VirtualParticipant",
+      "mutations": [
+        "updateVirtualParticipant",
+        "endVirtualParticipant",
+        "rejoinVirtualParticipant"
+      ],
+      "roles": [
+        "Admin",
+        "User"
+      ],
+      "family": "A",
+      "journal": [
+        "list"
+      ],
+      "required": [],
+      "match": []
+    },
+    "onVNCPreviewToggle": {
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        }
+      ],
+      "returns": "VNCPreviewControl",
+      "mutations": [
+        "toggleVNCPreview"
+      ],
+      "roles": [
+        "Admin",
+        "User"
+      ],
+      "family": "B",
+      "journal": [],
+      "required": [
+        "CallId"
+      ],
+      "match": []
+    }
+  },
+  "mutations": {
+    "addCallDetectedLanguage": [
+      "onUpdateCall"
+    ],
+    "addCallSummaryText": [
+      "onUpdateCall"
+    ],
+    "addChatToken": [
+      "onAddChatToken"
+    ],
+    "addMeetingConsentEvidence": [
+      "onUpdateMeetingConsent"
+    ],
+    "addTranscriptSegment": [
+      "onAddParticipantTranscriptSegment",
+      "onAddTranscriptSegment"
+    ],
+    "addVideoKeyframe": [
+      "onAddVideoKeyframe"
+    ],
+    "applyMeetingPlaybook": [
+      "onUpdateCall"
+    ],
+    "attestMeetingConsent": [
+      "onUpdateMeetingConsent"
+    ],
+    "createCall": [
+      "onCreateCall"
+    ],
+    "createMeetingWhiteboard": [
+      "onMeetingWhiteboard"
+    ],
+    "createVirtualParticipant": [
+      "onCreateVirtualParticipant"
+    ],
+    "deleteCall": [
+      "onDeleteCall"
+    ],
+    "deleteMeetingWhiteboard": [
+      "onMeetingWhiteboard"
+    ],
+    "endVirtualParticipant": [
+      "onUpdateVirtualParticipant"
+    ],
+    "joinAgainVirtualParticipant": [
+      "onCreateVirtualParticipant"
+    ],
+    "publishMeetingNotification": [
+      "onMeetingNotification"
+    ],
+    "recordMeetingConsentEvent": [
+      "onUpdateMeetingConsent"
+    ],
+    "recordMeetingConsentNotice": [
+      "onUpdateMeetingConsent"
+    ],
+    "rejoinVirtualParticipant": [
+      "onUpdateVirtualParticipant"
+    ],
+    "sendChatMessage": [
+      "onSendChatMessage"
+    ],
+    "setMeetingConsentParticipants": [
+      "onUpdateMeetingConsent"
+    ],
+    "shareMeetings": [
+      "onShareMeetings"
+    ],
+    "startCallSession": [
+      "onUpdateCall"
+    ],
+    "startMeetingConsent": [
+      "onUpdateMeetingConsent"
+    ],
+    "toggleVNCPreview": [
+      "onVNCPreviewToggle"
+    ],
+    "unshareCall": [
+      "onUnshareCall"
+    ],
+    "updateAgent": [
+      "onUpdateCall"
+    ],
+    "updateCallAgenda": [
+      "onUpdateCall"
+    ],
+    "updateCallAggregation": [
+      "onUpdateCall"
+    ],
+    "updateCallAudience": [
+      "onUpdateCall"
+    ],
+    "updateCallChecklist": [
+      "onUpdateCall"
+    ],
+    "updateCallChecklistItem": [
+      "onUpdateCall"
+    ],
+    "updateCallGuidance": [
+      "onUpdateCall"
+    ],
+    "updateCallLabels": [
+      "onUpdateCall"
+    ],
+    "updateCallMeetingContext": [
+      "onUpdateCall"
+    ],
+    "updateCallStatus": [
+      "onUpdateCall"
+    ],
+    "updateCallSummaryProfile": [
+      "onUpdateCall"
+    ],
+    "updateCallSummaryText": [
+      "onUpdateCall"
+    ],
+    "updateCallWhiteboards": [
+      "onUpdateCall"
+    ],
+    "updateMeetingWhiteboard": [
+      "onMeetingWhiteboard"
+    ],
+    "updateRecordingUrl": [
+      "onUpdateCall"
+    ],
+    "updateSpeakerIdentities": [
+      "onUpdateCall"
+    ],
+    "updateTranscriptionPause": [
+      "onUpdateCall"
+    ],
+    "updateVideoRecordingUrl": [
+      "onUpdateCall"
+    ],
+    "updateVirtualParticipant": [
+      "onUpdateVirtualParticipant"
+    ],
+    "verifyMeetingConsentEvidence": [
+      "onUpdateMeetingConsent"
+    ]
+  }
+}

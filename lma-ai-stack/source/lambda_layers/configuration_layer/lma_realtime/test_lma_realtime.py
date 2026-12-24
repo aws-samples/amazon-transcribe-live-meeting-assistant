@@ -1,0 +1,719 @@
+# Copyright (c) 2025 Amazon.com
+# This file is licensed under the MIT-0 License.
+# See the LICENSE file in the project root for full license information.
+"""Unit tests of lma_realtime: filters, subscribe checks, publishing, journal, revocation.
+
+No AWS: the store is a MemoryStore (DynamoStore's requests are checked with a
+botocore Stubber) and the sender records what it was given.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+
+import boto3
+import pytest
+from botocore.stub import Stubber
+from lma_api import errors, specs
+
+from lma_realtime import filters, journal, keys, subscribe
+from lma_realtime.publisher import MAX_FRAME_BYTES, Publisher, coalesce
+from lma_realtime.sender import RecordingSender
+from lma_realtime.store import DynamoStore, MemoryStore
+
+OWNER = "owner@example.com"
+LISTED = "bob@example.com"
+OTHER = "alice@example.com"
+STRANGER = "carol@example.com"
+NOW = 1_800_000_000.0
+
+PLANS = specs.subscription_map()["subscriptions"]
+
+
+def identity(username: str, *groups: str) -> dict:
+    return {"username": username, "groups": list(groups), "sub": f"s-{username}"}
+
+
+class Clock:
+    def __init__(self, now: float = NOW) -> None:
+        self.now = now
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def subscriber(store, connection, sub_id, field, username, role, args=None, token_exp=NOW + 3600):
+    store.put_connection(
+        connection, {"Username": username, "Role": role, "TokenExp": token_exp}, now=NOW
+    )
+    return store.put_subscription(
+        connection,
+        sub_id,
+        field,
+        (args or {}).get("CallId"),
+        {"Username": username, "Role": role, "Args": args or {}, "TokenExp": token_exp},
+        now=NOW,
+    )
+
+
+def publisher(store, sender=None, clock=None) -> Publisher:
+    clock = clock or Clock()
+    return Publisher(
+        store, sender or RecordingSender(), sequence=keys.SequenceSource("w1", clock), clock=clock
+    )
+
+
+# ── filters ─────────────────────────────────────────────────────────────────
+
+USERNAMES = [
+    OWNER,
+    LISTED,
+    OTHER,
+    STRANGER,
+    "ob@example.com",
+    "bob@example.co",
+    f"{OTHER}, {LISTED}",
+    f"[{LISTED}",
+]
+PUBLISHED = [
+    f"[{LISTED}]",
+    f"[{LISTED}, {OTHER}]",
+    f"[{OTHER}, {LISTED}]",
+    f"[{OTHER}, {LISTED}, x]",
+    "",
+    None,
+]
+
+
+@pytest.mark.parametrize("username,published", list(itertools.product(USERNAMES, PUBLISHED)))
+def test_family_a_delivers_exactly_what_subscription_js_filtered(username, published) -> None:
+    """matches() agrees with the filter subscription.js set (held to AppSync's
+    rendering in lma-ai-stack/test), on every name and published value."""
+    rules = filters.appsync_filter(identity(username, "User"))
+    message = {"CallId": "c1", "Owner": OWNER, "SharedWith": published}
+    plan = PLANS["onUpdateCall"]
+    sub = {"Username": username, "Role": "User", "Args": {}}
+    assert filters.matches(plan, sub, message) == filters.apply_appsync_filter(rules, message)
+
+
+def test_an_admin_receives_every_meeting_message_but_only_their_own_chat() -> None:
+    admin = {"Username": "admin@example.com", "Role": "Admin", "Args": {"CallId": "c1"}}
+    assert filters.matches(PLANS["onUpdateCall"], admin, {"CallId": "c1", "Owner": OWNER})
+    assert not filters.matches(PLANS["onUpdateCall"], admin, {"CallId": "c2", "Owner": OWNER})
+    chat = {"CallId": "c1", "MessageId": "m1", "Requester": OWNER}
+    assert not filters.matches(PLANS["onSendChatMessage"], admin, chat)
+    mine = {"Username": OWNER, "Role": "User", "Args": {"CallId": "c1"}}
+    assert filters.matches(PLANS["onSendChatMessage"], mine, chat)
+
+
+def test_a_chat_token_reaches_only_the_message_it_belongs_to() -> None:
+    sub = {"Username": OWNER, "Role": "User", "Args": {"CallId": "c1", "MessageId": "m1"}}
+    assert filters.matches(
+        PLANS["onAddChatToken"], sub, {"CallId": "c1", "MessageId": "m1", "Requester": OWNER}
+    )
+    assert not filters.matches(
+        PLANS["onAddChatToken"], sub, {"CallId": "c1", "MessageId": "m2", "Requester": OWNER}
+    )
+
+
+def test_the_participant_transcript_leaves_out_the_assistant_channels() -> None:
+    sub = {"Username": LISTED, "Role": "Participant", "Args": {"CallId": "c1"}}
+    plan = PLANS["onAddParticipantTranscriptSegment"]
+    segment = {"CallId": "c1", "SharedWith": f"[{LISTED}]", "Channel": "CALLER"}
+    assert filters.matches(plan, sub, segment)
+    assert not filters.matches(plan, sub, {**segment, "Channel": "AGENT_ASSISTANT"})
+    assert not filters.matches(plan, sub, {**segment, "SharedWith": f"[{OTHER}]"})
+    # A Participant who owns the meeting is still only admitted as an entry.
+    owner = {"Username": OWNER, "Role": "Participant", "Args": {"CallId": "c1"}}
+    assert not filters.matches(plan, owner, {**segment, "Owner": OWNER})
+
+
+def test_an_unshare_notice_matches_a_whole_entry_only() -> None:
+    plan = PLANS["onUnshareCall"]
+    for name, expected in ((LISTED, True), ("ob@example.com", False), ("bob", False)):
+        sub = {"Username": name, "Role": "User", "Args": {}}
+        assert (
+            filters.matches(plan, sub, {"CallId": "c1", "SharedWith": f"[{OTHER}, {LISTED}]"})
+            is expected
+        )
+
+
+# ── subscribe ───────────────────────────────────────────────────────────────
+
+
+def _reader(meeting):
+    return lambda call_id: meeting
+
+
+MEETING = {"PK": "c#c1", "SK": "c#c1", "CallId": "c1", "Owner": OWNER, "SharedWith": [LISTED]}
+
+
+def test_a_role_the_field_does_not_name_is_refused() -> None:
+    with pytest.raises(errors.ApiError) as raised:
+        subscribe.check(
+            "onUpdateCall", identity(LISTED, "Participant"), "Participant", {}, _reader(MEETING)
+        )
+    assert (
+        raised.value.body()["errors"][0]["message"]
+        == "Not Authorized to access onUpdateCall on type Subscription"
+    )
+
+
+def test_a_required_argument_must_be_given() -> None:
+    with pytest.raises(errors.ApiError) as raised:
+        subscribe.check(
+            "onAddTranscriptSegment", identity(OWNER, "User"), "User", {}, _reader(MEETING)
+        )
+    assert raised.value.error_type == "ValidationError"
+
+
+@pytest.mark.parametrize(
+    "field,caller,role,meeting,allowed",
+    [
+        ("onUpdateCall", OWNER, "User", MEETING, True),
+        ("onUpdateCall", STRANGER, "User", MEETING, False),
+        ("onUpdateCall", STRANGER, "User", None, True),  # not created yet: filtered per message
+        ("onSendChatMessage", LISTED, "User", MEETING, True),
+        ("onSendChatMessage", STRANGER, "User", MEETING, False),
+        ("onSendChatMessage", OWNER, "User", None, False),
+        ("onSendChatMessage", "admin@example.com", "Admin", None, True),
+        ("onAddChatToken", LISTED, "Participant", MEETING, True),
+        ("onAddChatToken", OWNER, "Participant", MEETING, False),
+        ("onAddParticipantTranscriptSegment", LISTED, "Participant", MEETING, True),
+        ("onAddParticipantTranscriptSegment", STRANGER, "Participant", MEETING, False),
+        ("onAddParticipantTranscriptSegment", LISTED, "Participant", None, False),
+    ],
+)
+def test_the_meeting_access_check_when_subscribing(field, caller, role, meeting, allowed) -> None:
+    args = {"CallId": "c1", "MessageId": "m1"} if field == "onAddChatToken" else {"CallId": "c1"}
+    check = lambda: subscribe.check(field, identity(caller, role), role, args, _reader(meeting))  # noqa: E731
+    if allowed:
+        assert check()["CallId"] == "c1"
+    else:
+        with pytest.raises(errors.ApiError) as raised:
+            check()
+        assert raised.value.status == 403
+
+
+def test_a_participant_name_holding_a_separator_cannot_open_the_transcript() -> None:
+    name = f"{LISTED},x"
+    meeting = {**MEETING, "SharedWith": [name]}
+    with pytest.raises(errors.ApiError):
+        subscribe.check(
+            "onAddParticipantTranscriptSegment",
+            identity(name, "Participant"),
+            "Participant",
+            {"CallId": "c1"},
+            _reader(meeting),
+        )
+
+
+# ── publishing ──────────────────────────────────────────────────────────────
+
+
+def test_a_meeting_update_reaches_its_owner_and_entries_and_no_one_else() -> None:
+    store, sender = MemoryStore(), RecordingSender()
+    subscriber(store, "k-owner", "s1", "onUpdateCall", OWNER, "User", {"CallId": "c1"})
+    subscriber(store, "k-listed", "s1", "onUpdateCall", LISTED, "User")
+    subscriber(store, "k-stranger", "s1", "onUpdateCall", STRANGER, "User")
+    subscriber(store, "k-admin", "s1", "onUpdateCall", "admin@example.com", "Admin")
+    subscriber(store, "k-other-meeting", "s1", "onUpdateCall", OWNER, "User", {"CallId": "c2"})
+    result = {
+        "PK": "c#c1",
+        "SK": "c#c1",
+        "CallId": "c1",
+        "Owner": OWNER,
+        "SharedWith": f"[{LISTED}]",
+        "Status": "ENDED",
+        "CreatedAt": "x",
+        "UpdatedAt": "y",
+        "Internal": "never sent",
+    }
+    report = publisher(store, sender).publish("updateCallStatus", result)
+    assert sorted(c for c, _ in sender.sent) == ["k-admin", "k-listed", "k-owner"]
+    frame = sender.frames("k-owner")[0]
+    assert frame["type"] == "data" and frame["id"] == "s1" and frame["data"]["Status"] == "ENDED"
+    assert "Internal" not in frame["data"]
+    assert report.journaled >= 1
+
+
+def test_the_journal_records_the_meeting_and_each_readers_list() -> None:
+    store = MemoryStore()
+    result = {"CallId": "c1", "Owner": OWNER, "SharedWith": f"[{LISTED}]", "Status": "ENDED"}
+    publisher(store).publish("updateCallStatus", result)
+    assert store.query(keys.meeting_journal("c1"))
+    for user in (OWNER, LISTED):
+        assert store.query(keys.list_journal(user)), user
+    assert store.query(keys.ADMIN_JOURNAL)
+    assert not store.query(keys.list_journal("@admin"))
+    assert not store.query(keys.list_journal(STRANGER))
+
+
+def test_partials_are_coalesced_and_not_journaled() -> None:
+    results = [
+        {"CallId": "c1", "SegmentId": "a", "IsPartial": True, "Transcript": "he"},
+        {"CallId": "c1", "SegmentId": "a", "IsPartial": True, "Transcript": "hel"},
+        {"CallId": "c1", "SegmentId": "b", "IsPartial": False, "Transcript": "done"},
+        {"CallId": "c1", "SegmentId": "a", "IsPartial": True, "Transcript": "hello"},
+    ]
+    assert [r["Transcript"] for r in coalesce("addTranscriptSegment", results)] == ["done", "hello"]
+    store, sender = MemoryStore(), RecordingSender()
+    subscriber(store, "k1", "s1", "onAddTranscriptSegment", OWNER, "User", {"CallId": "c1"})
+    segments = [
+        {
+            **r,
+            "Owner": OWNER,
+            "SharedWith": "",
+            "Channel": "CALLER",
+            "PK": "trs#c1",
+            "SK": r["SegmentId"],
+            "StartTime": 0,
+            "EndTime": 1,
+            "Status": "STARTED",
+            "CreatedAt": "x",
+            "UpdatedAt": "y",
+        }
+        for r in results
+    ]
+    publisher(store, sender).publish_batch("addTranscriptSegment", segments)
+    (frame,) = sender.frames("k1")
+    assert [item["data"]["Transcript"] for item in frame["batch"]] == ["done", "hello"]
+    journaled = store.query(keys.meeting_journal("c1"))
+    assert [
+        json.loads(e["Payload"])["onAddTranscriptSegment"]["Transcript"] for e in journaled
+    ] == ["done"]
+
+
+def test_chat_tokens_are_not_journaled() -> None:
+    store = MemoryStore()
+    publisher(store).publish(
+        "addChatToken", {"CallId": "c1", "MessageId": "m1", "Token": "x", "Requester": OWNER}
+    )
+    assert not [k for k in store.items if k[0].startswith("j#")]
+
+
+def test_the_participant_transcript_carries_only_its_allowed_fields() -> None:
+    store, sender = MemoryStore(), RecordingSender()
+    subscriber(
+        store,
+        "k1",
+        "s1",
+        "onAddParticipantTranscriptSegment",
+        LISTED,
+        "Participant",
+        {"CallId": "c1"},
+    )
+    segment = {
+        "CallId": "c1",
+        "SegmentId": "a",
+        "IsPartial": False,
+        "Transcript": "hi",
+        "Channel": "CALLER",
+        "Owner": OWNER,
+        "SharedWith": f"[{LISTED}]",
+        "Sentiment": "POSITIVE",
+        "PK": "trs#c1",
+        "SK": "a",
+    }
+    publisher(store, sender).publish("addTranscriptSegment", segment)
+    (frame,) = sender.frames("k1")
+    assert set(frame["data"]) <= set(PLANS["onAddParticipantTranscriptSegment"]["fields"])
+    assert "Owner" not in frame["data"] and "Sentiment" not in frame["data"]
+
+
+def test_a_large_message_is_sent_as_a_stub() -> None:
+    store, sender = MemoryStore(), RecordingSender()
+    subscriber(store, "k1", "s1", "onUpdateCall", OWNER, "User", {"CallId": "c1"})
+    big = {"CallId": "c1", "Owner": OWNER, "CallSummaryText": "x" * (MAX_FRAME_BYTES + 10)}
+    publisher(store, sender).publish("addCallSummaryText", big)
+    (frame,) = sender.frames("k1")
+    assert frame["type"] == "stub" and frame["ref"] == {"CallId": "c1"}
+
+
+def test_a_batch_too_large_for_one_frame_is_split_and_only_an_oversized_item_stubbed() -> None:
+    store, sender = MemoryStore(), RecordingSender()
+    subscriber(store, "k1", "s1", "onAddTranscriptSegment", OWNER, "User", {"CallId": "c1"})
+    third = MAX_FRAME_BYTES // 3
+    segments = [
+        {
+            "CallId": "c1",
+            "SegmentId": f"s{i}",
+            "IsPartial": False,
+            "Owner": OWNER,
+            "Channel": "CALLER",
+            "Transcript": "x" * (MAX_FRAME_BYTES + 10 if i == 3 else third),
+        }
+        for i in range(6)
+    ]
+    publisher(store, sender).publish_batch("addTranscriptSegment", segments)
+    frames = sender.frames("k1")
+    delivered = []
+    for frame in frames:
+        assert len(json.dumps(frame).encode()) <= MAX_FRAME_BYTES + 1000
+        if frame["type"] == "stub":
+            delivered.append(("stub", frame["ref"]["SegmentId"]))
+        else:
+            for item in frame.get("batch") or [frame]:
+                delivered.append(("data", item["data"]["SegmentId"]))
+    assert delivered == [
+        ("data", "s0"),
+        ("data", "s1"),
+        ("data", "s2"),
+        ("stub", "s3"),
+        ("data", "s4"),
+        ("data", "s5"),
+    ]
+
+
+def test_results_past_the_budget_are_journaled_and_counted_not_sent() -> None:
+    clock = Clock()
+
+    class Slow(MemoryStore):
+        def subscriptions(self, field, call_id):
+            clock.now += 1  # each lookup takes a second
+            return super().subscriptions(field, call_id)
+
+    store, sender = Slow(), RecordingSender()
+    subscriber(store, "k1", "s1", "onAddTranscriptSegment", OWNER, "User", {"CallId": "c1"})
+    segments = [
+        {
+            "CallId": f"c{i}",
+            "SegmentId": "s",
+            "IsPartial": False,
+            "Owner": OWNER,
+            "Channel": "CALLER",
+        }
+        for i in (1, 2, 3)
+    ]
+    report = publisher(store, sender, clock=clock).publish_batch("addTranscriptSegment", segments)
+    assert report.over_budget and report.failures >= 1
+    assert all(store.query(keys.meeting_journal(f"c{i}")) for i in (1, 2, 3))
+
+
+def test_an_expired_token_gets_reauth_and_its_connection_is_removed() -> None:
+    store, sender = MemoryStore(), RecordingSender()
+    subscriber(store, "k1", "s1", "onUpdateCall", OWNER, "User", token_exp=NOW - 400)
+    publisher(store, sender).publish("updateCallStatus", {"CallId": "c1", "Owner": OWNER})
+    assert sender.frames("k1") == [{"type": "reauth"}]
+    assert store.connection("k1") is None and not store.subscriptions("onUpdateCall", "c1")
+
+
+def test_a_gone_connection_is_removed() -> None:
+    store, sender = MemoryStore(), RecordingSender(gone={"k1"})
+    subscriber(store, "k1", "s1", "onUpdateCall", OWNER, "User")
+    report = publisher(store, sender).publish("updateCallStatus", {"CallId": "c1", "Owner": OWNER})
+    assert report.gone == ["k1"] and store.connection("k1") is None
+
+
+def test_a_publish_never_raises() -> None:
+    class Broken(MemoryStore):
+        def subscriptions(self, field, call_id):
+            raise RuntimeError("unavailable")
+
+    report = publisher(Broken()).publish("updateCallStatus", {"CallId": "c1", "Owner": OWNER})
+    assert report.failures == 1
+
+
+# ── changesSince ────────────────────────────────────────────────────────────
+
+
+def test_changes_since_answers_what_reached_the_caller_after_the_cursor() -> None:
+    store, clock = MemoryStore(), Clock()
+    pub = publisher(store, clock=clock)
+    start = journal.changes_since(
+        store,
+        identity(LISTED, "User"),
+        "User",
+        call_id="c1",
+        since=None,
+        read_meeting=_reader(MEETING),
+        clock=clock,
+    )
+    assert start["items"] == []
+    clock.now += 10
+    pub.publish(
+        "updateCallStatus",
+        {"CallId": "c1", "Owner": OWNER, "SharedWith": f"[{LISTED}]", "Status": "ENDED"},
+    )
+    page = journal.changes_since(
+        store,
+        identity(LISTED, "User"),
+        "User",
+        call_id="c1",
+        since=start["cursor"],
+        fields=["onUpdateCall"],
+        read_meeting=_reader(MEETING),
+        clock=clock,
+    )
+    assert [(i["field"], i["data"]["Status"]) for i in page["items"]] == [("onUpdateCall", "ENDED")]
+    assert page["cursor"] > start["cursor"] and page["more"] is False
+
+
+def test_changes_since_refuses_a_meeting_the_caller_cannot_read() -> None:
+    with pytest.raises(errors.ApiError) as raised:
+        journal.changes_since(
+            MemoryStore(),
+            identity(STRANGER, "User"),
+            "User",
+            call_id="c1",
+            since=None,
+            read_meeting=_reader(MEETING),
+        )
+    assert raised.value.status == 403
+
+
+def test_changes_since_reads_the_callers_own_list() -> None:
+    store = MemoryStore()
+    pub = publisher(store)
+    pub.publish("createCall", {"CallId": "c1", "Owner": OWNER, "SharedWith": f"[{LISTED}]"})
+    since = keys.seq_floor(int(NOW * 1000) - 1000)
+    mine = journal.changes_since(
+        store, identity(STRANGER, "User"), "User", scope="list", since=since, clock=Clock()
+    )
+    assert mine["items"] == []
+    listed = journal.changes_since(
+        store, identity(LISTED, "User"), "User", scope="list", since=since, clock=Clock()
+    )
+    assert [i["field"] for i in listed["items"]] == ["onCreateCall"]
+
+
+def test_changes_since_pages_through_more_than_a_page_within_the_overlap() -> None:
+    """Many entries within five seconds: each page continues after the last one
+    read, so the client reaches the end and sees every entry once."""
+    store, clock = MemoryStore(), Clock()
+    pub = publisher(store, clock=clock)
+    start = journal.changes_since(
+        store,
+        identity(OWNER, "User"),
+        "User",
+        call_id="c1",
+        since=None,
+        read_meeting=_reader(MEETING),
+        clock=clock,
+    )
+    for i in range(23):
+        pub.publish("updateCallStatus", {"CallId": "c1", "Owner": OWNER, "Status": f"S{i}"})
+    seen, cursor, pages = [], start["cursor"], 0
+    while True:
+        page = journal.changes_since(
+            store,
+            identity(OWNER, "User"),
+            "User",
+            call_id="c1",
+            since=cursor,
+            fields=["onUpdateCall"],
+            read_meeting=_reader(MEETING),
+            limit=5,
+            clock=clock,
+        )
+        seen += [item["data"]["Status"] for item in page["items"]]
+        cursor, pages = page["cursor"], pages + 1
+        assert pages < 10, "paging did not advance"
+        if not page["more"]:
+            break
+    assert seen == [f"S{i}" for i in range(23)]
+
+
+def test_a_slow_connection_does_not_hold_the_write_past_its_budget() -> None:
+    import threading
+    import time as real_time
+
+    release = threading.Event()
+
+    class Slow(RecordingSender):
+        def post(self, connection_id, data):
+            if connection_id == "k-slow":
+                release.wait(5)
+            super().post(connection_id, data)
+
+    store, sender = MemoryStore(), Slow()
+    for i in range(40):
+        subscriber(store, f"k{i}", "s1", "onUpdateCall", OWNER, "User")
+    subscriber(store, "k-slow", "s1", "onUpdateCall", OWNER, "User")
+    pub = Publisher(
+        store, sender, sequence=keys.SequenceSource("w1"), workers=1, budget_seconds=0.2
+    )
+    began = real_time.monotonic()
+    report = pub.publish("updateCallStatus", {"CallId": "c1", "Owner": OWNER})
+    elapsed = real_time.monotonic() - began
+    release.set()
+    assert elapsed < 2, elapsed
+    assert report.over_budget
+
+
+# ── revocation ──────────────────────────────────────────────────────────────
+
+
+def test_unsharing_closes_the_subscriptions_it_no_longer_allows() -> None:
+    store, sender = MemoryStore(), RecordingSender()
+    subscriber(store, "k-listed", "s1", "onSendChatMessage", LISTED, "User", {"CallId": "c1"})
+    subscriber(store, "k-owner", "s1", "onSendChatMessage", OWNER, "User", {"CallId": "c1"})
+    closed = publisher(store, sender).revoke_meeting("c1", {**MEETING, "SharedWith": []})
+    assert [c[1] for c in closed] == ["k-listed"]
+    assert sender.frames("k-listed") == [{"type": "complete", "id": "s1", "reason": "revoked"}]
+    assert not sender.frames("k-owner")
+
+
+def test_revocation_closes_exactly_the_subscription_it_judged() -> None:
+    store, sender = MemoryStore(), RecordingSender()
+    subscriber(store, "k1", "s1", "onSendChatMessage", LISTED, "User", {"CallId": "c1"})
+    store.put_subscription(
+        "k1",
+        "s2",
+        "onSendChatMessage",
+        "c2",
+        {"Username": LISTED, "Role": "User", "Args": {"CallId": "c2"}, "TokenExp": NOW + 3600},
+        now=NOW,
+    )
+    publisher(store, sender).revoke_meeting("c2", {**MEETING, "CallId": "c2", "SharedWith": []})
+    assert [s[2] for s in store.subscriptions_of("k1")] == ["s1"]
+
+
+def test_a_subscription_id_is_open_once_per_connection() -> None:
+    store = MemoryStore()
+    subscriber(store, "k1", "s1", "onUpdateCall", OWNER, "User", {"CallId": "c1"})
+    with pytest.raises(ValueError):
+        store.put_subscription("k1", "s1", "onUpdateCall", "c2", {}, now=NOW)
+
+
+def test_deleting_a_meeting_completes_every_subscription_to_it() -> None:
+    store, sender = MemoryStore(), RecordingSender()
+    subscriber(store, "k-owner", "s1", "onUpdateCall", OWNER, "User", {"CallId": "c1"})
+    publisher(store, sender).revoke_meeting("c1", None)
+    assert sender.frames("k-owner") == [{"type": "complete", "id": "s1", "reason": "deleted"}]
+
+
+def test_closing_several_meetings_is_one_delivery_and_forgets_gone_connections() -> None:
+    store, sender = MemoryStore(), RecordingSender(gone={"k2"})
+    subscriber(store, "k1", "s1", "onSendChatMessage", LISTED, "User", {"CallId": "c1"})
+    subscriber(store, "k2", "s1", "onSendChatMessage", LISTED, "User", {"CallId": "c2"})
+    closed = publisher(store, sender).revoke_meetings([("c1", None), ("c2", None)])
+    assert sorted(c[1] for c in closed) == ["k1", "k2"]
+    assert sender.frames("k1") == [{"type": "complete", "id": "s1", "reason": "deleted"}]
+    assert store.connection("k2") is None
+
+
+def test_a_failure_with_one_meeting_does_not_stop_the_others(monkeypatch) -> None:
+    class Flaky(MemoryStore):
+        def query(self, pk, **kwargs):
+            if "m#c1" in pk:
+                raise RuntimeError("unavailable")
+            return super().query(pk, **kwargs)
+
+    counted = []
+    monkeypatch.setattr(
+        Publisher, "_metric", staticmethod(lambda failures, sink=None: counted.append(failures))
+    )
+    store, sender = Flaky(), RecordingSender()
+    subscriber(store, "k2", "s1", "onSendChatMessage", LISTED, "User", {"CallId": "c2"})
+    closed = publisher(store, sender).revoke_meetings([("c1", None), ("c2", None)])
+    assert [c[1] for c in closed] == ["k2"] and sender.frames("k2")
+    assert counted and counted[-1] >= 1
+
+
+def test_a_subscription_that_cannot_be_deleted_has_its_connection_closed() -> None:
+    class Stuck(MemoryStore):
+        def delete_subscription_of(self, *args):
+            raise RuntimeError("unavailable")
+
+    store, sender = Stuck(), RecordingSender()
+    subscriber(store, "k1", "s1", "onSendChatMessage", LISTED, "User", {"CallId": "c1"})
+    closed = publisher(store, sender).revoke_meetings([("c1", {**MEETING, "SharedWith": []})])
+    assert closed == [] and sender.closed == ["k1"]
+    assert not sender.frames("k1")
+
+
+def test_a_subscription_is_not_stored_without_its_back_reference() -> None:
+    class Failing(MemoryStore):
+        def put(self, item):
+            if item["PK"].startswith("s#"):
+                raise RuntimeError("unavailable")
+            super().put(item)
+
+    store = Failing()
+    with pytest.raises(RuntimeError):
+        store.put_subscription("k1", "s1", "onUpdateCall", "c1", {}, now=NOW)
+    assert not [k for k in store.items if k[0].startswith("c#k1")]
+
+
+def test_the_failure_metric_uses_the_stacks_namespace(monkeypatch) -> None:
+    lines = []
+    monkeypatch.delenv("METRIC_NAMESPACE", raising=False)
+    Publisher._metric(2, sink=lines.append)
+    assert lines == []
+    monkeypatch.setenv("METRIC_NAMESPACE", "LMA-Stack")
+    Publisher._metric(2, sink=lines.append)
+    record = json.loads(lines[0])
+    assert record["_aws"]["CloudWatchMetrics"][0]["Namespace"] == "LMA-Stack"
+    assert record["RealtimePublishFailures"] == 2
+
+
+def test_revoking_a_user_closes_their_connections_and_records_it() -> None:
+    store, sender = MemoryStore(), RecordingSender()
+    subscriber(store, "k1", "s1", "onUpdateCall", LISTED, "User")
+    subscriber(store, "k2", "s1", "onUpdateCall", OWNER, "User")
+    assert publisher(store, sender).revoke_user(LISTED) == ["k1"]
+    assert sender.closed == ["k1"] and store.revoked_after(LISTED) == int(NOW)
+    assert store.connection("k2") is not None
+
+
+# ── keys and the DynamoDB store ─────────────────────────────────────────────
+
+
+def test_sequence_numbers_sort_in_time_order() -> None:
+    clock = Clock()
+    source = keys.SequenceSource("w1", clock)
+    first = source.next()
+    clock.now += 0.001
+    assert source.next() > first
+    assert keys.seq_millis(first) == int(NOW * 1000)
+    assert keys.seq_floor(int(NOW * 1000)) < first
+
+
+def test_a_call_id_holding_a_hash_round_trips_through_the_back_reference() -> None:
+    store = MemoryStore()
+    subscriber(store, "k1", "s1", "onUpdateCall", OWNER, "User", {"CallId": "a#b#c"})
+    assert store.subscriptions_of("k1") == [("onUpdateCall", "a#b#c", "s1")]
+    assert store.delete_subscription("k1", "s1") and not store.subscriptions(
+        "onUpdateCall", "a#b#c"
+    )
+
+
+def test_a_meeting_named_star_is_not_the_scope_of_subscriptions_naming_none() -> None:
+    store, sender = MemoryStore(), RecordingSender()
+    subscriber(store, "k-any", "s1", "onUpdateCall", LISTED, "User")
+    subscriber(store, "k-star", "s1", "onUpdateCall", LISTED, "User", {"CallId": "*"})
+    assert len(store.subscriptions("onUpdateCall", "*")) == 2
+    closed = publisher(store, sender).revoke_meeting("*", None)
+    assert [c[1] for c in closed] == ["k-star"]
+    assert store.subscriptions("onUpdateCall", None)
+    assert store.subscriptions_of("k-star") == []
+
+
+def test_the_dynamodb_store_reads_subscriptions_by_partition() -> None:
+    client = boto3.client("dynamodb", region_name="us-east-1")
+    stub = Stubber(client)
+    for pk in ("s#onUpdateCall#*", "s#onUpdateCall#m#c1"):
+        stub.add_response(
+            "query",
+            {
+                "Items": [
+                    {
+                        "PK": {"S": pk},
+                        "SK": {"S": "k1#s1"},
+                        "ConnId": {"S": "k1"},
+                        "TokenExp": {"N": "5"},
+                    }
+                ]
+            },
+            {
+                "TableName": "rt",
+                "KeyConditionExpression": "PK = :pk",
+                "ExpressionAttributeValues": {":pk": {"S": pk}},
+            },
+        )
+    with stub:
+        found = DynamoStore(client, "rt").subscriptions("onUpdateCall", "c1")
+    assert [item["PK"] for item in found] == ["s#onUpdateCall#*", "s#onUpdateCall#m#c1"]
+    assert found[0]["TokenExp"] == 5

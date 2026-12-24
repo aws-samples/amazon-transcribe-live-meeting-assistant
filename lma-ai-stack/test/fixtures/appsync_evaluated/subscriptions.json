@@ -1,0 +1,3888 @@
+{
+ "_comment": "GENERATED FILE - do not edit. What AppSync's evaluate API rendered for each case of cases/subscriptions.py. Re-record with python3 scripts/api/record_appsync_fixtures.py subscriptions.",
+ "sub_values": {
+  "EventSourcingTable": "EventSourcingTable",
+  "VirtualParticipantTable": "VirtualParticipantTable",
+  "MeetingRecordExpirationInDays": "90",
+  "AWS::Region": "us-east-1",
+  "AWS::Partition": "aws",
+  "AWS::AccountId": "123456789012",
+  "AWS::URLSuffix": "amazonaws.com"
+ },
+ "cases": [
+  {
+   "id": "subscription-filter-owner",
+   "template": "subscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "info": {
+     "fieldName": "onUpdateCall",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "Owner",
+      "SharedWith"
+     ],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "keep_logs": true,
+   "port": {
+    "kind": "subscription_filter"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "output": null,
+    "logs": [
+     "DEBUG - code.js:17:3: \"/*****/\"",
+     "DEBUG - code.js:18:3: \"setting up subscription for user owner@example.com\"",
+     "DEBUG - code.js:19:3: \"fieldName: onUpdateCall\"",
+     "DEBUG - code.js:20:3: \"parentTypeName: Subscription\"",
+     "DEBUG - code.js:21:3: \"selectionSetGraphQL: \"",
+     "DEBUG - code.js:22:3: \"selectionSetList: [CallId, Owner, SharedWith]\"",
+     "DEBUG - code.js:23:3: \"variables: {}\"",
+     "DEBUG - code.js:24:3: \"/*****/\"",
+     "DEBUG - code.js:33:5: \"Setting subscription filter with Owner or User that have been give access\"",
+     "DEBUG - code.js:54:5: \"subscription filter: {\\\"or\\\":[{\\\"Owner\\\":{\\\"eq\\\":\\\"owner@example.com\\\"}},{\\\"SharedWith\\\":{\\\"eq\\\":\\\"[owner@example.com]\\\"}},{\\\"SharedWith\\\":{\\\"beginsWith\\\":\\\"[owner@example.com, \\\"}},{\\\"SharedWith\\\":{\\\"contains\\\":\\\", owner@example.com, \\\"}},{\\\"SharedWith\\\":{\\\"contains\\\":\\\", owner@example.com]\\\"}}]}\""
+    ]
+   }
+  },
+  {
+   "id": "subscription-filter-listed",
+   "template": "subscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "info": {
+     "fieldName": "onUpdateCall",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "Owner",
+      "SharedWith"
+     ],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "keep_logs": true,
+   "port": {
+    "kind": "subscription_filter"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "output": null,
+    "logs": [
+     "DEBUG - code.js:17:3: \"/*****/\"",
+     "DEBUG - code.js:18:3: \"setting up subscription for user bob@example.com\"",
+     "DEBUG - code.js:19:3: \"fieldName: onUpdateCall\"",
+     "DEBUG - code.js:20:3: \"parentTypeName: Subscription\"",
+     "DEBUG - code.js:21:3: \"selectionSetGraphQL: \"",
+     "DEBUG - code.js:22:3: \"selectionSetList: [CallId, Owner, SharedWith]\"",
+     "DEBUG - code.js:23:3: \"variables: {}\"",
+     "DEBUG - code.js:24:3: \"/*****/\"",
+     "DEBUG - code.js:33:5: \"Setting subscription filter with Owner or User that have been give access\"",
+     "DEBUG - code.js:54:5: \"subscription filter: {\\\"or\\\":[{\\\"Owner\\\":{\\\"eq\\\":\\\"bob@example.com\\\"}},{\\\"SharedWith\\\":{\\\"eq\\\":\\\"[bob@example.com]\\\"}},{\\\"SharedWith\\\":{\\\"beginsWith\\\":\\\"[bob@example.com, \\\"}},{\\\"SharedWith\\\":{\\\"contains\\\":\\\", bob@example.com, \\\"}},{\\\"SharedWith\\\":{\\\"contains\\\":\\\", bob@example.com]\\\"}}]}\""
+    ]
+   }
+  },
+  {
+   "id": "subscription-filter-admin",
+   "template": "subscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-admin@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "admin@example.com",
+     "claims": {
+      "sub": "sub-admin@example.com",
+      "cognito:username": "admin@example.com",
+      "cognito:groups": [
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Admin"
+     ]
+    },
+    "info": {
+     "fieldName": "onUpdateCall",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "Owner",
+      "SharedWith"
+     ],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "keep_logs": true,
+   "port": {
+    "kind": "subscription_filter"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "output": null,
+    "logs": [
+     "DEBUG - code.js:17:3: \"/*****/\"",
+     "DEBUG - code.js:18:3: \"setting up subscription for user admin@example.com\"",
+     "DEBUG - code.js:19:3: \"fieldName: onUpdateCall\"",
+     "DEBUG - code.js:20:3: \"parentTypeName: Subscription\"",
+     "DEBUG - code.js:21:3: \"selectionSetGraphQL: \"",
+     "DEBUG - code.js:22:3: \"selectionSetList: [CallId, Owner, SharedWith]\"",
+     "DEBUG - code.js:23:3: \"variables: {}\"",
+     "DEBUG - code.js:24:3: \"/*****/\""
+    ]
+   }
+  },
+  {
+   "id": "subscription-filter-stranger",
+   "template": "subscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-carol@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "carol@example.com",
+     "claims": {
+      "sub": "sub-carol@example.com",
+      "cognito:username": "carol@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "info": {
+     "fieldName": "onUpdateCall",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "Owner",
+      "SharedWith"
+     ],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "keep_logs": true,
+   "port": {
+    "kind": "subscription_filter"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "output": null,
+    "logs": [
+     "DEBUG - code.js:17:3: \"/*****/\"",
+     "DEBUG - code.js:18:3: \"setting up subscription for user carol@example.com\"",
+     "DEBUG - code.js:19:3: \"fieldName: onUpdateCall\"",
+     "DEBUG - code.js:20:3: \"parentTypeName: Subscription\"",
+     "DEBUG - code.js:21:3: \"selectionSetGraphQL: \"",
+     "DEBUG - code.js:22:3: \"selectionSetList: [CallId, Owner, SharedWith]\"",
+     "DEBUG - code.js:23:3: \"variables: {}\"",
+     "DEBUG - code.js:24:3: \"/*****/\"",
+     "DEBUG - code.js:33:5: \"Setting subscription filter with Owner or User that have been give access\"",
+     "DEBUG - code.js:54:5: \"subscription filter: {\\\"or\\\":[{\\\"Owner\\\":{\\\"eq\\\":\\\"carol@example.com\\\"}},{\\\"SharedWith\\\":{\\\"eq\\\":\\\"[carol@example.com]\\\"}},{\\\"SharedWith\\\":{\\\"beginsWith\\\":\\\"[carol@example.com, \\\"}},{\\\"SharedWith\\\":{\\\"contains\\\":\\\", carol@example.com, \\\"}},{\\\"SharedWith\\\":{\\\"contains\\\":\\\", carol@example.com]\\\"}}]}\""
+    ]
+   }
+  },
+  {
+   "id": "subscription-filter-suffix-of-entry",
+   "template": "subscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-ob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "ob@example.com",
+     "claims": {
+      "sub": "sub-ob@example.com",
+      "cognito:username": "ob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "info": {
+     "fieldName": "onUpdateCall",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "Owner",
+      "SharedWith"
+     ],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "keep_logs": true,
+   "port": {
+    "kind": "subscription_filter"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "output": null,
+    "logs": [
+     "DEBUG - code.js:17:3: \"/*****/\"",
+     "DEBUG - code.js:18:3: \"setting up subscription for user ob@example.com\"",
+     "DEBUG - code.js:19:3: \"fieldName: onUpdateCall\"",
+     "DEBUG - code.js:20:3: \"parentTypeName: Subscription\"",
+     "DEBUG - code.js:21:3: \"selectionSetGraphQL: \"",
+     "DEBUG - code.js:22:3: \"selectionSetList: [CallId, Owner, SharedWith]\"",
+     "DEBUG - code.js:23:3: \"variables: {}\"",
+     "DEBUG - code.js:24:3: \"/*****/\"",
+     "DEBUG - code.js:33:5: \"Setting subscription filter with Owner or User that have been give access\"",
+     "DEBUG - code.js:54:5: \"subscription filter: {\\\"or\\\":[{\\\"Owner\\\":{\\\"eq\\\":\\\"ob@example.com\\\"}},{\\\"SharedWith\\\":{\\\"eq\\\":\\\"[ob@example.com]\\\"}},{\\\"SharedWith\\\":{\\\"beginsWith\\\":\\\"[ob@example.com, \\\"}},{\\\"SharedWith\\\":{\\\"contains\\\":\\\", ob@example.com, \\\"}},{\\\"SharedWith\\\":{\\\"contains\\\":\\\", ob@example.com]\\\"}}]}\""
+    ]
+   }
+  },
+  {
+   "id": "subscription-filter-participant",
+   "template": "subscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "info": {
+     "fieldName": "onUpdateCall",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "Owner",
+      "SharedWith"
+     ],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "keep_logs": true,
+   "port": {
+    "kind": "subscription_filter"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "output": null,
+    "logs": [
+     "DEBUG - code.js:17:3: \"/*****/\"",
+     "DEBUG - code.js:18:3: \"setting up subscription for user bob@example.com\"",
+     "DEBUG - code.js:19:3: \"fieldName: onUpdateCall\"",
+     "DEBUG - code.js:20:3: \"parentTypeName: Subscription\"",
+     "DEBUG - code.js:21:3: \"selectionSetGraphQL: \"",
+     "DEBUG - code.js:22:3: \"selectionSetList: [CallId, Owner, SharedWith]\"",
+     "DEBUG - code.js:23:3: \"variables: {}\"",
+     "DEBUG - code.js:24:3: \"/*****/\"",
+     "DEBUG - code.js:33:5: \"Setting subscription filter with Owner or User that have been give access\"",
+     "DEBUG - code.js:54:5: \"subscription filter: {\\\"or\\\":[{\\\"Owner\\\":{\\\"eq\\\":\\\"bob@example.com\\\"}},{\\\"SharedWith\\\":{\\\"eq\\\":\\\"[bob@example.com]\\\"}},{\\\"SharedWith\\\":{\\\"beginsWith\\\":\\\"[bob@example.com, \\\"}},{\\\"SharedWith\\\":{\\\"contains\\\":\\\", bob@example.com, \\\"}},{\\\"SharedWith\\\":{\\\"contains\\\":\\\", bob@example.com]\\\"}}]}\""
+    ]
+   }
+  },
+  {
+   "id": "subscription-filter-holds-a-comma",
+   "template": "subscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-alice@example.com, bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "alice@example.com, bob@example.com",
+     "claims": {
+      "sub": "sub-alice@example.com, bob@example.com",
+      "cognito:username": "alice@example.com, bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "info": {
+     "fieldName": "onUpdateCall",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "Owner",
+      "SharedWith"
+     ],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "keep_logs": true,
+   "port": {
+    "kind": "subscription_filter"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "output": null,
+    "logs": [
+     "DEBUG - code.js:17:3: \"/*****/\"",
+     "DEBUG - code.js:18:3: \"setting up subscription for user alice@example.com, bob@example.com\"",
+     "DEBUG - code.js:19:3: \"fieldName: onUpdateCall\"",
+     "DEBUG - code.js:20:3: \"parentTypeName: Subscription\"",
+     "DEBUG - code.js:21:3: \"selectionSetGraphQL: \"",
+     "DEBUG - code.js:22:3: \"selectionSetList: [CallId, Owner, SharedWith]\"",
+     "DEBUG - code.js:23:3: \"variables: {}\"",
+     "DEBUG - code.js:24:3: \"/*****/\"",
+     "DEBUG - code.js:33:5: \"Setting subscription filter with Owner or User that have been give access\"",
+     "DEBUG - code.js:54:5: \"subscription filter: {\\\"or\\\":[{\\\"Owner\\\":{\\\"eq\\\":\\\"alice@example.com, bob@example.com\\\"}}]}\""
+    ]
+   }
+  },
+  {
+   "id": "subscription-filter-holds-a-bracket",
+   "template": "subscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-[bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "[bob@example.com",
+     "claims": {
+      "sub": "sub-[bob@example.com",
+      "cognito:username": "[bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "info": {
+     "fieldName": "onUpdateCall",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "Owner",
+      "SharedWith"
+     ],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "keep_logs": true,
+   "port": {
+    "kind": "subscription_filter"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "output": null,
+    "logs": [
+     "DEBUG - code.js:17:3: \"/*****/\"",
+     "DEBUG - code.js:18:3: \"setting up subscription for user [bob@example.com\"",
+     "DEBUG - code.js:19:3: \"fieldName: onUpdateCall\"",
+     "DEBUG - code.js:20:3: \"parentTypeName: Subscription\"",
+     "DEBUG - code.js:21:3: \"selectionSetGraphQL: \"",
+     "DEBUG - code.js:22:3: \"selectionSetList: [CallId, Owner, SharedWith]\"",
+     "DEBUG - code.js:23:3: \"variables: {}\"",
+     "DEBUG - code.js:24:3: \"/*****/\"",
+     "DEBUG - code.js:33:5: \"Setting subscription filter with Owner or User that have been give access\"",
+     "DEBUG - code.js:54:5: \"subscription filter: {\\\"or\\\":[{\\\"Owner\\\":{\\\"eq\\\":\\\"[bob@example.com\\\"}}]}\""
+    ]
+   }
+  },
+  {
+   "id": "subscription-filter-admin-and-participant",
+   "template": "subscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "Admin",
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Admin",
+      "Participant"
+     ]
+    },
+    "info": {
+     "fieldName": "onUpdateCall",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "Owner",
+      "SharedWith"
+     ],
+     "selectionSetGraphQL": ""
+    }
+   },
+   "keep_logs": true,
+   "port": {
+    "kind": "subscription_filter"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "output": null,
+    "logs": [
+     "DEBUG - code.js:17:3: \"/*****/\"",
+     "DEBUG - code.js:18:3: \"setting up subscription for user owner@example.com\"",
+     "DEBUG - code.js:19:3: \"fieldName: onUpdateCall\"",
+     "DEBUG - code.js:20:3: \"parentTypeName: Subscription\"",
+     "DEBUG - code.js:21:3: \"selectionSetGraphQL: \"",
+     "DEBUG - code.js:22:3: \"selectionSetList: [CallId, Owner, SharedWith]\"",
+     "DEBUG - code.js:23:3: \"variables: {}\"",
+     "DEBUG - code.js:24:3: \"/*****/\""
+    ]
+   }
+  },
+  {
+   "id": "participant-admission-list-participant-listed",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "output": null
+   }
+  },
+  {
+   "id": "participant-admission-list-participant-owner",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-list-participant-stranger",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-carol@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "carol@example.com",
+     "claims": {
+      "sub": "sub-carol@example.com",
+      "cognito:username": "carol@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-list-participant-admin",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant",
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant",
+      "Admin"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-list-user-listed",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-list-participant-with-comma",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com,x",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com,x",
+     "claims": {
+      "sub": "sub-bob@example.com,x",
+      "cognito:username": "bob@example.com,x",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-comma-separated-participant-listed",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "alice@example.com,bob@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "output": null
+   }
+  },
+  {
+   "id": "participant-admission-comma-separated-participant-owner",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "alice@example.com,bob@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-comma-separated-participant-stranger",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-carol@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "carol@example.com",
+     "claims": {
+      "sub": "sub-carol@example.com",
+      "cognito:username": "carol@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "alice@example.com,bob@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-comma-separated-participant-admin",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant",
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant",
+      "Admin"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "alice@example.com,bob@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-comma-separated-user-listed",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "alice@example.com,bob@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-comma-separated-participant-with-comma",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com,x",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com,x",
+     "claims": {
+      "sub": "sub-bob@example.com,x",
+      "cognito:username": "bob@example.com,x",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "alice@example.com,bob@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-comma-and-space-participant-listed",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "alice@example.com, bob@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "output": null
+   }
+  },
+  {
+   "id": "participant-admission-comma-and-space-participant-owner",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "alice@example.com, bob@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-comma-and-space-participant-stranger",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-carol@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "carol@example.com",
+     "claims": {
+      "sub": "sub-carol@example.com",
+      "cognito:username": "carol@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "alice@example.com, bob@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-comma-and-space-participant-admin",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant",
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant",
+      "Admin"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "alice@example.com, bob@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-comma-and-space-user-listed",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "alice@example.com, bob@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-comma-and-space-participant-with-comma",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com,x",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com,x",
+     "claims": {
+      "sub": "sub-bob@example.com,x",
+      "cognito:username": "bob@example.com,x",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "alice@example.com, bob@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-bracketed-participant-listed",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "output": null
+   }
+  },
+  {
+   "id": "participant-admission-bracketed-participant-owner",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-bracketed-participant-stranger",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-carol@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "carol@example.com",
+     "claims": {
+      "sub": "sub-carol@example.com",
+      "cognito:username": "carol@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-bracketed-participant-admin",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant",
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant",
+      "Admin"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-bracketed-user-listed",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-bracketed-participant-with-comma",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com,x",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com,x",
+     "claims": {
+      "sub": "sub-bob@example.com,x",
+      "cognito:username": "bob@example.com,x",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-single-participant-listed",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "bob@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "output": null
+   }
+  },
+  {
+   "id": "participant-admission-single-participant-owner",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "bob@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-single-participant-stranger",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-carol@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "carol@example.com",
+     "claims": {
+      "sub": "sub-carol@example.com",
+      "cognito:username": "carol@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "bob@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-single-participant-admin",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant",
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant",
+      "Admin"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "bob@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-single-user-listed",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "bob@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-single-participant-with-comma",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com,x",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com,x",
+     "claims": {
+      "sub": "sub-bob@example.com,x",
+      "cognito:username": "bob@example.com,x",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": "bob@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-separator-inside-participant-listed",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-separator-inside-participant-owner",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-separator-inside-participant-stranger",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-carol@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "carol@example.com",
+     "claims": {
+      "sub": "sub-carol@example.com",
+      "cognito:username": "carol@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-separator-inside-participant-admin",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant",
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant",
+      "Admin"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-separator-inside-user-listed",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-separator-inside-participant-with-comma",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com,x",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com,x",
+     "claims": {
+      "sub": "sub-bob@example.com,x",
+      "cognito:username": "bob@example.com,x",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-layout-around-participant-listed",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "output": null
+   }
+  },
+  {
+   "id": "participant-admission-layout-around-participant-owner",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-layout-around-participant-stranger",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-carol@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "carol@example.com",
+     "claims": {
+      "sub": "sub-carol@example.com",
+      "cognito:username": "carol@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-layout-around-participant-admin",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant",
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant",
+      "Admin"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-layout-around-user-listed",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-layout-around-participant-with-comma",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com,x",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com,x",
+     "claims": {
+      "sub": "sub-bob@example.com,x",
+      "cognito:username": "bob@example.com,x",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-empty-participant-listed",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": ""
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-empty-participant-owner",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": ""
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-empty-participant-stranger",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-carol@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "carol@example.com",
+     "claims": {
+      "sub": "sub-carol@example.com",
+      "cognito:username": "carol@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": ""
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-empty-participant-admin",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant",
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant",
+      "Admin"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": ""
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-empty-user-listed",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": ""
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-empty-participant-with-comma",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com,x",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com,x",
+     "claims": {
+      "sub": "sub-bob@example.com,x",
+      "cognito:username": "bob@example.com,x",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "SharedWith": ""
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-absent-participant-listed",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-absent-participant-owner",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-absent-participant-stranger",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-carol@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "carol@example.com",
+     "claims": {
+      "sub": "sub-carol@example.com",
+      "cognito:username": "carol@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-absent-participant-admin",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant",
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant",
+      "Admin"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-absent-user-listed",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-absent-participant-with-comma",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com,x",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com,x",
+     "claims": {
+      "sub": "sub-bob@example.com,x",
+      "cognito:username": "bob@example.com,x",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com"
+    },
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId",
+      "SegmentId",
+      "Transcript",
+      "Channel"
+     ],
+     "selectionSetGraphQL": "{ CallId SegmentId Transcript Channel }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  },
+  {
+   "id": "participant-admission-missing-meeting-participant-listed",
+   "template": "participantTranscriptSubscription.js",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": null,
+    "info": {
+     "fieldName": "onAddParticipantTranscriptSegment",
+     "parentTypeName": "Subscription",
+     "variables": {},
+     "selectionSetList": [
+      "CallId"
+     ],
+     "selectionSetGraphQL": "{ CallId }"
+    }
+   },
+   "port": {
+    "kind": "subscription_admission",
+    "field": "onAddParticipantTranscriptSegment"
+   },
+   "runtime": "APPSYNC_JS",
+   "evaluated": {
+    "error": {
+     "message": "Unauthorized",
+     "type": null
+    }
+   }
+  }
+ ]
+}

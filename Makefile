@@ -70,6 +70,7 @@ PYTHON_LINT_PATHS := \
 	$(CURDIR)/$(COGNITO_SOURCE_DIR) \
 	$(CURDIR)/scripts/pr_review \
 	$(CURDIR)/scripts/ci \
+	$(CURDIR)/scripts/api \
 	$(CURDIR)/scripts/security \
 	$(CURDIR)/scripts/cloudformation_parameters_doc.py \
 	$(CURDIR)/scripts/bedrock_inference_catalog.py \

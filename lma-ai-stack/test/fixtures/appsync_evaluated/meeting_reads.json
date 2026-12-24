@@ -1,0 +1,7868 @@
+{
+ "_comment": "GENERATED FILE - do not edit. What AppSync's evaluate API rendered for each case of cases/meeting_reads.py. Re-record with python3 scripts/api/record_appsync_fixtures.py meeting_reads.",
+ "sub_values": {
+  "EventSourcingTable": "EventSourcingTable",
+  "VirtualParticipantTable": "VirtualParticipantTable",
+  "MeetingRecordExpirationInDays": "90",
+  "AWS::Region": "us-east-1",
+  "AWS::Partition": "aws",
+  "AWS::AccountId": "123456789012",
+  "AWS::URLSuffix": "amazonaws.com"
+ },
+ "cases": [
+  {
+   "id": "getCall-request-c1",
+   "template": "getCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "GetItem",
+     "key": {
+      "PK": {
+       "S": "c#c1"
+      },
+      "SK": {
+       "S": "c#c1"
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "getCall-request-meeting with spaces",
+   "template": "getCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "CallId": "meeting with spaces"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "GetItem",
+     "key": {
+      "PK": {
+       "S": "c#meeting with spaces"
+      },
+      "SK": {
+       "S": "c#meeting with spaces"
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "getCall-request-None",
+   "template": "getCall.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "CallId": null
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "GetItem",
+     "key": {
+      "PK": {
+       "S": "c#${ctx.args.CallId}"
+      },
+      "SK": {
+       "S": "c#${ctx.args.CallId}"
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "getCall-response-list-owner",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    }
+   }
+  },
+  {
+   "id": "getCall-response-list-listed",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    }
+   }
+  },
+  {
+   "id": "getCall-response-list-admin",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-admin@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "admin@example.com",
+     "claims": {
+      "sub": "sub-admin@example.com",
+      "cognito:username": "admin@example.com",
+      "cognito:groups": [
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Admin"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    }
+   }
+  },
+  {
+   "id": "getCall-response-list-stranger",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-carol@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "carol@example.com",
+     "claims": {
+      "sub": "sub-carol@example.com",
+      "cognito:username": "carol@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User carol@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-list-participant",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    }
+   }
+  },
+  {
+   "id": "getCall-response-list-participant-owner",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    }
+   }
+  },
+  {
+   "id": "getCall-response-list-suffix-of-entry",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-ob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "ob@example.com",
+     "claims": {
+      "sub": "sub-ob@example.com",
+      "cognito:username": "ob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User ob@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-list-no-groups",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": null
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    }
+   }
+  },
+  {
+   "id": "getCall-response-list-backend",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    }
+   }
+  },
+  {
+   "id": "getCall-response-list-iam-user",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:iam::123456789012:user/someone",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com",
+      "bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User AROAEXAMPLE:session is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-comma-separated-owner",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com,bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com,bob@example.com"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-comma-separated-listed",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com,bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com,bob@example.com"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-comma-separated-admin",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-admin@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "admin@example.com",
+     "claims": {
+      "sub": "sub-admin@example.com",
+      "cognito:username": "admin@example.com",
+      "cognito:groups": [
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Admin"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com,bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com,bob@example.com"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-comma-separated-stranger",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-carol@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "carol@example.com",
+     "claims": {
+      "sub": "sub-carol@example.com",
+      "cognito:username": "carol@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com,bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User carol@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-comma-separated-participant",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com,bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com,bob@example.com"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-comma-separated-participant-owner",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com,bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com,bob@example.com"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-comma-separated-suffix-of-entry",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-ob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "ob@example.com",
+     "claims": {
+      "sub": "sub-ob@example.com",
+      "cognito:username": "ob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com,bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User ob@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-comma-separated-no-groups",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": null
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com,bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com,bob@example.com"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-comma-separated-backend",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com,bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com,bob@example.com"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-comma-separated-iam-user",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:iam::123456789012:user/someone",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com,bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User AROAEXAMPLE:session is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-comma-and-space-owner",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com, bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com, bob@example.com"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-comma-and-space-listed",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com, bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com, bob@example.com"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-comma-and-space-admin",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-admin@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "admin@example.com",
+     "claims": {
+      "sub": "sub-admin@example.com",
+      "cognito:username": "admin@example.com",
+      "cognito:groups": [
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Admin"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com, bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com, bob@example.com"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-comma-and-space-stranger",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-carol@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "carol@example.com",
+     "claims": {
+      "sub": "sub-carol@example.com",
+      "cognito:username": "carol@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com, bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User carol@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-comma-and-space-participant",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com, bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com, bob@example.com"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-comma-and-space-participant-owner",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com, bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com, bob@example.com"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-comma-and-space-suffix-of-entry",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-ob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "ob@example.com",
+     "claims": {
+      "sub": "sub-ob@example.com",
+      "cognito:username": "ob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com, bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User ob@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-comma-and-space-no-groups",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": null
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com, bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com, bob@example.com"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-comma-and-space-backend",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com, bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com, bob@example.com"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-comma-and-space-iam-user",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:iam::123456789012:user/someone",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "alice@example.com, bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User AROAEXAMPLE:session is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-bracketed-owner",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-bracketed-listed",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-bracketed-admin",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-admin@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "admin@example.com",
+     "claims": {
+      "sub": "sub-admin@example.com",
+      "cognito:username": "admin@example.com",
+      "cognito:groups": [
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Admin"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-bracketed-stranger",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-carol@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "carol@example.com",
+     "claims": {
+      "sub": "sub-carol@example.com",
+      "cognito:username": "carol@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User carol@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-bracketed-participant",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-bracketed-participant-owner",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-bracketed-suffix-of-entry",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-ob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "ob@example.com",
+     "claims": {
+      "sub": "sub-ob@example.com",
+      "cognito:username": "ob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User ob@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-bracketed-no-groups",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": null
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-bracketed-backend",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-bracketed-iam-user",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:iam::123456789012:user/someone",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "[alice@example.com, bob@example.com]"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User AROAEXAMPLE:session is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-single-owner",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "bob@example.com"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-single-listed",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "bob@example.com"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-single-admin",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-admin@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "admin@example.com",
+     "claims": {
+      "sub": "sub-admin@example.com",
+      "cognito:username": "admin@example.com",
+      "cognito:groups": [
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Admin"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "bob@example.com"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-single-stranger",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-carol@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "carol@example.com",
+     "claims": {
+      "sub": "sub-carol@example.com",
+      "cognito:username": "carol@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User carol@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-single-participant",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "bob@example.com"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-single-participant-owner",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "bob@example.com"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-single-suffix-of-entry",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-ob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "ob@example.com",
+     "claims": {
+      "sub": "sub-ob@example.com",
+      "cognito:username": "ob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User ob@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-single-no-groups",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": null
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "bob@example.com"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-single-backend",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "bob@example.com"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-single-iam-user",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:iam::123456789012:user/someone",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": "bob@example.com"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User AROAEXAMPLE:session is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-separator-inside-owner",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    }
+   }
+  },
+  {
+   "id": "getCall-response-separator-inside-listed",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User bob@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-separator-inside-admin",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-admin@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "admin@example.com",
+     "claims": {
+      "sub": "sub-admin@example.com",
+      "cognito:username": "admin@example.com",
+      "cognito:groups": [
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Admin"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    }
+   }
+  },
+  {
+   "id": "getCall-response-separator-inside-stranger",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-carol@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "carol@example.com",
+     "claims": {
+      "sub": "sub-carol@example.com",
+      "cognito:username": "carol@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User carol@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-separator-inside-participant",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User bob@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-separator-inside-participant-owner",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    }
+   }
+  },
+  {
+   "id": "getCall-response-separator-inside-suffix-of-entry",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-ob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "ob@example.com",
+     "claims": {
+      "sub": "sub-ob@example.com",
+      "cognito:username": "ob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User ob@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-separator-inside-no-groups",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": null
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User bob@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-separator-inside-backend",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    }
+   }
+  },
+  {
+   "id": "getCall-response-separator-inside-iam-user",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:iam::123456789012:user/someone",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "alice@example.com, bob@example.com"
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User AROAEXAMPLE:session is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-layout-around-owner",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    }
+   }
+  },
+  {
+   "id": "getCall-response-layout-around-listed",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    }
+   }
+  },
+  {
+   "id": "getCall-response-layout-around-admin",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-admin@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "admin@example.com",
+     "claims": {
+      "sub": "sub-admin@example.com",
+      "cognito:username": "admin@example.com",
+      "cognito:groups": [
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Admin"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    }
+   }
+  },
+  {
+   "id": "getCall-response-layout-around-stranger",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-carol@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "carol@example.com",
+     "claims": {
+      "sub": "sub-carol@example.com",
+      "cognito:username": "carol@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User carol@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-layout-around-participant",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    }
+   }
+  },
+  {
+   "id": "getCall-response-layout-around-participant-owner",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    }
+   }
+  },
+  {
+   "id": "getCall-response-layout-around-suffix-of-entry",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-ob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "ob@example.com",
+     "claims": {
+      "sub": "sub-ob@example.com",
+      "cognito:username": "ob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User ob@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-layout-around-no-groups",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": null
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    }
+   }
+  },
+  {
+   "id": "getCall-response-layout-around-backend",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    }
+   }
+  },
+  {
+   "id": "getCall-response-layout-around-iam-user",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:iam::123456789012:user/someone",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": [
+      "​bob@example.com "
+     ]
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User AROAEXAMPLE:session is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-empty-owner",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": ""
+    }
+   }
+  },
+  {
+   "id": "getCall-response-empty-listed",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User bob@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-empty-admin",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-admin@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "admin@example.com",
+     "claims": {
+      "sub": "sub-admin@example.com",
+      "cognito:username": "admin@example.com",
+      "cognito:groups": [
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Admin"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": ""
+    }
+   }
+  },
+  {
+   "id": "getCall-response-empty-stranger",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-carol@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "carol@example.com",
+     "claims": {
+      "sub": "sub-carol@example.com",
+      "cognito:username": "carol@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User carol@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-empty-participant",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User bob@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-empty-participant-owner",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": ""
+    }
+   }
+  },
+  {
+   "id": "getCall-response-empty-suffix-of-entry",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-ob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "ob@example.com",
+     "claims": {
+      "sub": "sub-ob@example.com",
+      "cognito:username": "ob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User ob@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-empty-no-groups",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": null
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User bob@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-empty-backend",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": ""
+    }
+   }
+  },
+  {
+   "id": "getCall-response-empty-iam-user",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:iam::123456789012:user/someone",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED",
+     "SharedWith": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User AROAEXAMPLE:session is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-absent-owner",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-absent-listed",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User bob@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-absent-admin",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-admin@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "admin@example.com",
+     "claims": {
+      "sub": "sub-admin@example.com",
+      "cognito:username": "admin@example.com",
+      "cognito:groups": [
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Admin"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-absent-stranger",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-carol@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "carol@example.com",
+     "claims": {
+      "sub": "sub-carol@example.com",
+      "cognito:username": "carol@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User carol@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-absent-participant",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User bob@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-absent-participant-owner",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-absent-suffix-of-entry",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-ob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "ob@example.com",
+     "claims": {
+      "sub": "sub-ob@example.com",
+      "cognito:username": "ob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User ob@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-absent-no-groups",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": null
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User bob@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-absent-backend",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-absent-iam-user",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:iam::123456789012:user/someone",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "PK": "c#c1",
+     "SK": "c#c1",
+     "CallId": "c1",
+     "Owner": "owner@example.com",
+     "Status": "STARTED"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User AROAEXAMPLE:session is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-missing-listed",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": null
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "User bob@example.com is not authorized",
+     "type": "AuthorizationError"
+    }
+   }
+  },
+  {
+   "id": "getCall-response-missing-admin",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-admin@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "admin@example.com",
+     "claims": {
+      "sub": "sub-admin@example.com",
+      "cognito:username": "admin@example.com",
+      "cognito:groups": [
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Admin"
+     ]
+    },
+    "result": null
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": null
+   }
+  },
+  {
+   "id": "getCall-response-missing-backend",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": null
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": null
+   }
+  },
+  {
+   "id": "getCall-response-error",
+   "template": "getCall.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "CallId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": null,
+    "error": {
+     "type": "DynamoDB:ProvisionedThroughputExceededException",
+     "message": "slow down"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "slow down",
+     "type": "DynamoDB:ProvisionedThroughputExceededException"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegments-request-first-page",
+   "template": "getTranscriptSegments.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "Query",
+     "nextToken": null,
+     "query": {
+      "expression": "#PK = :PK",
+      "expressionNames": {
+       "#PK": "PK"
+      },
+      "expressionValues": {
+       ":PK": {
+        "S": "trs#c1"
+       }
+      }
+     },
+     "filter": {
+      "expression": "#IsPartial = :isPartial AND (attribute_not_exists(#Channel) OR NOT (#Channel IN (:retiredChannel0, :retiredChannel1, :retiredChannel2)))",
+      "expressionNames": {
+       "#IsPartial": "IsPartial",
+       "#Channel": "Channel"
+      },
+      "expressionValues": {
+       ":isPartial": {
+        "BOOL": false
+       },
+       ":retiredChannel0": {
+        "S": "CATEGORY_MATCH"
+       },
+       ":retiredChannel1": {
+        "S": "AGENT_VOICETONE"
+       },
+       ":retiredChannel2": {
+        "S": "CALLER_VOICETONE"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegments-request-next-page",
+   "template": "getTranscriptSegments.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "callId": "c1",
+     "nextToken": "tok"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "Query",
+     "nextToken": "tok",
+     "query": {
+      "expression": "#PK = :PK",
+      "expressionNames": {
+       "#PK": "PK"
+      },
+      "expressionValues": {
+       ":PK": {
+        "S": "trs#c1"
+       }
+      }
+     },
+     "filter": {
+      "expression": "#IsPartial = :isPartial AND (attribute_not_exists(#Channel) OR NOT (#Channel IN (:retiredChannel0, :retiredChannel1, :retiredChannel2)))",
+      "expressionNames": {
+       "#IsPartial": "IsPartial",
+       "#Channel": "Channel"
+      },
+      "expressionValues": {
+       ":isPartial": {
+        "BOOL": false
+       },
+       ":retiredChannel0": {
+        "S": "CATEGORY_MATCH"
+       },
+       ":retiredChannel1": {
+        "S": "AGENT_VOICETONE"
+       },
+       ":retiredChannel2": {
+        "S": "CALLER_VOICETONE"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegments-request-empty-token",
+   "template": "getTranscriptSegments.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "callId": "c1",
+     "nextToken": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "Query",
+     "nextToken": null,
+     "query": {
+      "expression": "#PK = :PK",
+      "expressionNames": {
+       "#PK": "PK"
+      },
+      "expressionValues": {
+       ":PK": {
+        "S": "trs#c1"
+       }
+      }
+     },
+     "filter": {
+      "expression": "#IsPartial = :isPartial AND (attribute_not_exists(#Channel) OR NOT (#Channel IN (:retiredChannel0, :retiredChannel1, :retiredChannel2)))",
+      "expressionNames": {
+       "#IsPartial": "IsPartial",
+       "#Channel": "Channel"
+      },
+      "expressionValues": {
+       ":isPartial": {
+        "BOOL": false
+       },
+       ":retiredChannel0": {
+        "S": "CATEGORY_MATCH"
+       },
+       ":retiredChannel1": {
+        "S": "AGENT_VOICETONE"
+       },
+       ":retiredChannel2": {
+        "S": "CALLER_VOICETONE"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegments-request-partials",
+   "template": "getTranscriptSegments.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "callId": "c1",
+     "isPartial": true
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "Query",
+     "nextToken": null,
+     "query": {
+      "expression": "#PK = :PK",
+      "expressionNames": {
+       "#PK": "PK"
+      },
+      "expressionValues": {
+       ":PK": {
+        "S": "trs#c1"
+       }
+      }
+     },
+     "filter": {
+      "expression": "#IsPartial = :isPartial AND (attribute_not_exists(#Channel) OR NOT (#Channel IN (:retiredChannel0, :retiredChannel1, :retiredChannel2)))",
+      "expressionNames": {
+       "#IsPartial": "IsPartial",
+       "#Channel": "Channel"
+      },
+      "expressionValues": {
+       ":isPartial": {
+        "BOOL": true
+       },
+       ":retiredChannel0": {
+        "S": "CATEGORY_MATCH"
+       },
+       ":retiredChannel1": {
+        "S": "AGENT_VOICETONE"
+       },
+       ":retiredChannel2": {
+        "S": "CALLER_VOICETONE"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegments-request-finals",
+   "template": "getTranscriptSegments.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "callId": "c1",
+     "isPartial": false
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "Query",
+     "nextToken": null,
+     "query": {
+      "expression": "#PK = :PK",
+      "expressionNames": {
+       "#PK": "PK"
+      },
+      "expressionValues": {
+       ":PK": {
+        "S": "trs#c1"
+       }
+      }
+     },
+     "filter": {
+      "expression": "#IsPartial = :isPartial AND (attribute_not_exists(#Channel) OR NOT (#Channel IN (:retiredChannel0, :retiredChannel1, :retiredChannel2)))",
+      "expressionNames": {
+       "#IsPartial": "IsPartial",
+       "#Channel": "Channel"
+      },
+      "expressionValues": {
+       ":isPartial": {
+        "BOOL": false
+       },
+       ":retiredChannel0": {
+        "S": "CATEGORY_MATCH"
+       },
+       ":retiredChannel1": {
+        "S": "AGENT_VOICETONE"
+       },
+       ":retiredChannel2": {
+        "S": "CALLER_VOICETONE"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegments-response-owner",
+   "template": "getTranscriptSegments.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "items": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "TranscriptSegments": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegments-response-listed",
+   "template": "getTranscriptSegments.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "items": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "TranscriptSegments": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      }
+     ],
+     "nextToken": "n1"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegments-response-admin",
+   "template": "getTranscriptSegments.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "sub": "sub-admin@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "admin@example.com",
+     "claims": {
+      "sub": "sub-admin@example.com",
+      "cognito:username": "admin@example.com",
+      "cognito:groups": [
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Admin"
+     ]
+    },
+    "result": {
+     "items": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "TranscriptSegments": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegments-response-stranger",
+   "template": "getTranscriptSegments.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "sub": "sub-carol@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "carol@example.com",
+     "claims": {
+      "sub": "sub-carol@example.com",
+      "cognito:username": "carol@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "items": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "TranscriptSegments": [],
+     "nextToken": "n1"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegments-response-participant",
+   "template": "getTranscriptSegments.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "items": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "TranscriptSegments": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      }
+     ],
+     "nextToken": "n1"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegments-response-participant-owner",
+   "template": "getTranscriptSegments.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "items": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "TranscriptSegments": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegments-response-suffix-of-entry",
+   "template": "getTranscriptSegments.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "sub": "sub-ob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "ob@example.com",
+     "claims": {
+      "sub": "sub-ob@example.com",
+      "cognito:username": "ob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "items": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "TranscriptSegments": [],
+     "nextToken": "n1"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegments-response-no-groups",
+   "template": "getTranscriptSegments.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": null
+    },
+    "result": {
+     "items": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "TranscriptSegments": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      }
+     ],
+     "nextToken": "n1"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegments-response-backend",
+   "template": "getTranscriptSegments.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "items": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "TranscriptSegments": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegments-response-iam-user",
+   "template": "getTranscriptSegments.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:iam::123456789012:user/someone",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "items": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "TranscriptSegments": [],
+     "nextToken": "n1"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegments-response-error",
+   "template": "getTranscriptSegments.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": null,
+    "error": {
+     "type": "DynamoDB:ValidationException",
+     "message": "bad"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "bad",
+     "type": "DynamoDB:ValidationException"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegmentsWithSentiment-request-first-page",
+   "template": "getTranscriptSegmentsWithSentiment.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "Query",
+     "nextToken": null,
+     "query": {
+      "expression": "#PK = :PK",
+      "expressionNames": {
+       "#PK": "PK"
+      },
+      "expressionValues": {
+       ":PK": {
+        "S": "trs#c1"
+       }
+      }
+     },
+     "filter": {
+      "expression": "#IsPartial = :isPartial AND (attribute_not_exists(#Channel) OR NOT (#Channel IN (:retiredChannel0, :retiredChannel1, :retiredChannel2)))",
+      "expressionNames": {
+       "#IsPartial": "IsPartial",
+       "#Channel": "Channel"
+      },
+      "expressionValues": {
+       ":isPartial": {
+        "BOOL": false
+       },
+       ":retiredChannel0": {
+        "S": "CATEGORY_MATCH"
+       },
+       ":retiredChannel1": {
+        "S": "AGENT_VOICETONE"
+       },
+       ":retiredChannel2": {
+        "S": "CALLER_VOICETONE"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegmentsWithSentiment-request-next-page",
+   "template": "getTranscriptSegmentsWithSentiment.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "callId": "c1",
+     "nextToken": "tok"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "Query",
+     "nextToken": "tok",
+     "query": {
+      "expression": "#PK = :PK",
+      "expressionNames": {
+       "#PK": "PK"
+      },
+      "expressionValues": {
+       ":PK": {
+        "S": "trs#c1"
+       }
+      }
+     },
+     "filter": {
+      "expression": "#IsPartial = :isPartial AND (attribute_not_exists(#Channel) OR NOT (#Channel IN (:retiredChannel0, :retiredChannel1, :retiredChannel2)))",
+      "expressionNames": {
+       "#IsPartial": "IsPartial",
+       "#Channel": "Channel"
+      },
+      "expressionValues": {
+       ":isPartial": {
+        "BOOL": false
+       },
+       ":retiredChannel0": {
+        "S": "CATEGORY_MATCH"
+       },
+       ":retiredChannel1": {
+        "S": "AGENT_VOICETONE"
+       },
+       ":retiredChannel2": {
+        "S": "CALLER_VOICETONE"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegmentsWithSentiment-request-empty-token",
+   "template": "getTranscriptSegmentsWithSentiment.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "callId": "c1",
+     "nextToken": ""
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "Query",
+     "nextToken": null,
+     "query": {
+      "expression": "#PK = :PK",
+      "expressionNames": {
+       "#PK": "PK"
+      },
+      "expressionValues": {
+       ":PK": {
+        "S": "trs#c1"
+       }
+      }
+     },
+     "filter": {
+      "expression": "#IsPartial = :isPartial AND (attribute_not_exists(#Channel) OR NOT (#Channel IN (:retiredChannel0, :retiredChannel1, :retiredChannel2)))",
+      "expressionNames": {
+       "#IsPartial": "IsPartial",
+       "#Channel": "Channel"
+      },
+      "expressionValues": {
+       ":isPartial": {
+        "BOOL": false
+       },
+       ":retiredChannel0": {
+        "S": "CATEGORY_MATCH"
+       },
+       ":retiredChannel1": {
+        "S": "AGENT_VOICETONE"
+       },
+       ":retiredChannel2": {
+        "S": "CALLER_VOICETONE"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegmentsWithSentiment-request-partials",
+   "template": "getTranscriptSegmentsWithSentiment.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "callId": "c1",
+     "isPartial": true
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "Query",
+     "nextToken": null,
+     "query": {
+      "expression": "#PK = :PK",
+      "expressionNames": {
+       "#PK": "PK"
+      },
+      "expressionValues": {
+       ":PK": {
+        "S": "trs#c1"
+       }
+      }
+     },
+     "filter": {
+      "expression": "#IsPartial = :isPartial AND (attribute_not_exists(#Channel) OR NOT (#Channel IN (:retiredChannel0, :retiredChannel1, :retiredChannel2)))",
+      "expressionNames": {
+       "#IsPartial": "IsPartial",
+       "#Channel": "Channel"
+      },
+      "expressionValues": {
+       ":isPartial": {
+        "BOOL": false
+       },
+       ":retiredChannel0": {
+        "S": "CATEGORY_MATCH"
+       },
+       ":retiredChannel1": {
+        "S": "AGENT_VOICETONE"
+       },
+       ":retiredChannel2": {
+        "S": "CALLER_VOICETONE"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegmentsWithSentiment-request-finals",
+   "template": "getTranscriptSegmentsWithSentiment.request.vtl",
+   "function": "request",
+   "context": {
+    "arguments": {
+     "callId": "c1",
+     "isPartial": false
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "version": "2018-05-29",
+     "operation": "Query",
+     "nextToken": null,
+     "query": {
+      "expression": "#PK = :PK",
+      "expressionNames": {
+       "#PK": "PK"
+      },
+      "expressionValues": {
+       ":PK": {
+        "S": "trs#c1"
+       }
+      }
+     },
+     "filter": {
+      "expression": "#IsPartial = :isPartial AND (attribute_not_exists(#Channel) OR NOT (#Channel IN (:retiredChannel0, :retiredChannel1, :retiredChannel2)))",
+      "expressionNames": {
+       "#IsPartial": "IsPartial",
+       "#Channel": "Channel"
+      },
+      "expressionValues": {
+       ":isPartial": {
+        "BOOL": false
+       },
+       ":retiredChannel0": {
+        "S": "CATEGORY_MATCH"
+       },
+       ":retiredChannel1": {
+        "S": "AGENT_VOICETONE"
+       },
+       ":retiredChannel2": {
+        "S": "CALLER_VOICETONE"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegmentsWithSentiment-response-owner",
+   "template": "getTranscriptSegmentsWithSentiment.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "items": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "TranscriptSegmentsWithSentiment": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegmentsWithSentiment-response-listed",
+   "template": "getTranscriptSegmentsWithSentiment.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "items": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "TranscriptSegmentsWithSentiment": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      }
+     ],
+     "nextToken": "n1"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegmentsWithSentiment-response-admin",
+   "template": "getTranscriptSegmentsWithSentiment.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "sub": "sub-admin@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "admin@example.com",
+     "claims": {
+      "sub": "sub-admin@example.com",
+      "cognito:username": "admin@example.com",
+      "cognito:groups": [
+       "Admin"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Admin"
+     ]
+    },
+    "result": {
+     "items": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "TranscriptSegmentsWithSentiment": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegmentsWithSentiment-response-stranger",
+   "template": "getTranscriptSegmentsWithSentiment.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "sub": "sub-carol@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "carol@example.com",
+     "claims": {
+      "sub": "sub-carol@example.com",
+      "cognito:username": "carol@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "items": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "TranscriptSegmentsWithSentiment": [],
+     "nextToken": "n1"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegmentsWithSentiment-response-participant",
+   "template": "getTranscriptSegmentsWithSentiment.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "items": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "TranscriptSegmentsWithSentiment": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      }
+     ],
+     "nextToken": "n1"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegmentsWithSentiment-response-participant-owner",
+   "template": "getTranscriptSegmentsWithSentiment.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "Participant"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "Participant"
+     ]
+    },
+    "result": {
+     "items": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "TranscriptSegmentsWithSentiment": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegmentsWithSentiment-response-suffix-of-entry",
+   "template": "getTranscriptSegmentsWithSentiment.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "sub": "sub-ob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "ob@example.com",
+     "claims": {
+      "sub": "sub-ob@example.com",
+      "cognito:username": "ob@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": {
+     "items": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "TranscriptSegmentsWithSentiment": [],
+     "nextToken": "n1"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegmentsWithSentiment-response-no-groups",
+   "template": "getTranscriptSegmentsWithSentiment.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "sub": "sub-bob@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "bob@example.com",
+     "claims": {
+      "sub": "sub-bob@example.com",
+      "cognito:username": "bob@example.com",
+      "cognito:groups": [],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": null
+    },
+    "result": {
+     "items": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "TranscriptSegmentsWithSentiment": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      }
+     ],
+     "nextToken": "n1"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegmentsWithSentiment-response-backend",
+   "template": "getTranscriptSegmentsWithSentiment.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:sts::123456789012:assumed-role/LambdaRole/session",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "items": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "TranscriptSegmentsWithSentiment": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegmentsWithSentiment-response-iam-user",
+   "template": "getTranscriptSegmentsWithSentiment.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "accountId": "123456789012",
+     "cognitoIdentityAuthProvider": null,
+     "cognitoIdentityAuthType": null,
+     "cognitoIdentityId": null,
+     "cognitoIdentityPoolId": null,
+     "sourceIp": [
+      "10.0.0.1"
+     ],
+     "userArn": "arn:aws:iam::123456789012:user/someone",
+     "username": "AROAEXAMPLE:session"
+    },
+    "result": {
+     "items": [
+      {
+       "PK": "trs#c1",
+       "SK": "s#0",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com",
+        "bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#1",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com,bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#2",
+       "Owner": "owner@example.com",
+       "SharedWith": "alice@example.com, bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#3",
+       "Owner": "owner@example.com",
+       "SharedWith": "[alice@example.com, bob@example.com]"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#4",
+       "Owner": "owner@example.com",
+       "SharedWith": "bob@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#5",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "alice@example.com, bob@example.com"
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#6",
+       "Owner": "owner@example.com",
+       "SharedWith": [
+        "​bob@example.com "
+       ]
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#7",
+       "Owner": "owner@example.com",
+       "SharedWith": ""
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#8",
+       "Owner": "owner@example.com"
+      },
+      {
+       "PK": "trs#c1",
+       "SK": "s#other",
+       "Owner": "someone@example.com"
+      }
+     ],
+     "nextToken": "n1"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "output": {
+     "TranscriptSegmentsWithSentiment": [],
+     "nextToken": "n1"
+    }
+   }
+  },
+  {
+   "id": "getTranscriptSegmentsWithSentiment-response-error",
+   "template": "getTranscriptSegmentsWithSentiment.response.vtl",
+   "function": "response",
+   "context": {
+    "arguments": {
+     "callId": "c1"
+    },
+    "identity": {
+     "sub": "sub-owner@example.com",
+     "issuer": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example",
+     "username": "owner@example.com",
+     "claims": {
+      "sub": "sub-owner@example.com",
+      "cognito:username": "owner@example.com",
+      "cognito:groups": [
+       "User"
+      ],
+      "token_use": "id"
+     },
+     "sourceIp": [
+      "203.0.113.10"
+     ],
+     "defaultAuthStrategy": "ALLOW",
+     "groups": [
+      "User"
+     ]
+    },
+    "result": null,
+    "error": {
+     "type": "DynamoDB:ValidationException",
+     "message": "bad"
+    }
+   },
+   "runtime": "VTL",
+   "evaluated": {
+    "error": {
+     "message": "bad",
+     "type": "DynamoDB:ValidationException"
+    }
+   }
+  }
+ ]
+}

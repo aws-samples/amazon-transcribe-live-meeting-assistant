@@ -321,6 +321,9 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
     # make release; its tests are scripts/tests/test_release.py.
     ("scripts/release.py", "release_tooling"),
     ("scripts/cloudformation_parameters_doc.py", "python_tooling"),
+    # The REST API's spec generators and the resolver inventory, run by the AI stack
+    # static tests (test_api_specs.py, test_graphql_documents.py).
+    ("scripts/api/**", "python_tooling"),
     ("scripts/bedrock_inference_catalog.py", "python_tooling"),
     # --- tracked, but built or tested by nothing in this job -----------------
     # Each of these is a deliberate "nothing to run" rather than an unknown. The
@@ -533,6 +536,16 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # anchors of every Markdown link into the parameters page in every *.md in the
     # repository (test_cloudformation_parameters_doc.py).
     ("utilities/**", "ai_stack_inputs"),
+    # The AI stack static tests hold every GraphQL document the repository sends to
+    # one root field (test_graphql_documents.py): the integration tests', and the
+    # browser extension's and desktop app's one document each.
+    ("integ-tests/**", "ai_stack_inputs"),
+    ("lma-browser-extension-stack/src/lib/continue-meeting.ts", "ai_stack_inputs"),
+    (
+        "lma-desktop-capture-app-stack/source/macos/Sources/LMACaptureClient/MeetingReopen.swift",
+        "ai_stack_inputs",
+    ),
+    ("lma-desktop-capture-app-stack/source/windows/Engine/MeetingReopen.cs", "ai_stack_inputs"),
     ("**/*.md", "ai_stack_inputs"),
     # The solution profile's cross-checks read the hosted MCP server's tool lists, the
     # Virtual Participant platform table, the shipped configuration presets, the

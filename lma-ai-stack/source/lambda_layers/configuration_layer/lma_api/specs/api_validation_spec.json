@@ -1,0 +1,4682 @@
+{
+  "_comment": "GENERATED FILE - do not edit. Argument signatures of every root field and the enum and input types they use, from schema.graphql. Regenerate with python3 scripts/api/generate_api_specs.py.",
+  "version": 1,
+  "scalars": {
+    "ID": "id",
+    "String": "string",
+    "Int": "int",
+    "Float": "float",
+    "Boolean": "boolean",
+    "AWSDate": "string",
+    "AWSTime": "string",
+    "AWSDateTime": "string",
+    "AWSTimestamp": "int",
+    "AWSEmail": "string",
+    "AWSJSON": "json",
+    "AWSURL": "string",
+    "AWSPhone": "string",
+    "AWSIPAddress": "string"
+  },
+  "fields": {
+    "acceptVocabularySuggestions": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "AcceptVocabularySuggestionsInput!"
+        }
+      ]
+    },
+    "acknowledgeVPFailure": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "virtualParticipantId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "activateConfigurationProfile": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "ConfigurationProfileNameInput!"
+        }
+      ]
+    },
+    "addCallDetectedLanguage": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "AddCallDetectedLanguageInput!"
+        }
+      ]
+    },
+    "addCallSummaryText": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "AddCallSummaryTextInput!"
+        }
+      ]
+    },
+    "addChatAttachment": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "AddChatAttachmentInput!"
+        }
+      ]
+    },
+    "addChatToken": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "AddChatTokenInput!"
+        }
+      ]
+    },
+    "addMeetingConsentEvidence": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "AddMeetingConsentEvidenceInput!"
+        }
+      ]
+    },
+    "addTranscriptSegment": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "AddTranscriptSegmentInput!"
+        }
+      ]
+    },
+    "addVideoKeyframe": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "AddVideoKeyframeInput!"
+        }
+      ]
+    },
+    "applyMeetingPlaybook": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "ApplyMeetingPlaybookInput!"
+        }
+      ]
+    },
+    "askToBeAddedToMeeting": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "AskToBeAddedToMeetingInput!"
+        }
+      ]
+    },
+    "attestMeetingConsent": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "AttestMeetingConsentInput!"
+        }
+      ]
+    },
+    "createAssistantAttachmentUpload": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "CreateAssistantAttachmentUploadInput!"
+        }
+      ]
+    },
+    "createCall": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "CreateCallInput!"
+        }
+      ]
+    },
+    "createConfigurationProfile": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "CreateConfigurationProfileInput!"
+        }
+      ]
+    },
+    "createMeetingWhiteboard": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "CreateMeetingWhiteboardInput!"
+        }
+      ]
+    },
+    "createMicrovmVncToken": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "vpId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "createParticipantAccounts": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "CreateParticipantAccountsInput!"
+        }
+      ]
+    },
+    "createSkill": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "SkillInput!"
+        }
+      ]
+    },
+    "createUploadMeeting": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "CreateUploadMeetingInput!"
+        }
+      ]
+    },
+    "createUser": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "CreateUserInput!"
+        }
+      ]
+    },
+    "createVirtualParticipant": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "CreateVirtualParticipantInput!"
+        }
+      ]
+    },
+    "createVncEdgeToken": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "vpId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "deleteAdvanceConsentRecords": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "DeleteAdvanceConsentRecordsInput!"
+        }
+      ]
+    },
+    "deleteCall": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "DeleteCallInput!"
+        }
+      ]
+    },
+    "deleteConfigurationProfile": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "ConfigurationProfileNameInput!"
+        }
+      ]
+    },
+    "deleteMeetingWhiteboard": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "DeleteMeetingWhiteboardInput!"
+        }
+      ]
+    },
+    "deleteMeetings": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "DeleteMeetingsInput!"
+        }
+      ]
+    },
+    "deleteMyChromeProfile": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "platform",
+          "type": "String"
+        }
+      ]
+    },
+    "deleteMyZoomCredentials": {
+      "type": "Mutation",
+      "args": []
+    },
+    "deleteSkill": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "skillId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "deleteTranscriptSegment": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "DeleteTranscriptSegmentInput!"
+        }
+      ]
+    },
+    "deleteUser": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "DeleteUserInput!"
+        }
+      ]
+    },
+    "deleteVirtualParticipants": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "DeleteVirtualParticipantsInput!"
+        }
+      ]
+    },
+    "deriveCallAgenda": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "DeriveCallAgendaInput!"
+        }
+      ]
+    },
+    "diffConfigurationRevisions": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "Profile",
+          "type": "String"
+        },
+        {
+          "name": "FromRevision",
+          "type": "Int!"
+        },
+        {
+          "name": "ToRevision",
+          "type": "Int!"
+        }
+      ]
+    },
+    "endVirtualParticipant": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "EndVirtualParticipantInput!"
+        }
+      ]
+    },
+    "enrolMyVoice": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "EnrolMyVoiceInput!"
+        }
+      ]
+    },
+    "exportMCPServerLibrary": {
+      "type": "Query",
+      "args": []
+    },
+    "exportSkill": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "skillId",
+          "type": "ID!"
+        },
+        {
+          "name": "format",
+          "type": "String"
+        }
+      ]
+    },
+    "exportSkillLibrary": {
+      "type": "Query",
+      "args": []
+    },
+    "generateMCPApiKey": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "scope",
+          "type": "String"
+        }
+      ]
+    },
+    "getAdvanceConsentInvitation": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID"
+        },
+        {
+          "name": "VirtualParticipantId",
+          "type": "ID"
+        },
+        {
+          "name": "Scope",
+          "type": "String"
+        },
+        {
+          "name": "ValidUntil",
+          "type": "String"
+        },
+        {
+          "name": "LabelKey",
+          "type": "String"
+        },
+        {
+          "name": "Organizer",
+          "type": "String"
+        },
+        {
+          "name": "LabelValue",
+          "type": "String"
+        }
+      ]
+    },
+    "getAsrConfig": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "AsrConfigId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "getAssistantAttachment": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "callId",
+          "type": "ID!"
+        },
+        {
+          "name": "conversationId",
+          "type": "ID!"
+        },
+        {
+          "name": "attachmentId",
+          "type": "ID!"
+        },
+        {
+          "name": "requester",
+          "type": "String!"
+        }
+      ]
+    },
+    "getCall": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "getCallCost": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "getCallCount": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "startDateTime",
+          "type": "AWSDateTime!"
+        },
+        {
+          "name": "endDateTime",
+          "type": "AWSDateTime!"
+        }
+      ]
+    },
+    "getCallPricing": {
+      "type": "Query",
+      "args": []
+    },
+    "getChatAttachments": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "callId",
+          "type": "ID!"
+        },
+        {
+          "name": "attachmentId",
+          "type": "ID"
+        },
+        {
+          "name": "nextToken",
+          "type": "String"
+        }
+      ]
+    },
+    "getChatButtonConfig": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "ChatButtonConfigId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "getConfiguration": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "Profile",
+          "type": "String"
+        }
+      ]
+    },
+    "getConfigurationRevision": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "Profile",
+          "type": "String"
+        },
+        {
+          "name": "Revision",
+          "type": "Int!"
+        }
+      ]
+    },
+    "getLLMPromptTemplate": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "LLMPromptTemplateId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "getMCPServer": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "serverId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "getMeetingArchive": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        },
+        {
+          "name": "ArchiveId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "getMeetingConsent": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "getMeetingConsentDefaults": {
+      "type": "Query",
+      "args": []
+    },
+    "getMeetingParticipantAccounts": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID"
+        },
+        {
+          "name": "VirtualParticipantId",
+          "type": "ID"
+        }
+      ]
+    },
+    "getMeetingRecordingLinks": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "getMeetingWhiteboard": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        },
+        {
+          "name": "WhiteboardId",
+          "type": "ID!"
+        },
+        {
+          "name": "Version",
+          "type": "Int"
+        }
+      ]
+    },
+    "getMyChromeProfileStatus": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "platform",
+          "type": "String"
+        }
+      ]
+    },
+    "getMyMeetingNotificationState": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "getMyNotificationPreferences": {
+      "type": "Query",
+      "args": []
+    },
+    "getMyZoomCredentialsStatus": {
+      "type": "Query",
+      "args": []
+    },
+    "getNovaSonicConfig": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "NovaSonicConfigId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "getParticipantMeeting": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "getParticipantMeetingRecordings": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "getParticipantMeetingTranscript": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        },
+        {
+          "name": "nextToken",
+          "type": "String"
+        }
+      ]
+    },
+    "getSkill": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "skillId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "getTranscriptSegments": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "callId",
+          "type": "ID!"
+        },
+        {
+          "name": "isPartial",
+          "type": "Boolean"
+        },
+        {
+          "name": "nextToken",
+          "type": "String"
+        }
+      ]
+    },
+    "getTranscriptSegmentsWithSentiment": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "callId",
+          "type": "ID!"
+        },
+        {
+          "name": "nextToken",
+          "type": "String"
+        }
+      ]
+    },
+    "getTroubleshootingJob": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "JobId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "getVideoKeyframes": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "callId",
+          "type": "ID!"
+        },
+        {
+          "name": "limit",
+          "type": "Int"
+        },
+        {
+          "name": "nextToken",
+          "type": "String"
+        },
+        {
+          "name": "afterFrameId",
+          "type": "ID"
+        },
+        {
+          "name": "frameId",
+          "type": "ID"
+        },
+        {
+          "name": "frameIds",
+          "type": "[ID]"
+        }
+      ]
+    },
+    "getVirtualParticipant": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "id",
+          "type": "ID!"
+        }
+      ]
+    },
+    "getVirtualParticipantVideoRecording": {
+      "type": "Query",
+      "args": []
+    },
+    "giveAdvanceConsent": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "GiveAdvanceConsentInput!"
+        }
+      ]
+    },
+    "grantVoiceConsent": {
+      "type": "Mutation",
+      "args": []
+    },
+    "handleOAuthCallback": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "OAuthCallbackInput!"
+        }
+      ]
+    },
+    "importMCPServerLibrary": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "library",
+          "type": "AWSJSON!"
+        }
+      ]
+    },
+    "importSkill": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "fileName",
+          "type": "String!"
+        },
+        {
+          "name": "content",
+          "type": "String!"
+        },
+        {
+          "name": "encoding",
+          "type": "String"
+        },
+        {
+          "name": "overwrite",
+          "type": "Boolean"
+        }
+      ]
+    },
+    "importSkillLibrary": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "library",
+          "type": "AWSJSON!"
+        }
+      ]
+    },
+    "initOAuthFlow": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "InitOAuthFlowInput!"
+        }
+      ]
+    },
+    "installMCPServer": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "InstallMCPServerInput!"
+        }
+      ]
+    },
+    "joinAgainVirtualParticipant": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "JoinAgainVirtualParticipantInput!"
+        }
+      ]
+    },
+    "labelConfigurationRevision": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "LabelConfigurationRevisionInput!"
+        }
+      ]
+    },
+    "listAllAdvanceConsents": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "Person",
+          "type": "String"
+        },
+        {
+          "name": "Scope",
+          "type": "String"
+        },
+        {
+          "name": "State",
+          "type": "String"
+        },
+        {
+          "name": "ExpiringBefore",
+          "type": "String"
+        },
+        {
+          "name": "Limit",
+          "type": "Int"
+        },
+        {
+          "name": "NextToken",
+          "type": "String"
+        }
+      ]
+    },
+    "listCallsDateRange": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "startDateTime",
+          "type": "AWSDateTime!"
+        },
+        {
+          "name": "endDateTime",
+          "type": "AWSDateTime!"
+        },
+        {
+          "name": "limit",
+          "type": "Int"
+        },
+        {
+          "name": "nextToken",
+          "type": "String"
+        }
+      ]
+    },
+    "listConfigurationProfiles": {
+      "type": "Query",
+      "args": []
+    },
+    "listConfigurationRevisions": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "Profile",
+          "type": "String"
+        }
+      ]
+    },
+    "listInstalledMCPServers": {
+      "type": "Query",
+      "args": []
+    },
+    "listMCPApiKeys": {
+      "type": "Query",
+      "args": []
+    },
+    "listMeetingNotifications": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        },
+        {
+          "name": "Category",
+          "type": "String"
+        },
+        {
+          "name": "Since",
+          "type": "AWSDateTime"
+        },
+        {
+          "name": "Limit",
+          "type": "Int"
+        },
+        {
+          "name": "NextToken",
+          "type": "String"
+        },
+        {
+          "name": "NewestFirst",
+          "type": "Boolean"
+        }
+      ]
+    },
+    "listMeetingWhiteboardVersions": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        },
+        {
+          "name": "WhiteboardId",
+          "type": "ID!"
+        },
+        {
+          "name": "Limit",
+          "type": "Int"
+        },
+        {
+          "name": "NextToken",
+          "type": "String"
+        }
+      ]
+    },
+    "listMeetingWhiteboards": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "listMyAdvanceConsents": {
+      "type": "Query",
+      "args": []
+    },
+    "listParticipantMeetings": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "startDateTime",
+          "type": "AWSDateTime"
+        },
+        {
+          "name": "endDateTime",
+          "type": "AWSDateTime"
+        },
+        {
+          "name": "limit",
+          "type": "Int"
+        },
+        {
+          "name": "nextToken",
+          "type": "String"
+        }
+      ]
+    },
+    "listSkills": {
+      "type": "Query",
+      "args": []
+    },
+    "listSummaryProfiles": {
+      "type": "Query",
+      "args": []
+    },
+    "listUsers": {
+      "type": "Query",
+      "args": []
+    },
+    "listVirtualParticipants": {
+      "type": "Query",
+      "args": []
+    },
+    "listVocabularySuggestions": {
+      "type": "Query",
+      "args": []
+    },
+    "meetingGuidanceStatus": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "meetingPlaybookOptions": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID"
+        },
+        {
+          "name": "Title",
+          "type": "String"
+        },
+        {
+          "name": "Agenda",
+          "type": "String"
+        },
+        {
+          "name": "Invitation",
+          "type": "String"
+        }
+      ]
+    },
+    "onAddChatToken": {
+      "type": "Subscription",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        },
+        {
+          "name": "MessageId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "onAddParticipantTranscriptSegment": {
+      "type": "Subscription",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "onAddTranscriptSegment": {
+      "type": "Subscription",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID"
+        },
+        {
+          "name": "Channel",
+          "type": "String"
+        }
+      ]
+    },
+    "onAddVideoKeyframe": {
+      "type": "Subscription",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID"
+        }
+      ]
+    },
+    "onCreateCall": {
+      "type": "Subscription",
+      "args": []
+    },
+    "onCreateVirtualParticipant": {
+      "type": "Subscription",
+      "args": []
+    },
+    "onDeleteCall": {
+      "type": "Subscription",
+      "args": []
+    },
+    "onMeetingNotification": {
+      "type": "Subscription",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID"
+        }
+      ]
+    },
+    "onMeetingWhiteboard": {
+      "type": "Subscription",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID"
+        }
+      ]
+    },
+    "onSendChatMessage": {
+      "type": "Subscription",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID"
+        }
+      ]
+    },
+    "onShareMeetings": {
+      "type": "Subscription",
+      "args": []
+    },
+    "onUnshareCall": {
+      "type": "Subscription",
+      "args": []
+    },
+    "onUpdateCall": {
+      "type": "Subscription",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID"
+        }
+      ]
+    },
+    "onUpdateMeetingConsent": {
+      "type": "Subscription",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID"
+        }
+      ]
+    },
+    "onUpdateVirtualParticipant": {
+      "type": "Subscription",
+      "args": []
+    },
+    "onVNCPreviewToggle": {
+      "type": "Subscription",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "parseMeetingInvitation": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "invitationText",
+          "type": "String!"
+        }
+      ]
+    },
+    "prepareMeetingArchive": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        },
+        {
+          "name": "Contents",
+          "type": "MeetingArchiveContents"
+        }
+      ]
+    },
+    "publishMeetingNotification": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "PublishMeetingNotificationInput!"
+        }
+      ]
+    },
+    "queryKnowledgeBase": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "input",
+          "type": "String!"
+        },
+        {
+          "name": "sessionId",
+          "type": "String"
+        }
+      ]
+    },
+    "recordMeetingConsentEvent": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "RecordMeetingConsentEventInput!"
+        }
+      ]
+    },
+    "recordMeetingConsentNotice": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "RecordMeetingConsentNoticeInput!"
+        }
+      ]
+    },
+    "regenerateCallSummary": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "RegenerateCallSummaryInput!"
+        }
+      ]
+    },
+    "rejectVocabularySuggestions": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "RejectVocabularySuggestionsInput!"
+        }
+      ]
+    },
+    "rejoinVirtualParticipant": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "RejoinVirtualParticipantInput!"
+        }
+      ]
+    },
+    "reopenMeeting": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "ReopenMeetingInput!"
+        }
+      ]
+    },
+    "requestMeetingDigest": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "requestWhiteboardUpdate": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "resolveSpeakerNames": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "ResolveSpeakerNamesInput!"
+        }
+      ]
+    },
+    "restoreConfigurationRevision": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "RestoreConfigurationRevisionInput!"
+        }
+      ]
+    },
+    "revokeMCPApiKey": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "keyPrefix",
+          "type": "String!"
+        }
+      ]
+    },
+    "revokeVoiceConsent": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "RevokeVoiceConsentInput"
+        }
+      ]
+    },
+    "searchAccounts": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "text",
+          "type": "String!"
+        }
+      ]
+    },
+    "sendChatMessage": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "SendChatMessageInput!"
+        }
+      ]
+    },
+    "setMeetingConsentParticipants": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "SetMeetingConsentParticipantsInput!"
+        }
+      ]
+    },
+    "setMyZoomCredentials": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "SetZoomCredentialsInput!"
+        }
+      ]
+    },
+    "setUserAccountNames": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "SetUserAccountNamesInput!"
+        }
+      ]
+    },
+    "setUserRole": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "SetUserRoleInput!"
+        }
+      ]
+    },
+    "shareCall": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "ShareCallInput!"
+        }
+      ]
+    },
+    "shareMeetings": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "ShareMeetingsInput!"
+        }
+      ]
+    },
+    "shareTranscriptSegment": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "ShareTranscriptSegmentInput!"
+        }
+      ]
+    },
+    "shareVirtualParticipant": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "ShareVirtualParticipantInput!"
+        }
+      ]
+    },
+    "startCallSession": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "StartCallSessionInput!"
+        }
+      ]
+    },
+    "startMeetingConsent": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "StartMeetingConsentInput!"
+        }
+      ]
+    },
+    "startTroubleshooting": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "StartTroubleshootingInput!"
+        }
+      ]
+    },
+    "startVirtualParticipant": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "StartVirtualParticipantInput!"
+        }
+      ]
+    },
+    "toggleVNCPreview": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "ToggleVNCPreviewInput!"
+        }
+      ]
+    },
+    "uninstallMCPServer": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "serverId",
+          "type": "ID!"
+        }
+      ]
+    },
+    "unshareCall": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UnshareCallInput!"
+        }
+      ]
+    },
+    "unshareVirtualParticipant": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UnshareVirtualParticipantInput!"
+        }
+      ]
+    },
+    "updateAgent": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateAgentInput!"
+        }
+      ]
+    },
+    "updateAsrConfig": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateAsrConfigInput!"
+        }
+      ]
+    },
+    "updateCallAgenda": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateCallAgendaInput!"
+        }
+      ]
+    },
+    "updateCallAggregation": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateCallAggregationInput!"
+        }
+      ]
+    },
+    "updateCallAudience": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateCallAudienceInput!"
+        }
+      ]
+    },
+    "updateCallChecklist": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateCallChecklistInput!"
+        }
+      ]
+    },
+    "updateCallChecklistItem": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateCallChecklistItemInput!"
+        }
+      ]
+    },
+    "updateCallGuidance": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateCallGuidanceInput!"
+        }
+      ]
+    },
+    "updateCallLabels": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateCallLabelsInput!"
+        }
+      ]
+    },
+    "updateCallMeetingContext": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateCallMeetingContextInput!"
+        }
+      ]
+    },
+    "updateCallParticipants": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateCallParticipantsInput!"
+        }
+      ]
+    },
+    "updateCallPricing": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateCallPricingInput!"
+        }
+      ]
+    },
+    "updateCallStatus": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateCallStatusInput!"
+        }
+      ]
+    },
+    "updateCallSummaryProfile": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateCallSummaryProfileInput!"
+        }
+      ]
+    },
+    "updateCallSummaryText": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateCallSummaryTextInput!"
+        }
+      ]
+    },
+    "updateCallWhiteboards": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateCallWhiteboardsInput!"
+        }
+      ]
+    },
+    "updateCaptureContext": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateCaptureContextInput!"
+        }
+      ]
+    },
+    "updateChatButtonConfig": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateChatButtonConfigInput!"
+        }
+      ]
+    },
+    "updateConfiguration": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateConfigurationInput!"
+        }
+      ]
+    },
+    "updateLLMPromptTemplate": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateLLMPromptTemplateInput!"
+        }
+      ]
+    },
+    "updateMCPServer": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateMCPServerInput!"
+        }
+      ]
+    },
+    "updateMCPServerCredentials": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateMCPServerCredentialsInput!"
+        }
+      ]
+    },
+    "updateMeetingWhiteboard": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateMeetingWhiteboardInput!"
+        }
+      ]
+    },
+    "updateMyAccountNames": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateMyAccountNamesInput!"
+        }
+      ]
+    },
+    "updateMyMeetingNotificationState": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateMyMeetingNotificationStateInput!"
+        }
+      ]
+    },
+    "updateMyNotificationPreferences": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateMyNotificationPreferencesInput!"
+        }
+      ]
+    },
+    "updateNovaSonicConfig": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateNovaSonicConfigInput!"
+        }
+      ]
+    },
+    "updateRecordingUrl": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateRecordingUrlInput!"
+        }
+      ]
+    },
+    "updateScheduledVirtualParticipant": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateScheduledVirtualParticipantInput!"
+        }
+      ]
+    },
+    "updateSkill": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "skillId",
+          "type": "ID!"
+        },
+        {
+          "name": "input",
+          "type": "SkillInput!"
+        }
+      ]
+    },
+    "updateSpeakerIdentities": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateSpeakerIdentitiesInput!"
+        }
+      ]
+    },
+    "updateTranscriptionPause": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateTranscriptionPauseInput!"
+        }
+      ]
+    },
+    "updateVideoRecordingUrl": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateVideoRecordingUrlInput!"
+        }
+      ]
+    },
+    "updateVirtualParticipant": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "UpdateVirtualParticipantInput!"
+        }
+      ]
+    },
+    "verifyMeetingConsentEvidence": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "VerifyMeetingConsentEvidenceInput!"
+        }
+      ]
+    },
+    "voiceEnrollmentTerms": {
+      "type": "Query",
+      "args": []
+    },
+    "withdrawAdvanceConsent": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "WithdrawAdvanceConsentInput!"
+        }
+      ]
+    },
+    "withdrawAdvanceConsentAsAdmin": {
+      "type": "Mutation",
+      "args": [
+        {
+          "name": "input",
+          "type": "WithdrawAdvanceConsentAsAdminInput!"
+        }
+      ]
+    }
+  },
+  "enums": {
+    "CallStatus": [
+      "STARTED",
+      "TRANSCRIBING",
+      "ERRORED",
+      "ENDED"
+    ],
+    "Channel": [
+      "REMOTE",
+      "LOCAL",
+      "MEETING_CHAT",
+      "CALLER",
+      "AGENT",
+      "AGENT_ASSISTANT",
+      "CHAT_ASSISTANT"
+    ],
+    "MeetingArchiveContents": [
+      "EVERYTHING",
+      "KEY_FRAMES",
+      "CHAT_ATTACHMENTS",
+      "EXPORT"
+    ],
+    "MeetingArchiveStatus": [
+      "PREPARING",
+      "READY",
+      "FAILED"
+    ],
+    "NotificationActionKind": [
+      "MUTATION",
+      "COPY"
+    ],
+    "NotificationSeverity": [
+      "INFO",
+      "SUGGESTION",
+      "WARNING",
+      "URGENT"
+    ],
+    "Sentiment": [
+      "POSITIVE",
+      "NEGATIVE",
+      "NEUTRAL",
+      "MIXED"
+    ]
+  },
+  "inputs": {
+    "AcceptVocabularySuggestionsInput": [
+      {
+        "name": "Items",
+        "type": "[VocabularySuggestionAcceptance!]!"
+      }
+    ],
+    "ActionItemInput": [
+      {
+        "name": "Text",
+        "type": "String!"
+      },
+      {
+        "name": "Owner",
+        "type": "String"
+      },
+      {
+        "name": "DueDate",
+        "type": "String"
+      },
+      {
+        "name": "DueText",
+        "type": "String"
+      },
+      {
+        "name": "StartTime",
+        "type": "Float"
+      },
+      {
+        "name": "SegmentId",
+        "type": "String"
+      }
+    ],
+    "AddCallDetectedLanguageInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "LanguageCode",
+        "type": "String!"
+      }
+    ],
+    "AddCallSummaryTextInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "CallSummaryText",
+        "type": "String!"
+      },
+      {
+        "name": "UpdatedAt",
+        "type": "AWSDateTime"
+      },
+      {
+        "name": "Owner",
+        "type": "String"
+      },
+      {
+        "name": "SharedWith",
+        "type": "String"
+      },
+      {
+        "name": "CallSummaryState",
+        "type": "String"
+      },
+      {
+        "name": "ActionItems",
+        "type": "[ActionItemInput]"
+      }
+    ],
+    "AddChatAttachmentInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "AttachmentId",
+        "type": "ID!"
+      },
+      {
+        "name": "SegmentId",
+        "type": "ID!"
+      },
+      {
+        "name": "Timestamp",
+        "type": "Float!"
+      },
+      {
+        "name": "Kind",
+        "type": "String!"
+      },
+      {
+        "name": "FileName",
+        "type": "String!"
+      },
+      {
+        "name": "Platform",
+        "type": "String"
+      },
+      {
+        "name": "Status",
+        "type": "String!"
+      },
+      {
+        "name": "NotStoredReason",
+        "type": "String"
+      },
+      {
+        "name": "ContentType",
+        "type": "String"
+      },
+      {
+        "name": "Size",
+        "type": "Float"
+      },
+      {
+        "name": "S3Key",
+        "type": "String"
+      },
+      {
+        "name": "Summarize",
+        "type": "Boolean"
+      },
+      {
+        "name": "CreatedAt",
+        "type": "AWSDateTime"
+      },
+      {
+        "name": "ExpiresAfter",
+        "type": "AWSTimestamp"
+      },
+      {
+        "name": "Owner",
+        "type": "String"
+      },
+      {
+        "name": "SharedWith",
+        "type": "String"
+      }
+    ],
+    "AddChatTokenInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "MessageId",
+        "type": "ID!"
+      },
+      {
+        "name": "Token",
+        "type": "String!"
+      },
+      {
+        "name": "IsComplete",
+        "type": "Boolean!"
+      },
+      {
+        "name": "Sequence",
+        "type": "Int!"
+      },
+      {
+        "name": "ThinkingStep",
+        "type": "ThinkingStepDataInput"
+      },
+      {
+        "name": "Requester",
+        "type": "String"
+      }
+    ],
+    "AddMeetingConsentEvidenceInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "S3Key",
+        "type": "String!"
+      },
+      {
+        "name": "Kind",
+        "type": "String"
+      },
+      {
+        "name": "CapturedAt",
+        "type": "AWSDateTime"
+      },
+      {
+        "name": "Note",
+        "type": "String"
+      },
+      {
+        "name": "EventId",
+        "type": "ID"
+      },
+      {
+        "name": "OwnNames",
+        "type": "[String]"
+      },
+      {
+        "name": "ChatMessage",
+        "type": "MeetingConsentChatMessageInput"
+      }
+    ],
+    "AddTranscriptSegmentInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "Status",
+        "type": "CallStatus!"
+      },
+      {
+        "name": "SegmentId",
+        "type": "ID!"
+      },
+      {
+        "name": "StartTime",
+        "type": "Float!"
+      },
+      {
+        "name": "EndTime",
+        "type": "Float!"
+      },
+      {
+        "name": "Transcript",
+        "type": "String!"
+      },
+      {
+        "name": "IsPartial",
+        "type": "Boolean!"
+      },
+      {
+        "name": "Channel",
+        "type": "Channel!"
+      },
+      {
+        "name": "Speaker",
+        "type": "String!"
+      },
+      {
+        "name": "CreatedAt",
+        "type": "AWSDateTime"
+      },
+      {
+        "name": "ExpiresAfter",
+        "type": "AWSTimestamp"
+      },
+      {
+        "name": "Sentiment",
+        "type": "Sentiment"
+      },
+      {
+        "name": "SentimentScore",
+        "type": "SentimentScoreInput"
+      },
+      {
+        "name": "SentimentWeighted",
+        "type": "Float"
+      },
+      {
+        "name": "LanguageCode",
+        "type": "String"
+      },
+      {
+        "name": "PlatformParticipantId",
+        "type": "String"
+      },
+      {
+        "name": "Owner",
+        "type": "String"
+      },
+      {
+        "name": "SharedWith",
+        "type": "String"
+      }
+    ],
+    "AddVideoKeyframeInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "FrameId",
+        "type": "ID!"
+      },
+      {
+        "name": "Timestamp",
+        "type": "Float!"
+      },
+      {
+        "name": "VideoOffset",
+        "type": "Float"
+      },
+      {
+        "name": "ImageUrl",
+        "type": "String!"
+      },
+      {
+        "name": "ThumbnailUrl",
+        "type": "String!"
+      },
+      {
+        "name": "Width",
+        "type": "Int"
+      },
+      {
+        "name": "Height",
+        "type": "Int"
+      },
+      {
+        "name": "Source",
+        "type": "String"
+      },
+      {
+        "name": "ShareDetected",
+        "type": "Boolean"
+      },
+      {
+        "name": "ChangeScore",
+        "type": "Float"
+      },
+      {
+        "name": "CreatedAt",
+        "type": "AWSDateTime"
+      },
+      {
+        "name": "ExpiresAfter",
+        "type": "AWSTimestamp"
+      },
+      {
+        "name": "Owner",
+        "type": "String"
+      },
+      {
+        "name": "SharedWith",
+        "type": "String"
+      }
+    ],
+    "ApplyMeetingPlaybookInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "SkillId",
+        "type": "ID"
+      },
+      {
+        "name": "DeleteWhiteboards",
+        "type": "Boolean"
+      },
+      {
+        "name": "Origin",
+        "type": "String"
+      },
+      {
+        "name": "UpdatedBy",
+        "type": "String"
+      },
+      {
+        "name": "ExpectedPlaybookUpdatedAt",
+        "type": "String"
+      }
+    ],
+    "AskToBeAddedToMeetingInput": [
+      {
+        "name": "CallId",
+        "type": "ID"
+      },
+      {
+        "name": "VirtualParticipantId",
+        "type": "ID"
+      },
+      {
+        "name": "Name",
+        "type": "String"
+      }
+    ],
+    "AssistantAttachmentRefInput": [
+      {
+        "name": "AttachmentId",
+        "type": "ID!"
+      },
+      {
+        "name": "FileName",
+        "type": "String"
+      }
+    ],
+    "AttestMeetingConsentInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "Method",
+        "type": "String!"
+      },
+      {
+        "name": "Statement",
+        "type": "String"
+      },
+      {
+        "name": "AttestedBy",
+        "type": "String"
+      }
+    ],
+    "CallLabelInput": [
+      {
+        "name": "Key",
+        "type": "String!"
+      },
+      {
+        "name": "Value",
+        "type": "String!"
+      }
+    ],
+    "ChatMessageInput": [
+      {
+        "name": "role",
+        "type": "String!"
+      },
+      {
+        "name": "content",
+        "type": "String!"
+      },
+      {
+        "name": "timestamp",
+        "type": "String"
+      }
+    ],
+    "ChecklistEvidenceInput": [
+      {
+        "name": "SegmentId",
+        "type": "String"
+      },
+      {
+        "name": "StartTime",
+        "type": "Float"
+      },
+      {
+        "name": "Quote",
+        "type": "String"
+      }
+    ],
+    "ChecklistItemInput": [
+      {
+        "name": "ItemId",
+        "type": "String!"
+      },
+      {
+        "name": "Text",
+        "type": "String!"
+      },
+      {
+        "name": "Kind",
+        "type": "String!"
+      },
+      {
+        "name": "Priority",
+        "type": "String"
+      },
+      {
+        "name": "Source",
+        "type": "String"
+      }
+    ],
+    "ChecklistItemStateInput": [
+      {
+        "name": "ItemId",
+        "type": "String!"
+      },
+      {
+        "name": "Text",
+        "type": "String!"
+      },
+      {
+        "name": "Kind",
+        "type": "String!"
+      },
+      {
+        "name": "Priority",
+        "type": "String"
+      },
+      {
+        "name": "Source",
+        "type": "String"
+      },
+      {
+        "name": "Status",
+        "type": "String!"
+      },
+      {
+        "name": "StatusSource",
+        "type": "String"
+      },
+      {
+        "name": "Evidence",
+        "type": "[ChecklistEvidenceInput]"
+      },
+      {
+        "name": "Note",
+        "type": "String"
+      },
+      {
+        "name": "UpdatedBy",
+        "type": "String"
+      },
+      {
+        "name": "UpdatedAt",
+        "type": "AWSDateTime"
+      }
+    ],
+    "ConfigurationProfileNameInput": [
+      {
+        "name": "Name",
+        "type": "String!"
+      }
+    ],
+    "CreateAssistantAttachmentUploadInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "ConversationId",
+        "type": "ID!"
+      },
+      {
+        "name": "ContentType",
+        "type": "String!"
+      },
+      {
+        "name": "Size",
+        "type": "Int!"
+      }
+    ],
+    "CreateCallInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "AgentId",
+        "type": "String"
+      },
+      {
+        "name": "CreatedAt",
+        "type": "AWSDateTime"
+      },
+      {
+        "name": "CustomerPhoneNumber",
+        "type": "String"
+      },
+      {
+        "name": "SystemPhoneNumber",
+        "type": "String"
+      },
+      {
+        "name": "Metadatajson",
+        "type": "String"
+      },
+      {
+        "name": "ExpiresAfter",
+        "type": "AWSTimestamp"
+      },
+      {
+        "name": "Owner",
+        "type": "String"
+      },
+      {
+        "name": "SharedWith",
+        "type": "String"
+      },
+      {
+        "name": "Agenda",
+        "type": "String"
+      },
+      {
+        "name": "AgendaSource",
+        "type": "String"
+      },
+      {
+        "name": "AgendaUpdatedBy",
+        "type": "String"
+      },
+      {
+        "name": "AgendaUpdatedAt",
+        "type": "AWSDateTime"
+      },
+      {
+        "name": "Labels",
+        "type": "[CallLabelInput]"
+      },
+      {
+        "name": "Audience",
+        "type": "String"
+      },
+      {
+        "name": "MeetingMetadataUpdatedAt",
+        "type": "AWSDateTime"
+      },
+      {
+        "name": "MeetingContext",
+        "type": "String"
+      },
+      {
+        "name": "MeetingContextUpdatedBy",
+        "type": "String"
+      },
+      {
+        "name": "MeetingContextUpdatedAt",
+        "type": "AWSDateTime"
+      },
+      {
+        "name": "Checklist",
+        "type": "[ChecklistItemStateInput]"
+      },
+      {
+        "name": "ChecklistUpdatedAt",
+        "type": "AWSDateTime"
+      },
+      {
+        "name": "SummaryProfile",
+        "type": "String"
+      },
+      {
+        "name": "GuidanceEnabled",
+        "type": "Boolean"
+      },
+      {
+        "name": "WhiteboardsEnabled",
+        "type": "Boolean"
+      },
+      {
+        "name": "MeetingPlatform",
+        "type": "String"
+      },
+      {
+        "name": "Participants",
+        "type": "[MeetingParticipantInput]"
+      },
+      {
+        "name": "ParticipantsUpdatedBy",
+        "type": "String"
+      },
+      {
+        "name": "ParticipantsUpdatedAt",
+        "type": "AWSDateTime"
+      },
+      {
+        "name": "CaptureSource",
+        "type": "String"
+      },
+      {
+        "name": "TranscriptionEngine",
+        "type": "String"
+      },
+      {
+        "name": "TranscriptionLanguage",
+        "type": "String"
+      },
+      {
+        "name": "SpeakerSeparation",
+        "type": "String"
+      }
+    ],
+    "CreateConfigurationProfileInput": [
+      {
+        "name": "Name",
+        "type": "String!"
+      },
+      {
+        "name": "CopyFrom",
+        "type": "String"
+      },
+      {
+        "name": "Body",
+        "type": "String"
+      },
+      {
+        "name": "Description",
+        "type": "String"
+      },
+      {
+        "name": "Comment",
+        "type": "String"
+      }
+    ],
+    "CreateMeetingWhiteboardInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "Title",
+        "type": "String"
+      },
+      {
+        "name": "Template",
+        "type": "String"
+      },
+      {
+        "name": "Instructions",
+        "type": "String"
+      },
+      {
+        "name": "AssistantUpdates",
+        "type": "Boolean"
+      },
+      {
+        "name": "Panels",
+        "type": "[WhiteboardPanelInput]"
+      },
+      {
+        "name": "Source",
+        "type": "String"
+      },
+      {
+        "name": "UpdatedBy",
+        "type": "String"
+      }
+    ],
+    "CreateParticipantAccountsInput": [
+      {
+        "name": "CallId",
+        "type": "ID"
+      },
+      {
+        "name": "VirtualParticipantId",
+        "type": "ID"
+      },
+      {
+        "name": "emails",
+        "type": "[String!]"
+      }
+    ],
+    "CreateUploadMeetingInput": [
+      {
+        "name": "callId",
+        "type": "String"
+      },
+      {
+        "name": "meetingTopic",
+        "type": "String!"
+      },
+      {
+        "name": "localSpeakerName",
+        "type": "String"
+      },
+      {
+        "name": "remoteSpeakerName",
+        "type": "String"
+      },
+      {
+        "name": "agentId",
+        "type": "String"
+      },
+      {
+        "name": "fromNumber",
+        "type": "String"
+      },
+      {
+        "name": "toNumber",
+        "type": "String"
+      },
+      {
+        "name": "filename",
+        "type": "String!"
+      },
+      {
+        "name": "contentType",
+        "type": "String!"
+      },
+      {
+        "name": "fileSize",
+        "type": "Float"
+      },
+      {
+        "name": "enableDiarization",
+        "type": "Boolean"
+      },
+      {
+        "name": "maxSpeakers",
+        "type": "Int"
+      },
+      {
+        "name": "languageCode",
+        "type": "String"
+      },
+      {
+        "name": "meetingDateTime",
+        "type": "AWSDateTime"
+      }
+    ],
+    "CreateUserInput": [
+      {
+        "name": "email",
+        "type": "String!"
+      },
+      {
+        "name": "role",
+        "type": "String!"
+      },
+      {
+        "name": "inviteToMeeting",
+        "type": "String"
+      },
+      {
+        "name": "displayName",
+        "type": "String"
+      },
+      {
+        "name": "shortNames",
+        "type": "[String!]"
+      }
+    ],
+    "CreateVirtualParticipantInput": [
+      {
+        "name": "meetingName",
+        "type": "String!"
+      },
+      {
+        "name": "meetingPlatform",
+        "type": "String!"
+      },
+      {
+        "name": "meetingId",
+        "type": "String!"
+      },
+      {
+        "name": "meetingPassword",
+        "type": "String"
+      },
+      {
+        "name": "meetingTime",
+        "type": "AWSTimestamp"
+      },
+      {
+        "name": "isScheduled",
+        "type": "Boolean"
+      },
+      {
+        "name": "status",
+        "type": "String!"
+      },
+      {
+        "name": "owner",
+        "type": "String"
+      },
+      {
+        "name": "userSub",
+        "type": "String"
+      },
+      {
+        "name": "userZoomSub",
+        "type": "String"
+      },
+      {
+        "name": "enableVideoRecording",
+        "type": "Boolean"
+      },
+      {
+        "name": "agenda",
+        "type": "String"
+      },
+      {
+        "name": "labels",
+        "type": "[CallLabelInput!]"
+      },
+      {
+        "name": "audience",
+        "type": "String"
+      },
+      {
+        "name": "meetingContext",
+        "type": "String"
+      },
+      {
+        "name": "checklist",
+        "type": "[ChecklistItemInput!]"
+      },
+      {
+        "name": "summaryProfile",
+        "type": "String"
+      },
+      {
+        "name": "guidanceEnabled",
+        "type": "Boolean"
+      },
+      {
+        "name": "playbook",
+        "type": "String"
+      },
+      {
+        "name": "meetingSharedWith",
+        "type": "[String!]"
+      },
+      {
+        "name": "participants",
+        "type": "[MeetingParticipantInput!]"
+      },
+      {
+        "name": "consentMode",
+        "type": "String"
+      },
+      {
+        "name": "consentRule",
+        "type": "String"
+      },
+      {
+        "name": "scheduledTimeZone",
+        "type": "String"
+      },
+      {
+        "name": "useStoredZoomAccount",
+        "type": "Boolean"
+      }
+    ],
+    "DeleteAdvanceConsentRecordsInput": [
+      {
+        "name": "Email",
+        "type": "String!"
+      },
+      {
+        "name": "ConsentIds",
+        "type": "[ID!]"
+      },
+      {
+        "name": "AllForPerson",
+        "type": "Boolean"
+      }
+    ],
+    "DeleteCallInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "ListPK",
+        "type": "ID!"
+      },
+      {
+        "name": "ListSK",
+        "type": "ID!"
+      },
+      {
+        "name": "Owner",
+        "type": "String"
+      },
+      {
+        "name": "SharedWith",
+        "type": "String"
+      }
+    ],
+    "DeleteMeetingWhiteboardInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "WhiteboardId",
+        "type": "ID!"
+      }
+    ],
+    "DeleteMeetingsInput": [
+      {
+        "name": "Calls",
+        "type": "[DeleteMeetingsItem]"
+      }
+    ],
+    "DeleteMeetingsItem": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "ListPK",
+        "type": "ID!"
+      },
+      {
+        "name": "ListSK",
+        "type": "ID!"
+      }
+    ],
+    "DeleteTranscriptSegmentInput": [
+      {
+        "name": "PK",
+        "type": "ID!"
+      },
+      {
+        "name": "SK",
+        "type": "ID!"
+      }
+    ],
+    "DeleteUserInput": [
+      {
+        "name": "username",
+        "type": "String!"
+      },
+      {
+        "name": "deleteConsentRecords",
+        "type": "Boolean"
+      }
+    ],
+    "DeleteVirtualParticipantsInput": [
+      {
+        "name": "ids",
+        "type": "[ID!]!"
+      }
+    ],
+    "DeriveCallAgendaInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      }
+    ],
+    "EndVirtualParticipantInput": [
+      {
+        "name": "id",
+        "type": "ID!"
+      },
+      {
+        "name": "endReason",
+        "type": "String!"
+      },
+      {
+        "name": "endedBy",
+        "type": "String"
+      }
+    ],
+    "EnrolMyVoiceInput": [
+      {
+        "name": "DisplayName",
+        "type": "String!"
+      },
+      {
+        "name": "Samples",
+        "type": "[String!]!"
+      },
+      {
+        "name": "TotalSeconds",
+        "type": "Float!"
+      }
+    ],
+    "GiveAdvanceConsentInput": [
+      {
+        "name": "CallId",
+        "type": "ID"
+      },
+      {
+        "name": "VirtualParticipantId",
+        "type": "ID"
+      },
+      {
+        "name": "Scope",
+        "type": "String"
+      },
+      {
+        "name": "ValidUntil",
+        "type": "String"
+      },
+      {
+        "name": "LabelKey",
+        "type": "String"
+      },
+      {
+        "name": "Organizer",
+        "type": "String"
+      },
+      {
+        "name": "LabelValue",
+        "type": "String"
+      },
+      {
+        "name": "NoticeHash",
+        "type": "String!"
+      }
+    ],
+    "InitOAuthFlowInput": [
+      {
+        "name": "serverId",
+        "type": "ID!"
+      },
+      {
+        "name": "provider",
+        "type": "String!"
+      },
+      {
+        "name": "clientId",
+        "type": "String!"
+      },
+      {
+        "name": "authorizationUrl",
+        "type": "String!"
+      },
+      {
+        "name": "tokenUrl",
+        "type": "String!"
+      },
+      {
+        "name": "scopes",
+        "type": "[String!]"
+      },
+      {
+        "name": "codeChallenge",
+        "type": "String!"
+      },
+      {
+        "name": "serverUrl",
+        "type": "String"
+      },
+      {
+        "name": "serverName",
+        "type": "String"
+      }
+    ],
+    "InstallMCPServerInput": [
+      {
+        "name": "ServerId",
+        "type": "ID!"
+      },
+      {
+        "name": "Name",
+        "type": "String!"
+      },
+      {
+        "name": "NpmPackage",
+        "type": "String!"
+      },
+      {
+        "name": "PackageType",
+        "type": "String"
+      },
+      {
+        "name": "Version",
+        "type": "String"
+      },
+      {
+        "name": "Transport",
+        "type": "[String]"
+      },
+      {
+        "name": "RequiresAuth",
+        "type": "Boolean"
+      },
+      {
+        "name": "AuthConfig",
+        "type": "AWSJSON"
+      },
+      {
+        "name": "ServerUrl",
+        "type": "String"
+      }
+    ],
+    "JoinAgainVirtualParticipantInput": [
+      {
+        "name": "sourceVpId",
+        "type": "ID!"
+      },
+      {
+        "name": "meetingName",
+        "type": "String!"
+      },
+      {
+        "name": "meetingPlatform",
+        "type": "String!"
+      },
+      {
+        "name": "meetingId",
+        "type": "String!"
+      },
+      {
+        "name": "meetingPassword",
+        "type": "String"
+      },
+      {
+        "name": "meetingTime",
+        "type": "AWSTimestamp"
+      },
+      {
+        "name": "scheduledTimeZone",
+        "type": "String"
+      },
+      {
+        "name": "enableVideoRecording",
+        "type": "Boolean"
+      },
+      {
+        "name": "agenda",
+        "type": "String"
+      },
+      {
+        "name": "labels",
+        "type": "[CallLabelInput!]"
+      },
+      {
+        "name": "audience",
+        "type": "String"
+      },
+      {
+        "name": "meetingContext",
+        "type": "String"
+      },
+      {
+        "name": "checklist",
+        "type": "[ChecklistItemInput!]"
+      },
+      {
+        "name": "summaryProfile",
+        "type": "String"
+      },
+      {
+        "name": "guidanceEnabled",
+        "type": "Boolean"
+      },
+      {
+        "name": "playbook",
+        "type": "String"
+      },
+      {
+        "name": "consentMode",
+        "type": "String"
+      },
+      {
+        "name": "consentRule",
+        "type": "String"
+      },
+      {
+        "name": "useStoredZoomAccount",
+        "type": "Boolean"
+      },
+      {
+        "name": "participants",
+        "type": "[MeetingParticipantInput!]"
+      }
+    ],
+    "LabelConfigurationRevisionInput": [
+      {
+        "name": "Profile",
+        "type": "String"
+      },
+      {
+        "name": "Revision",
+        "type": "Int!"
+      },
+      {
+        "name": "Label",
+        "type": "String"
+      }
+    ],
+    "MeetingConsentChatMessageInput": [
+      {
+        "name": "Sender",
+        "type": "String!"
+      },
+      {
+        "name": "Text",
+        "type": "String!"
+      },
+      {
+        "name": "MessageId",
+        "type": "String"
+      },
+      {
+        "name": "PlatformTime",
+        "type": "String"
+      },
+      {
+        "name": "ReceivedAt",
+        "type": "AWSDateTime!"
+      },
+      {
+        "name": "SnippetSource",
+        "type": "String"
+      },
+      {
+        "name": "SnippetSha256",
+        "type": "String"
+      },
+      {
+        "name": "SnippetLength",
+        "type": "Int"
+      },
+      {
+        "name": "Snippet",
+        "type": "String"
+      }
+    ],
+    "MeetingConsentSpeakerLinkInput": [
+      {
+        "name": "Basis",
+        "type": "String"
+      },
+      {
+        "name": "SegmentId",
+        "type": "String"
+      },
+      {
+        "name": "PlatformParticipantId",
+        "type": "String"
+      },
+      {
+        "name": "Channel",
+        "type": "String!"
+      },
+      {
+        "name": "Speaker",
+        "type": "String!"
+      }
+    ],
+    "MeetingParticipantInput": [
+      {
+        "name": "name",
+        "type": "String"
+      },
+      {
+        "name": "email",
+        "type": "String!"
+      }
+    ],
+    "NotificationActionInput": [
+      {
+        "name": "Label",
+        "type": "String!"
+      },
+      {
+        "name": "Kind",
+        "type": "NotificationActionKind!"
+      },
+      {
+        "name": "Payload",
+        "type": "String!"
+      }
+    ],
+    "OAuthCallbackInput": [
+      {
+        "name": "code",
+        "type": "String!"
+      },
+      {
+        "name": "state",
+        "type": "String!"
+      },
+      {
+        "name": "codeVerifier",
+        "type": "String"
+      }
+    ],
+    "OverallSentimentInput": [
+      {
+        "name": "REMOTE",
+        "type": "Float"
+      },
+      {
+        "name": "LOCAL",
+        "type": "Float"
+      },
+      {
+        "name": "AGENT",
+        "type": "Float"
+      },
+      {
+        "name": "CALLER",
+        "type": "Float"
+      }
+    ],
+    "PublishMeetingNotificationInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "Category",
+        "type": "String!"
+      },
+      {
+        "name": "Type",
+        "type": "String!"
+      },
+      {
+        "name": "Severity",
+        "type": "NotificationSeverity!"
+      },
+      {
+        "name": "Title",
+        "type": "String"
+      },
+      {
+        "name": "Body",
+        "type": "String"
+      },
+      {
+        "name": "Refs",
+        "type": "[String]"
+      },
+      {
+        "name": "DedupKey",
+        "type": "String"
+      },
+      {
+        "name": "Actions",
+        "type": "[NotificationActionInput]"
+      },
+      {
+        "name": "Source",
+        "type": "String!"
+      },
+      {
+        "name": "CreatedBy",
+        "type": "String"
+      },
+      {
+        "name": "ExpiresAt",
+        "type": "AWSDateTime"
+      },
+      {
+        "name": "ExpiresAfter",
+        "type": "AWSTimestamp"
+      }
+    ],
+    "RecordMeetingConsentEventInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "ParticipantName",
+        "type": "String!"
+      },
+      {
+        "name": "Decision",
+        "type": "String!"
+      },
+      {
+        "name": "Source",
+        "type": "String"
+      },
+      {
+        "name": "Text",
+        "type": "String"
+      },
+      {
+        "name": "OccurredAt",
+        "type": "AWSDateTime"
+      },
+      {
+        "name": "SpeakerLink",
+        "type": "MeetingConsentSpeakerLinkInput"
+      },
+      {
+        "name": "Signals",
+        "type": "[String]"
+      },
+      {
+        "name": "ConfirmsEventId",
+        "type": "ID"
+      },
+      {
+        "name": "ListeningSpeakerDiffered",
+        "type": "Boolean"
+      }
+    ],
+    "RecordMeetingConsentNoticeInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "Channel",
+        "type": "String!"
+      },
+      {
+        "name": "Text",
+        "type": "String"
+      },
+      {
+        "name": "PostedAt",
+        "type": "AWSDateTime"
+      }
+    ],
+    "RegenerateCallSummaryInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "SummaryProfile",
+        "type": "String"
+      }
+    ],
+    "RejectVocabularySuggestionsInput": [
+      {
+        "name": "SuggestionIds",
+        "type": "[ID!]!"
+      }
+    ],
+    "RejoinVirtualParticipantInput": [
+      {
+        "name": "id",
+        "type": "ID!"
+      }
+    ],
+    "ReopenMeetingInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      }
+    ],
+    "ResolveSpeakerNamesInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "Force",
+        "type": "Boolean"
+      }
+    ],
+    "RestoreConfigurationRevisionInput": [
+      {
+        "name": "Profile",
+        "type": "String"
+      },
+      {
+        "name": "Revision",
+        "type": "Int!"
+      },
+      {
+        "name": "ExpectedVersion",
+        "type": "Int!"
+      },
+      {
+        "name": "Comment",
+        "type": "String"
+      }
+    ],
+    "RevokeVoiceConsentInput": [
+      {
+        "name": "SubjectId",
+        "type": "ID"
+      }
+    ],
+    "SendChatMessageInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "Message",
+        "type": "String!"
+      },
+      {
+        "name": "ConversationHistory",
+        "type": "[ChatMessageInput]"
+      },
+      {
+        "name": "ConversationId",
+        "type": "ID"
+      },
+      {
+        "name": "Attachments",
+        "type": "[AssistantAttachmentRefInput]"
+      }
+    ],
+    "SentimentAggregationInput": [
+      {
+        "name": "OverallSentiment",
+        "type": "OverallSentimentInput"
+      },
+      {
+        "name": "SentimentByPeriod",
+        "type": "SentimentByPeriodInput"
+      }
+    ],
+    "SentimentByChannelEntryInput": [
+      {
+        "name": "BeginOffsetMillis",
+        "type": "Float"
+      },
+      {
+        "name": "EndOffsetMillis",
+        "type": "Float"
+      },
+      {
+        "name": "Score",
+        "type": "Float"
+      }
+    ],
+    "SentimentByChannelInput": [
+      {
+        "name": "REMOTE",
+        "type": "[SentimentByChannelEntryInput]"
+      },
+      {
+        "name": "LOCAL",
+        "type": "[SentimentByChannelEntryInput]"
+      },
+      {
+        "name": "AGENT",
+        "type": "[SentimentByChannelEntryInput]"
+      },
+      {
+        "name": "CALLER",
+        "type": "[SentimentByChannelEntryInput]"
+      }
+    ],
+    "SentimentByPeriodInput": [
+      {
+        "name": "QUARTER",
+        "type": "SentimentByChannelInput"
+      }
+    ],
+    "SentimentScoreInput": [
+      {
+        "name": "Positive",
+        "type": "Float!"
+      },
+      {
+        "name": "Negative",
+        "type": "Float!"
+      },
+      {
+        "name": "Neutral",
+        "type": "Float!"
+      },
+      {
+        "name": "Mixed",
+        "type": "Float!"
+      }
+    ],
+    "SetMeetingConsentParticipantsInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "Participants",
+        "type": "[String!]!"
+      },
+      {
+        "name": "VirtualParticipantId",
+        "type": "ID"
+      }
+    ],
+    "SetUserAccountNamesInput": [
+      {
+        "name": "username",
+        "type": "String!"
+      },
+      {
+        "name": "displayName",
+        "type": "String"
+      },
+      {
+        "name": "shortNames",
+        "type": "[String!]"
+      },
+      {
+        "name": "phoneNumbers",
+        "type": "[String!]"
+      },
+      {
+        "name": "confirmOnly",
+        "type": "Boolean"
+      },
+      {
+        "name": "accountName",
+        "type": "String"
+      }
+    ],
+    "SetUserRoleInput": [
+      {
+        "name": "username",
+        "type": "String!"
+      },
+      {
+        "name": "role",
+        "type": "String!"
+      }
+    ],
+    "SetZoomCredentialsInput": [
+      {
+        "name": "username",
+        "type": "String!"
+      },
+      {
+        "name": "password",
+        "type": "String!"
+      }
+    ],
+    "ShareCallInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "ListPK",
+        "type": "ID!"
+      },
+      {
+        "name": "ListSK",
+        "type": "ID!"
+      },
+      {
+        "name": "SharedWith",
+        "type": "[String]"
+      },
+      {
+        "name": "Owner",
+        "type": "String"
+      }
+    ],
+    "ShareMeetingsInput": [
+      {
+        "name": "Calls",
+        "type": "[ShareMeetingsItem]"
+      },
+      {
+        "name": "MeetingRecipients",
+        "type": "String"
+      }
+    ],
+    "ShareMeetingsItem": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "ListPK",
+        "type": "ID!"
+      },
+      {
+        "name": "ListSK",
+        "type": "ID!"
+      },
+      {
+        "name": "ExpectedSharedWith",
+        "type": "[String]"
+      }
+    ],
+    "ShareTranscriptSegmentInput": [
+      {
+        "name": "PK",
+        "type": "ID!"
+      },
+      {
+        "name": "SK",
+        "type": "ID!"
+      },
+      {
+        "name": "SharedWith",
+        "type": "[String!]"
+      }
+    ],
+    "ShareVirtualParticipantInput": [
+      {
+        "name": "id",
+        "type": "ID!"
+      },
+      {
+        "name": "SharedWith",
+        "type": "[String!]!"
+      },
+      {
+        "name": "Owner",
+        "type": "String"
+      }
+    ],
+    "SkillFileInput": [
+      {
+        "name": "Path",
+        "type": "String!"
+      },
+      {
+        "name": "Content",
+        "type": "String!"
+      }
+    ],
+    "SkillInput": [
+      {
+        "name": "Name",
+        "type": "String!"
+      },
+      {
+        "name": "DisplayName",
+        "type": "String"
+      },
+      {
+        "name": "Description",
+        "type": "String!"
+      },
+      {
+        "name": "Instructions",
+        "type": "String!"
+      },
+      {
+        "name": "Files",
+        "type": "[SkillFileInput]"
+      },
+      {
+        "name": "Metadata",
+        "type": "AWSJSON"
+      }
+    ],
+    "StartCallSessionInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "SessionNumber",
+        "type": "Int!"
+      },
+      {
+        "name": "SessionOffsetSeconds",
+        "type": "Float"
+      }
+    ],
+    "StartMeetingConsentInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "Mode",
+        "type": "String"
+      },
+      {
+        "name": "Rule",
+        "type": "String"
+      },
+      {
+        "name": "LmaUser",
+        "type": "String"
+      },
+      {
+        "name": "MeetingName",
+        "type": "String"
+      },
+      {
+        "name": "NoticeText",
+        "type": "String"
+      },
+      {
+        "name": "IncludesVideo",
+        "type": "Boolean"
+      }
+    ],
+    "StartTroubleshootingInput": [
+      {
+        "name": "Question",
+        "type": "String"
+      },
+      {
+        "name": "CallId",
+        "type": "ID"
+      },
+      {
+        "name": "VirtualParticipantId",
+        "type": "ID"
+      }
+    ],
+    "StartVirtualParticipantInput": [
+      {
+        "name": "id",
+        "type": "ID!"
+      }
+    ],
+    "ThinkingStepDataInput": [
+      {
+        "name": "Type",
+        "type": "String!"
+      },
+      {
+        "name": "Content",
+        "type": "String"
+      },
+      {
+        "name": "ToolName",
+        "type": "String"
+      },
+      {
+        "name": "ToolInput",
+        "type": "AWSJSON"
+      },
+      {
+        "name": "ToolResult",
+        "type": "String"
+      },
+      {
+        "name": "Success",
+        "type": "Boolean"
+      }
+    ],
+    "ToggleVNCPreviewInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "Show",
+        "type": "Boolean!"
+      }
+    ],
+    "UnshareCallInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "SharedWith",
+        "type": "[String!]"
+      }
+    ],
+    "UnshareVirtualParticipantInput": [
+      {
+        "name": "id",
+        "type": "ID!"
+      },
+      {
+        "name": "SharedWith",
+        "type": "[String!]!"
+      }
+    ],
+    "UpdateAgentInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "AgentId",
+        "type": "String!"
+      },
+      {
+        "name": "UpdatedAt",
+        "type": "AWSDateTime"
+      },
+      {
+        "name": "Owner",
+        "type": "String"
+      },
+      {
+        "name": "SharedWith",
+        "type": "String"
+      }
+    ],
+    "UpdateAsrConfigInput": [
+      {
+        "name": "AsrConfigId",
+        "type": "ID!"
+      },
+      {
+        "name": "ConfigData",
+        "type": "String!"
+      },
+      {
+        "name": "ExpectedVersion",
+        "type": "Int"
+      },
+      {
+        "name": "Comment",
+        "type": "String"
+      }
+    ],
+    "UpdateCallAgendaInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "Agenda",
+        "type": "String!"
+      },
+      {
+        "name": "AgendaSource",
+        "type": "String"
+      },
+      {
+        "name": "AgendaUpdatedBy",
+        "type": "String"
+      },
+      {
+        "name": "OnlyIfUnset",
+        "type": "Boolean"
+      }
+    ],
+    "UpdateCallAggregationInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "UpdatedAt",
+        "type": "AWSDateTime"
+      },
+      {
+        "name": "TotalConversationDurationMillis",
+        "type": "Float"
+      },
+      {
+        "name": "Sentiment",
+        "type": "SentimentAggregationInput"
+      },
+      {
+        "name": "Owner",
+        "type": "String"
+      },
+      {
+        "name": "SharedWith",
+        "type": "String"
+      }
+    ],
+    "UpdateCallAudienceInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "Audience",
+        "type": "String"
+      }
+    ],
+    "UpdateCallChecklistInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "Checklist",
+        "type": "[ChecklistItemInput!]!"
+      },
+      {
+        "name": "ResetStatuses",
+        "type": "Boolean"
+      },
+      {
+        "name": "StatusSource",
+        "type": "String"
+      },
+      {
+        "name": "UpdatedBy",
+        "type": "String"
+      }
+    ],
+    "UpdateCallChecklistItemInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "ItemId",
+        "type": "String!"
+      },
+      {
+        "name": "Status",
+        "type": "String"
+      },
+      {
+        "name": "Note",
+        "type": "String"
+      },
+      {
+        "name": "Evidence",
+        "type": "[ChecklistEvidenceInput!]"
+      },
+      {
+        "name": "AddEvidence",
+        "type": "[ChecklistEvidenceInput!]"
+      },
+      {
+        "name": "StatusSource",
+        "type": "String"
+      },
+      {
+        "name": "UpdatedBy",
+        "type": "String"
+      }
+    ],
+    "UpdateCallGuidanceInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "GuidanceEnabled",
+        "type": "Boolean!"
+      }
+    ],
+    "UpdateCallLabelsInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "Labels",
+        "type": "[CallLabelInput!]!"
+      }
+    ],
+    "UpdateCallMeetingContextInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "MeetingContext",
+        "type": "String!"
+      },
+      {
+        "name": "UpdatedBy",
+        "type": "String"
+      }
+    ],
+    "UpdateCallParticipantsInput": [
+      {
+        "name": "CallId",
+        "type": "ID"
+      },
+      {
+        "name": "VirtualParticipantId",
+        "type": "ID"
+      },
+      {
+        "name": "Participants",
+        "type": "[MeetingParticipantInput!]!"
+      },
+      {
+        "name": "UpdatedBy",
+        "type": "String"
+      }
+    ],
+    "UpdateCallPricingInput": [
+      {
+        "name": "Pricing",
+        "type": "String!"
+      },
+      {
+        "name": "ExpectedVersion",
+        "type": "Int!"
+      },
+      {
+        "name": "Comment",
+        "type": "String"
+      }
+    ],
+    "UpdateCallStatusInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "Status",
+        "type": "CallStatus!"
+      },
+      {
+        "name": "UpdatedAt",
+        "type": "AWSDateTime"
+      },
+      {
+        "name": "Owner",
+        "type": "String"
+      },
+      {
+        "name": "SharedWith",
+        "type": "String"
+      },
+      {
+        "name": "CallSummaryState",
+        "type": "String"
+      },
+      {
+        "name": "FailureReason",
+        "type": "String"
+      }
+    ],
+    "UpdateCallSummaryProfileInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "SummaryProfile",
+        "type": "String"
+      }
+    ],
+    "UpdateCallSummaryTextInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "CallSummaryText",
+        "type": "String"
+      },
+      {
+        "name": "CallSummaryState",
+        "type": "String"
+      },
+      {
+        "name": "ActionItems",
+        "type": "[ActionItemInput]"
+      }
+    ],
+    "UpdateCallWhiteboardsInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "WhiteboardsEnabled",
+        "type": "Boolean!"
+      }
+    ],
+    "UpdateCaptureContextInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "CaptureSource",
+        "type": "String"
+      },
+      {
+        "name": "TranscriptionEngine",
+        "type": "String"
+      },
+      {
+        "name": "TranscriptionLanguage",
+        "type": "String"
+      },
+      {
+        "name": "SpeakerSeparation",
+        "type": "String"
+      },
+      {
+        "name": "UpdatedAt",
+        "type": "AWSDateTime"
+      }
+    ],
+    "UpdateChatButtonConfigInput": [
+      {
+        "name": "ChatButtonConfigId",
+        "type": "ID!"
+      },
+      {
+        "name": "ButtonConfig",
+        "type": "String!"
+      },
+      {
+        "name": "ExpectedVersion",
+        "type": "Int"
+      },
+      {
+        "name": "Comment",
+        "type": "String"
+      }
+    ],
+    "UpdateConfigurationInput": [
+      {
+        "name": "Profile",
+        "type": "String"
+      },
+      {
+        "name": "Sections",
+        "type": "String!"
+      },
+      {
+        "name": "ExpectedVersion",
+        "type": "Int!"
+      },
+      {
+        "name": "Comment",
+        "type": "String"
+      }
+    ],
+    "UpdateLLMPromptTemplateInput": [
+      {
+        "name": "LLMPromptTemplateId",
+        "type": "ID!"
+      },
+      {
+        "name": "TemplateConfig",
+        "type": "String!"
+      },
+      {
+        "name": "ExpectedVersion",
+        "type": "Int"
+      },
+      {
+        "name": "Comment",
+        "type": "String"
+      }
+    ],
+    "UpdateMCPServerCredentialsInput": [
+      {
+        "name": "ServerId",
+        "type": "ID!"
+      },
+      {
+        "name": "AuthConfig",
+        "type": "AWSJSON!"
+      }
+    ],
+    "UpdateMCPServerInput": [
+      {
+        "name": "ServerId",
+        "type": "ID!"
+      },
+      {
+        "name": "Version",
+        "type": "String!"
+      }
+    ],
+    "UpdateMeetingWhiteboardInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "WhiteboardId",
+        "type": "ID!"
+      },
+      {
+        "name": "BaseVersion",
+        "type": "Int!"
+      },
+      {
+        "name": "Title",
+        "type": "String"
+      },
+      {
+        "name": "Instructions",
+        "type": "String"
+      },
+      {
+        "name": "AssistantUpdates",
+        "type": "Boolean"
+      },
+      {
+        "name": "Panels",
+        "type": "[WhiteboardPanelInput]"
+      },
+      {
+        "name": "RestoreVersion",
+        "type": "Int"
+      },
+      {
+        "name": "AppendToPanel",
+        "type": "WhiteboardAppendInput"
+      },
+      {
+        "name": "Source",
+        "type": "String"
+      },
+      {
+        "name": "UpdatedBy",
+        "type": "String"
+      }
+    ],
+    "UpdateMyAccountNamesInput": [
+      {
+        "name": "DisplayName",
+        "type": "String"
+      },
+      {
+        "name": "ShortNames",
+        "type": "[String!]"
+      },
+      {
+        "name": "PhoneNumbers",
+        "type": "[String!]"
+      }
+    ],
+    "UpdateMyMeetingNotificationStateInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "Dismiss",
+        "type": "[ID]"
+      },
+      {
+        "name": "Restore",
+        "type": "[ID]"
+      },
+      {
+        "name": "Mute",
+        "type": "[String]"
+      },
+      {
+        "name": "Unmute",
+        "type": "[String]"
+      }
+    ],
+    "UpdateMyNotificationPreferencesInput": [
+      {
+        "name": "Mute",
+        "type": "[String]"
+      },
+      {
+        "name": "Unmute",
+        "type": "[String]"
+      }
+    ],
+    "UpdateNovaSonicConfigInput": [
+      {
+        "name": "NovaSonicConfigId",
+        "type": "ID!"
+      },
+      {
+        "name": "ConfigData",
+        "type": "String!"
+      },
+      {
+        "name": "ExpectedVersion",
+        "type": "Int"
+      },
+      {
+        "name": "Comment",
+        "type": "String"
+      }
+    ],
+    "UpdateRecordingUrlInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "RecordingUrl",
+        "type": "String!"
+      },
+      {
+        "name": "UpdatedAt",
+        "type": "AWSDateTime"
+      },
+      {
+        "name": "Owner",
+        "type": "String"
+      },
+      {
+        "name": "SharedWith",
+        "type": "String"
+      },
+      {
+        "name": "RecordingUrlSession",
+        "type": "Int"
+      },
+      {
+        "name": "AdditionalRecording",
+        "type": "Boolean"
+      }
+    ],
+    "UpdateScheduledVirtualParticipantInput": [
+      {
+        "name": "id",
+        "type": "ID!"
+      },
+      {
+        "name": "meetingName",
+        "type": "String"
+      },
+      {
+        "name": "meetingPlatform",
+        "type": "String"
+      },
+      {
+        "name": "meetingId",
+        "type": "String"
+      },
+      {
+        "name": "meetingPassword",
+        "type": "String"
+      },
+      {
+        "name": "clearMeetingPassword",
+        "type": "Boolean"
+      },
+      {
+        "name": "meetingTime",
+        "type": "AWSTimestamp"
+      },
+      {
+        "name": "scheduledTimeZone",
+        "type": "String"
+      },
+      {
+        "name": "agenda",
+        "type": "String"
+      },
+      {
+        "name": "labels",
+        "type": "[CallLabelInput!]"
+      },
+      {
+        "name": "audience",
+        "type": "String"
+      },
+      {
+        "name": "meetingContext",
+        "type": "String"
+      },
+      {
+        "name": "checklist",
+        "type": "[ChecklistItemInput!]"
+      },
+      {
+        "name": "summaryProfile",
+        "type": "String"
+      },
+      {
+        "name": "guidanceEnabled",
+        "type": "Boolean"
+      },
+      {
+        "name": "playbook",
+        "type": "String"
+      },
+      {
+        "name": "meetingSharedWith",
+        "type": "[String!]"
+      },
+      {
+        "name": "participants",
+        "type": "[MeetingParticipantInput!]"
+      },
+      {
+        "name": "consentMode",
+        "type": "String"
+      },
+      {
+        "name": "consentRule",
+        "type": "String"
+      },
+      {
+        "name": "enableVideoRecording",
+        "type": "Boolean"
+      },
+      {
+        "name": "useStoredZoomAccount",
+        "type": "Boolean"
+      }
+    ],
+    "UpdateSpeakerIdentitiesInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "SpeakerIdentities",
+        "type": "String!"
+      }
+    ],
+    "UpdateTranscriptionPauseInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "TranscriptionPause",
+        "type": "String!"
+      },
+      {
+        "name": "UpdatedAt",
+        "type": "AWSDateTime"
+      }
+    ],
+    "UpdateVideoRecordingUrlInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "VideoRecordingUrl",
+        "type": "String!"
+      },
+      {
+        "name": "UpdatedAt",
+        "type": "AWSDateTime"
+      },
+      {
+        "name": "Owner",
+        "type": "String"
+      },
+      {
+        "name": "SharedWith",
+        "type": "String"
+      },
+      {
+        "name": "VideoRecordingUrlSession",
+        "type": "Int"
+      }
+    ],
+    "UpdateVirtualParticipantInput": [
+      {
+        "name": "id",
+        "type": "ID!"
+      },
+      {
+        "name": "status",
+        "type": "String"
+      },
+      {
+        "name": "CallId",
+        "type": "ID"
+      },
+      {
+        "name": "vncEndpoint",
+        "type": "String"
+      },
+      {
+        "name": "vncPort",
+        "type": "Int"
+      },
+      {
+        "name": "vncReady",
+        "type": "Boolean"
+      },
+      {
+        "name": "taskPrivateIp",
+        "type": "String"
+      },
+      {
+        "name": "vncPassword",
+        "type": "String"
+      },
+      {
+        "name": "manualActionType",
+        "type": "String"
+      },
+      {
+        "name": "manualActionMessage",
+        "type": "String"
+      },
+      {
+        "name": "manualActionTimeoutSeconds",
+        "type": "Int"
+      },
+      {
+        "name": "manualActionStartTime",
+        "type": "AWSDateTime"
+      },
+      {
+        "name": "statusBeforeManualAction",
+        "type": "String"
+      },
+      {
+        "name": "errorMessage",
+        "type": "String"
+      },
+      {
+        "name": "endTrigger",
+        "type": "String"
+      },
+      {
+        "name": "joinMethod",
+        "type": "String"
+      },
+      {
+        "name": "videoRecordingOffReason",
+        "type": "String"
+      },
+      {
+        "name": "userAcknowledgedFailure",
+        "type": "Boolean"
+      },
+      {
+        "name": "clearErrorMessage",
+        "type": "Boolean"
+      },
+      {
+        "name": "clearManualAction",
+        "type": "Boolean"
+      },
+      {
+        "name": "clearVideoRecordingOffReason",
+        "type": "Boolean"
+      }
+    ],
+    "VerifyMeetingConsentEvidenceInput": [
+      {
+        "name": "CallId",
+        "type": "ID!"
+      },
+      {
+        "name": "EvidenceId",
+        "type": "ID!"
+      }
+    ],
+    "VocabularySuggestionAcceptance": [
+      {
+        "name": "SuggestionId",
+        "type": "ID!"
+      },
+      {
+        "name": "Phrase",
+        "type": "String"
+      },
+      {
+        "name": "DisplayAs",
+        "type": "String"
+      }
+    ],
+    "WhiteboardAppendInput": [
+      {
+        "name": "Title",
+        "type": "String!"
+      },
+      {
+        "name": "Content",
+        "type": "String!"
+      },
+      {
+        "name": "PanelId",
+        "type": "ID"
+      },
+      {
+        "name": "KeepWithAssistant",
+        "type": "Boolean"
+      }
+    ],
+    "WhiteboardPanelInput": [
+      {
+        "name": "PanelId",
+        "type": "ID"
+      },
+      {
+        "name": "Title",
+        "type": "String!"
+      },
+      {
+        "name": "Kind",
+        "type": "String"
+      },
+      {
+        "name": "Content",
+        "type": "String"
+      },
+      {
+        "name": "Source",
+        "type": "String"
+      }
+    ],
+    "WithdrawAdvanceConsentAsAdminInput": [
+      {
+        "name": "Email",
+        "type": "String!"
+      },
+      {
+        "name": "ConsentId",
+        "type": "ID!"
+      },
+      {
+        "name": "Note",
+        "type": "String"
+      }
+    ],
+    "WithdrawAdvanceConsentInput": [
+      {
+        "name": "ConsentId",
+        "type": "ID!"
+      }
+    ]
+  }
+}

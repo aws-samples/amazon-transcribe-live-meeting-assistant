@@ -1,0 +1,160 @@
+# Copyright (c) 2025 Amazon.com
+# This file is licensed under the MIT-0 License.
+# See the LICENSE file in the project root for full license information.
+"""A field's arguments checked and coerced against the schema, as AppSync did.
+
+AppSync validated every request's arguments against ``schema.graphql`` before
+the resolver ran. ``specs/api_validation_spec.json`` carries each root field's
+arguments and every enum and input type, and this module applies GraphQL's
+input coercion rules to the JSON arguments of a REST request:
+
+* an argument or input field the schema does not declare is refused;
+* a non-null one that is absent or null is refused;
+* a value for a list type that is not a list becomes a one-item list (GraphQL's
+  list coercion); each item is checked against the item type;
+* an input object must be an object, and is checked field by field, with
+  declared defaults filled in for absent fields;
+* ``ID`` accepts a string or an integer (sent on as a string); ``Int`` an
+  integer in the 32-bit range; ``Float`` a number; ``Boolean`` a boolean;
+  ``String`` and the AWS date, time, e-mail, URL, phone and IP scalars a string
+  (only the type: their format, which AppSync also checked, is not, and a
+  resolver receives the text as sent);
+  ``AWSTimestamp`` an integer; ``AWSJSON`` a JSON text or an already-parsed
+  value; an enum one of its values.
+
+A violation raises ``ApiError`` with ``errorType: "ValidationError"`` (400). The
+validated, coerced arguments are returned, and are what the resolver receives.
+
+Unlike the group floor this module fails open on its own faults: an argument
+the spec cannot describe (which the drift test in lma-ai-stack/test rules out)
+is passed through rather than refusing the API.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+
+from . import errors, specs
+
+LOGGER = logging.getLogger(__name__)
+
+INT_MIN, INT_MAX = -(2**31), 2**31 - 1
+
+
+class _Invalid(Exception):
+    pass
+
+
+def _error(path: str, reason: str) -> _Invalid:
+    return _Invalid(f"argument '{path}' {reason}")
+
+
+def _coerce_named(value: Any, name: str, path: str, spec: dict) -> Any:
+    scalars = spec["scalars"]
+    if name in spec["enums"]:
+        if not isinstance(value, str) or value not in spec["enums"][name]:
+            raise _error(path, f"must be one of {', '.join(spec['enums'][name])}")
+        return value
+    if name in spec["inputs"]:
+        if not isinstance(value, dict):
+            raise _error(path, f"must be an object of type {name}")
+        return _coerce_fields(value, spec["inputs"][name], path, spec)
+    kind = scalars.get(name)
+    if kind == "id":
+        if isinstance(value, bool) or not isinstance(value, (str, int)):
+            raise _error(path, "must be a string or an integer")
+        return str(value) if isinstance(value, int) else value
+    if kind == "string":
+        if not isinstance(value, str):
+            raise _error(path, "must be a string")
+        return value
+    if kind == "int":
+        if isinstance(value, bool) or not isinstance(value, int):
+            if isinstance(value, float) and value.is_integer():
+                value = int(value)
+            else:
+                raise _error(path, "must be an integer")
+        if name == "Int" and not INT_MIN <= value <= INT_MAX:
+            raise _error(path, "is outside the 32-bit integer range")
+        return value
+    if kind == "float":
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise _error(path, "must be a number")
+        return value
+    if kind == "boolean":
+        if not isinstance(value, bool):
+            raise _error(path, "must be a boolean")
+        return value
+    if kind == "json":
+        if isinstance(value, str):
+            try:
+                json.loads(value)
+            except ValueError as error:
+                raise _error(path, "must be a JSON text") from error
+        return value
+    # Not a type the spec describes: fail open (see the module docstring).
+    LOGGER.warning("validation: no description of type %s (%s); passed through", name, path)
+    return value
+
+
+def _coerce(value: Any, ref: tuple, path: str, spec: dict) -> Any:
+    kind = ref[0]
+    if kind == "non_null":
+        if value is None:
+            raise _error(path, "must not be null")
+        return _coerce(value, ref[1], path, spec)
+    if value is None:
+        return None
+    if kind == "list":
+        items = value if isinstance(value, list) else [value]
+        return [_coerce(item, ref[1], f"{path}[{i}]", spec) for i, item in enumerate(items)]
+    return _coerce_named(value, ref[1], path, spec)
+
+
+def _default(text: str) -> Any:
+    """A GraphQL literal default (as printed into the spec) as a JSON value."""
+    try:
+        return json.loads(text)
+    except ValueError:
+        return text  # an enum value
+
+
+def _coerce_fields(values: dict, declared: list, path: str, spec: dict) -> dict:
+    by_name = {entry["name"]: entry for entry in declared}
+    for name in values:
+        if name not in by_name:
+            where = f"{path}.{name}" if path else name
+            raise _Invalid(f"argument '{where}' is not declared by the schema")
+    coerced: dict = {}
+    for name, entry in by_name.items():
+        where = f"{path}.{name}" if path else name
+        ref = specs.parse_type_ref(entry["type"])
+        if name not in values:
+            if "default" in entry:
+                coerced[name] = _default(entry["default"])
+                continue
+            if ref[0] == "non_null":
+                raise _Invalid(f"argument '{where}' is required")
+            continue
+        coerced[name] = _coerce(values[name], ref, where, spec)
+    return coerced
+
+
+def validate_arguments(field: str, arguments: Any) -> dict:
+    """``arguments`` checked and coerced for ``field``; raises ``ApiError`` (400)."""
+    spec = specs.validation_spec()
+    entry = spec["fields"].get(field)
+    if entry is None:
+        raise errors.ApiError(f"Field '{field}' is not declared", "FieldUndefined", status=404)
+    if arguments is None:
+        arguments = {}
+    if not isinstance(arguments, dict):
+        raise errors.ApiError("arguments must be an object", "ValidationError", status=400)
+    try:
+        return _coerce_fields(arguments, entry["args"], "", spec)
+    except _Invalid as error:
+        raise errors.ApiError(
+            f"Validation error on field '{field}': {error}", "ValidationError", status=400
+        ) from None

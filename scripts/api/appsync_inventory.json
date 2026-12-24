@@ -1,0 +1,4560 @@
+{
+  "_comment": "GENERATED FILE - do not edit. Every AppSync resolver the templates declare and how the REST dispatcher serves it. Regenerate with python3 scripts/api/inventory_appsync.py.",
+  "resolvers": [
+    {
+      "data_source": {
+        "function": "VocabularySuggestionsFunction",
+        "name": "VocabularySuggestionsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "acceptVocabularySuggestions",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "vocabularySuggestions.request.vtl"
+      },
+      "resource": "AcceptVocabularySuggestionsAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "VirtualParticipantDataSource",
+        "table": "VirtualParticipantTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "acknowledgeVPFailure",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "inline": true
+      },
+      "resource": "AcknowledgeVPFailureResolver",
+      "response": {
+        "inline": true
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "configurationRevisionsLambda.js"
+      },
+      "data_source": {
+        "function": "ConfigurationRevisionsResolverFunction",
+        "name": "ConfigurationRevisionsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "activateConfigurationProfile",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "ActivateConfigurationProfileResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "addCallDetectedLanguage",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "file": "addCallDetectedLanguage.request.vtl"
+      },
+      "resource": "AddCallDetectedLanguageAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "addCallSummaryText",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "file": "updateCall.request.vtl"
+      },
+      "resource": "AddCallSummaryTextAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "addChatAttachment",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "file": "addChatAttachment.request.vtl"
+      },
+      "resource": "AddChatAttachmentAppSyncResolver",
+      "response": {
+        "file": "addChatAttachment.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "addChatToken.js"
+      },
+      "data_source": {
+        "name": "SubscriptionDataSource",
+        "type": "NONE"
+      },
+      "deployed": true,
+      "field": "addChatToken",
+      "kind": "UNIT",
+      "port": "publish",
+      "resource": "AddChatTokenResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingConsentResolverFunction",
+        "name": "MeetingConsentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "addMeetingConsentEvidence",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingConsent.request.vtl"
+      },
+      "resource": "AddMeetingConsentEvidenceAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "response_shape": "shared_with_published",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "addTranscriptSegment",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "file": "addTranscriptSegment.request.vtl"
+      },
+      "resource": "AddTranscriptSegmentAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "addVideoKeyframe",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "file": "addVideoKeyframe.request.vtl"
+      },
+      "resource": "AddVideoKeyframeAppSyncResolver",
+      "response": {
+        "file": "addVideoKeyframe.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingWhiteboardsFunction",
+        "name": "MeetingWhiteboardsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "applyMeetingPlaybook",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingWhiteboards.request.vtl"
+      },
+      "resource": "ApplyMeetingPlaybookAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "response_shape": "shared_with_published",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "AdvanceConsentResolverFunction",
+        "name": "AdvanceConsentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "askToBeAddedToMeeting",
+      "kind": "UNIT",
+      "payload": "std_user_agent",
+      "port": "lambda",
+      "request": {
+        "file": "advanceConsent.request.vtl"
+      },
+      "resource": "AskToBeAddedToMeetingAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingConsentResolverFunction",
+        "name": "MeetingConsentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "attestMeetingConsent",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingConsent.request.vtl"
+      },
+      "resource": "AttestMeetingConsentAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "response_shape": "shared_with_published",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "chatAttachmentsLambda.js"
+      },
+      "data_source": {
+        "function": "ChatAttachmentsResolverFunction",
+        "name": "ChatAttachmentsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "createAssistantAttachmentUpload",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "CreateAssistantAttachmentUploadAppSyncResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "createCall",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "inline": true
+      },
+      "resource": "CreateCallAppSyncResolver",
+      "response": {
+        "file": "createCall.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "configurationRevisionsLambda.js"
+      },
+      "data_source": {
+        "function": "ConfigurationRevisionsResolverFunction",
+        "name": "ConfigurationRevisionsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "createConfigurationProfile",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "CreateConfigurationProfileResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingWhiteboardsFunction",
+        "name": "MeetingWhiteboardsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "createMeetingWhiteboard",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingWhiteboards.request.vtl"
+      },
+      "resource": "CreateMeetingWhiteboardAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "response_shape": "shared_with_published",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MicrovmVncTokenFunction",
+        "name": "MicrovmVncTokenDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "createMicrovmVncToken",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "CreateMicrovmVncTokenResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "UserManagementFunction",
+        "name": "UserManagementDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "createParticipantAccounts",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "CreateParticipantAccountsResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "SkillsManagerFunction",
+        "name": "SkillsManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "createSkill",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "CreateSkillResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "createUploadMeeting.js"
+      },
+      "data_source": {
+        "function": "UploadMeetingInitiatorFunction",
+        "name": "UploadMeetingInitiatorDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "createUploadMeeting",
+      "kind": "UNIT",
+      "payload": "context",
+      "port": "lambda",
+      "resource": "CreateUploadMeetingAppSyncResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "UserManagementFunction",
+        "name": "UserManagementDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "createUser",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "CreateUserResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": null,
+        "type": null
+      },
+      "deployed": true,
+      "field": "createVirtualParticipant",
+      "functions": [
+        {
+          "data_source": {
+            "function": "MeetingPreparationResolverFunction",
+            "name": "MeetingPreparationLambdaDataSource",
+            "type": "AWS_LAMBDA"
+          },
+          "name": "ValidateMeetingPreparationAppSyncFunction",
+          "request": {
+            "file": "validateMeetingPreparation.request.vtl"
+          },
+          "response": {
+            "file": "validateMeetingPreparation.response.vtl"
+          },
+          "runtime": "VTL"
+        },
+        {
+          "data_source": {
+            "function": "MeetingPreparationResolverFunction",
+            "name": "MeetingPreparationLambdaDataSource",
+            "type": "AWS_LAMBDA"
+          },
+          "name": "CheckVirtualParticipantVideoRecordingAppSyncFunction",
+          "request": {
+            "file": "checkVirtualParticipantVideoRecording.request.vtl"
+          },
+          "response": {
+            "file": "checkVirtualParticipantVideoRecording.response.vtl"
+          },
+          "runtime": "VTL"
+        },
+        {
+          "data_source": {
+            "name": "VirtualParticipantDataSource",
+            "table": "VirtualParticipantTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "CreateVirtualParticipantAppSyncFunction",
+          "request": {
+            "inline": true
+          },
+          "response": {
+            "inline": true
+          },
+          "runtime": "VTL"
+        }
+      ],
+      "kind": "PIPELINE",
+      "port": "ops",
+      "request": {
+        "inline": true
+      },
+      "resource": "CreateVirtualParticipantResolver",
+      "response": {
+        "inline": true
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "VncEdgeTokenFunction",
+        "name": "VncEdgeTokenDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "createVncEdgeToken",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "CreateVncEdgeTokenResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "AdvanceConsentResolverFunction",
+        "name": "AdvanceConsentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "deleteAdvanceConsentRecords",
+      "kind": "UNIT",
+      "payload": "std_user_agent",
+      "port": "lambda",
+      "request": {
+        "file": "advanceConsent.request.vtl"
+      },
+      "resource": "DeleteAdvanceConsentRecordsAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "deleteCall",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "inline": true
+      },
+      "resource": "DeleteCallAppSyncResolver",
+      "response": {
+        "file": "deleteCall.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "configurationRevisionsLambda.js"
+      },
+      "data_source": {
+        "function": "ConfigurationRevisionsResolverFunction",
+        "name": "ConfigurationRevisionsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "deleteConfigurationProfile",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "DeleteConfigurationProfileResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingWhiteboardsFunction",
+        "name": "MeetingWhiteboardsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "deleteMeetingWhiteboard",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingWhiteboards.request.vtl"
+      },
+      "resource": "DeleteMeetingWhiteboardAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "response_shape": "shared_with_published",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "deleteMeetings.js"
+      },
+      "data_source": {
+        "function": "MeetingControlsResolverFunction",
+        "name": "MeetingsDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "deleteMeetings",
+      "kind": "UNIT",
+      "payload": "context",
+      "port": "lambda",
+      "resource": "DeleteMeetingsAppSyncResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "ZoomCredentialsManagerFunction",
+        "name": "ZoomCredentialsManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "deleteMyChromeProfile",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "DeleteMyChromeProfileResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "ZoomCredentialsManagerFunction",
+        "name": "ZoomCredentialsManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "deleteMyZoomCredentials",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "DeleteMyZoomCredentialsResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "SkillsManagerFunction",
+        "name": "SkillsManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "deleteSkill",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "DeleteSkillResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "deleteTranscriptSegment",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "file": "deleteTranscriptSegment.request.vtl"
+      },
+      "resource": "DeleteTranscriptSegmentAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "UserManagementFunction",
+        "name": "UserManagementDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "deleteUser",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "DeleteUserResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "deleteVirtualParticipants.js"
+      },
+      "data_source": {
+        "function": "VirtualParticipantManagerFunction",
+        "name": "VirtualParticipantLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "deleteVirtualParticipants",
+      "kind": "UNIT",
+      "payload": "vp_operation",
+      "port": "lambda",
+      "resource": "DeleteVirtualParticipantsResolver",
+      "response_shape": "vp_status_body_plain",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "deriveCallAgenda.js"
+      },
+      "data_source": {
+        "function": "AgendaDeriverFunction",
+        "name": "AgendaDeriverLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "deriveCallAgenda",
+      "kind": "UNIT",
+      "payload": "args_identity",
+      "port": "lambda",
+      "resource": "DeriveCallAgendaResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "endVirtualParticipant.js"
+      },
+      "data_source": {
+        "function": "VirtualParticipantManagerFunction",
+        "name": "VirtualParticipantLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "endVirtualParticipant",
+      "kind": "UNIT",
+      "payload": "vp_operation",
+      "port": "lambda",
+      "resource": "EndVirtualParticipantResolver",
+      "response_shape": "vp_status_body",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "voiceEnrollment.js"
+      },
+      "condition": "ShouldEnableVoiceEnrollment",
+      "data_source": {
+        "function": "VoiceEnrollmentManagerFunction",
+        "name": "VoiceEnrollmentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "enrolMyVoice",
+      "kind": "UNIT",
+      "payload": "context",
+      "port": "lambda",
+      "resource": "EnrolMyVoiceResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "condition": "ShouldEnableMCPServer",
+      "data_source": {
+        "function": "MCPApiKeyManagerFunction",
+        "name": "MCPApiKeyManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "generateMCPApiKey",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "GenerateMCPApiKeyResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "AdvanceConsentResolverFunction",
+        "name": "AdvanceConsentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "giveAdvanceConsent",
+      "kind": "UNIT",
+      "payload": "std_user_agent",
+      "port": "lambda",
+      "request": {
+        "file": "advanceConsent.request.vtl"
+      },
+      "resource": "GiveAdvanceConsentAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "voiceEnrollment.js"
+      },
+      "condition": "ShouldEnableVoiceEnrollment",
+      "data_source": {
+        "function": "VoiceEnrollmentManagerFunction",
+        "name": "VoiceEnrollmentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "grantVoiceConsent",
+      "kind": "UNIT",
+      "payload": "context",
+      "port": "lambda",
+      "resource": "GrantVoiceConsentResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "OAuthManagerFunction",
+        "name": "OAuthManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "handleOAuthCallback",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "HandleOAuthCallbackResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MCPServerManagerFunction",
+        "name": "MCPServerManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "importMCPServerLibrary",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "ImportMCPServerLibraryResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "SkillsManagerFunction",
+        "name": "SkillsManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "importSkill",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "ImportSkillResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "SkillsManagerFunction",
+        "name": "SkillsManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "importSkillLibrary",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "ImportSkillLibraryResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "OAuthManagerFunction",
+        "name": "OAuthManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "initOAuthFlow",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "InitOAuthFlowResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MCPServerManagerFunction",
+        "name": "MCPServerManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "installMCPServer",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "InstallMCPServerResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "endVirtualParticipant.js"
+      },
+      "data_source": {
+        "function": "VirtualParticipantManagerFunction",
+        "name": "VirtualParticipantLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "joinAgainVirtualParticipant",
+      "kind": "UNIT",
+      "payload": "vp_operation",
+      "port": "lambda",
+      "resource": "JoinAgainVirtualParticipantResolver",
+      "response_shape": "vp_status_body",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "configurationRevisionsLambda.js"
+      },
+      "data_source": {
+        "function": "ConfigurationRevisionsResolverFunction",
+        "name": "ConfigurationRevisionsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "labelConfigurationRevision",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "LabelConfigurationRevisionResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "meetingArchiveLambda.js"
+      },
+      "data_source": {
+        "function": "MeetingArchiveFunction",
+        "name": "MeetingArchiveLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "prepareMeetingArchive",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "PrepareMeetingArchiveAppSyncResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "inline": true
+      },
+      "data_source": {
+        "name": null,
+        "type": null
+      },
+      "deployed": true,
+      "field": "publishMeetingNotification",
+      "functions": [
+        {
+          "code": {
+            "file": "notificationPublishMeeting.js"
+          },
+          "data_source": {
+            "name": "AppSyncDataSource",
+            "table": "EventSourcingTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "NotificationPublishMeetingAppSyncFunction",
+          "runtime": "APPSYNC_JS"
+        },
+        {
+          "code": {
+            "file": "notificationPublishRate.js"
+          },
+          "data_source": {
+            "name": "AppSyncDataSource",
+            "table": "EventSourcingTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "NotificationPublishRateAppSyncFunction",
+          "runtime": "APPSYNC_JS"
+        },
+        {
+          "code": {
+            "file": "notificationPublishDedup.js"
+          },
+          "data_source": {
+            "name": "AppSyncDataSource",
+            "table": "EventSourcingTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "NotificationPublishDedupAppSyncFunction",
+          "runtime": "APPSYNC_JS"
+        },
+        {
+          "code": {
+            "file": "notificationPublishWrite.js"
+          },
+          "data_source": {
+            "name": "AppSyncDataSource",
+            "table": "EventSourcingTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "NotificationPublishWriteAppSyncFunction",
+          "runtime": "APPSYNC_JS"
+        }
+      ],
+      "kind": "PIPELINE",
+      "port": "ops",
+      "resource": "PublishMeetingNotificationAppSyncResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingConsentResolverFunction",
+        "name": "MeetingConsentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "recordMeetingConsentEvent",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingConsent.request.vtl"
+      },
+      "resource": "RecordMeetingConsentEventAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "response_shape": "shared_with_published",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingConsentResolverFunction",
+        "name": "MeetingConsentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "recordMeetingConsentNotice",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingConsent.request.vtl"
+      },
+      "resource": "RecordMeetingConsentNoticeAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "response_shape": "shared_with_published",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "regenerateCallSummary.js"
+      },
+      "data_source": {
+        "function": "SummaryRegeneratorFunction",
+        "name": "SummaryRegeneratorLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "regenerateCallSummary",
+      "kind": "UNIT",
+      "payload": "args_identity",
+      "port": "lambda",
+      "resource": "RegenerateCallSummaryResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "VocabularySuggestionsFunction",
+        "name": "VocabularySuggestionsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "rejectVocabularySuggestions",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "vocabularySuggestions.request.vtl"
+      },
+      "resource": "RejectVocabularySuggestionsAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "endVirtualParticipant.js"
+      },
+      "data_source": {
+        "function": "VirtualParticipantManagerFunction",
+        "name": "VirtualParticipantLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "rejoinVirtualParticipant",
+      "kind": "UNIT",
+      "payload": "vp_operation",
+      "port": "lambda",
+      "resource": "RejoinVirtualParticipantResolver",
+      "response_shape": "vp_status_body",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingReopenResolverFunction",
+        "name": "MeetingReopenLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "reopenMeeting",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "reopenMeeting.request.vtl"
+      },
+      "resource": "ReopenMeetingAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "result_error_type",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "LiveGuidanceAnalyzerFunction",
+        "name": "LiveGuidanceAnalyzerLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "requestMeetingDigest",
+      "kind": "UNIT",
+      "payload": "args_identity",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "RequestMeetingDigestAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingWhiteboardsFunction",
+        "name": "MeetingWhiteboardsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "requestWhiteboardUpdate",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingWhiteboards.request.vtl"
+      },
+      "resource": "RequestWhiteboardUpdateAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "resolveSpeakerNames.js"
+      },
+      "data_source": {
+        "function": "SpeakerNameResolverFunction",
+        "name": "SpeakerNameResolverLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "resolveSpeakerNames",
+      "kind": "UNIT",
+      "payload": "args_identity",
+      "port": "lambda",
+      "resource": "ResolveSpeakerNamesResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "configurationRevisionsLambda.js"
+      },
+      "data_source": {
+        "function": "ConfigurationRevisionsResolverFunction",
+        "name": "ConfigurationRevisionsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "restoreConfigurationRevision",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "RestoreConfigurationRevisionResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "condition": "ShouldEnableMCPServer",
+      "data_source": {
+        "function": "MCPApiKeyManagerFunction",
+        "name": "MCPApiKeyManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "revokeMCPApiKey",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "RevokeMCPApiKeyResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "voiceEnrollment.js"
+      },
+      "condition": "ShouldEnableVoiceEnrollment",
+      "data_source": {
+        "function": "VoiceEnrollmentManagerFunction",
+        "name": "VoiceEnrollmentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "revokeVoiceConsent",
+      "kind": "UNIT",
+      "payload": "context",
+      "port": "lambda",
+      "resource": "RevokeVoiceConsentResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "StrandsChatInterfaceFunction",
+        "name": "StrandsChatDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "sendChatMessage",
+      "kind": "UNIT",
+      "payload": "args_identity",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "SendChatMessageResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingConsentResolverFunction",
+        "name": "MeetingConsentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "setMeetingConsentParticipants",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingConsent.request.vtl"
+      },
+      "resource": "SetMeetingConsentParticipantsAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "response_shape": "shared_with_published",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "ZoomCredentialsManagerFunction",
+        "name": "ZoomCredentialsManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "setMyZoomCredentials",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "SetMyZoomCredentialsResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "UserManagementFunction",
+        "name": "UserManagementDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "setUserAccountNames",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "SetUserAccountNamesResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "UserManagementFunction",
+        "name": "UserManagementDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "setUserRole",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "SetUserRoleResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "shareCall",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "inline": true
+      },
+      "resource": "ShareCallAppSyncResolver",
+      "response": {
+        "file": "shareCall.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "shareMeetings.js"
+      },
+      "data_source": {
+        "function": "MeetingControlsResolverFunction",
+        "name": "MeetingsDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "shareMeetings",
+      "kind": "UNIT",
+      "payload": "context",
+      "port": "lambda",
+      "resource": "ShareMeetingsAppSyncResolver",
+      "response_shape": "share_meetings",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "shareTranscriptSegment",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "file": "shareTranscriptSegment.request.vtl"
+      },
+      "resource": "ShareTranscriptSegmentAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "VirtualParticipantDataSource",
+        "table": "VirtualParticipantTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "shareVirtualParticipant",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "inline": true
+      },
+      "resource": "ShareVirtualParticipantResolver",
+      "response": {
+        "inline": true
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "startCallSession",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "file": "startCallSession.request.vtl"
+      },
+      "resource": "StartCallSessionAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingConsentResolverFunction",
+        "name": "MeetingConsentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "startMeetingConsent",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingConsent.request.vtl"
+      },
+      "resource": "StartMeetingConsentAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "response_shape": "shared_with_published",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "troubleshootingLambda.js"
+      },
+      "data_source": {
+        "function": "TroubleshootingResolverFunction",
+        "name": "TroubleshootingLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "startTroubleshooting",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "StartTroubleshootingResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "endVirtualParticipant.js"
+      },
+      "data_source": {
+        "function": "VirtualParticipantManagerFunction",
+        "name": "VirtualParticipantLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "startVirtualParticipant",
+      "kind": "UNIT",
+      "payload": "vp_operation",
+      "port": "lambda",
+      "resource": "StartVirtualParticipantResolver",
+      "response_shape": "vp_status_body",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "inline": true
+      },
+      "data_source": {
+        "name": null,
+        "type": null
+      },
+      "deployed": true,
+      "field": "toggleVNCPreview",
+      "functions": [
+        {
+          "code": {
+            "file": "meetingAccess.js"
+          },
+          "data_source": {
+            "name": "AppSyncDataSource",
+            "table": "EventSourcingTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "MeetingAccessAppSyncFunction",
+          "runtime": "APPSYNC_JS"
+        },
+        {
+          "code": {
+            "file": "toggleVNCPreview.js"
+          },
+          "data_source": {
+            "name": "AppSyncDataSource",
+            "table": "EventSourcingTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "ToggleVNCPreviewAppSyncFunction",
+          "runtime": "APPSYNC_JS"
+        }
+      ],
+      "kind": "PIPELINE",
+      "port": "ops",
+      "resource": "ToggleVNCPreviewResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MCPServerManagerFunction",
+        "name": "MCPServerManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "uninstallMCPServer",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "UninstallMCPServerResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "SubscriptionDataSource",
+        "type": "NONE"
+      },
+      "deployed": true,
+      "field": "unshareCall",
+      "kind": "UNIT",
+      "port": "publish",
+      "request": {
+        "file": "unshareCall.request.vtl"
+      },
+      "resource": "UnshareCallAppSyncResolver",
+      "response": {
+        "file": "unshareCall.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": null,
+        "type": null
+      },
+      "deployed": true,
+      "field": "unshareVirtualParticipant",
+      "functions": [
+        {
+          "data_source": {
+            "name": "VirtualParticipantDataSource",
+            "table": "VirtualParticipantTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "ReadVirtualParticipantSharingAppSyncFunction",
+          "request": {
+            "inline": true
+          },
+          "response": {
+            "inline": true
+          },
+          "runtime": "VTL"
+        },
+        {
+          "data_source": {
+            "name": "VirtualParticipantDataSource",
+            "table": "VirtualParticipantTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "UnshareVirtualParticipantAppSyncFunction",
+          "request": {
+            "file": "unshareVirtualParticipant.request.vtl"
+          },
+          "response": {
+            "inline": true
+          },
+          "runtime": "VTL"
+        }
+      ],
+      "kind": "PIPELINE",
+      "port": "ops",
+      "request": {
+        "inline": true
+      },
+      "resource": "UnshareVirtualParticipantResolver",
+      "response": {
+        "inline": true
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "updateAgent",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "file": "updateCall.request.vtl"
+      },
+      "resource": "UpdateAgentAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "inline": true
+      },
+      "data_source": {
+        "function": "UpdateAsrConfigResolverFunction",
+        "name": "UpdateAsrConfigLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "updateAsrConfig",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "UpdateAsrConfigResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": null,
+        "type": null
+      },
+      "deployed": true,
+      "field": "updateCallAgenda",
+      "functions": [
+        {
+          "data_source": {
+            "name": "AppSyncDataSource",
+            "table": "EventSourcingTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "AuthorizeCallWriteAppSyncFunction",
+          "request": {
+            "file": "authorizeCallWrite.request.vtl"
+          },
+          "response": {
+            "file": "authorizeCallWrite.response.vtl"
+          },
+          "runtime": "VTL"
+        },
+        {
+          "data_source": {
+            "name": "AppSyncDataSource",
+            "table": "EventSourcingTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "UpdateCallAgendaAppSyncFunction",
+          "request": {
+            "file": "updateCallAgenda.request.vtl"
+          },
+          "response": {
+            "file": "dDbPutCondition.response.vtl"
+          },
+          "runtime": "VTL"
+        }
+      ],
+      "kind": "PIPELINE",
+      "port": "ops",
+      "request": {
+        "inline": true
+      },
+      "resource": "UpdateCallAgendaAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "updateCallAggregation",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "file": "updateCall.request.vtl"
+      },
+      "resource": "UpdateCallAggregationAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingPreparationResolverFunction",
+        "name": "MeetingPreparationLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "updateCallAudience",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingPreparation.request.vtl"
+      },
+      "resource": "UpdateCallAudienceAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "response_shape": "shared_with_published",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingPreparationResolverFunction",
+        "name": "MeetingPreparationLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "updateCallChecklist",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingPreparation.request.vtl"
+      },
+      "resource": "UpdateCallChecklistAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "response_shape": "shared_with_published",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingPreparationResolverFunction",
+        "name": "MeetingPreparationLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "updateCallChecklistItem",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingPreparation.request.vtl"
+      },
+      "resource": "UpdateCallChecklistItemAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "response_shape": "shared_with_published",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingPreparationResolverFunction",
+        "name": "MeetingPreparationLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "updateCallGuidance",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingPreparation.request.vtl"
+      },
+      "resource": "UpdateCallGuidanceAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "response_shape": "shared_with_published",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingPreparationResolverFunction",
+        "name": "MeetingPreparationLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "updateCallLabels",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingPreparation.request.vtl"
+      },
+      "resource": "UpdateCallLabelsAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "response_shape": "shared_with_published",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingPreparationResolverFunction",
+        "name": "MeetingPreparationLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "updateCallMeetingContext",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingPreparation.request.vtl"
+      },
+      "resource": "UpdateCallMeetingContextAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "response_shape": "shared_with_published",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingPreparationResolverFunction",
+        "name": "MeetingPreparationLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "updateCallParticipants",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingPreparation.request.vtl"
+      },
+      "resource": "UpdateCallParticipantsAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "response_shape": "shared_with_published",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "callCostLambda.js"
+      },
+      "data_source": {
+        "function": "CallCostResolverFunction",
+        "name": "CallCostLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "updateCallPricing",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "UpdateCallPricingResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "updateCallStatus",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "file": "updateCall.request.vtl"
+      },
+      "resource": "UpdateCallStatusAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingPreparationResolverFunction",
+        "name": "MeetingPreparationLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "updateCallSummaryProfile",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingPreparation.request.vtl"
+      },
+      "resource": "UpdateCallSummaryProfileAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "response_shape": "shared_with_published",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": null,
+        "type": null
+      },
+      "deployed": true,
+      "field": "updateCallSummaryText",
+      "functions": [
+        {
+          "data_source": {
+            "name": "AppSyncDataSource",
+            "table": "EventSourcingTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "AuthorizeCallWriteAppSyncFunction",
+          "request": {
+            "file": "authorizeCallWrite.request.vtl"
+          },
+          "response": {
+            "file": "authorizeCallWrite.response.vtl"
+          },
+          "runtime": "VTL"
+        },
+        {
+          "data_source": {
+            "name": "AppSyncDataSource",
+            "table": "EventSourcingTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "UpdateCallSummaryTextAppSyncFunction",
+          "request": {
+            "file": "updateCallSummaryText.request.vtl"
+          },
+          "response": {
+            "file": "dDbPutCondition.response.vtl"
+          },
+          "runtime": "VTL"
+        }
+      ],
+      "kind": "PIPELINE",
+      "port": "ops",
+      "request": {
+        "inline": true
+      },
+      "resource": "UpdateCallSummaryTextAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingWhiteboardsFunction",
+        "name": "MeetingWhiteboardsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "updateCallWhiteboards",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingWhiteboards.request.vtl"
+      },
+      "resource": "UpdateCallWhiteboardsAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "response_shape": "shared_with_published",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "updateCaptureContext",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "file": "updateCall.request.vtl"
+      },
+      "resource": "UpdateCaptureContextAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "updateChatButtonConfigLambda.js"
+      },
+      "data_source": {
+        "function": "UpdateChatButtonConfigResolverFunction",
+        "name": "UpdateChatButtonConfigLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "updateChatButtonConfig",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "UpdateChatButtonConfigResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "configurationRevisionsLambda.js"
+      },
+      "data_source": {
+        "function": "ConfigurationRevisionsResolverFunction",
+        "name": "ConfigurationRevisionsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "updateConfiguration",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "UpdateConfigurationResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "updateLLMPromptTemplateLambda.js"
+      },
+      "data_source": {
+        "function": "UpdateLLMPromptTemplateResolverFunction",
+        "name": "UpdateLLMPromptTemplateLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "updateLLMPromptTemplate",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "UpdateLLMPromptTemplateResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MCPServerManagerFunction",
+        "name": "MCPServerManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "updateMCPServer",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "UpdateMCPServerResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MCPServerManagerFunction",
+        "name": "MCPServerManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "updateMCPServerCredentials",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "UpdateMCPServerCredentialsResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingWhiteboardsFunction",
+        "name": "MeetingWhiteboardsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "updateMeetingWhiteboard",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingWhiteboards.request.vtl"
+      },
+      "resource": "UpdateMeetingWhiteboardAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "response_shape": "shared_with_published",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "AdvanceConsentResolverFunction",
+        "name": "AdvanceConsentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "updateMyAccountNames",
+      "kind": "UNIT",
+      "payload": "std_user_agent",
+      "port": "lambda",
+      "request": {
+        "file": "advanceConsent.request.vtl"
+      },
+      "resource": "UpdateMyAccountNamesAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "inline": true
+      },
+      "data_source": {
+        "name": null,
+        "type": null
+      },
+      "deployed": true,
+      "field": "updateMyMeetingNotificationState",
+      "functions": [
+        {
+          "code": {
+            "file": "meetingAccess.js"
+          },
+          "data_source": {
+            "name": "AppSyncDataSource",
+            "table": "EventSourcingTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "MeetingAccessAppSyncFunction",
+          "runtime": "APPSYNC_JS"
+        },
+        {
+          "code": {
+            "file": "notificationMeetingExpiry.js"
+          },
+          "data_source": {
+            "name": "AppSyncDataSource",
+            "table": "EventSourcingTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "NotificationMeetingExpiryAppSyncFunction",
+          "runtime": "APPSYNC_JS"
+        },
+        {
+          "code": {
+            "file": "myMeetingNotificationState.js"
+          },
+          "data_source": {
+            "name": "AppSyncDataSource",
+            "table": "EventSourcingTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "MyMeetingNotificationStateAppSyncFunction",
+          "runtime": "APPSYNC_JS"
+        }
+      ],
+      "kind": "PIPELINE",
+      "port": "ops",
+      "resource": "UpdateMyMeetingNotificationStateAppSyncResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "myNotificationPreferences.js"
+      },
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "updateMyNotificationPreferences",
+      "kind": "UNIT",
+      "port": "ops",
+      "resource": "UpdateMyNotificationPreferencesAppSyncResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "updateNovaSonicConfigLambda.js"
+      },
+      "data_source": {
+        "function": "UpdateNovaSonicConfigResolverFunction",
+        "name": "UpdateNovaSonicConfigLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "updateNovaSonicConfig",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "UpdateNovaSonicConfigResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "updateRecordingUrl",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "file": "updateCall.request.vtl"
+      },
+      "resource": "UpdateRecordingUrlAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": null,
+        "type": null
+      },
+      "deployed": true,
+      "field": "updateScheduledVirtualParticipant",
+      "functions": [
+        {
+          "data_source": {
+            "function": "MeetingPreparationResolverFunction",
+            "name": "MeetingPreparationLambdaDataSource",
+            "type": "AWS_LAMBDA"
+          },
+          "name": "ValidateMeetingPreparationAppSyncFunction",
+          "request": {
+            "file": "validateMeetingPreparation.request.vtl"
+          },
+          "response": {
+            "file": "validateMeetingPreparation.response.vtl"
+          },
+          "runtime": "VTL"
+        },
+        {
+          "data_source": {
+            "name": "VirtualParticipantDataSource",
+            "table": "VirtualParticipantTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "ReadScheduledVirtualParticipantAppSyncFunction",
+          "request": {
+            "inline": true
+          },
+          "response": {
+            "inline": true
+          },
+          "runtime": "VTL"
+        },
+        {
+          "data_source": {
+            "name": "VirtualParticipantDataSource",
+            "table": "VirtualParticipantTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "UpdateScheduledVirtualParticipantAppSyncFunction",
+          "request": {
+            "file": "updateScheduledVirtualParticipant.request.vtl"
+          },
+          "response": {
+            "inline": true
+          },
+          "runtime": "VTL"
+        }
+      ],
+      "kind": "PIPELINE",
+      "port": "ops",
+      "request": {
+        "inline": true
+      },
+      "resource": "UpdateScheduledVirtualParticipantResolver",
+      "response": {
+        "inline": true
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "SkillsManagerFunction",
+        "name": "SkillsManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "updateSkill",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "UpdateSkillResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": null,
+        "type": null
+      },
+      "deployed": true,
+      "field": "updateSpeakerIdentities",
+      "functions": [
+        {
+          "data_source": {
+            "name": "AppSyncDataSource",
+            "table": "EventSourcingTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "AuthorizeCallWriteAppSyncFunction",
+          "request": {
+            "file": "authorizeCallWrite.request.vtl"
+          },
+          "response": {
+            "file": "authorizeCallWrite.response.vtl"
+          },
+          "runtime": "VTL"
+        },
+        {
+          "data_source": {
+            "name": "AppSyncDataSource",
+            "table": "EventSourcingTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "UpdateSpeakerIdentitiesAppSyncFunction",
+          "request": {
+            "file": "updateSpeakerIdentities.request.vtl"
+          },
+          "response": {
+            "file": "dDbPutCondition.response.vtl"
+          },
+          "runtime": "VTL"
+        }
+      ],
+      "kind": "PIPELINE",
+      "port": "ops",
+      "request": {
+        "inline": true
+      },
+      "resource": "UpdateSpeakerIdentitiesAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "updateTranscriptionPause",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "file": "updateCall.request.vtl"
+      },
+      "resource": "UpdateTranscriptionPauseAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "updateVideoRecordingUrl",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "file": "updateCall.request.vtl"
+      },
+      "resource": "UpdateVideoRecordingUrlAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "name": "VirtualParticipantDataSource",
+        "table": "VirtualParticipantTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "updateVirtualParticipant",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "inline": true
+      },
+      "resource": "UpdateVirtualParticipantResolver",
+      "response": {
+        "file": "updateVirtualParticipant.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "inline": true
+      },
+      "data_source": {
+        "function": "VirtualParticipantManagerFunction",
+        "name": "VirtualParticipantLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": false,
+      "field": "updateVirtualParticipantStatus",
+      "kind": "UNIT",
+      "port": "none",
+      "resource": "UpdateVirtualParticipantStatusResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/virtual-participant-enhancements.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "MeetingConsentResolverFunction",
+        "name": "MeetingConsentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "verifyMeetingConsentEvidence",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingConsent.request.vtl"
+      },
+      "resource": "VerifyMeetingConsentEvidenceAppSyncResolver",
+      "response": {
+        "file": "dDbPutCondition.response.vtl"
+      },
+      "response_shape": "shared_with_published",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "AdvanceConsentResolverFunction",
+        "name": "AdvanceConsentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "withdrawAdvanceConsent",
+      "kind": "UNIT",
+      "payload": "std_user_agent",
+      "port": "lambda",
+      "request": {
+        "file": "advanceConsent.request.vtl"
+      },
+      "resource": "WithdrawAdvanceConsentAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Mutation"
+    },
+    {
+      "data_source": {
+        "function": "AdvanceConsentResolverFunction",
+        "name": "AdvanceConsentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "withdrawAdvanceConsentAsAdmin",
+      "kind": "UNIT",
+      "payload": "std_user_agent",
+      "port": "lambda",
+      "request": {
+        "file": "advanceConsent.request.vtl"
+      },
+      "resource": "WithdrawAdvanceConsentAsAdminAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml",
+      "type": "Mutation"
+    },
+    {
+      "code": {
+        "file": "configurationRevisionsLambda.js"
+      },
+      "data_source": {
+        "function": "ConfigurationRevisionsResolverFunction",
+        "name": "ConfigurationRevisionsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "diffConfigurationRevisions",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "DiffConfigurationRevisionsResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "MCPServerManagerFunction",
+        "name": "MCPServerManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "exportMCPServerLibrary",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "ExportMCPServerLibraryResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "SkillsManagerFunction",
+        "name": "SkillsManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "exportSkill",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "ExportSkillResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "SkillsManagerFunction",
+        "name": "SkillsManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "exportSkillLibrary",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "ExportSkillLibraryResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "AdvanceConsentResolverFunction",
+        "name": "AdvanceConsentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getAdvanceConsentInvitation",
+      "kind": "UNIT",
+      "payload": "std_user_agent",
+      "port": "lambda",
+      "request": {
+        "file": "advanceConsent.request.vtl"
+      },
+      "resource": "GetAdvanceConsentInvitationAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "inline": true
+      },
+      "data_source": {
+        "function": "UpdateAsrConfigResolverFunction",
+        "name": "UpdateAsrConfigLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getAsrConfig",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "GetAsrConfigResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "file": "chatAttachmentsLambda.js"
+      },
+      "data_source": {
+        "function": "ChatAttachmentsResolverFunction",
+        "name": "ChatAttachmentsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getAssistantAttachment",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "GetAssistantAttachmentAppSyncResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "getCall",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "file": "getCall.request.vtl"
+      },
+      "resource": "GetCallAppSyncResolver",
+      "response": {
+        "file": "getCall.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "file": "callCostLambda.js"
+      },
+      "data_source": {
+        "function": "CallCostResolverFunction",
+        "name": "CallCostLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getCallCost",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "GetCallCostResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "ListCallsGsiResolverFunction",
+        "name": "ListCallsGsiDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getCallCount",
+      "kind": "UNIT",
+      "payload": "direct",
+      "port": "lambda",
+      "resource": "GetCallCountAppSyncResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "file": "callCostLambda.js"
+      },
+      "data_source": {
+        "function": "CallCostResolverFunction",
+        "name": "CallCostLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getCallPricing",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "GetCallPricingResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "file": "chatAttachmentsLambda.js"
+      },
+      "data_source": {
+        "function": "ChatAttachmentsResolverFunction",
+        "name": "ChatAttachmentsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getChatAttachments",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "GetChatAttachmentsAppSyncResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "inline": true
+      },
+      "data_source": {
+        "function": "UpdateChatButtonConfigResolverFunction",
+        "name": "UpdateChatButtonConfigLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getChatButtonConfig",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "GetChatButtonConfigResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "file": "configurationRevisionsLambda.js"
+      },
+      "data_source": {
+        "function": "ConfigurationRevisionsResolverFunction",
+        "name": "ConfigurationRevisionsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getConfiguration",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "GetConfigurationResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "file": "configurationRevisionsLambda.js"
+      },
+      "data_source": {
+        "function": "ConfigurationRevisionsResolverFunction",
+        "name": "ConfigurationRevisionsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getConfigurationRevision",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "GetConfigurationRevisionResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "inline": true
+      },
+      "data_source": {
+        "function": "UpdateLLMPromptTemplateResolverFunction",
+        "name": "UpdateLLMPromptTemplateLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getLLMPromptTemplate",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "GetLLMPromptTemplateResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "MCPServerManagerFunction",
+        "name": "MCPServerManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getMCPServer",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "GetMCPServerResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "file": "meetingArchiveLambda.js"
+      },
+      "data_source": {
+        "function": "MeetingArchiveFunction",
+        "name": "MeetingArchiveLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getMeetingArchive",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "GetMeetingArchiveAppSyncResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "MeetingConsentResolverFunction",
+        "name": "MeetingConsentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getMeetingConsent",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingConsent.request.vtl"
+      },
+      "resource": "GetMeetingConsentAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "MeetingConsentResolverFunction",
+        "name": "MeetingConsentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getMeetingConsentDefaults",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingConsent.request.vtl"
+      },
+      "resource": "GetMeetingConsentDefaultsAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "UserManagementFunction",
+        "name": "UserManagementDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getMeetingParticipantAccounts",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "GetMeetingParticipantAccountsResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "ParticipantMeetingResolverFunction",
+        "name": "ParticipantMeetingLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getMeetingRecordingLinks",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "participantMeeting.request.vtl"
+      },
+      "resource": "GetMeetingRecordingLinksAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "MeetingWhiteboardsFunction",
+        "name": "MeetingWhiteboardsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getMeetingWhiteboard",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingWhiteboards.request.vtl"
+      },
+      "resource": "GetMeetingWhiteboardAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "ZoomCredentialsManagerFunction",
+        "name": "ZoomCredentialsManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getMyChromeProfileStatus",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "GetMyChromeProfileStatusResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "inline": true
+      },
+      "data_source": {
+        "name": null,
+        "type": null
+      },
+      "deployed": true,
+      "field": "getMyMeetingNotificationState",
+      "functions": [
+        {
+          "code": {
+            "file": "meetingAccess.js"
+          },
+          "data_source": {
+            "name": "AppSyncDataSource",
+            "table": "EventSourcingTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "MeetingAccessAppSyncFunction",
+          "runtime": "APPSYNC_JS"
+        },
+        {
+          "code": {
+            "file": "myMeetingNotificationState.js"
+          },
+          "data_source": {
+            "name": "AppSyncDataSource",
+            "table": "EventSourcingTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "MyMeetingNotificationStateAppSyncFunction",
+          "runtime": "APPSYNC_JS"
+        }
+      ],
+      "kind": "PIPELINE",
+      "port": "ops",
+      "resource": "GetMyMeetingNotificationStateAppSyncResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "file": "myNotificationPreferences.js"
+      },
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "getMyNotificationPreferences",
+      "kind": "UNIT",
+      "port": "ops",
+      "resource": "GetMyNotificationPreferencesAppSyncResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "ZoomCredentialsManagerFunction",
+        "name": "ZoomCredentialsManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getMyZoomCredentialsStatus",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "GetMyZoomCredentialsStatusResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "inline": true
+      },
+      "data_source": {
+        "function": "UpdateNovaSonicConfigResolverFunction",
+        "name": "UpdateNovaSonicConfigLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getNovaSonicConfig",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "GetNovaSonicConfigResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "ParticipantMeetingResolverFunction",
+        "name": "ParticipantMeetingLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getParticipantMeeting",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "participantMeeting.request.vtl"
+      },
+      "resource": "GetParticipantMeetingAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "ParticipantMeetingResolverFunction",
+        "name": "ParticipantMeetingLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getParticipantMeetingRecordings",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "participantMeeting.request.vtl"
+      },
+      "resource": "GetParticipantMeetingRecordingsAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "ParticipantMeetingResolverFunction",
+        "name": "ParticipantMeetingLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getParticipantMeetingTranscript",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "participantMeeting.request.vtl"
+      },
+      "resource": "GetParticipantMeetingTranscriptAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "SkillsManagerFunction",
+        "name": "SkillsManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getSkill",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "GetSkillResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "getTranscriptSegments",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "file": "getTranscriptSegments.request.vtl"
+      },
+      "resource": "GetTranscriptSegmentsAppSyncResolver",
+      "response": {
+        "file": "getTranscriptSegments.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "getTranscriptSegmentsWithSentiment",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "file": "getTranscriptSegmentsWithSentiment.request.vtl"
+      },
+      "resource": "GetTranscriptSegmentsWithSentimentAppSyncResolver",
+      "response": {
+        "file": "getTranscriptSegmentsWithSentiment.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "file": "troubleshootingLambda.js"
+      },
+      "data_source": {
+        "function": "TroubleshootingResolverFunction",
+        "name": "TroubleshootingLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getTroubleshootingJob",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "GetTroubleshootingJobResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "file": "videoKeyframesLambda.js"
+      },
+      "data_source": {
+        "function": "VideoKeyframesResolverFunction",
+        "name": "VideoKeyframesLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getVideoKeyframes",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "GetVideoKeyframesAppSyncResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "name": "VirtualParticipantDataSource",
+        "table": "VirtualParticipantTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "getVirtualParticipant",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "inline": true
+      },
+      "resource": "GetVirtualParticipantResolver",
+      "response": {
+        "file": "getVirtualParticipant.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "inline": true
+      },
+      "data_source": {
+        "function": "VirtualParticipantManagerFunction",
+        "name": "VirtualParticipantLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": false,
+      "field": "getVirtualParticipantEnhanced",
+      "kind": "UNIT",
+      "port": "none",
+      "resource": "GetVirtualParticipantEnhancedResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/virtual-participant-enhancements.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "inline": true
+      },
+      "data_source": {
+        "function": "VirtualParticipantManagerFunction",
+        "name": "VirtualParticipantLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": false,
+      "field": "getVirtualParticipantMetrics",
+      "kind": "UNIT",
+      "port": "none",
+      "resource": "GetVirtualParticipantMetricsResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/virtual-participant-enhancements.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "MeetingPreparationResolverFunction",
+        "name": "MeetingPreparationLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "getVirtualParticipantVideoRecording",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingPreparation.request.vtl"
+      },
+      "resource": "GetVirtualParticipantVideoRecordingAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "AdvanceConsentResolverFunction",
+        "name": "AdvanceConsentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "listAllAdvanceConsents",
+      "kind": "UNIT",
+      "payload": "std_user_agent",
+      "port": "lambda",
+      "request": {
+        "file": "advanceConsent.request.vtl"
+      },
+      "resource": "ListAllAdvanceConsentsAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "ListCallsGsiResolverFunction",
+        "name": "ListCallsGsiDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "listCallsDateRange",
+      "kind": "UNIT",
+      "payload": "direct",
+      "port": "lambda",
+      "resource": "ListCallsDateRangeAppSyncResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "file": "configurationRevisionsLambda.js"
+      },
+      "data_source": {
+        "function": "ConfigurationRevisionsResolverFunction",
+        "name": "ConfigurationRevisionsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "listConfigurationProfiles",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "ListConfigurationProfilesResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "file": "configurationRevisionsLambda.js"
+      },
+      "data_source": {
+        "function": "ConfigurationRevisionsResolverFunction",
+        "name": "ConfigurationRevisionsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "listConfigurationRevisions",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "resource": "ListConfigurationRevisionsResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "MCPServerManagerFunction",
+        "name": "MCPServerManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "listInstalledMCPServers",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "ListInstalledMCPServersResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "condition": "ShouldEnableMCPServer",
+      "data_source": {
+        "function": "MCPApiKeyManagerFunction",
+        "name": "MCPApiKeyManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "listMCPApiKeys",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "ListMCPApiKeysResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "inline": true
+      },
+      "data_source": {
+        "name": null,
+        "type": null
+      },
+      "deployed": true,
+      "field": "listMeetingNotifications",
+      "functions": [
+        {
+          "code": {
+            "file": "meetingAccess.js"
+          },
+          "data_source": {
+            "name": "AppSyncDataSource",
+            "table": "EventSourcingTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "MeetingAccessAppSyncFunction",
+          "runtime": "APPSYNC_JS"
+        },
+        {
+          "code": {
+            "file": "listMeetingNotifications.js"
+          },
+          "data_source": {
+            "name": "AppSyncDataSource",
+            "table": "EventSourcingTable",
+            "type": "AMAZON_DYNAMODB"
+          },
+          "name": "ListMeetingNotificationsAppSyncFunction",
+          "runtime": "APPSYNC_JS"
+        }
+      ],
+      "kind": "PIPELINE",
+      "port": "ops",
+      "resource": "ListMeetingNotificationsAppSyncResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "MeetingWhiteboardsFunction",
+        "name": "MeetingWhiteboardsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "listMeetingWhiteboardVersions",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingWhiteboards.request.vtl"
+      },
+      "resource": "ListMeetingWhiteboardVersionsAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "MeetingWhiteboardsFunction",
+        "name": "MeetingWhiteboardsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "listMeetingWhiteboards",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingWhiteboards.request.vtl"
+      },
+      "resource": "ListMeetingWhiteboardsAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "AdvanceConsentResolverFunction",
+        "name": "AdvanceConsentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "listMyAdvanceConsents",
+      "kind": "UNIT",
+      "payload": "std_user_agent",
+      "port": "lambda",
+      "request": {
+        "file": "advanceConsent.request.vtl"
+      },
+      "resource": "ListMyAdvanceConsentsAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "ParticipantMeetingResolverFunction",
+        "name": "ParticipantMeetingLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "listParticipantMeetings",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "participantMeeting.request.vtl"
+      },
+      "resource": "ListParticipantMeetingsAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "SkillsManagerFunction",
+        "name": "SkillsManagerDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "listSkills",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "ListSkillsResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "MeetingPreparationResolverFunction",
+        "name": "MeetingPreparationLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "listSummaryProfiles",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingPreparation.request.vtl"
+      },
+      "resource": "ListSummaryProfilesAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "UserManagementFunction",
+        "name": "UserManagementDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "listUsers",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "ListUsersResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "name": "VirtualParticipantDataSource",
+        "table": "VirtualParticipantTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "listVirtualParticipants",
+      "kind": "UNIT",
+      "port": "ops",
+      "request": {
+        "inline": true
+      },
+      "resource": "ListVirtualParticipantsResolver",
+      "response": {
+        "file": "listVirtualParticipants.response.vtl"
+      },
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "VocabularySuggestionsFunction",
+        "name": "VocabularySuggestionsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "listVocabularySuggestions",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "vocabularySuggestions.request.vtl"
+      },
+      "resource": "ListVocabularySuggestionsAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "LiveGuidanceAnalyzerFunction",
+        "name": "LiveGuidanceAnalyzerLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "meetingGuidanceStatus",
+      "kind": "UNIT",
+      "payload": "field_args_identity",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "MeetingGuidanceStatusAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "MeetingWhiteboardsFunction",
+        "name": "MeetingWhiteboardsLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "meetingPlaybookOptions",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "file": "meetingWhiteboards.request.vtl"
+      },
+      "resource": "MeetingPlaybookOptionsAppSyncResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "MeetingInvitationParserFunction",
+        "name": "MeetingInvitationParserDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "parseMeetingInvitation",
+      "kind": "UNIT",
+      "payload": "args_identity",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "ParseMeetingInvitationResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "file": "queryKnowledgeBase.js"
+      },
+      "data_source": {
+        "function": "QueryKnowledgeBaseResolverFunction",
+        "name": "KnowledgeBaseDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "queryKnowledgeBase",
+      "kind": "UNIT",
+      "payload": "context",
+      "port": "lambda",
+      "resource": "QueryKnowledgeBaseResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "data_source": {
+        "function": "UserManagementFunction",
+        "name": "UserManagementDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "searchAccounts",
+      "kind": "UNIT",
+      "payload": "std",
+      "port": "lambda",
+      "request": {
+        "inline": true
+      },
+      "resource": "SearchAccountsResolver",
+      "response": {
+        "inline": true
+      },
+      "response_shape": "error_passthrough",
+      "runtime": "VTL",
+      "template": "lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "file": "voiceEnrollment.js"
+      },
+      "condition": "ShouldEnableVoiceEnrollment",
+      "data_source": {
+        "function": "VoiceEnrollmentManagerFunction",
+        "name": "VoiceEnrollmentLambdaDataSource",
+        "type": "AWS_LAMBDA"
+      },
+      "deployed": true,
+      "field": "voiceEnrollmentTerms",
+      "kind": "UNIT",
+      "payload": "context",
+      "port": "lambda",
+      "resource": "VoiceEnrollmentTermsResolver",
+      "response_shape": "error_passthrough",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Query"
+    },
+    {
+      "code": {
+        "file": "meetingAccess.js"
+      },
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "onAddChatToken",
+      "kind": "UNIT",
+      "port": "subscription",
+      "resource": "OnAddChatTokenAppSyncResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Subscription"
+    },
+    {
+      "code": {
+        "file": "participantTranscriptSubscription.js"
+      },
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "onAddParticipantTranscriptSegment",
+      "kind": "UNIT",
+      "port": "subscription",
+      "resource": "OnAddParticipantTranscriptSegmentAppSyncResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Subscription"
+    },
+    {
+      "code": {
+        "file": "subscription.js"
+      },
+      "data_source": {
+        "name": "SubscriptionDataSource",
+        "type": "NONE"
+      },
+      "deployed": true,
+      "field": "onAddTranscriptSegment",
+      "kind": "UNIT",
+      "port": "subscription",
+      "resource": "OnAddTranscriptSegmentAppSyncResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Subscription"
+    },
+    {
+      "code": {
+        "file": "subscription.js"
+      },
+      "data_source": {
+        "name": "SubscriptionDataSource",
+        "type": "NONE"
+      },
+      "deployed": true,
+      "field": "onAddVideoKeyframe",
+      "kind": "UNIT",
+      "port": "subscription",
+      "resource": "OnAddVideoKeyframeAppSyncResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Subscription"
+    },
+    {
+      "code": {
+        "file": "subscription.js"
+      },
+      "data_source": {
+        "name": "SubscriptionDataSource",
+        "type": "NONE"
+      },
+      "deployed": true,
+      "field": "onCreateCall",
+      "kind": "UNIT",
+      "port": "subscription",
+      "resource": "OnCreateCallAppSyncResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Subscription"
+    },
+    {
+      "code": {
+        "file": "subscription.js"
+      },
+      "data_source": {
+        "name": "SubscriptionDataSource",
+        "type": "NONE"
+      },
+      "deployed": true,
+      "field": "onCreateVirtualParticipant",
+      "kind": "UNIT",
+      "port": "subscription",
+      "resource": "OnCreateVirtualParticipantAppSyncResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Subscription"
+    },
+    {
+      "code": {
+        "file": "subscription.js"
+      },
+      "data_source": {
+        "name": "SubscriptionDataSource",
+        "type": "NONE"
+      },
+      "deployed": true,
+      "field": "onDeleteCall",
+      "kind": "UNIT",
+      "port": "subscription",
+      "resource": "OnDeleteCallAppSyncResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Subscription"
+    },
+    {
+      "code": {
+        "file": "subscription.js"
+      },
+      "data_source": {
+        "name": "SubscriptionDataSource",
+        "type": "NONE"
+      },
+      "deployed": true,
+      "field": "onMeetingNotification",
+      "kind": "UNIT",
+      "port": "subscription",
+      "resource": "OnMeetingNotificationAppSyncResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Subscription"
+    },
+    {
+      "code": {
+        "file": "subscription.js"
+      },
+      "data_source": {
+        "name": "SubscriptionDataSource",
+        "type": "NONE"
+      },
+      "deployed": true,
+      "field": "onMeetingWhiteboard",
+      "kind": "UNIT",
+      "port": "subscription",
+      "resource": "OnMeetingWhiteboardAppSyncResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Subscription"
+    },
+    {
+      "code": {
+        "file": "meetingAccess.js"
+      },
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "onSendChatMessage",
+      "kind": "UNIT",
+      "port": "subscription",
+      "resource": "OnSendChatMessageAppSyncResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Subscription"
+    },
+    {
+      "code": {
+        "file": "subscription.js"
+      },
+      "data_source": {
+        "name": "SubscriptionDataSource",
+        "type": "NONE"
+      },
+      "deployed": true,
+      "field": "onShareMeetings",
+      "kind": "UNIT",
+      "port": "subscription",
+      "resource": "OnShareMeetingsAppSyncResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Subscription"
+    },
+    {
+      "code": {
+        "file": "unshareCallSubscription.js"
+      },
+      "data_source": {
+        "name": "SubscriptionDataSource",
+        "type": "NONE"
+      },
+      "deployed": true,
+      "field": "onUnshareCall",
+      "kind": "UNIT",
+      "port": "subscription",
+      "resource": "OnUnshareCallAppSyncResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Subscription"
+    },
+    {
+      "code": {
+        "file": "subscription.js"
+      },
+      "data_source": {
+        "name": "SubscriptionDataSource",
+        "type": "NONE"
+      },
+      "deployed": true,
+      "field": "onUpdateCall",
+      "kind": "UNIT",
+      "port": "subscription",
+      "resource": "OnUpdateCallAppSyncResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Subscription"
+    },
+    {
+      "code": {
+        "file": "subscription.js"
+      },
+      "data_source": {
+        "name": "SubscriptionDataSource",
+        "type": "NONE"
+      },
+      "deployed": true,
+      "field": "onUpdateMeetingConsent",
+      "kind": "UNIT",
+      "port": "subscription",
+      "resource": "OnUpdateMeetingConsentAppSyncResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Subscription"
+    },
+    {
+      "code": {
+        "file": "subscription.js"
+      },
+      "data_source": {
+        "name": "SubscriptionDataSource",
+        "type": "NONE"
+      },
+      "deployed": true,
+      "field": "onUpdateVirtualParticipant",
+      "kind": "UNIT",
+      "port": "subscription",
+      "resource": "OnUpdateVirtualParticipantAppSyncResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Subscription"
+    },
+    {
+      "code": {
+        "file": "meetingAccess.js"
+      },
+      "data_source": {
+        "name": "AppSyncDataSource",
+        "table": "EventSourcingTable",
+        "type": "AMAZON_DYNAMODB"
+      },
+      "deployed": true,
+      "field": "onVNCPreviewToggle",
+      "kind": "UNIT",
+      "port": "subscription",
+      "resource": "OnVNCPreviewToggleResolver",
+      "runtime": "APPSYNC_JS",
+      "template": "lma-ai-stack/deployment/lma-ai-stack.yaml",
+      "type": "Subscription"
+    }
+  ],
+  "summary": {
+    "by_category": {
+      "pipeline/APPSYNC_JS": 5,
+      "pipeline/VTL": 6,
+      "subscription/AMAZON_DYNAMODB": 4,
+      "subscription/NONE": 12,
+      "unit/AMAZON_DYNAMODB/APPSYNC_JS": 2,
+      "unit/AMAZON_DYNAMODB/VTL": 26,
+      "unit/AWS_LAMBDA/APPSYNC_JS": 49,
+      "unit/AWS_LAMBDA/VTL": 90,
+      "unit/NONE/APPSYNC_JS": 1,
+      "unit/NONE/VTL": 1
+    },
+    "by_port": {
+      "lambda": 136,
+      "none": 3,
+      "ops": 39,
+      "publish": 2,
+      "subscription": 16
+    },
+    "by_template": {
+      "lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml": 15,
+      "lma-ai-stack/deployment/lma-ai-stack.yaml": 178,
+      "lma-ai-stack/deployment/virtual-participant-enhancements.yaml": 3
+    },
+    "deployed": 193,
+    "total": 196
+  }
+}
