@@ -16,7 +16,7 @@
 * C (``participantTranscriptSubscription.js``) -- a Participant's transcript:
   the meeting, not an assistant channel, and the Participant a SharedWith entry.
 * D (``unshareCallSubscription.js``) -- an unshare notice, matched on a whole
-  SharedWith entry (AppSync matched a substring of the text).
+  SharedWith entry.
 
 As in AppSync, every argument the subscriber gave is also matched against the
 message field of the same name; for chat (family B) and C the resolver's own

@@ -587,3 +587,17 @@ def test_a_deletion_closes_subscriptions_only_for_meetings_that_are_gone() -> No
         answer = dispatcher.handle(rest_event("deleteMeetings", {"input": {"Calls": calls}}))
     assert answer["statusCode"] == 200, answer
     assert [(c, m is None) for c, m in revoked] == [("c1", True), ("c2", False)]
+
+
+def test_the_allowed_origin_is_answered_when_configured(monkeypatch) -> None:
+    from lma_api.dispatcher import response
+
+    assert response(200, {}, "https://any.example")["headers"]["Access-Control-Allow-Origin"] == "*"
+    monkeypatch.setenv("LMA_API_ALLOWED_ORIGINS", "https://ui.example")
+    assert (
+        response(200, {}, "https://ui.example")["headers"]["Access-Control-Allow-Origin"]
+        == "https://ui.example"
+    )
+    assert (
+        "Access-Control-Allow-Origin" not in response(200, {}, "https://other.example")["headers"]
+    )

@@ -75,16 +75,32 @@ def _json_default(value: Any) -> Any:
     return str(value)
 
 
-def response(status: int, body: Any) -> dict:
+def allowed_origins() -> tuple:
+    """The origins answered in ``Access-Control-Allow-Origin``, from
+    ``LMA_API_ALLOWED_ORIGINS`` (comma-separated); ``*`` when unset. The API
+    takes a bearer token in the Authorization header and no cookies."""
+    configured = os.environ.get("LMA_API_ALLOWED_ORIGINS", "").strip()
+    return tuple(o.strip() for o in configured.split(",") if o.strip()) or ("*",)
+
+
+def response(status: int, body: Any, origin: str | None = None) -> dict:
+    headers = dict(RESPONSE_HEADERS)
+    allowed = allowed_origins()
+    if allowed != ("*",):
+        if origin in allowed:
+            headers["Access-Control-Allow-Origin"] = origin
+            headers["Vary"] = "Origin"
+        else:
+            headers.pop("Access-Control-Allow-Origin")
     return {
         "statusCode": status,
-        "headers": dict(RESPONSE_HEADERS),
+        "headers": headers,
         "body": json.dumps(body, default=_json_default, ensure_ascii=False),
     }
 
 
-def error_response(error: errors.ApiError) -> dict:
-    return response(error.status, error.body())
+def error_response(error: errors.ApiError, origin: str | None = None) -> dict:
+    return response(error.status, error.body(), origin)
 
 
 class Dispatcher:
@@ -106,18 +122,20 @@ class Dispatcher:
     # ── the REST request ────────────────────────────────────────────────────
 
     def handle(self, event: Mapping[str, Any]) -> dict:
+        headers = {str(k).lower(): v for k, v in (event.get("headers") or {}).items()}
+        origin = headers.get("origin")
         try:
             request = normalize(event)
             authz.enforce(request)
             value = self.call(request)
-            return response(200, value)
+            return response(200, value, origin)
         except errors.ApiError as error:
             if error.status >= 500:
                 LOGGER.error("API error %s: %s", error.error_type, errors.redact(error.message))
-            return error_response(error)
+            return error_response(error, origin)
         except Exception:  # noqa: BLE001
             LOGGER.exception("unexpected API failure")
-            return error_response(errors.internal())
+            return error_response(errors.internal(), origin)
 
     # ── one field ───────────────────────────────────────────────────────────
 

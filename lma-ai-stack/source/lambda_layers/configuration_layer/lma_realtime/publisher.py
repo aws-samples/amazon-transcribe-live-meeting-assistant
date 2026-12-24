@@ -92,6 +92,17 @@ def _stub_ref(message: dict) -> dict:
     }
 
 
+def _twice(work):
+    """``work()``, tried a second time if the first raises; None if both do."""
+    for attempt in (1, 2):
+        try:
+            return work()
+        except Exception:  # noqa: BLE001
+            if attempt == 2:
+                LOGGER.exception("realtime store call failed twice")
+    return None
+
+
 def coalesce(mutation: str, results: list) -> list:
     """The results of a batch worth sending: for transcript segments, only the
     last partial of each segment, and every final, in their order."""
@@ -339,8 +350,9 @@ class Publisher:
         remaining = max(self.budget_seconds - (self.clock() - started), 0.05)
         # Not a `with` block: leaving one waits for every send, which would hold
         # the write past its budget. Sends not started by the deadline are
-        # cancelled and counted as failures; ones already running finish on
-        # their own and count for themselves.
+        # cancelled and counted as failures. Ones already running finish on
+        # their own after this returns: a late failure is only logged, and a
+        # connection found gone then is left to its TTL.
         pool = ThreadPoolExecutor(max_workers=min(self.workers, len(by_connection)))
         futures = [pool.submit(send, c, f) for c, f in by_connection.items()]
         _, pending = wait(futures, timeout=remaining)
@@ -417,30 +429,53 @@ class Publisher:
             for name, plan in subscription_map.items():
                 if not any(arg["name"] == "CallId" for arg in plan["args"]):
                     continue
-                try:
-                    subscriptions = self.store.query(keys.subscription_partition(name, call_id))
-                except Exception:  # noqa: BLE001
-                    LOGGER.exception("reading subscriptions to revoke failed")
+                partition = keys.subscription_partition(name, call_id)
+                subscriptions = _twice(lambda: self.store.query(partition))
+                if subscriptions is None:
+                    LOGGER.error("reading subscriptions to revoke failed twice")
                     report.add("failures")
                     continue
                 for subscription in subscriptions:
                     if meeting is not None and still_allowed(plan, subscription, meeting):
                         continue
-                    try:
-                        self.store.delete_subscription_of(
-                            subscription["ConnId"], subscription["SubId"], name, call_id
+                    connection, subscription_id = subscription["ConnId"], subscription["SubId"]
+                    deleted = _twice(
+                        lambda: (
+                            self.store.delete_subscription_of(
+                                connection, subscription_id, name, call_id
+                            )
+                            or True
                         )
-                    except Exception:  # noqa: BLE001
-                        LOGGER.exception("deleting a revoked subscription failed")
-                        report.add("failures")
-                    frames.setdefault(subscription["ConnId"], []).append(
-                        {"type": "complete", "id": subscription["SubId"], "reason": reason}
                     )
-                    closed.append((name, subscription["ConnId"], subscription["SubId"]))
+                    if deleted is None:
+                        # The subscription could not be removed: the whole
+                        # connection is closed instead, so it receives nothing
+                        # more; the client reconnects and subscribes again,
+                        # which checks the meeting afresh.
+                        LOGGER.error(
+                            "deleting a revoked subscription failed twice; closing its connection"
+                        )
+                        report.add("failures")
+                        self._close_connection(connection)
+                        continue
+                    frames.setdefault(connection, []).append(
+                        {"type": "complete", "id": subscription_id, "reason": reason}
+                    )
+                    closed.append((name, connection, subscription_id))
         self._deliver(frames, report, started)
         self._forget(report.gone)
         self._metric(report.failures)
         return closed
+
+    def _close_connection(self, connection: str) -> None:
+        try:
+            self.sender.close(connection)
+        except Exception:  # noqa: BLE001
+            LOGGER.exception("closing a connection failed")
+        try:
+            self.store.delete_connection(connection)
+        except Exception:  # noqa: BLE001
+            LOGGER.exception("deleting a closed connection failed")
 
     def revoke_user(self, username: str) -> list:
         """Record that ``username``'s tokens issued until now are refused, and close

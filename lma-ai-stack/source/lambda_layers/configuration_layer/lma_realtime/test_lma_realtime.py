@@ -612,6 +612,18 @@ def test_a_failure_with_one_meeting_does_not_stop_the_others(monkeypatch) -> Non
     assert counted and counted[-1] >= 1
 
 
+def test_a_subscription_that_cannot_be_deleted_has_its_connection_closed() -> None:
+    class Stuck(MemoryStore):
+        def delete_subscription_of(self, *args):
+            raise RuntimeError("unavailable")
+
+    store, sender = Stuck(), RecordingSender()
+    subscriber(store, "k1", "s1", "onSendChatMessage", LISTED, "User", {"CallId": "c1"})
+    closed = publisher(store, sender).revoke_meetings([("c1", {**MEETING, "SharedWith": []})])
+    assert closed == [] and sender.closed == ["k1"]
+    assert not sender.frames("k1")
+
+
 def test_the_failure_metric_uses_the_stacks_namespace(monkeypatch) -> None:
     lines = []
     monkeypatch.delenv("METRIC_NAMESPACE", raising=False)

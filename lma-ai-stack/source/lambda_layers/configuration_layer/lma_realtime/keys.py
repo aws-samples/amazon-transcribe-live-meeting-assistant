@@ -39,7 +39,7 @@ import time
 ANY_MEETING = "*"
 SUBSCRIPTION_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 #: The Admins' list journal has a partition of its own, outside the per-user
-#: ``j#l#<username>`` space, which a username of any text could otherwise reach.
+#: ``j#l#<username>`` space.
 ADMIN_JOURNAL = "j#a#all"
 
 CONNECTION_TTL_SECONDS = 2 * 3600 + 15 * 60
