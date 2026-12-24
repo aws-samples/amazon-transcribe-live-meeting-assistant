@@ -17,6 +17,11 @@ Read-only, seconds, runs against any stack:
     sets the function's layers, so this holds after a stack update as well as
     after an install.
 
+``test_mcp_layer_leaves_out_the_meeting_assistant_s_pinned_packages``
+    The attached MCP servers layer holds no Strands, boto3, botocore or
+    s3transfer distribution, so the function imports the versions its own
+    layers provide. Downloads the layer (tens of MB); skips when none is attached.
+
 The unit tests in ``lma-ai-stack/test/test_mcp_layer_attach.py`` run the layer
 build's attach step against a stand-in AWS CLI; this checks the result on a
 real stack.
@@ -24,8 +29,16 @@ real stack.
 
 from __future__ import annotations
 
+import re
+import tempfile
+import urllib.request
+import zipfile
+
 import boto3
 import pytest
+
+#: The distributions the MCP layer build leaves out (LAYER_EXCLUDED_PACKAGES).
+PINNED_ELSEWHERE = {"strands-agents", "boto3", "botocore", "s3transfer"}
 
 
 def _resource_id(cfn, stack: str, logical_id: str) -> str:
@@ -73,8 +86,32 @@ def test_meeting_assistant_has_the_recorded_mcp_layer(stack_name: str, region: s
     recorded = session.client("ssm").get_parameter(Name=parameter)["Parameter"]["Value"]
     attached = [arn for arn in _layers(stack_name, region) if "mcp-servers" in _layer_name(arn)]
     if recorded == "none":
-        # A build with no packaged server may still attach a layer of shared
-        # packages; nothing requires it, so either is correct.
+        # A build with no packaged server may still attach a layer, which holds
+        # no packages; nothing requires it, so either is correct.
         assert len(attached) <= 1, attached
     else:
         assert attached == [recorded], f"recorded {recorded}, attached {attached}"
+
+
+def test_mcp_layer_leaves_out_the_meeting_assistant_s_pinned_packages(stack_name: str, region: str | None):
+    attached = [arn for arn in _layers(stack_name, region) if "mcp-servers" in _layer_name(arn)]
+    if not attached:
+        pytest.skip("no MCP servers layer is attached")
+    client = boto3.Session(region_name=region).client("lambda")
+    location = client.get_layer_version_by_arn(Arn=attached[-1])["Content"]["Location"]
+    with tempfile.TemporaryFile() as tmp:
+        with urllib.request.urlopen(location, timeout=300) as response:  # nosec B310 - a Lambda layer download URL
+            while chunk := response.read(1 << 20):
+                tmp.write(chunk)
+        tmp.seek(0)
+        with zipfile.ZipFile(tmp) as archive:
+            names = archive.namelist()
+    dists = {
+        re.sub(r"[-_.]+", "-", m.group(1)).lower()
+        for n in names
+        if (m := re.fullmatch(r"python/([^/]+)-[^/-]+\.dist-info/METADATA", n))
+    }
+    assert not dists & PINNED_ELSEWHERE, sorted(dists & PINNED_ELSEWHERE)
+    # A module another distribution adds to one of these directories may stay.
+    for package in ("boto3", "botocore", "s3transfer", "strands"):
+        assert f"python/{package}/__init__.py" not in names, package

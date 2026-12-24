@@ -134,3 +134,43 @@ describe('the installed-server query', () => {
     expect(query).not.toContain('AuthConfig');
   });
 });
+
+describe('what the layer build reported for a server', () => {
+  it("shows a server's build warning", async () => {
+    graphql.mockResolvedValue({
+      data: {
+        listInstalledMCPServers: [
+          {
+            ...INSTALLED_SERVER,
+            BuildWarning: 'helper requires boto3>=9; the meeting assistant provides boto3 1.45.8',
+          },
+        ],
+      },
+    });
+    await renderPanel({ isAdmin: true });
+
+    expect(screen.getByText(/the meeting assistant provides boto3 1\.45\.8/)).toBeTruthy();
+    const [{ query }] = graphql.mock.calls[0];
+    expect(query).toContain('BuildWarning');
+  });
+
+  it('shows why a failed server failed', async () => {
+    graphql.mockResolvedValue({
+      data: {
+        listInstalledMCPServers: [
+          { ...INSTALLED_SERVER, Status: 'FAILED', ErrorMessage: 'The MCP servers layer could not be built' },
+        ],
+      },
+    });
+    await renderPanel({ isAdmin: true });
+
+    expect(screen.getByText('Failed')).toBeTruthy();
+    expect(screen.getByText('The MCP servers layer could not be built')).toBeTruthy();
+  });
+
+  it('shows no notice for an active server without a warning', async () => {
+    await renderPanel({ isAdmin: true });
+
+    expect(screen.queryByText('Package versions')).toBeNull();
+  });
+});

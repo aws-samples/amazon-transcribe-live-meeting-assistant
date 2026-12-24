@@ -20,6 +20,7 @@ Caching Strategy:
 
 import contextlib
 import os
+import re
 import boto3
 import hashlib
 import logging
@@ -675,6 +676,15 @@ def _prepare_auth_for_http_server(server_id: str, auth_config) -> Tuple[Dict, bo
     return http_auth_config, False
 
 
+def pypi_tool_prefix(package_name: str) -> str:
+    """The prefix of a PyPI server's tool names: the package name with letters,
+    digits and "_" kept and every other character made "_" (including "-", as
+    before, so existing tool names do not change). Bedrock accepts only
+    [a-zA-Z0-9_-] in a tool name, so a name such as
+    awslabs.aws-serverless-mcp-server now gives valid tool names."""
+    return re.sub(r"[^A-Za-z0-9_]", "_", package_name)
+
+
 def _create_pypi_mcp_client(server_id: str, package_name: str, auth_config):
     """
     Create an MCPClient for a PyPI package-based MCP server.
@@ -762,7 +772,7 @@ def _create_pypi_mcp_client(server_id: str, package_name: str, auth_config):
                                 env=environment
                             )
                         ),
-                        prefix=package_name.replace('-', '_')
+                        prefix=pypi_tool_prefix(package_name)
                     )
                 else:
                     logger.info(f"Console script {script_path} not found, using module execution")
@@ -774,7 +784,7 @@ def _create_pypi_mcp_client(server_id: str, package_name: str, auth_config):
                                 env=environment
                             )
                         ),
-                        prefix=package_name.replace('-', '_')
+                        prefix=pypi_tool_prefix(package_name)
                     )
             else:
                 logger.info(f"No console script name found, using module execution: {module_path}:{func_name}")
@@ -786,7 +796,7 @@ def _create_pypi_mcp_client(server_id: str, package_name: str, auth_config):
                             env=environment
                         )
                     ),
-                    prefix=package_name.replace('-', '_')
+                    prefix=pypi_tool_prefix(package_name)
                 )
         else:
             logger.info(f"No entry point found, trying python -m {package_name.replace('-', '_')}")
@@ -798,7 +808,7 @@ def _create_pypi_mcp_client(server_id: str, package_name: str, auth_config):
                         env=environment
                     )
                 ),
-                prefix=package_name.replace('-', '_')
+                prefix=pypi_tool_prefix(package_name)
             )
         
         logger.info(f"Created MCP client for {server_id}")
