@@ -44,7 +44,12 @@ import {
     spokenReplyAttribution,
     type UtteranceLine,
 } from './spoken-replies.js';
-import type { HeardResult, ListenerEngines, ListeningSession } from './consent-listener.js';
+import {
+    CONSENT_LISTENING_HOTWORDS,
+    type HeardResult,
+    type ListenerEngines,
+    type ListeningSession,
+} from './consent-listener.js';
 import { agentSpeakingDetector } from './agent-speaking-detector.js';
 import { configuredWakePhrases, foldWakeSpellings, isStopTalkingRequest } from './stop-request.js';
 import { OpenPartialTracker, assistantRowSpan, onAssistantTurn } from './translator-transcript.js';
@@ -1662,6 +1667,9 @@ export class TranscriptionService {
             lease,
             channel: REMOTE_CHANNEL,
             diarize: false,
+            // Bias the engine towards the addressee of a spoken reply, on this
+            // session only: transcription's own sessions are never biased.
+            hotwords: CONSENT_LISTENING_HOTWORDS,
             isMeetingLive: () => !closed,
             onSegment: (segment) => {
                 if (!segment.isPartial) {

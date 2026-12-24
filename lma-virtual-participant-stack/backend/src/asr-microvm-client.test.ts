@@ -170,6 +170,41 @@ test('a diarized session asks for voice labels on partials too, and passes them 
     }
 });
 
+test('only a session given hotwords sends them, and an image without support is reported unbiased', async () => {
+    const configs: Record<string, unknown>[] = [];
+    const asr = await startFakeAsr((socket) => {
+        socket.on('message', (data: WebSocket.RawData, isBinary: boolean) => {
+            if (isBinary) return;
+            const message = JSON.parse(data.toString());
+            if (message.type !== 'config') return;
+            configs.push(message);
+            // An image without hotword support echoes none.
+            socket.send(JSON.stringify({ type: 'ready', session_id: 's', effective_config: { diarize: false, hotwords: [] } }));
+        });
+    });
+    const biased = new MicrovmAsrSession({
+        callId: 'vp-test-call',
+        lease: { endpointUrl: asr.url },
+        diarize: false,
+        hotwords: ['LMA'],
+        onSegment: () => undefined,
+        isMeetingLive: () => true,
+    });
+    const plain = newSession(asr, [], { value: true }, false);
+    try {
+        assert.equal(await biased.start(), true);
+        assert.equal(await plain.start(), true);
+        await biased.finish();
+        await plain.finish();
+        assert.deepEqual(
+            configs.map((config) => config.hotwords),
+            [['LMA'], undefined],
+        );
+    } finally {
+        await asr.close();
+    }
+});
+
 test('a reconnect keeps segment ids unique and the timeline monotonic', async () => {
     const asr = await startFakeAsr((socket, connection) => {
         ready(socket);

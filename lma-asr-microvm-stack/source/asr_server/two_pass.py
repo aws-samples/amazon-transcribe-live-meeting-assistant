@@ -243,6 +243,11 @@ class TwoPassEngine(RecognizerEngine):
         return self._authority
 
     @property
+    def supports_hotwords(self) -> bool:
+        # The finals come from the authority; the preview is never biased.
+        return self._authority.supports_hotwords
+
+    @property
     def preview(self) -> RecognizerEngine:
         return self._preview
 

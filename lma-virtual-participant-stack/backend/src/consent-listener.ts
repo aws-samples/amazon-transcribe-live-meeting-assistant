@@ -48,6 +48,16 @@ const log = createLogger('consent-listener');
 const BYTES_PER_SECOND = 16000 * 2;
 const SAMPLES_PER_SECOND = 16000;
 
+/**
+ * The words a MicroVM engine session listening for spoken replies is biased
+ * towards (its hotwords): the addressee every spoken reply starts with. Only
+ * that session is biased; the meeting's transcription never is. Measured for
+ * issue #1096 on synthetic speech with the default bundle, this took "LMA" from
+ * 35 (greedy decoding, as before) to 40 of 40 clips found at 10 dB SNR with no false "LMA" in ordinary
+ * sentences; the engine sets the bias strength.
+ */
+export const CONSENT_LISTENING_HOTWORDS: readonly string[] = ['LMA'];
+
 /** A second of audio whose level is below this is counted as silent. */
 export const SILENT_SECOND_DBFS = -60;
 
