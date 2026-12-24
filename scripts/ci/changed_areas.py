@@ -427,10 +427,21 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # the target Region to sam, aws and their child processes (test_publish_region.py).
     ("lma-ai-stack/Makefile", "sdk_cli"),
     ("lma-ai-stack/deployment/build-s3-dist.sh", "sdk_cli"),
-    ("lma-websocket-transcriber-stack/deployment/build-s3-dist.sh", "sdk_cli"),
     ("lma-meetingassist-setup-stack/publish.sh", "sdk_cli"),
     ("lma-bedrockkb-stack/publish.sh", "sdk_cli"),
     ("lma-bedrockagent-stack/publish.sh", "sdk_cli"),
+    # ...and publish the stacks whose deploy-time builds moved to the publish:
+    # the desktop app's source zips, and the transcriber and VP templates the
+    # image digests and bootstrap are stamped into (test_publish_prebuilt_artifacts.py).
+    ("lma-desktop-capture-app-stack/template.yaml", "sdk_cli"),
+    ("lma-desktop-capture-app-stack/source/macos/install-macos.sh", "sdk_cli"),
+    ("lma-desktop-capture-app-stack/source/macos/README.md", "sdk_cli"),
+    ("lma-desktop-capture-app-stack/source/windows/README.md", "sdk_cli"),
+    ("lma-virtual-participant-stack/template.yaml", "sdk_cli"),
+    ("lma-websocket-transcriber-stack/deployment/lma-websocket-transcriber.yaml", "sdk_cli"),
+    # The AI stack's tests hold the runtime config it writes to every name the
+    # web UI reads through runtime-env.js.
+    (f"{UI}/src/**", "ai_stack_tests"),
     # ...and package a copy of the ASR MicroVM stack, holding the image source
     # paths to the Dockerfile's COPY sources (TestAsrMicrovmPackage).
     (f"{ASR}/**", "sdk_cli"),

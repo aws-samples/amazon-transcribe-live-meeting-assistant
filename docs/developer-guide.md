@@ -29,7 +29,7 @@ You need the following installed on your machine:
 | bash | Linux, macOS, or Windows WSL |
 | Node.js | >= 22.22.2 (the exact pin is in `.nvmrc`; `make setup-node` installs it via nvm) |
 | npm | Bundled with Node.js |
-| Docker | Running (required for SAM builds). On macOS, use Docker Desktop. |
+| Docker | Running, with the buildx plugin (`docker buildx version`). The publish builds the WebSocket transcriber and Virtual Participant container images with it, and SAM builds the Lambda bundles in a container. On macOS, use Docker Desktop, which includes buildx. |
 | zip | Any version |
 | Python | >= 3.10, with pip3 (the LMA SDK and CLI need it). `make setup` builds `.venv` from pyenv's Python if it is new enough, else `python3` if it is new enough, else the newest of `python3.13` to `python3.10` on `PATH`, and stops with an error otherwise |
 | virtualenv | `pip3 install virtualenv` |
@@ -96,6 +96,17 @@ lma-cli publish --source-dir . --region us-east-1
 ```
 
 This packages all sub-stacks, uploads to S3, and outputs a CloudFormation template URL you can use later.
+
+#### What the publish builds
+
+The publish builds everything a stack runs, so that deploying or updating a stack builds nothing (see [Deployment artifacts](deployment-artifacts.md)):
+
+- the web UI (`npm run build` in `lma-ai-stack/source/ui`), uploaded as one zip;
+- the browser extension (`npm run build`), uploaded without its `lma_config.json`;
+- one source zip per desktop capture app platform, without its `lma-config.json`;
+- the WebSocket transcriber and Virtual Participant container images, built with `docker buildx` for `linux/amd64` and uploaded as an OCI image layout under `<prefix>/<version>/images/`.
+
+The images are cached in `.lma-publish/images/` in the checkout (ignored by git), keyed by the files of each build context, so a publish whose image sources have not changed reuses the image without running Docker's build. `lma publish --force` (and `lma deploy --from-code . --clean-build`) rebuilds them with a fresh pull of the base images.
 
 #### Deploy from Published Template
 

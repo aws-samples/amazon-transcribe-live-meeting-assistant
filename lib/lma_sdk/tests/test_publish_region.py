@@ -204,7 +204,6 @@ def _commands(text: str, tool: str) -> list[str]:
     "path, region_ref",
     [
         ("lma-ai-stack/Makefile", "$(AWS_REGION)"),
-        ("lma-websocket-transcriber-stack/deployment/build-s3-dist.sh", "${AWS_REGION}"),
     ],
 )
 def test_sam_package_and_s3_uploads_name_the_region(path, region_ref):
@@ -219,7 +218,6 @@ def test_sam_package_and_s3_uploads_name_the_region(path, region_ref):
     "path",
     [
         "lma-ai-stack/deployment/build-s3-dist.sh",
-        "lma-websocket-transcriber-stack/deployment/build-s3-dist.sh",
     ],
 )
 def test_build_scripts_export_the_region_to_both_variables(path):

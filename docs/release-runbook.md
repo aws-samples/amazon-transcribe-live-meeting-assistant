@@ -58,8 +58,11 @@ it points under `<prefix>/<x.y.z>/`. The verification step checks both.
 - The `lma` CLI is installed from this checkout at this version (`make setup`).
   `make release` checks that `lma --version` reports `VERSION` and that the SDK and
   CLI it imports are this checkout's.
-- Docker, SAM CLI, Node.js and the AWS CLI are installed, as `lma publish` needs
-  (`lma check-prereqs`).
+- Docker with the buildx plugin, SAM CLI, Node.js and the AWS CLI are installed, as
+  `lma publish` needs (`lma check-prereqs`). The publish builds the container images
+  and reuses them from `.lma-publish/images/` for every later Region; delete that
+  directory first so the release's images are built from the current base images
+  (see [Deployment Artifacts](deployment-artifacts.md)).
 - The shell holds temporary credentials for the publishing account. Environment
   variable credentials take precedence over `AWS_PROFILE`. The repository is public:
   never write the account id into a tracked file. `make release` refuses to publish

@@ -9,7 +9,7 @@
  *
  * The deployment decides which origins may be trusted: the web UI's own origin,
  * and the origins in the stack parameter AllowedEmbedOrigins, which the UI
- * build receives as VITE_ALLOWED_EMBED_ORIGINS (the same list the response
+ * runtime configuration carries as VITE_ALLOWED_EMBED_ORIGINS (the same list the response
  * headers policy names in frame-ancestors, where `https://*.example.com`
  * matches every subdomain of example.com). The embed's `allowedOrigins` query
  * parameter only chooses among those: an origin in it that the deployment does
@@ -20,10 +20,11 @@
  * `autoStart` query parameter: only inside a frame whose parent is the web
  * UI's own origin or a listed origin (embedParentOrigin, isFramedByAllowedParent).
  */
+import runtimeEnv from '../runtime-env';
 
-/** The origins and wildcard patterns of AllowedEmbedOrigins, as the UI was built with them. */
+/** The origins and wildcard patterns of AllowedEmbedOrigins, as the deployment configured them. */
 export const configuredEmbedOrigins = () =>
-  (import.meta.env.VITE_ALLOWED_EMBED_ORIGINS || '')
+  (runtimeEnv.VITE_ALLOWED_EMBED_ORIGINS || '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);

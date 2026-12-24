@@ -54,6 +54,7 @@
   "test_minimised_content_preset.py": 33,
   "test_participant_access.py": 82,
   "test_pre_meeting_consent.py": 52,
+  "test_publish_time_builds.py": 2,
   "test_recording_deletion.py": 0,
   "test_recording_header.py": 17,
   "test_response_headers.py": 3,

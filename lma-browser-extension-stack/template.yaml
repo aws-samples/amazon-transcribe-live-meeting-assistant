@@ -66,9 +66,16 @@ Parameters:
     Type: String
     Description: Web App Bucket
 
-  SourceCodeLocation:
+  ArtifactBucket:
     Type: String
-    Description: S3 location of the browser extension source code zipfile
+    Description: >-
+      The artifacts bucket the publish uploaded the prebuilt extension to.
+
+  ExtensionPackageS3Key:
+    Type: String
+    Description: >-
+      Key in ArtifactBucket of the extension the publish built (npm run build),
+      without the deployment's lma_config.json, which this stack adds.
 
   CloudWatchLogsExpirationInDays:
     Type: Number
@@ -92,271 +99,104 @@ Conditions:
 
 Resources:
 
-  BrowserExtensionCodeBuildServiceRole:
-    Type: AWS::IAM::Role
-    Metadata:
-      cdk_nag:
-        rules_to_suppress:
-          - id: AwsSolutions-IAM5
-            reason: 'Wildcards scoped by service/resource or PassedToService condition; standard CFN least-privilege pattern'
-    Properties:
-      Path: /
-      AssumeRolePolicyDocument:
-        Version: 2012-10-17
-        Statement:
-        - Action: sts:AssumeRole
-          Effect: Allow
-          Principal:
-            Service: codebuild.amazonaws.com
-      PermissionsBoundary: !If
-        - HasPermissionsBoundary
-        - !Ref PermissionsBoundaryArn
-        - !Ref AWS::NoValue
-      Policies:
-      - PolicyName: S3Access
-        PolicyDocument:
-          Version: 2012-10-17
-          Statement:
-          - Resource:
-            - !Sub "arn:aws:s3:::${SourceCodeLocation}"
-            Effect: Allow
-            Action:
-            - s3:GetObject
-          - Effect: Allow
-            Action:
-            - s3:PutObject
-            - s3:DeleteObject
-            Resource:
-            - !Sub "arn:aws:s3:::${WebAppBucket}/*"
-          - Resource:
-            - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${BrowserExtensionCodeBuildProjectLogGroup}"
-            - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${BrowserExtensionCodeBuildProjectLogGroup}:*"
-            Effect: Allow
-            Action:
-            - logs:CreateLogStream
-            - logs:PutLogEvents
-          - Effect: Allow
-            Action:
-            - cloudfront:CreateInvalidation
-            Resource:
-            - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${WebAppCloudFrontDistribution}"
-
-  # The project's build output. Without LogsConfig, CodeBuild writes to
-  # /aws/codebuild/<project>, a group it creates with no expiry and the AWS-owned
-  # key. Named outside /aws/codebuild/ because that group already exists in any
-  # stack that has run a build, and CloudFormation cannot take ownership of an
-  # existing log group.
-  BrowserExtensionCodeBuildProjectLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub "/${AWS::StackName}/codebuild/BrowserExtensionCodeBuildProject"
-      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
-      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
-
-  BrowserExtensionCodeBuildProject:
-    Type: AWS::CodeBuild::Project
-    Metadata:
-      cdk_nag:
-        rules_to_suppress:
-          - id: AwsSolutions-CB4
-            reason: 'CodeBuild encryption uses AWS-managed KMS (default); customer can override via EncryptionKey parameter'
-    Properties:
-      Description: !Sub >-
-        Builds preconfigured browser extension for stack: ${AWS::StackName}
-      ServiceRole: !Ref BrowserExtensionCodeBuildServiceRole
-      LogsConfig:
-        CloudWatchLogs:
-          Status: ENABLED
-          GroupName: !Ref BrowserExtensionCodeBuildProjectLogGroup
-      EncryptionKey: alias/aws/s3
-      Artifacts:
-        Type: NO_ARTIFACTS
-      Environment:
-        ComputeType: BUILD_GENERAL1_SMALL
-        Image: aws/codebuild/amazonlinux2-x86_64-standard:5.0
-        Type: LINUX_CONTAINER
-        EnvironmentVariables:
-        - Name: SOURCE_CODE_LOCATION
-          Value: !Sub "${SourceCodeLocation}"
-        - Name: WEBSOCKET_ENDPOINT
-          Value: !Ref WebSocketEndpoint
-        - Name: COGNITO_CLIENT_ID
-          Value: !Ref CognitoClientId
-        - Name: COGNITO_LOGIN_URL
-          Value: !Ref CognitoLoginUrl
-        - Name: CLOUDFRONT_ENDPOINT
-          Value: !Ref CloudfrontEndpoint
-        - Name: GRAPHQL_ENDPOINT
-          Value: !Ref AppSyncGraphQLUrl
-        - Name: CLOUDFRONT_DISTRIBUTION_ID
-          Value: !Ref WebAppCloudFrontDistribution
-        - Name: WEBAPP_BUCKET
-          Value: !Ref WebAppBucket
-        - Name: RECORDING_DISCLAIMER
-          Value: !Ref RecordingDisclaimer
-        - Name: START_RECORDING_MESSAGE
-          Value: !Ref StartRecordingMessage
-        - Name: STOP_RECORDING_MESSAGE
-          Value: !Ref StopRecordingMessage
-      Source:
-        Location: !Sub "arn:aws:s3:::${SourceCodeLocation}"
-        Type: S3
-        BuildSpec: |
-          version: 0.2
-          phases:
-            install:
-              runtime-versions:
-                nodejs: 22
-            pre_build:
-              commands:
-                - echo Source code from s3://${SOURCE_CODE_LOCATION}
-            build:
-              commands:
-                - echo Build started on `date`
-                - echo `pwd`
-                - echo `ls -altr`
-                - npm install
-                - npm run build
-                - >
-                  printf '{
-                    "wssEndpoint":"%s",
-                    "clientId": "%s",
-                    "cognitoDomain": "%s",
-                    "cloudfrontEndpoint": "%s",
-                    "graphqlEndpoint": "%s",
-                    "recordingDisclaimer": "%s",
-                    "recordingMessage": "%s",
-                    "stopRecordingMessage": "%s"
-                  }'
-                  $WEBSOCKET_ENDPOINT $COGNITO_CLIENT_ID $COGNITO_LOGIN_URL $CLOUDFRONT_ENDPOINT "$GRAPHQL_ENDPOINT" "$RECORDING_DISCLAIMER" "$START_RECORDING_MESSAGE" "$STOP_RECORDING_MESSAGE" > ./build/lma_config.json
-                - echo Packaging extension for Chrome - other browsers to come later
-                - zipfile=lma-chrome-extension-v<VERSION_TOKEN>.zip
-                - (cd ./build && zip -r ../${zipfile} .)
-                - aws s3 cp ${zipfile} s3://${WEBAPP_BUCKET}/
-                - echo Artifact Location - s3://${WEBAPP_BUCKET}/${zipfile}
-            post_build:
-              commands:
-                - echo Invalidating CloudFront Distribution
-                - >
-                  aws cloudfront create-invalidation
-                  --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" --paths '/*'
-                - echo Build completed on `date`
-
-  LambdaExecutionRole:
+  # Adds the deployment's lma_config.json to the prebuilt extension and writes
+  # the result to the web bucket as the download the web UI links to. The code
+  # is lib/lma_sdk/lma_sdk/_core/package_stamper.py, inlined by the publish.
+  PackageStamperRole:
     Type: AWS::IAM::Role
     Properties:
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
-        - Effect: Allow
-          Principal:
-            Service:
-            - lambda.amazonaws.com
-          Action:
-          - sts:AssumeRole
-      Path: "/"
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      # Tracing is on, and the role writes the function's traces.
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXRayDaemonWriteAccess"
       PermissionsBoundary: !If
         - HasPermissionsBoundary
         - !Ref PermissionsBoundaryArn
         - !Ref AWS::NoValue
       Policies:
-      - PolicyName: root
-        PolicyDocument:
-          Version: "2012-10-17"
-          Statement:
-          - Effect: Allow
-            Action:
-            - codebuild:StartBuild
-            - codebuild:BatchGetBuilds
-            Resource: !GetAtt BrowserExtensionCodeBuildProject.Arn
-          - Effect: Allow
-            Action:
-            - logs:CreateLogStream
-            - logs:PutLogEvents
-            Resource: !GetAtt CodeBuildTriggerFunctionLogGroup.Arn
+        - PolicyName: StampPackage
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${ArtifactBucket}/${ExtensionPackageS3Key}"
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${WebAppBucket}/lma-chrome-extension-*"
+              - Effect: Allow
+                Action: cloudfront:CreateInvalidation
+                Resource: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${WebAppCloudFrontDistribution}"
+              - Effect: Allow
+                Action: cloudformation:DescribeStacks
+                Resource: !Ref AWS::StackId
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt PackageStamperFunctionLogGroup.Arn
 
-  CodeBuildTriggerFunction:
+  PackageStamperFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/${AWS::StackName}/lambda/PackageStamperFunction"
+      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  PackageStamperFunction:
     Type: AWS::Lambda::Function
+    DependsOn:
+      - PackageStamperFunctionLogGroup
     Metadata:
       cfn_nag:
         rules_to_suppress:
           - id: W89
             reason: Function does not require VPC access as it only interacts with AWS services via APIs
           - id: W92
-            reason: Function does not require reserved concurrency as it scales based on demand
-    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency as it scales based on demand"
+            reason: Function does not require reserved concurrency as it runs only during stack operations
+    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency as it runs only during stack operations"
     # checkov:skip=CKV_AWS_116: "DLQ not required for Cfn Custom Resource function"
     # checkov:skip=CKV_AWS_117: "Function does not require VPC access as it only interacts with AWS services via APIs"
-      cdk_nag:
-        rules_to_suppress:
-          - id: AwsSolutions-L1
-            reason: 'python3.12 is an actively supported Lambda runtime per AWS; upgrade to 3.13 is an availability/testing consideration'
     Properties:
-      Role: !GetAtt LambdaExecutionRole.Arn
+      Role: !GetAtt PackageStamperRole.Arn
       Runtime: python3.12
       Timeout: 300
-      MemorySize: 128
+      MemorySize: 512
       Handler: index.handler
-      Description: This AWS Lambda Function kicks off a code build job.
+      Description: Adds the deployment configuration to the prebuilt browser extension.
       TracingConfig:
         Mode: Active
-      Code:
-        ZipFile: |
-          import boto3
-          import time
-          import json
-          import cfnresponse
-
-          def handler(event, context):
-              print("Event",json.dumps(event))
-              if event['RequestType'] == 'Delete':
-                  cfnresponse.send(event, context, cfnresponse.SUCCESS, {})
-                  return
-              client = boto3.client('codebuild')
-              try:
-                  project_name = event['ResourceProperties']['BuildProjectName']
-                  response = client.start_build(projectName=project_name)
-                  buildId = response['build']['id']
-                  while True:
-                      build_response = client.batch_get_builds(ids=[buildId])
-                      build_status = build_response['builds'][0]['buildStatus']
-                      print(f'Build status: {build_status}')
-                      if build_status in ['SUCCEEDED', 'FAILED', 'FAULT', 'TIMED_OUT', 'STOPPED']:
-                          print(f'Build completed with status {build_status}.')
-                          break
-                      time.sleep(10) # Poll every 10 seconds
-                  cfnresponse.send(event, context, cfnresponse.SUCCESS, {})
-              except Exception as e:
-                  cfnresponse.send(event, context, cfnresponse.FAILED, {})      
       LoggingConfig:
-        LogGroup:
-          Fn::Sub: /${AWS::StackName}/lambda/CodeBuildTriggerFunction
-    DependsOn:
-    - CodeBuildTriggerFunctionLogGroup
+        LogGroup: !Ref PackageStamperFunctionLogGroup
+      Code:
+        ZipFile: <PACKAGE_STAMPER_CODE_TOKEN>
 
-  CodeBuildTriggerFunctionLogGroup:
-    Type: AWS::Logs::LogGroup
+  ExtensionPackage:
+    Type: Custom::LmaPackageStamp
     Properties:
-      LogGroupName:
-        Fn::Sub: /${AWS::StackName}/lambda/CodeBuildTriggerFunction
-      RetentionInDays:
-        Ref: CloudWatchLogsExpirationInDays
-      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
-        
-  CodeBuildRun:
-    Type: Custom::CodeBuildRun
-    Properties:
-      ServiceToken: !GetAtt CodeBuildTriggerFunction.Arn
-      BuildProjectName: !Ref BrowserExtensionCodeBuildProject
-      # pass additional properties, which, if changed, will trigger a new build during updates
-      WebSocketEndpoint: !Ref WebSocketEndpoint
-      CognitoClientId: !Ref CognitoClientId
-      CognitoLoginUrl: !Ref CognitoLoginUrl
-      CloudfrontEndpoint: !Ref CloudfrontEndpoint
-      AppSyncGraphQLUrl: !Ref AppSyncGraphQLUrl
-      WebAppCloudFrontDistribution: !Ref WebAppCloudFrontDistribution
-      WebAppBucket: !Ref WebAppBucket
-      SourceCodeLocation: !Ref SourceCodeLocation
+      ServiceToken: !GetAtt PackageStamperFunction.Arn
+      SourceBucket: !Ref ArtifactBucket
+      TargetBucket: !Ref WebAppBucket
+      DistributionId: !Ref WebAppCloudFrontDistribution
+      Packages:
+        - SourceKey: !Ref ExtensionPackageS3Key
+          TargetKey: lma-chrome-extension-v<VERSION_TOKEN>.zip
+          ConfigName: lma_config.json
+      Config:
+        wssEndpoint: !Ref WebSocketEndpoint
+        clientId: !Ref CognitoClientId
+        cognitoDomain: !Ref CognitoLoginUrl
+        cloudfrontEndpoint: !Ref CloudfrontEndpoint
+        graphqlEndpoint: !Ref AppSyncGraphQLUrl
+        recordingDisclaimer: !Ref RecordingDisclaimer
+        recordingMessage: !Ref StartRecordingMessage
+        stopRecordingMessage: !Ref StopRecordingMessage
 
 
 Outputs:

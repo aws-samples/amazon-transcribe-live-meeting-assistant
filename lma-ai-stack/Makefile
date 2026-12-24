@@ -306,7 +306,7 @@ $(PACKAGE_RELEASE_REPLACE_OUT_FILE): $(TEMPLATE_FILE) $(NESTED_TEMPLATE_FILES) |
 		/^ {2,}BootstrapBucketBaseName:/ , /^ {2,}Default:/ s@^(.*Default: {1,})(.*)@\1 $(RELEASE_S3_BUCKET_BASE)@ ; \
 		/^ {2,}BootstrapS3Prefix:/ , /^ {2,}Default:/ s@^(.*Default: {1,})(.*)@\1 $(RELEASE_S3_PREFIX)@ ; \
 		/^ {2,}BootstrapVersion:/ , /^ {2,}Default:/ s@^(.*Default: {1,})(.*)@\1 $(RELEASE_VERSION)@ ; \
-		s@src-hash.zip@$(shell basename $(BUNDLE_RELEASE_FILE))@g ; \
+		s@ui-hash.zip@$(shell basename $(UI_BUNDLE_FILE))@g ; \
 		s@<BUILD_DATE_TIME>@$(shell date -u +"%Y-%m-%dT%H:%M:%SZ")@g ; \
 		s@EDGE_AUTH_CODE_HASH_PLACEHOLDER@$(EDGE_AUTH_CODE_HASH)@g ; \
 		" \
@@ -342,29 +342,45 @@ $(PACKAGE_RELEASE_OUT_FILE): $(PACKAGE_RELEASE_REPLACE_OUT_FILE) | $(OUT_DIR)
 		--s3-prefix '$(RELEASE_S3_PREFIX)/$(RELEASE_VERSION)' \
 		--output-template-file '$(@)' \
 
-BUNDLE_RELEASE_FILE := $(OUT_DIR)/src-$(shell \
-  git ls-files |\
-  tr '\n' '\0' |\
-  sort -z |\
-  xargs -0 sha256sum |\
+# The web UI, built once here and deployed by the stack's WebUIDeployment custom
+# resource, which also writes the deployment's runtime-config.json next to it.
+# The zip is named by the hash of the UI's tracked sources and the version, so it
+# changes, and the stack deploys the UI again, only when one of them does.
+UI_SOURCE_DIR := source/ui
+UI_SRC_FILES := $(shell git ls-files $(UI_SOURCE_DIR))
+UI_BUNDLE_FILE := $(OUT_DIR)/ui-$(shell \
+  ( git ls-files -z $(UI_SOURCE_DIR) | xargs -0 sha256sum; echo '$(RELEASE_VERSION)' ) |\
   sha256sum |\
-  cut -d" " -f1 |\
   cut -c1-16 \
   ).zip
-BUNDLE_SRC_FILES := $(shell git ls-files)
-$(BUNDLE_RELEASE_FILE): $(BUNDLE_SRC_FILES) | $(OUT_DIR)
-	@echo '[INFO] creating source bundle from git staged files - [$(@)]'
-	@echo $(BUNDLE_SRC_FILES) | xargs zip -@ --filesync '$(@)'
+UI_BUILD_DIR := $(OUT_DIR)/ui-build
+# npm 11+ refuses a dependency fetched from a URL unless allowed; the UI's lockfile
+# has one (xlsx). Older npm ignores the setting.
+$(UI_BUNDLE_FILE): $(UI_SRC_FILES) | $(OUT_DIR)
+	@echo '[INFO] building the web UI for release $(RELEASE_VERSION) - [$(@)]'
+	rm -rf '$(UI_BUILD_DIR)' && mkdir -p '$(UI_BUILD_DIR)'
+	git ls-files -z $(UI_SOURCE_DIR) | tar --null -T - -cf - | tar -xf - -C '$(UI_BUILD_DIR)'
+	sed -i.bak 's/<VERSION_TOKEN>/$(RELEASE_VERSION)/g' \
+		'$(UI_BUILD_DIR)/$(UI_SOURCE_DIR)/src/components/common/constants.js' \
+		'$(UI_BUILD_DIR)/$(UI_SOURCE_DIR)/package.json'
+	cd '$(UI_BUILD_DIR)/$(UI_SOURCE_DIR)' && \
+		npm_config_allow_remote=all npm ci --no-audit --no-fund --loglevel=error && \
+		npm run build
+	@[ -f '$(UI_BUILD_DIR)/$(UI_SOURCE_DIR)/build/index.html' ] || \
+		{ echo '[ERROR] npm run build produced no build/index.html' >&2; exit 1; }
+	rm -f '$(@)'
+	cd '$(UI_BUILD_DIR)/$(UI_SOURCE_DIR)/build' && zip -q -r -X '$(abspath $(@))' .
+	rm -rf '$(UI_BUILD_DIR)'
 
 RELEASE_UPLOAD_FILE := $(OUT_DIR)/release-upload-$(PACKAGE_RELEASE_FILE_NAME).txt
 RELEASE_TEMPLATE_S3_URL := s3://$(RELEASE_S3_BUCKET)/$(RELEASE_S3_PREFIX)/$(RELEASE_VERSION)/template.yaml
-RELEASE_BUNDLE_S3_URL := s3://$(RELEASE_S3_BUCKET)/$(RELEASE_S3_PREFIX)/$(RELEASE_VERSION)/$(shell basename $(BUNDLE_RELEASE_FILE))
-$(RELEASE_UPLOAD_FILE): $(PACKAGE_RELEASE_OUT_FILE) $(BUNDLE_RELEASE_FILE) | $(OUT_DIR)
+RELEASE_UI_S3_URL := s3://$(RELEASE_S3_BUCKET)/$(RELEASE_S3_PREFIX)/$(RELEASE_VERSION)/$(shell basename $(UI_BUNDLE_FILE))
+$(RELEASE_UPLOAD_FILE): $(PACKAGE_RELEASE_OUT_FILE) $(UI_BUNDLE_FILE) | $(OUT_DIR)
 	@echo '[INFO] uploading $(PACKAGE_RELEASE_OUT_FILE) to $(RELEASE_TEMPLATE_S3_URL)'
 	aws s3 cp --region '$(AWS_REGION)' '$(PACKAGE_RELEASE_OUT_FILE)' '$(RELEASE_TEMPLATE_S3_URL)' \
 	| tee '$(@)'
-	@echo '[INFO] uploading $(BUNDLE_RELEASE_FILE) to $(RELEASE_BUNDLE_S3_URL)'
-	aws s3 cp --region '$(AWS_REGION)' '$(BUNDLE_RELEASE_FILE)' '$(RELEASE_BUNDLE_S3_URL)' \
+	@echo '[INFO] uploading $(UI_BUNDLE_FILE) to $(RELEASE_UI_S3_URL)'
+	aws s3 cp --region '$(AWS_REGION)' '$(UI_BUNDLE_FILE)' '$(RELEASE_UI_S3_URL)' \
 	| tee -a '$(@)'
 	@echo '[INFO] CloudFormation template URL: https://s3.$(AWS_REGION).amazonaws.com/$(RELEASE_S3_BUCKET)/$(RELEASE_S3_PREFIX)/$(RELEASE_VERSION)/template.yaml'
 	@echo '[INFO] CloudFormation Console Launch URL: https://$(AWS_REGION).console.aws.amazon.com/cloudformation/home?region=$(AWS_REGION)#/stacks/create/review?templateURL=https://s3.$(AWS_REGION).amazonaws.com/$(RELEASE_S3_BUCKET)/$(RELEASE_S3_PREFIX)/$(RELEASE_VERSION)/template.yaml'

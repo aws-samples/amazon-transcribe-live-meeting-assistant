@@ -173,18 +173,12 @@ Parameters:
     Description: ARN of the VirtualParticipant DynamoDB table stream from AI stack
 
 
-  # container source code
-  SourceCodeLocation:
-    Type: String
-    Description: S3 location of the browser extension source code zipfile
-
   ArtifactBucket:
     Type: String
     Default: ""
     Description: >-
       S3 bucket holding published artifacts. Used for the MicroVM launcher
-      Lambda's deployment package (Code.S3Bucket needs the bucket alone, and
-      SourceCodeLocation is a combined "bucket/key" string).
+      Lambda's deployment package (Code.S3Bucket needs the bucket alone).
 
   MicrovmLauncherS3Key:
     Type: String
@@ -738,7 +732,7 @@ Resources:
   ### Build Resources ###
   ImageRepo:
     Type: AWS::ECR::Repository
-    # checkov:skip=CKV_AWS_51: "MUTABLE required to support rolling :latest deployments from CodeBuild; IMMUTABLE would break redeployment model. Push is restricted to the CodeBuild service role, repo is private and KMS-encrypted with ScanOnPush enabled."
+    # checkov:skip=CKV_AWS_51: "Images are written only by ImageBootstrap and named by digest in the task definition, which no tag change can redirect; the repository is private and KMS-encrypted with ScanOnPush enabled."
     Properties:
       EmptyOnDelete: true
       ImageTagMutability: MUTABLE
@@ -748,310 +742,31 @@ Resources:
         EncryptionType: KMS
         KmsKey: !Ref CustomerManagedEncryptionKeyArn
 
-  BuildRole:
-    Type: "AWS::IAM::Role"
-    Metadata:
-      cdk_nag:
-        rules_to_suppress:
-          - id: AwsSolutions-IAM5
-            reason: 'Wildcards scoped by service/resource or PassedToService condition; standard CFN least-privilege pattern'
-    # checkov:skip=CKV_AWS_111: "CodeBuild build role requires broad action access (ECR push, ECS/ASG deployment) scoped to specific resources; wildcards only on Action portion, not Resource"
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: "2012-10-17"
-        Statement:
-          - Effect: "Allow"
-            Principal:
-              Service:
-                - "codebuild.amazonaws.com"
-            Action:
-              - "sts:AssumeRole"
-      ManagedPolicyArns:
-        - !GetAtt LogsPolicy.PolicyArn
-      PermissionsBoundary: !If
-        - HasPermissionsBoundary
-        - !Ref PermissionsBoundaryArn
-        - !Ref AWS::NoValue
-      Policies:
-        - PolicyName: "ECRPolicy"
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Effect: Allow
-                Action:
-                  - s3:GetObject
-                Resource:
-                  - !Sub "arn:aws:s3:::${SourceCodeLocation}"
-              - Effect: "Allow"
-                Action:
-                  - "ecr:BatchCheckLayerAvailability"
-                  - "ecr:BatchGetImage"
-                  - "ecr:GetDownloadUrlForLayer"
-                  - "ecr:CompleteLayerUpload"
-                  - "ecr:InitiateLayerUpload"
-                  - "ecr:PutImage"
-                  - "ecr:UploadLayerPart"
-                Resource:
-                  - !GetAtt ImageRepo.Arn
-              - Effect: "Allow"
-                Action:
-                  - "ecr:GetAuthorizationToken"
-                Resource:
-                  - "*"
-        - PolicyName: "ECSDeploymentPolicy"
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Effect: "Allow"
-                Action:
-                  - "ecs:UpdateService"
-                  - "ecs:DescribeServices"
-                  - "ecs:ListServices"
-                  - "ecs:DescribeClusters"
-                  - "ecs:ListContainerInstances"
-                  - "ecs:DescribeContainerInstances"
-                Resource:
-                  - "*"
-              - Effect: "Allow"
-                Action:
-                  - "autoscaling:DescribeAutoScalingGroups"
-                  - "autoscaling:TerminateInstanceInAutoScalingGroup"
-                  - "autoscaling:SetDesiredCapacity"
-                Resource:
-                  - "*"
-              - Effect: "Allow"
-                Action:
-                  - "ec2:DescribeInstances"
-                  - "ec2:TerminateInstances"
-                Resource:
-                  - "*"
-
-  # The project's build output. Without LogsConfig, CodeBuild writes to
-  # /aws/codebuild/<project>, a group it creates with no expiry and the AWS-owned
-  # key. Named outside /aws/codebuild/ because that group already exists in any
-  # stack that has run a build, and CloudFormation cannot take ownership of an
-  # existing log group.
-  VirtualParticipantBuildProjectLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub "/${AWS::StackName}/codebuild/VirtualParticipantBuildProject"
-      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
-      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
-
-  VirtualParticipantBuildProject:
-    Type: AWS::CodeBuild::Project
-    Metadata:
-      cdk_nag:
-        rules_to_suppress:
-          - id: AwsSolutions-CB4
-            reason: 'CodeBuild encryption uses AWS-managed KMS (default); customer can override via EncryptionKey parameter'
-    Properties:
-      Source:
-        Location: !Sub "arn:aws:s3:::${SourceCodeLocation}"
-        Type: S3
-        BuildSpec: !Sub
-          - |
-            version: 0.2
-            phases:
-              pre_build:
-                # CONTINUE (not the default ABORT) so a pre_build failure still
-                # reaches post_build's finally, which is what posts the response
-                # to CloudFormation. Aborting here would strand the stack until
-                # the 1-hour custom-resource timeout with no diagnostic.
-                on-failure: CONTINUE
-                commands:
-                  # Under VPLaunchType=MICROVM the image is built by
-                  # CreateMicrovmImage from the S3 source zip, not by this
-                  # project: there is no ECR image, no SOCI index and no ECS
-                  # service to redeploy. Skip straight to reporting success so
-                  # the custom resource completes.
-                  - |
-                    if [ "$VP_LAUNCH_TYPE" = "MICROVM" ]; then
-                      echo "MICROVM launch type: skipping ECR/SOCI container build."
-                      echo "The MicroVM image is built by Lambda from the S3 source artifact."
-                      exit 0
-                    fi
-                  - echo Logging in to Amazon ECR...
-                  - aws ecr get-login-password --region ${AWS::Region} | docker login --username AWS --password-stdin ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com
-                  - echo Installing SOCI CLI for image optimization...
-                  - wget --quiet https://github.com/awslabs/soci-snapshotter/releases/download/v0.12.1/soci-snapshotter-0.12.1-linux-amd64.tar.gz
-                  - tar xzf soci-snapshotter-0.12.1-linux-amd64.tar.gz soci
-                  - mv soci /usr/local/bin/soci
-                  - soci --version
-                  - echo SOCI CLI installed successfully
-                  - export PASSWORD=$(aws ecr get-login-password --region ${AWS::Region})
-              build:
-                on-failure: CONTINUE
-                commands:
-                  # MICROVM: nothing to build here (see pre_build).
-                  - |
-                    if [ "$VP_LAUNCH_TYPE" = "MICROVM" ]; then
-                      echo "MICROVM launch type: no container build required."
-                      exit 0
-                    fi
-                  - echo Build started on `date`
-                  - echo `pwd`
-                  - echo `ls -altr`
-                  - echo Building container image...
-                  - docker build --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" --build-arg BUILD_SOURCE=codebuild -t ${ImageRepo} backend
-                  - docker tag ${ImageRepo}:latest ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/${ImageRepo}:latest
-                  - echo Pushing image to ECR...
-                  - docker push ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/${ImageRepo}:latest
-                  - echo Exporting image for SOCI indexing...
-                  - docker save ${ImageRepo}:latest -o ./image.tar
-                  - echo Importing image to containerd...
-                  - ctr image import ./image.tar
-                  - echo Tagging for SOCI...
-                  - ctr image tag docker.io/library/${ImageRepo}:latest ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/${ImageRepo}:latest
-              post_build:
-                commands:
-                  # pre_build/build use on-failure CONTINUE so the finally below
-                  # always reports to CloudFormation; skip the SOCI/deploy work
-                  # when an earlier phase already failed.
-                  - |
-                    if [ "$CODEBUILD_BUILD_SUCCEEDING" != "1" ]; then
-                      echo "Earlier phase failed — skipping SOCI index and ECS deploy."
-                      exit 1
-                    fi
-                  # MICROVM: no ECR image to index and no ECS service to
-                  # redeploy. Fall through to the `finally` block below, which
-                  # is what posts SUCCESS to CloudFormation.
-                  - |
-                    if [ "$VP_LAUNCH_TYPE" = "MICROVM" ]; then
-                      echo "MICROVM launch type: skipping SOCI index and ECS deploy."
-                      exit 0
-                    fi
-                  - echo Generating SOCI index for faster startup...
-                  - soci create ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/${ImageRepo}:latest
-                  - echo Pushing SOCI index to ECR...
-                  - soci push --user AWS:$PASSWORD ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/${ImageRepo}:latest
-                  - echo Build completed on `date`
-                  - |
-                    echo "Deploying new image to ECS..."
-                    # Find the ECS service for this stack
-                    CLUSTER_ARN="${ClusterArn}"
-                    SERVICE_NAME=$(aws ecs list-services --cluster $CLUSTER_ARN --region ${AWS::Region} --query 'serviceArns[0]' --output text)
-                    
-                    if [ "$SERVICE_NAME" != "None" ] && [ -n "$SERVICE_NAME" ]; then
-                      echo "Found ECS service: $SERVICE_NAME"
-                      
-                      # Get service details to determine launch type
-                      LAUNCH_TYPE=$(aws ecs describe-services --cluster $CLUSTER_ARN --services $SERVICE_NAME --region ${AWS::Region} --query 'services[0].launchType' --output text)
-                      echo "Launch type: $LAUNCH_TYPE"
-                      
-                      # Force new deployment to pull latest image
-                      echo "Forcing ECS service update to deploy new image..."
-                      aws ecs update-service --cluster $CLUSTER_ARN --service $SERVICE_NAME --force-new-deployment --region ${AWS::Region}
-                      
-                      # For EC2 launch type, terminate instances to force fresh pull
-                      if [ "$LAUNCH_TYPE" = "EC2" ]; then
-                        echo "EC2 launch type detected - terminating instances to force image refresh..."
-                        
-                        # Get container instances
-                        CONTAINER_INSTANCES=$(aws ecs list-container-instances --cluster $CLUSTER_ARN --region ${AWS::Region} --query 'containerInstanceArns' --output text)
-                        
-                        if [ -n "$CONTAINER_INSTANCES" ]; then
-                          # Get EC2 instance IDs from container instances
-                          for CONTAINER_INSTANCE in $CONTAINER_INSTANCES; do
-                            EC2_INSTANCE_ID=$(aws ecs describe-container-instances --cluster $CLUSTER_ARN --container-instances $CONTAINER_INSTANCE --region ${AWS::Region} --query 'containerInstances[0].ec2InstanceId' --output text)
-                            
-                            if [ -n "$EC2_INSTANCE_ID" ] && [ "$EC2_INSTANCE_ID" != "None" ]; then
-                              echo "Terminating EC2 instance: $EC2_INSTANCE_ID"
-                              
-                              # Check if instance is in an Auto Scaling Group
-                              ASG_NAME=$(aws autoscaling describe-auto-scaling-instances --instance-ids $EC2_INSTANCE_ID --region ${AWS::Region} --query 'AutoScalingInstances[0].AutoScalingGroupName' --output text 2>/dev/null || echo "")
-                              
-                              if [ -n "$ASG_NAME" ] && [ "$ASG_NAME" != "None" ]; then
-                                echo "Instance is in ASG: $ASG_NAME - terminating via ASG..."
-                                aws autoscaling terminate-instance-in-auto-scaling-group --instance-id $EC2_INSTANCE_ID --should-decrement-desired-capacity false --region ${AWS::Region}
-                              else
-                                echo "Instance not in ASG - terminating directly..."
-                                aws ec2 terminate-instances --instance-ids $EC2_INSTANCE_ID --region ${AWS::Region}
-                              fi
-                            fi
-                          done
-                          echo "EC2 instances terminated. Auto Scaling will launch new instances with fresh Docker image."
-                        else
-                          echo "No container instances found in cluster."
-                        fi
-                      else
-                        echo "FARGATE launch type - service update will automatically use new image."
-                      fi
-                      
-                      echo "Deployment initiated successfully!"
-                    else
-                      echo "No ECS service found in cluster - skipping deployment."
-                    fi
-                finally:
-                  - |
-                    if [ -n "$CFN_RESPONSE_URL" ]; then
-                      if [ "$CODEBUILD_BUILD_SUCCEEDING" = "1" ]; then
-                        RESP_STATUS=SUCCESS; RESP_REASON="Container build and deploy completed"
-                      else
-                        RESP_STATUS=FAILED; RESP_REASON="Container build failed; see CodeBuild logs"
-                      fi
-                      RESP_PAYLOAD=$(printf '{"Status":"%s","Reason":"%s (build %s)","PhysicalResourceId":"vp-container-build","StackId":"%s","RequestId":"%s","LogicalResourceId":"%s","Data":{}}' "$RESP_STATUS" "$RESP_REASON" "$CODEBUILD_BUILD_ID" "$CFN_STACK_ID" "$CFN_REQUEST_ID" "$CFN_LOGICAL_RESOURCE_ID")
-                      curl -s -X PUT -H 'Content-Type:' --data-binary "$RESP_PAYLOAD" "$CFN_RESPONSE_URL"
-                    fi
-          - { ImageRepo: !Ref ImageRepo, ClusterArn: !GetAtt Cluster.Arn }
-      Environment:
-        Type: LINUX_CONTAINER
-        Image: aws/codebuild/amazonlinux2-x86_64-standard:5.0
-        # MEDIUM (4 vCPU / 7 GB) over SMALL (2 vCPU / 3 GB): the build is CPU/IO
-        # bound (apt install of ~50 packages, npm ci/build, and the multi-GB
-        # `docker save` SOCI round-trip), so the extra cores/RAM cut wall-clock
-        # well beyond the modest per-minute price increase.
-        ComputeType: BUILD_GENERAL1_MEDIUM
-        PrivilegedMode: true
-        EnvironmentVariables:
-          - Name: SOURCE_CODE_LOCATION
-            Value: !Sub "${SourceCodeLocation}"
-          - Name: CONTAINERD_ADDRESS
-            Value: "/var/run/docker/containerd/containerd.sock"
-          # Read by the buildspec to skip the ECR/SOCI/ECS pipeline entirely
-          # under MICROVM, where Lambda builds the image from the S3 artifact.
-          - Name: VP_LAUNCH_TYPE
-            Value: !Ref VPLaunchType
-      ServiceRole: !GetAtt BuildRole.Arn
-      LogsConfig:
-        CloudWatchLogs:
-          Status: ENABLED
-          GroupName: !Ref VirtualParticipantBuildProjectLogGroup
-      Artifacts:
-        Type: NO_ARTIFACTS
-
-  ### Custom Resources ###
-
-  BuildCustomResourceRole:
+  # Copies the image the publish built (an OCI layout in the artifacts bucket)
+  # into ImageRepo, byte for byte, so the task definition can pin its digest.
+  # Nothing is built while the stack deploys. Only the ECS launch types run the
+  # image; under MICROVM the MicroVM image is built by Lambda (VPMicrovmImage)
+  # and nothing is copied. The code is lib/lma_sdk/lma_sdk/_core/image_bootstrap/,
+  # inlined by the publish.
+  ImageBootstrapRole:
     Type: AWS::IAM::Role
-    Metadata:
-      cfn_nag:
-        rules_to_suppress:
-          - id: W11
-            reason: "CodeBuild integration requires broad access for build project management"
-    # checkov:skip=CKV_AWS_111: "CodeBuild integration requires broad access for build project management"
-      cdk_nag:
-        rules_to_suppress:
-          - id: AwsSolutions-IAM5
-            reason: 'Wildcards scoped by service/resource or PassedToService condition; standard CFN least-privilege pattern'
+    Condition: UseECSLaunchType
     Properties:
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
-          - Effect: "Allow"
+          - Effect: Allow
             Principal:
-              Service:
-                - lambda.amazonaws.com
-            Action:
-              - "sts:AssumeRole"
-      Path: "/"
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      # Tracing is on, and the role writes the function's traces.
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXRayDaemonWriteAccess"
       PermissionsBoundary: !If
         - HasPermissionsBoundary
         - !Ref PermissionsBoundaryArn
         - !Ref AWS::NoValue
       Policies:
-        # Writes to its own declared log group only. No logs:CreateLogGroup:
-        # see the custom resource section of lma-ai-stack/test/test_log_destinations.py.
         - PolicyName: FunctionLogGroup
           PolicyDocument:
             Version: "2012-10-17"
@@ -1060,96 +775,100 @@ Resources:
                 Action:
                   - logs:CreateLogStream
                   - logs:PutLogEvents
-                Resource: !GetAtt BuildCustomResourceFunctionLogGroup.Arn
-        - PolicyName: BuildPolicy
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Effect: Allow
-                Action:
-                  - codebuild:StartBuild
-                  - codebuild:BatchGetBuilds
-                Resource:
-                  - "*"
+                Resource: !GetAtt ImageBootstrapFunctionLogGroup.Arn
 
-  # Named independently of the function on purpose: !Sub-ing the function's
-  # generated physical name would make this group depend on the function, so
-  # CloudFormation would create the function first and the first invocation
-  # would let Lambda create the group itself.
-  BuildCustomResourceFunctionLogGroup:
-    Type: AWS::Logs::LogGroup
+  # The copy's grants. A policy of its own, so it can name the function (for the
+  # continuation that carries a long copy into a second invocation) without a
+  # circular reference; ImageBootstrap waits for it.
+  ImageBootstrapPolicy:
+    Type: AWS::IAM::Policy
+    Condition: UseECSLaunchType
     Properties:
-      LogGroupName: !Sub "/${AWS::StackName}/lambda/BuildCustomResourceFunction"
+      PolicyName: CopyImages
+      Roles:
+        - !Ref ImageBootstrapRole
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: s3:GetObject
+            Resource: !Sub "arn:${AWS::Partition}:s3:::<IMAGES_SOURCE_BUCKET_TOKEN>/<IMAGES_READ_PREFIX_TOKEN>/*/images/*"
+          - Effect: Allow
+            Action:
+              - ecr:BatchCheckLayerAvailability
+              - ecr:InitiateLayerUpload
+              - ecr:UploadLayerPart
+              - ecr:CompleteLayerUpload
+              - ecr:PutImage
+              - ecr:ListImages
+              - ecr:DescribeImages
+              - ecr:BatchDeleteImage
+            Resource: !GetAtt ImageRepo.Arn
+          - Effect: Allow
+            Action: cloudformation:DescribeStacks
+            Resource: !Ref AWS::StackId
+          - Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource: !GetAtt ImageBootstrapFunction.Arn
+
+  ImageBootstrapFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: UseECSLaunchType
+    Properties:
+      LogGroupName: !Sub "/${AWS::StackName}/lambda/ImageBootstrapFunction"
       RetentionInDays: !Ref CloudWatchLogsExpirationInDays
       KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
 
-  BuildCustomResourceFunction:
-    Type: "AWS::Lambda::Function"
+  ImageBootstrapFunction:
+    Type: AWS::Lambda::Function
+    Condition: UseECSLaunchType
     DependsOn:
-      - BuildCustomResourceFunctionLogGroup
+      - ImageBootstrapFunctionLogGroup
     Metadata:
       cfn_nag:
         rules_to_suppress:
           - id: W89
             reason: Function does not require VPC access as it only interacts with AWS services via APIs
           - id: W92
-            reason: Function does not require reserved concurrency as it scales based on demand
-    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency as it scales based on demand"
+            reason: Function does not require reserved concurrency as it runs only during stack operations
+    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency as it runs only during stack operations"
     # checkov:skip=CKV_AWS_116: "DLQ not required for Cfn Custom Resource function"
     # checkov:skip=CKV_AWS_117: "Function does not require VPC access as it only interacts with AWS services via APIs"
-      cdk_nag:
-        rules_to_suppress:
-          - id: AwsSolutions-L1
-            reason: 'python3.12 is an actively supported Lambda runtime per AWS; upgrade to 3.13 is an availability/testing consideration'
+    # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data"
     Properties:
-      Handler: index.handler
-      Role: !GetAtt BuildCustomResourceRole.Arn
-      Timeout: 900
+      Role: !GetAtt ImageBootstrapRole.Arn
       Runtime: python3.12
-      LoggingConfig:
-        LogGroup: !Ref BuildCustomResourceFunctionLogGroup
+      Handler: index.handler
+      # The copier's measured sizing: 16 upload threads need about 1 GB.
+      MemorySize: 2048
+      Timeout: 900
+      Description: Copies the published container image into this stack's image repository.
       TracingConfig:
         Mode: Active
+      Environment:
+        Variables:
+          LOG_LEVEL: INFO
+      LoggingConfig:
+        LogGroup: !Ref ImageBootstrapFunctionLogGroup
       Code:
-        ZipFile: |
-          import boto3
-          import cfnresponse
+        ZipFile: <IMAGE_BOOTSTRAP_CODE_TOKEN>
 
-          # The container build exceeds the 15-minute Lambda ceiling, so this
-          # function cannot wait for it. It starts the build with the callback
-          # details injected as env vars; the buildspec's post_build "finally"
-          # posts SUCCESS/FAILED to CloudFormation when the build completes.
-          def handler(event, context):
-
-            request_type = event['RequestType']
-            print(request_type)
-
-            try:
-              if request_type in ['Create', 'Update']:
-                client = boto3.client("codebuild")
-                build_id = client.start_build(
-                  projectName=event['ResourceProperties']['PROJECT'],
-                  environmentVariablesOverride=[
-                    {'name': 'CFN_RESPONSE_URL', 'value': event['ResponseURL']},
-                    {'name': 'CFN_STACK_ID', 'value': event['StackId']},
-                    {'name': 'CFN_REQUEST_ID', 'value': event['RequestId']},
-                    {'name': 'CFN_LOGICAL_RESOURCE_ID', 'value': event['LogicalResourceId']},
-                  ],
-                )['build']['id']
-                print(f"started {build_id}; build will post the CFN response")
-                return
-
-              cfnresponse.send(event, context, cfnresponse.SUCCESS, {}, event.get('PhysicalResourceId'))
-            except Exception as e:
-              print(e)
-              cfnresponse.send(event, context, cfnresponse.FAILED, {'Error': str(e)[:200]})
-
-  BuildCustomResource:
-    Type: Custom::BuildCode
+  ImageBootstrap:
+    Type: Custom::LmaImageBootstrap
+    Condition: UseECSLaunchType
+    DependsOn:
+      - ImageBootstrapPolicy
     Properties:
-      ServiceToken: !GetAtt BuildCustomResourceFunction.Arn
-      PROJECT: !Ref VirtualParticipantBuildProject
-      SOURCE_CODE_LOCATION: !Sub "${SourceCodeLocation}"
+      ServiceToken: !GetAtt ImageBootstrapFunction.Arn
+      # CloudFormation's own wait for the answer: a long copy continues in a
+      # second invocation, and the chain must answer within this.
+      ServiceTimeout: 3600
+      Mode: copy
+      RepositoryUri: !GetAtt ImageRepo.RepositoryUri
+      UrlSuffix: !Ref AWS::URLSuffix
+      SourceBucket: <IMAGES_SOURCE_BUCKET_TOKEN>
+      ManifestKey: <IMAGES_MANIFEST_KEY_TOKEN>
+      ManifestSha256: <IMAGES_MANIFEST_SHA256_TOKEN>
 
   ECSRoleCustomResourceRole:
     Type: AWS::IAM::Role
@@ -1734,7 +1453,7 @@ Resources:
     #
     # Under VPLaunchType=MICROVM the cluster is created but stays empty. It is
     # kept (rather than made conditional) deliberately: ~14 places reference
-    # Cluster/TaskDefinition — IAM policies, the CodeBuild redeploy buildspec,
+    # Cluster/TaskDefinition — IAM policies and
     # stack outputs — and an empty ECS cluster with an unused task definition
     # costs nothing. Making them conditional would mean conditionalising all of
     # those references for no operational gain.
@@ -1822,7 +1541,10 @@ Resources:
             fi
             if command -v aws >/dev/null 2>&1; then
               aws ecr get-login-password --region ${AWS::Region} | docker login --username AWS --password-stdin ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com >> /var/log/lma-vp-ecr-login.log 2>&1 || true
-              docker pull ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/${ImageRepo}:latest >> /var/log/lma-vp-docker-pull.log 2>&1 || true
+              # The digest the task definition pins, so the first task on this
+              # host starts from the cache (ECS_IMAGE_PULL_BEHAVIOR=prefer-cached
+              # pulls any digest it does not have, so a newer one still arrives).
+              docker pull ${AWS::AccountId}.dkr.ecr.${AWS::Region}.${AWS::URLSuffix}/${ImageRepo}@<IMAGE_DIGEST:virtual-participant> >> /var/log/lma-vp-docker-pull.log 2>&1 || true
             fi
             # ecs.service is already enabled on the AMI; using --now would deadlock
             # against cloud-final.service (ecs.service has After=cloud-final.service).
@@ -3026,7 +2748,14 @@ Resources:
                 - !Ref AWS::NoValue
             - !Ref AWS::NoValue
           Essential: true
-          Image: !Sub "${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/${ImageRepo}:latest"
+          # Pinned by digest: the image ImageBootstrap copied, which is the one
+          # the publish built. A new image is a new digest, so a new revision,
+          # which the service and the RunTask paths then use. Under MICROVM
+          # this task definition is never run and nothing is copied.
+          Image: !If
+            - UseECSLaunchType
+            - !Sub "${ImageBootstrap.RepositoryUri}@<IMAGE_DIGEST:virtual-participant>"
+            - !Sub "${ImageRepo.RepositoryUri}@<IMAGE_DIGEST:virtual-participant>"
           PortMappings:
             - ContainerPort: 5901
               Protocol: tcp
@@ -3057,7 +2786,6 @@ Resources:
       Memory: !If [UseEC2LaunchType, !Ref AWS::NoValue, "4 GB"]
     DependsOn:
       - Cluster
-      - BuildCustomResource
 
   # ECS Service to register tasks with target group
   VirtualParticipantService:

@@ -89,7 +89,7 @@ def main() -> dict:
 
 
 #: Where the stack emits a web UI URL, and the URL on the distribution's domain.
-#: A name in capitals is an environment variable of the web app build.
+#: A name in capitals is a value of the web UI's runtime-config.json.
 EXPECTED_URLS = {
     "/Outputs/CloudfrontEndpoint/Value": "https://{}/",
     "/Outputs/OAuthCallbackUrl/Value": "https://{}/#/oauth/callback",
@@ -112,16 +112,13 @@ EXPECTED_URLS = {
     "VITE_OAUTH_CALLBACK_URL": "https://{}/#/oauth/callback",
 }
 
-BUILD_VARIABLES = "/Resources/LMAUICodeBuildProject/Properties/Environment/EnvironmentVariables"
+RUNTIME_CONFIG = "/Resources/WebUIDeployment/Properties/RuntimeConfig"
 
 
 def _find(ai: dict, urls: dict[str, str], where: str) -> list[str]:
     if not where.startswith("/"):
-        variables = ai["Resources"]["LMAUICodeBuildProject"]["Properties"]["Environment"][
-            "EnvironmentVariables"
-        ]
-        index = [v["Name"] for v in variables].index(where)
-        where = f"{BUILD_VARIABLES}/{index}/Value"
+        assert where in ai["Resources"]["WebUIDeployment"]["Properties"]["RuntimeConfig"], where
+        where = f"{RUNTIME_CONFIG}/{where}"
     return [text for path, text in urls.items() if path.startswith(where + "/")]
 
 

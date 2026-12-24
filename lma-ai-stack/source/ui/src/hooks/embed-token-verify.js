@@ -5,6 +5,7 @@
  */
 import { fetchAuthSession } from 'aws-amplify/auth';
 import awsExports from '../aws-exports';
+import runtimeEnv from '../runtime-env';
 
 /**
  * Verifies the tokens an embedding page passes to an embed in token mode
@@ -18,9 +19,9 @@ import awsExports from '../aws-exports';
  * the ID token must name the same user, pool and app client.
  */
 
-// The partition's domain suffix (AWS::URLSuffix), passed to the UI build as
-// VITE_AWS_URL_SUFFIX; amazonaws.com when the build was given none.
-export const URL_SUFFIX = import.meta.env.VITE_AWS_URL_SUFFIX || 'amazonaws.com';
+// The partition's domain suffix (AWS::URLSuffix), in the runtime
+// configuration as VITE_AWS_URL_SUFFIX; amazonaws.com when it is not set.
+export const URL_SUFFIX = runtimeEnv.VITE_AWS_URL_SUFFIX || 'amazonaws.com';
 
 export const TOKEN_REFUSAL = 'The tokens are not a current sign-in to LMA of the user signed in to this embed';
 

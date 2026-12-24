@@ -42,6 +42,19 @@
 #   - Recycling adds ~60-90s (instance launch + ECS register + image pull)
 #     before the next VP can start.
 #
+
+# The VP task definition now names its image by digest (the one the publish
+# built and the stack's ImageBootstrap copied), and the dispatchers run that
+# exact revision, so a pushed :latest is never run. Refuse rather than push an
+# image nothing uses. To ship a backend change, deploy it:
+#   lma deploy --stack-name <stack> --from-code . --prefix <yours> --wait
+# The publish reuses the cached image when backend/ has not changed, so only a
+# real backend change pays for an image build.
+if [ "${LMA_DEV_PUSH_VP_FORCE:-0}" != "1" ]; then
+  echo "dev-push-vp.sh: the VP task definition pins its image by digest, so a pushed :latest would not run." >&2
+  echo "Deploy the change with 'lma deploy --from-code .' instead (see the note in this script)." >&2
+  exit 2
+fi
 set -euo pipefail
 
 AWS_PROFILE="${AWS_PROFILE:-default}"

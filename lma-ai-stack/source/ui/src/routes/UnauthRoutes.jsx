@@ -10,9 +10,10 @@ import { Authenticator } from '@aws-amplify/ui-react';
 
 import { LOGIN_PATH, LOGOUT_PATH, REDIRECT_URL_PARAM } from './constants';
 import OAuthCallback from '../components/mcp-servers/OAuthCallback';
+import runtimeEnv from '../runtime-env';
 
-// Set at build time via the AllowedSignUpEmailDomain CloudFormation parameter.
-const VITE_SHOULD_HIDE_SIGN_UP = import.meta.env.VITE_SHOULD_HIDE_SIGN_UP ?? 'true';
+// Set at deploy time from the AllowedSignUpEmailDomain CloudFormation parameter.
+const VITE_SHOULD_HIDE_SIGN_UP = runtimeEnv.VITE_SHOULD_HIDE_SIGN_UP ?? 'true';
 
 const AuthHeader = () => <h1 style={{ textAlign: 'center', margin: '2rem 0' }}>Welcome to Live Meeting Assistant!</h1>;
 

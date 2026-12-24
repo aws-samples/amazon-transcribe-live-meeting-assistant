@@ -61,6 +61,7 @@ import onCreateCall from '../../graphql/queries/onCreateCall';
 import onUpdateCall from '../../graphql/queries/onUpdateCall';
 import { isChatChannel } from '../common/channels';
 import ChatSegment from '../chat-segment/ChatSegment';
+import runtimeEnv from '../../runtime-env';
 
 const gqlClient = generateClient();
 const logger = new ConsoleLogger('EmbedCallDetails');
@@ -107,7 +108,7 @@ const EmbedChatPanel = ({ item }) => {
   // which URLSearchParams.get() would otherwise decode as a space.
   const iframeSrc = `/strands-chat.html?callId=${encodeURIComponent(item.callId)}`;
 
-  if (import.meta.env.VITE_ENABLE_AGENT_ASSIST !== 'true') {
+  if (runtimeEnv.VITE_ENABLE_AGENT_ASSIST !== 'true') {
     return (
       <Container header={<Header variant="h4">Meeting Assist Bot</Header>}>
         <Box textAlign="center" padding="l" color="text-body-secondary">

@@ -1933,256 +1933,174 @@ Resources:
         TranscriptFilePrefix: !Ref TranscriptFilePrefix
 
   ##########################################################################
-  # CodeBuild
+  # Web UI
+  #
+  # The publish builds the web UI once and uploads it as one zip (AssetsKey).
+  # WebUIDeployment copies it into the web bucket, writes runtime-config.json
+  # (the values below, which the UI reads when it starts) and invalidates the
+  # distribution. Nothing is built while the stack deploys.
   ##########################################################################
 
-  LMAUICodeBuildServiceRole:
+  WebUIDeployerFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/${AWS::StackName}/lambda/WebUIDeployerFunction"
+      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  WebUIDeployerRole:
     Type: AWS::IAM::Role
     Properties:
-      Path: /
       AssumeRolePolicyDocument:
-        Version: 2012-10-17
+        Version: "2012-10-17"
         Statement:
-          - Action: sts:AssumeRole
-            Effect: Allow
+          - Effect: Allow
             Principal:
-              Service: codebuild.amazonaws.com
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      # Tracing is on, and the role writes the function's traces.
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXRayDaemonWriteAccess"
       PermissionsBoundary: !If
         - HasPermissionsBoundary
         - !Ref PermissionsBoundaryArn
         - !Ref AWS::NoValue
       Policies:
-        - PolicyName: ecs-service
+        - PolicyName: DeployWebUI
           PolicyDocument:
-            Version: 2012-10-17
+            Version: "2012-10-17"
             Statement:
-              - Resource:
-                  - !Sub "arn:aws:s3:::${BootstrapBucketBaseName}-${AWS::Region}"
-                  - !Sub "arn:aws:s3:::${BootstrapBucketBaseName}-${AWS::Region}/${BootstrapS3Prefix}/*"
-                Effect: Allow
-                Action:
-                  - s3:GetObject
-                  - s3:GetObjectVersion
-                  - s3:GetBucketAcl
-                  - s3:GetBucketLocation
-                  - s3:PutObject
-                  - s3:ListBucket
-              - Resource:
-                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${LMAUICodeBuildProjectLogGroup}"
-                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${LMAUICodeBuildProjectLogGroup}:*"
-                Effect: Allow
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${BootstrapBucketBaseName}-${AWS::Region}/${BootstrapS3Prefix}/*"
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${WebAppBucket}/*"
+              - Effect: Allow
+                Action: cloudfront:CreateInvalidation
+                Resource: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${WebAppCloudFrontDistribution}"
+              - Effect: Allow
+                Action: cloudformation:DescribeStacks
+                Resource: !Ref AWS::StackId
+              - Effect: Allow
                 Action:
                   - logs:CreateLogStream
                   - logs:PutLogEvents
-              - Resource: "*"
-                Effect: Allow
-                Action:
-                  - ecr:GetAuthorizationToken
-              - Effect: Allow
-                Action:
-                  - s3:PutObject
-                  - s3:DeleteObject
-                Resource:
-                  - !Sub "arn:aws:s3:::${WebAppBucket}/*"
-              - Effect: Allow
-                Action:
-                  - cloudfront:CreateInvalidation
-                Resource:
-                  - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${WebAppCloudFrontDistribution}"
+                Resource: !GetAtt WebUIDeployerFunctionLogGroup.Arn
+
+  WebUIDeployerFunction:
+    Type: AWS::Serverless::Function
     Metadata:
       cfn_nag:
         rules_to_suppress:
-          - id: W11
-            reason: >-
-              ECR do not support resource-level permissions for GetAuthorizationToken
-              and therefore
-              cannot be specificed directly.
-
-  # The project's build output. Without LogsConfig, CodeBuild writes to
-  # /aws/codebuild/<project>, a group it creates with no expiry and the AWS-owned
-  # key. Named outside /aws/codebuild/ because that group already exists in any
-  # stack that has run a build, and CloudFormation cannot take ownership of an
-  # existing log group.
-  LMAUICodeBuildProjectLogGroup:
-    Type: AWS::Logs::LogGroup
+          - id: W89
+            reason: Function does not require VPC access as it only interacts with AWS services via APIs
+          - id: W92
+            reason: Function does not require reserved concurrency as it runs only during stack operations
+    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency as it runs only during stack operations"
+    # checkov:skip=CKV_AWS_116: "DLQ not required for Cfn Custom Resource function"
+    # checkov:skip=CKV_AWS_117: "Function does not require VPC access as it only interacts with AWS services via APIs"
+    # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data"
     Properties:
-      LogGroupName: !Sub "/${AWS::StackName}/codebuild/LMAUICodeBuildProject"
-      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
-      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
-
-  LMAUICodeBuildProject:
-    Type: AWS::CodeBuild::Project
-    Properties:
-      Description: !Sub >-
-        Builds docker images and the website of stack: ${AWS::StackName}
-      ServiceRole: !Ref LMAUICodeBuildServiceRole
-      LogsConfig:
-        CloudWatchLogs:
-          Status: ENABLED
-          GroupName: !Ref LMAUICodeBuildProjectLogGroup
-      EncryptionKey: alias/aws/s3
-      Artifacts:
-        Type: NO_ARTIFACTS
-      Source:
-        # Makefile calculates and substitute code hash in the filename here during package build
-        Location: !Sub "arn:aws:s3:::${BootstrapBucketBaseName}-${AWS::Region}/${BootstrapS3Prefix}/${BootstrapVersion}/src-hash.zip"
-        Type: S3
-        BuildSpec: |
-          version: 0.2
-          phases:
-            pre_build:
-              commands:
-                - echo ${SOURCE_CODE_LOCATION}
-                - echo `ls -altr`
-                - echo `pwd`
-                - echo Installing NodeJS
-                - n 22.12.0
-                - npm install -g npm@10.9.0
-                - echo Installing Web UI dependencies
-                - cd source/ui
-                - npm install
-                - echo Performing token replacement for React build
-                - cd $CODEBUILD_SRC_DIR
-                - echo "Replacing VERSION_TOKEN with actual version in source files"
-                - sed -i "s/<VERSION_TOKEN>/${IMAGE_TAG}/g" source/ui/src/components/common/constants.js
-                - sed -i "s/<VERSION_TOKEN>/${IMAGE_TAG}/g" source/ui/package.json
-                - sed -i "s/<VERSION_TOKEN>/${IMAGE_TAG}/g" source/ui/package-lock.json 2>/dev/null || true
-                - sed -i "s/<VERSION_TOKEN>/${IMAGE_TAG}/g" VERSION
-                - echo "Verification - checking replaced values:"
-                - grep "LMA_VERSION" source/ui/src/components/common/constants.js || true
-                - grep "version" source/ui/package.json | head -1 || true
-            build:
-              commands:
-                - echo Build started on `date`
-                - cd $CODEBUILD_SRC_DIR
-                - cd source/ui
-                - echo Writing Vite .env.production file from CodeBuild environment variables
-                - env | grep '^VITE_' > .env.production
-                - echo "Contents of .env.production (keys only):"
-                - cut -d= -f1 .env.production
-                - echo Building Web UI
-                - npm run build
-                - >
-                  printf '{"RepositoryUri":"%s","ProjectName":"%s","ArtifactBucket":"%s"}'
-                  $REPOSITORY_URI $PROJECT_NAME $ARTIFACT_BUCKET > build.json
-            post_build:
-              commands:
-                - echo Build completed on `date`
-                - echo Copying Web UI
-                - find build -ls
-                - aws s3 cp --recursive build s3://${WEBAPP_BUCKET}/
-                - echo Invalidating CloudFront Distribution
-                - >
-                  aws cloudfront create-invalidation
-                  --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" --paths '/*'
-          artifacts:
-            files:
-              - build.json
+      Role: !GetAtt WebUIDeployerRole.Arn
+      Runtime: python3.12
+      Timeout: 900
+      MemorySize: 1024
+      Handler: index.handler
+      CodeUri: ../source/lambda_functions/web_ui_deployer
+      Description: Copies the prebuilt web UI into the web bucket and writes its runtime configuration.
+      Tracing: Active
       Environment:
-        ComputeType: BUILD_GENERAL1_MEDIUM
-        Image: aws/codebuild/amazonlinux2-x86_64-standard:5.0
-        Type: LINUX_CONTAINER
-        PrivilegedMode: true
-        EnvironmentVariables:
-          - Name: AWS_DEFAULT_REGION
-            Value: !Ref AWS::Region
-          - Name: AWS_ACCOUNT_ID
-            Value: !Ref AWS::AccountId
-          - Name: IMAGE_TAG
-            Value: !Ref BootstrapVersion
-          - Name: SOURCE_CODE_LOCATION
-            Value: !Sub "${BootstrapBucketBaseName}-${AWS::Region}/${BootstrapS3Prefix}/${BootstrapVersion}"
-          - Name: WEBAPP_BUCKET
-            Value: !Ref WebAppBucket
-          - Name: CLOUDFRONT_DISTRIBUTION_ID
-            Value: !Ref WebAppCloudFrontDistribution
-            # These VITE_ variables are used by the Vite web ui at build time.
-            # They are written to .env.production by the buildspec and embedded
-            # into the static bundle by `npm run build`.
-            # See: https://vite.dev/guide/env-and-mode
-          - Name: VITE_SETTINGS_PARAMETER
-            Value: !Ref LMASettingsParameterName
-          - Name: VITE_USER_POOL_ID
-            Value: !Ref UserPoolId
-          - Name: VITE_USER_POOL_CLIENT_ID
-            Value: !Ref CognitoClientId
-          - Name: VITE_IDENTITY_POOL_ID
-            Value: !Ref AppIdentityPoolId
-          - Name: VITE_APPSYNC_GRAPHQL_URL
-            Value: !GetAtt AppSyncApiEncrypted.GraphQLUrl
-          - Name: VITE_AWS_REGION
-            Value: !Ref AWS::Region
-          # The partition's domain suffix, for the Cognito endpoint and token
-          # issuer the embeds' token mode checks (src/hooks/embed-token-verify.js).
-          - Name: VITE_AWS_URL_SUFFIX
-            Value: !Ref AWS::URLSuffix
-          - Name: VITE_SHOULD_HIDE_SIGN_UP
-            Value: !If
-              - ShouldAllowSignUpEmailDomain
-              - "false"
-              - "true"
-          - Name: VITE_ENABLE_AGENT_ASSIST
-            Value: !If
-              - ShouldEnableLambdaAgentAssist
-              - "true"
-              - "false"
-          - Name: VITE_AGENT_ASSIST_MODE
-            Value: !If
-              - ShouldEnableLambdaAgentAssist
-              - "LAMBDA"
-              - "DISABLED"
-          # The origins the embeddable components accept postMessage messages
-          # from and send their events to (with the web UI's own origin), the
-          # same list the response headers policy names in frame-ancestors.
-          # CodeBuildRun names the parameter too, so changing it rebuilds the UI.
-          - Name: VITE_ALLOWED_EMBED_ORIGINS
-            Value: !Ref AllowedEmbedOrigins
-          - Name: VITE_CLOUDFRONT_DOMAIN
-            Value: !Sub
-              - "https://${WebAppDomain}/"
-              - WebAppDomain: !If
-                  - HasWebAppCustomDomain
-                  - !Ref WebAppCustomDomainName
-                  - !GetAtt WebAppCloudFrontDistribution.DomainName
-          - Name: VITE_ENABLE_MCP_SERVER
-            Value: !Ref EnableMCPServer
-          - Name: VITE_MCP_SERVER_ENDPOINT
-            Value: !If
-              - ShouldEnableMCPServer
-              - !GetAtt MCPServerGateway.GatewayUrl
-              - ""
-          - Name: VITE_MCP_SERVER_API_KEY_ENDPOINT
-            Value: !If
-              - ShouldEnableMCPServer
-              - !Sub "https://${MCPApiKeyRestApi}.execute-api.${AWS::Region}.amazonaws.com/mcp"
-              - ""
-          - Name: VITE_MCP_SERVER_AUTH_URL
-            Value: !If
-              - ShouldEnableMCPServer
-              - !Sub "https://${CognitoUserPoolDomain}.auth.${AWS::Region}.amazoncognito.com/oauth2/authorize"
-              - ""
-          - Name: VITE_MCP_SERVER_TOKEN_URL
-            Value: !If
-              - ShouldEnableMCPServer
-              - !Sub "https://${CognitoUserPoolDomain}.auth.${AWS::Region}.amazoncognito.com/oauth2/token"
-              - ""
-          - Name: VITE_MCP_SERVER_CLIENT_ID
-            Value: !If
-              - ShouldEnableMCPServer
-              - !Ref MCPServerExternalAppClient
-              - ""
-          - Name: VITE_MCP_SERVER_USER_POOL_ID
-            Value: !If
-              - ShouldEnableMCPServer
-              - !Ref UserPoolId
-              - ""
-          - Name: VITE_OAUTH_CALLBACK_URL
-            Value: !Sub
-              - "https://${WebAppDomain}/#/oauth/callback"
-              - WebAppDomain: !If
-                  - HasWebAppCustomDomain
-                  - !Ref WebAppCustomDomainName
-                  - !GetAtt WebAppCloudFrontDistribution.DomainName
+        Variables:
+          LOG_LEVEL: INFO
+      LoggingConfig:
+        LogGroup: !Ref WebUIDeployerFunctionLogGroup
+    DependsOn:
+      - WebUIDeployerFunctionLogGroup
+
+  WebUIDeployment:
+    Type: Custom::LmaWebUIDeployment
+    # The web UI's GraphQL documents ask for the fields the new schema adds,
+    # which AppSync refuses until that schema is in place; deploying the UI only
+    # after the schema keeps an update from serving a page whose queries fail.
+    DependsOn:
+      - AppSyncSchema
+    Properties:
+      ServiceToken: !GetAtt WebUIDeployerFunction.Arn
+      SourceBucket: !Sub "${BootstrapBucketBaseName}-${AWS::Region}"
+      # The Makefile names the zip by the hash of the UI's sources, so a new UI
+      # changes this property and deploys again, and a rollback names the
+      # previous zip.
+      AssetsKey: !Sub "${BootstrapS3Prefix}/${BootstrapVersion}/ui-hash.zip"
+      WebAppBucket: !Ref WebAppBucket
+      DistributionId: !Ref WebAppCloudFrontDistribution
+      # Written as runtime-config.json. The names are the ones the UI read at
+      # build time before, and still reads from .env.local when run locally
+      # (the LocalUITestingEnv output). A change to any value deploys again.
+      RuntimeConfig:
+        VITE_SETTINGS_PARAMETER: !Ref LMASettingsParameterName
+        VITE_USER_POOL_ID: !Ref UserPoolId
+        VITE_USER_POOL_CLIENT_ID: !Ref CognitoClientId
+        VITE_IDENTITY_POOL_ID: !Ref AppIdentityPoolId
+        VITE_APPSYNC_GRAPHQL_URL: !GetAtt AppSyncApiEncrypted.GraphQLUrl
+        VITE_AWS_REGION: !Ref AWS::Region
+        # The partition's domain suffix, for the Cognito endpoint and token
+        # issuer the embeds' token mode checks (src/hooks/embed-token-verify.js).
+        VITE_AWS_URL_SUFFIX: !Ref AWS::URLSuffix
+        VITE_SHOULD_HIDE_SIGN_UP: !If
+          - ShouldAllowSignUpEmailDomain
+          - "false"
+          - "true"
+        VITE_ENABLE_AGENT_ASSIST: !If
+          - ShouldEnableLambdaAgentAssist
+          - "true"
+          - "false"
+        VITE_AGENT_ASSIST_MODE: !If
+          - ShouldEnableLambdaAgentAssist
+          - "LAMBDA"
+          - "DISABLED"
+        # The origins the embeddable components accept postMessage messages
+        # from and send their events to (with the web UI's own origin), the
+        # same list the response headers policy names in frame-ancestors.
+        VITE_ALLOWED_EMBED_ORIGINS: !Ref AllowedEmbedOrigins
+        VITE_CLOUDFRONT_DOMAIN: !Sub
+          - "https://${WebAppDomain}/"
+          - WebAppDomain: !If
+              - HasWebAppCustomDomain
+              - !Ref WebAppCustomDomainName
+              - !GetAtt WebAppCloudFrontDistribution.DomainName
+        VITE_ENABLE_MCP_SERVER: !Ref EnableMCPServer
+        VITE_MCP_SERVER_ENDPOINT: !If
+          - ShouldEnableMCPServer
+          - !GetAtt MCPServerGateway.GatewayUrl
+          - ""
+        VITE_MCP_SERVER_API_KEY_ENDPOINT: !If
+          - ShouldEnableMCPServer
+          - !Sub "https://${MCPApiKeyRestApi}.execute-api.${AWS::Region}.amazonaws.com/mcp"
+          - ""
+        VITE_MCP_SERVER_AUTH_URL: !If
+          - ShouldEnableMCPServer
+          - !Sub "https://${CognitoUserPoolDomain}.auth.${AWS::Region}.amazoncognito.com/oauth2/authorize"
+          - ""
+        VITE_MCP_SERVER_TOKEN_URL: !If
+          - ShouldEnableMCPServer
+          - !Sub "https://${CognitoUserPoolDomain}.auth.${AWS::Region}.amazoncognito.com/oauth2/token"
+          - ""
+        VITE_MCP_SERVER_CLIENT_ID: !If
+          - ShouldEnableMCPServer
+          - !Ref MCPServerExternalAppClient
+          - ""
+        VITE_MCP_SERVER_USER_POOL_ID: !If
+          - ShouldEnableMCPServer
+          - !Ref UserPoolId
+          - ""
+        VITE_OAUTH_CALLBACK_URL: !Sub
+          - "https://${WebAppDomain}/#/oauth/callback"
+          - WebAppDomain: !If
+              - HasWebAppCustomDomain
+              - !Ref WebAppCustomDomainName
+              - !GetAtt WebAppCloudFrontDistribution.DomainName
+
   # The project's build output. Without LogsConfig, CodeBuild writes to
   # /aws/codebuild/<project>, a group it creates with no expiry and the AWS-owned
   # key. Named outside /aws/codebuild/ because that group already exists in any
@@ -2453,7 +2371,6 @@ Resources:
                   - codebuild:StartBuild
                   - codebuild:BatchGetBuilds
                 Resource:
-                  - !GetAtt LMAUICodeBuildProject.Arn
                   - !GetAtt MCPLayerBuildProject.Arn
               - Effect: Allow
                 Action:
@@ -2481,33 +2398,13 @@ Resources:
                 Resource:
                   - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:*"
 
-  CodeBuildRun:
-    Type: Custom::CodeBuildRun
-    # The web UI's GraphQL documents ask for the fields the new schema adds,
-    # which AppSync refuses until that schema is in place; building the UI only
-    # after the schema keeps an update from serving a page whose queries fail.
-    DependsOn:
-      - AppSyncSchema
-    Properties:
-      ServiceToken: !GetAtt LambdaCodeBuildStartBuild.Arn
-      BuildProjectName: !Ref LMAUICodeBuildProject
-      IsSentimentAnalysisEnabled: !Ref IsSentimentAnalysisEnabled
-      LMASettingsParameterName: !Ref LMASettingsParameterName
-      # Built into the web UI as VITE_ALLOWED_EMBED_ORIGINS, so a change to it
-      # alone must run the build again.
-      AllowedEmbedOrigins: !Ref AllowedEmbedOrigins
-      # Makefile calculates and substitute code hash in the filename here during package build
-      # to force codebuild to rerun when source code changes, and to correctly roll back to
-      # previous version if build fails.
-      CodeLocation: !Sub "arn:aws:s3:::${BootstrapBucketBaseName}-${AWS::Region}/${BootstrapS3Prefix}/${BootstrapVersion}/src-hash.zip"
-
   # Trigger MCP Layer CodeBuild on every stack create/update
   MCPLayerCodeBuildRun:
     Type: Custom::CodeBuildRun
     DependsOn:
       - MCPLayerBuildProject
       - MCPServersTable
-      - CodeBuildRun
+      - WebUIDeployment
     Properties:
       ServiceToken: !GetAtt LambdaCodeBuildStartBuild.Arn
       BuildProjectName: !Ref MCPLayerBuildProject

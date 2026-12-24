@@ -200,6 +200,7 @@ import useSummaryProfiles from '../../hooks/use-summary-profiles';
 import ActionItemsTable from './ActionItemsTable';
 import { participantConsentState } from '../participant-meetings/participant-meeting';
 import { RegenerateDialog, SummaryProfileSetting } from './SummaryProfileControls';
+import runtimeEnv from '../../runtime-env';
 
 const client = generateClient();
 const logger = new ConsoleLogger('CallPanel');
@@ -2270,7 +2271,7 @@ export const CallPanel = ({
   // meeting opens with it open the first time (use-assistant-panel.js). See
   // docs/web-ui-guide.md#the-live-panel.
   // Read here rather than once at load, so a test can set the flag.
-  const assistantEnabled = import.meta.env.VITE_ENABLE_AGENT_ASSIST === 'true';
+  const assistantEnabled = runtimeEnv.VITE_ENABLE_AGENT_ASSIST === 'true';
   const livePanelEnabled = !participantMode;
   const panelEnabled = assistantEnabled || livePanelEnabled;
   // Whether the panel lies over the tabs (a narrow page) rather than beside
