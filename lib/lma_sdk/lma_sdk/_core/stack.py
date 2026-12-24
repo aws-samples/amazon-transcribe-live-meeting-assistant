@@ -47,7 +47,9 @@ def is_retryable_microvm_image_failure(analysis: FailureAnalysis) -> bool:
 
     True when at least one root cause is a MicroVM image that did not
     stabilize, and every other root cause is too: a deployment that also failed
-    for another reason is not retried.
+    for another reason is not retried. "did not stabilize" is matched
+    deliberately broadly, so an image that never builds is retried too before
+    it is reported.
     """
     causes = [c for c in analysis.root_causes if not c.is_cascade]
     if not causes:

@@ -8,6 +8,7 @@ import pytest
 from click.testing import CliRunner
 
 from lma_cli.cli import main
+from lma_sdk.exceptions import LMAStackError
 from lma_sdk.models.stack import StackDeleteResult, StackDeployResult, StackMonitorResult
 
 TEMPLATE = "https://s3.us-east-1.amazonaws.com/bucket/lma-main.yaml"
@@ -54,11 +55,10 @@ def test_a_create_whose_image_did_not_stabilize_is_deleted_and_created_again() -
 
 def test_a_create_whose_rolled_back_stack_cannot_be_deleted_is_not_created_again() -> None:
     client = _client(exists=False, outcomes=["ROLLBACK_COMPLETE"], image_failed=[True])
-    client.stack.delete.return_value = StackDeleteResult(
-        success=False, stack_name="LMA-T", message="DELETE_FAILED"
-    )
+    client.stack.delete.side_effect = LMAStackError("Delete failed for 'LMA-T': DELETE_FAILED")
     result = _deploy(client)
     assert result.exit_code == 1
+    assert "Could not delete 'LMA-T' to create it again" in result.output
     assert client.stack.deploy.call_count == 1
 
 

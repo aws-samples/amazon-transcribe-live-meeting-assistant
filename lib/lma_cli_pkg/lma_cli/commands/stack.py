@@ -352,9 +352,12 @@ def _prepare_microvm_image_retry(
     )
     if operation == "CREATE":
         console.print(f"Deleting the rolled-back stack '{stack_name}' before creating it again...")
-        deleted = client.stack.delete(wait=True)
-        if not deleted.success:
-            print_error(f"Could not delete '{stack_name}': {deleted.message}")
+        from lma_sdk.exceptions import LMAError
+
+        try:
+            client.stack.delete(wait=True)
+        except LMAError as err:
+            print_error(f"Could not delete '{stack_name}' to create it again: {err}")
             sys.exit(1)
     console.print()
 
@@ -462,7 +465,7 @@ def _prepare_microvm_image_retry(
         "only because a MicroVM image build did not stabilize. A new stack is "
         "deleted and created again; an update is run again after its rollback. "
         "A failure that repeats is reported after the last attempt; use 0 while "
-        "debugging an image."
+        "debugging an image. --timeout applies to each attempt."
     ),
 )
 @click.pass_context
