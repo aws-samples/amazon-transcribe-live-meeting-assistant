@@ -161,6 +161,9 @@ CONTAINER_IMAGES: dict[str, tuple[tuple[str, str, str], ...]] = {
     "lma-websocket-transcriber-stack": (("websocket-transcriber", "source/app", "linux/amd64"),),
     "lma-virtual-participant-stack": (("virtual-participant", "backend", "linux/amd64"),),
 }
+#: Images that get a SOCI index, so that a Fargate task starts before the whole
+#: image is pulled (the Virtual Participant's FARGATE launch type).
+SOCI_IMAGES = frozenset({"virtual-participant"})
 #: The local OCI layout and build cache, under the checkout (gitignored).
 IMAGE_LAYOUT_DIR = Path(".lma-publish", "images")
 
@@ -1114,6 +1117,7 @@ class Publisher:
                     platform=platform,
                     build_args=build_args,
                     stacks=(stack_def.name,),
+                    soci=key in SOCI_IMAGES,
                 )
             )
         layout_dir = project_dir / IMAGE_LAYOUT_DIR

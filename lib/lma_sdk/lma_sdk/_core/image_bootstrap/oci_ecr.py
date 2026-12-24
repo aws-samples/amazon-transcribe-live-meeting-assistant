@@ -722,6 +722,8 @@ class ImageManifest:
     data: bytes
     media_type: str
     blobs: list[tuple[str, int]]
+    #: For an image index: the digests of the manifests it lists, in order.
+    children: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -904,9 +906,23 @@ class Copier:
         if not media_type and isinstance(manifest, dict) and "config" in manifest:
             media_type = MANIFEST_MEDIA_TYPES[0]
         if media_type in _INDEX_MEDIA_TYPES:
-            raise LayoutError(
-                f"image {record['key']!r} is an image index ({media_type}); the layout "
-                "must name one single-platform manifest per image"
+            if record.get("_child"):
+                raise LayoutError(
+                    f"image {record['key']!r} is an image index inside an image index"
+                )
+            try:
+                children = [
+                    _check_digest(d["digest"], f"image {record['key']!r} manifest")
+                    for d in manifest["manifests"]
+                ]
+            except (KeyError, TypeError):
+                raise LayoutError(
+                    f"the index of image {record['key']!r} has no valid manifests"
+                ) from None
+            if not children:
+                raise LayoutError(f"the index of image {record['key']!r} lists no manifest")
+            return ImageManifest(
+                digest=digest, data=data, media_type=media_type, blobs=[], children=children
             )
         if media_type not in MANIFEST_MEDIA_TYPES:
             raise LayoutError(
@@ -941,6 +957,15 @@ class Copier:
             unique.setdefault(record["digest"], record)
         with concurrent.futures.ThreadPoolExecutor(self.manifest_workers) as pool:
             manifests = list(pool.map(self.read_manifest, unique.values()))
+            # An image index (a SOCI-enabled image is one) brings the manifests it
+            # lists: the image itself and its SOCI index, each copied like an image.
+            children = {
+                child: {"key": f"{m.digest} manifest {child}", "digest": child, "_child": True}
+                for m in manifests
+                for child in m.children
+                if child not in unique
+            }
+            manifests += list(pool.map(self.read_manifest, children.values()))
         return {m.digest: m for m in manifests}
 
     # -- step 2: which blobs are missing ---------------------------------------------
@@ -1163,16 +1188,21 @@ class Copier:
         # Count what ECR actually stored: a put it answers with "already exists"
         # (another copier won the race) changed nothing, so it counts as present.
         stored_new = stored_tag = 0
+        # ECR refuses an index whose manifests it does not hold yet: put the
+        # manifests first, then the indexes that list them.
+        pending = new + retag
         with concurrent.futures.ThreadPoolExecutor(self.put_workers) as pool:
-            for manifest, stored in zip(
-                new + retag, pool.map(self.put_image, new + retag)
+            for wave in (
+                [m for m in pending if not m.children],
+                [m for m in pending if m.children],
             ):
-                if not stored:
-                    present += 1
-                elif manifest in new:
-                    stored_new += 1
-                else:
-                    stored_tag += 1
+                for manifest, stored in zip(wave, pool.map(self.put_image, wave)):
+                    if not stored:
+                        present += 1
+                    elif manifest in new:
+                        stored_new += 1
+                    else:
+                        stored_tag += 1
         return stored_new, stored_tag, present
 
     # -- step 5: verify -----------------------------------------------------------------
@@ -1366,6 +1396,7 @@ def garbage_collect(
         raise ValueError("refusing to garbage-collect with an empty keep set")
     for digest in keep:
         _check_digest(digest, "keep")
+    keep |= _index_children(copier, keep)
     result = GarbageCollectResult()
     candidates = []
     for digest, tags in sorted(copier.list_images().items()):
@@ -1378,8 +1409,17 @@ def garbage_collect(
     if dry_run:
         result.deleted = candidates
         return result
-    for start in range(0, len(candidates), _ECR_BATCH):
-        chunk = candidates[start : start + _ECR_BATCH]
+    # Indexes first: ECR may refuse to delete a manifest an index still lists.
+    indexes = set(_indexes_among(copier, candidates))
+    batches = [
+        group[start : start + _ECR_BATCH]
+        for group in (
+            [d for d in candidates if d in indexes],
+            [d for d in candidates if d not in indexes],
+        )
+        for start in range(0, len(group), _ECR_BATCH)
+    ]
+    for chunk in batches:
         response = copier._ecr(
             "BatchDeleteImage", imageIds=[{"imageDigest": d} for d in chunk]
         )
@@ -1391,6 +1431,62 @@ def garbage_collect(
                 result.failures.append(failure)
     result.deleted = sorted(set(result.deleted))
     return result
+
+
+def _indexes_among(copier: Copier, digests: Iterable[str]) -> list[str]:
+    """Which of ``digests`` the repository holds as image indexes (``DescribeImages``)."""
+    wanted = sorted(set(digests))
+    indexes: list[str] = []
+    present: dict[str, set] | None = None
+    for start in range(0, len(wanted), _ECR_BATCH):
+        chunk = wanted[start : start + _ECR_BATCH]
+        try:
+            response = copier._ecr(
+                "DescribeImages", imageIds=[{"imageDigest": d} for d in chunk]
+            )
+        except AwsCallError as error:
+            if error.code != "ImageNotFoundException":
+                raise
+            if present is None:
+                present = copier.list_images()
+            found = [d for d in chunk if d in present]
+            if not found:
+                continue
+            response = copier._ecr(
+                "DescribeImages", imageIds=[{"imageDigest": d} for d in found]
+            )
+        indexes += [
+            d["imageDigest"]
+            for d in response.get("imageDetails", [])
+            if d.get("imageManifestMediaType") in _INDEX_MEDIA_TYPES
+        ]
+    return indexes
+
+
+def _index_children(copier: Copier, digests: Iterable[str]) -> set:
+    """The manifests the image indexes among ``digests`` list, as the repository has them.
+
+    ``DescribeImages`` says which are indexes; only those are read, with
+    ``BatchGetImage``, so a repository without indexes needs no read permission.
+    """
+    indexes = _indexes_among(copier, digests)
+    children: set = set()
+    for start in range(0, len(indexes), _ECR_BATCH):
+        response = copier._ecr(
+            "BatchGetImage",
+            imageIds=[{"imageDigest": d} for d in indexes[start : start + _ECR_BATCH]],
+            acceptedMediaTypes=list(_INDEX_MEDIA_TYPES),
+        )
+        for image in response.get("images", []):
+            try:
+                listed = json.loads(image.get("imageManifest") or "{}").get("manifests", [])
+                children |= {_check_digest(m["digest"], "index manifest") for m in listed}
+            except (ValueError, KeyError, TypeError, OciEcrError):
+                raise LayoutError(
+                    f"the image index {image.get('imageId', {}).get('imageDigest')} in the "
+                    "repository is malformed; nothing deleted"
+                ) from None
+    return children
 
 
 # --- one call --------------------------------------------------------------------------

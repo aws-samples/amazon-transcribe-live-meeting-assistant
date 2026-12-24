@@ -802,6 +802,9 @@ Resources:
               - ecr:PutImage
               - ecr:ListImages
               - ecr:DescribeImages
+              # Reads the image indexes it keeps (the SOCI-enabled image is one),
+              # so the garbage collection keeps the manifests they list.
+              - ecr:BatchGetImage
               - ecr:BatchDeleteImage
             Resource: !GetAtt ImageRepo.Arn
           - Effect: Allow

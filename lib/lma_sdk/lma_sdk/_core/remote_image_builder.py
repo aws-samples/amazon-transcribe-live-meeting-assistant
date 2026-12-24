@@ -228,10 +228,25 @@ def run_script(spec: image_build.ImageSpec, no_cache: bool) -> str:
         "docker buildx inspect --bootstrap lma-remote",
         "mkdir -p /tmp/lma-build/out",
         shlex.join(command),
+        *(_soci_lines() if spec.soci else []),
         "python3 /tmp/lma-build/result.py /tmp/lma-build/out/image.oci.tar "
         "/tmp/lma-build/out/result.json",
     ]
     return "\n".join(lines) + "\n"
+
+
+def _soci_lines() -> list:
+    """Add the SOCI index in the build, as a Linux host's publish does after its own."""
+    release = image_build.SOCI_RELEASE
+    name = f"soci-snapshotter-{release}-linux-amd64-static.tar.gz"
+    return [
+        f"curl -fsSL --retry 3 -o /tmp/soci.tar.gz https://github.com/awslabs/soci-snapshotter/releases/download/v{release}/{name}",
+        f'echo "{image_build.SOCI_TARBALL_SHA256["amd64"]}  /tmp/soci.tar.gz" | sha256sum -c -',
+        "tar -xzf /tmp/soci.tar.gz -C /tmp soci",
+        "/tmp/soci convert --standalone --format oci-archive /tmp/lma-build/out/image.oci.tar "
+        "/tmp/lma-build/out/image-soci.tar",
+        "mv /tmp/lma-build/out/image-soci.tar /tmp/lma-build/out/image.oci.tar",
+    ]
 
 
 def stage_input(spec: image_build.ImageSpec, no_cache: bool, path: Path) -> str:
