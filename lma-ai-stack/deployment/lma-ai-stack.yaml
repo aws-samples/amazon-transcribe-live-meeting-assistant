@@ -2351,7 +2351,8 @@ Resources:
                 # during a stack update), the record still names this build's, so
                 # the next stack update attaches it. Only a change between the read
                 # and the write, or an overlapping build that sees other servers,
-                # can still leave the two different. PACKAGED_SERVERS counts what the build installs packages for:
+                # can still leave the two different.
+                # PACKAGED_SERVERS counts what the build installs packages for:
                 # every server that is not streamable-http (mcp_server_manager
                 # refuses a server without a package name).
                 - |

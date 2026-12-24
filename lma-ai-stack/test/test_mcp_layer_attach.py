@@ -461,3 +461,16 @@ def test_an_older_layer_put_back_meanwhile_does_not_replace_this_build_s_in_the_
     )
     assert code == 0
     assert _recorded(calls) == [(PARAMETER, NEW_MCP)]
+
+
+def test_a_build_that_sees_no_packaged_server_records_none(run_attach):
+    """Even when an overlapping build that saw a packaged server attached a newer
+    layer: each build records from the servers it read (a gap the buildspec names)."""
+    newer = f"arn:aws:lambda:{REGION}:{ACCOUNT}:layer:{AI_STACK}-mcp-servers:8"
+    code, calls = run_attach(
+        _configuration(BOTO3, STRANDS, CONFIG),
+        [HTTP_SERVER],
+        overlapping_layers=[BOTO3, STRANDS, CONFIG, newer],
+    )
+    assert code == 0
+    assert _recorded(calls) == [(PARAMETER, "none")]
