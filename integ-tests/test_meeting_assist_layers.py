@@ -112,5 +112,6 @@ def test_mcp_layer_leaves_out_the_meeting_assistant_s_pinned_packages(stack_name
         if (m := re.fullmatch(r"python/([^/]+)-[^/-]+\.dist-info/METADATA", n))
     }
     assert not dists & PINNED_ELSEWHERE, sorted(dists & PINNED_ELSEWHERE)
+    # A module another distribution adds to one of these directories may stay.
     for package in ("boto3", "botocore", "s3transfer", "strands"):
-        assert not any(n.startswith(f"python/{package}/") for n in names), package
+        assert f"python/{package}/__init__.py" not in names, package
