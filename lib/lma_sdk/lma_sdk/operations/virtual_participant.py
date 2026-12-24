@@ -380,7 +380,7 @@ class VirtualParticipantOperations:
             # against the signed-in user's Cognito user name.
             vp_input["owner"] = user.username
         try:
-            data = self._client.appsync.graphql(
+            data = self._client.api.graphql(
                 query=_CREATE_MUTATION,
                 variables={"input": vp_input},
             )
@@ -579,7 +579,7 @@ class VirtualParticipantOperations:
 
     def get(self, vp_id: str) -> VpRow:
         """Fetch a Virtual Participant row by id."""
-        data = self._client.appsync.graphql(
+        data = self._client.api.graphql(
             query=_GET_QUERY, variables={"id": vp_id}
         )
         row = (data or {}).get("getVirtualParticipant")
@@ -597,7 +597,7 @@ class VirtualParticipantOperations:
         ended_by: str = "SDK",
     ) -> VpRow:
         """End a running Virtual Participant."""
-        data = self._client.appsync.graphql(
+        data = self._client.api.graphql(
             query=_END_MUTATION,
             variables={
                 "input": {
@@ -630,7 +630,7 @@ class VirtualParticipantOperations:
         profile, unless the VP was scheduled by its owner. See
         docs/virtual-participant.md#rejoin.
         """
-        data = self._client.appsync.graphql(
+        data = self._client.api.graphql(
             query=_REJOIN_MUTATION, variables={"input": {"id": vp_id}}
         )
         row = (data or {}).get("rejoinVirtualParticipant")
@@ -643,7 +643,7 @@ class VirtualParticipantOperations:
 
     def list(self) -> list[VpRow]:
         """List all visible Virtual Participants for the calling IAM principal."""
-        data = self._client.appsync.graphql(query=_LIST_QUERY)
+        data = self._client.api.graphql(query=_LIST_QUERY)
         rows = (data or {}).get("listVirtualParticipants") or []
         return [VpRow.model_validate(r) for r in rows if r]
 

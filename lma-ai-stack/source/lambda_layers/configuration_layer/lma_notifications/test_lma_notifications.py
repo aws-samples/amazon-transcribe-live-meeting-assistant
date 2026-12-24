@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import io
 import json
 import sys
 from pathlib import Path
@@ -14,6 +13,8 @@ import pytest
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+
+import lma_api_client  # noqa: E402
 
 import lma_notifications as notifications  # noqa: E402
 
@@ -249,14 +250,6 @@ def test_an_unreadable_retention_leaves_the_meeting_expiry(monkeypatch):
     assert notifications.transcript_expires_after(now=1000) is None
 
 
-class _Response(io.BytesIO):
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-
 def _answer(monkeypatch, payload):
     """Stand in for the signed HTTPS request with a fixed answer."""
     monkeypatch.setenv(
@@ -265,13 +258,14 @@ def _answer(monkeypatch, payload):
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+    monkeypatch.delenv("LMA_API_TRANSPORT", raising=False)
     sent = []
 
-    def urlopen(request, timeout):
-        sent.append(request)
-        return _Response(json.dumps(payload).encode("utf-8"))
+    def send(method, url, body, headers, timeout):
+        sent.append({"url": url, "body": body, "headers": headers})
+        return 200, json.dumps(payload).encode("utf-8")
 
-    monkeypatch.setattr(notifications.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(lma_api_client, "_urllib3_send", send)
     return sent
 
 
@@ -279,8 +273,9 @@ def test_the_request_is_signed_for_appsync(monkeypatch):
     sent = _answer(monkeypatch, {"data": {"publishMeetingNotification": {"NotificationId": "n"}}})
     stored = _publish(None)
     assert stored == {"NotificationId": "n"}
-    headers = {key.lower(): value for key, value in sent[0].header_items()}
+    headers = {key.lower(): value for key, value in sent[0]["headers"].items()}
     assert "/appsync/aws4_request" in headers["authorization"]
+    assert sent[0]["url"] == "https://example.appsync-api.us-east-1.amazonaws.com/graphql"
 
 
 @pytest.mark.parametrize(

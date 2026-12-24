@@ -27,19 +27,16 @@ the caller (``RequestedBy``). The automatic pass is neither counted nor named.
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 from datetime import datetime, timezone
 
 import boto3
+import lma_api_client  # configuration layer
 import lma_request_limits  # configuration layer
 import pure
-import requests
 from bedrock_compat import SUMMARY_MAX_TOKENS, build_inference_config, extract_text
 from boto3.dynamodb.types import TypeDeserializer
-from botocore.auth import SigV4Auth
-from botocore.awsrequest import AWSRequest
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
@@ -63,7 +60,6 @@ LOGGER.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
 FALLBACK_MODEL_ID = "global.anthropic.claude-sonnet-5-5"
 
 EVENT_SOURCING_TABLE = os.environ["EVENT_SOURCING_TABLE"]
-APPSYNC_GRAPHQL_URL = os.environ["APPSYNC_GRAPHQL_URL"]
 BEDROCK_REGION = os.environ.get("BEDROCK_REGION_OVERRIDE") or os.environ["AWS_REGION"]
 
 # Same page cap and reasoning as FetchTranscript: a table that keeps handing back
@@ -360,37 +356,21 @@ class AgendaAlreadySet(Exception):
 
 
 def write_agenda(call_id, agenda, updated_by, only_if_unset):
-    """Store the agenda through AppSync, so open meeting pages update live."""
+    """Store the agenda through the LMA API, so open meeting pages update live."""
     query = (
         "mutation UpdateCallAgenda($input: UpdateCallAgendaInput!) {\n"
         "  updateCallAgenda(input: $input) {" + _CALL_FIELDS + "  }\n}"
     )
-    payload = json.dumps(
-        {
-            "query": query,
-            "variables": {
-                "input": {
-                    "CallId": call_id,
-                    "Agenda": agenda,
-                    "AgendaSource": "derived",
-                    "AgendaUpdatedBy": updated_by,
-                    "OnlyIfUnset": only_if_unset,
-                }
-            },
+    variables = {
+        "input": {
+            "CallId": call_id,
+            "Agenda": agenda,
+            "AgendaSource": "derived",
+            "AgendaUpdatedBy": updated_by,
+            "OnlyIfUnset": only_if_unset,
         }
-    )
-    session = boto3.Session()
-    request = AWSRequest(
-        method="POST",
-        url=APPSYNC_GRAPHQL_URL,
-        data=payload,
-        headers={"Content-Type": "application/json"},
-    )
-    SigV4Auth(session.get_credentials(), "appsync", session.region_name).add_auth(request)
-    response = requests.post(
-        APPSYNC_GRAPHQL_URL, data=payload, headers=dict(request.headers), timeout=20
-    )
-    body = response.json()
+    }
+    body = lma_api_client.execute(query, variables, timeout=20)
     errors = body.get("errors") or []
     if only_if_unset and any("condition failure" in str(e.get("message")) for e in errors):
         raise AgendaAlreadySet()

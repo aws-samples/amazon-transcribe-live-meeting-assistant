@@ -347,7 +347,7 @@ CALL_ID = "Weekly sync - 2026-11-19-10:00:00.000"
 @pytest.fixture
 def appsync(client):
     fake = MagicMock(name="appsync")
-    client._appsync_ops = fake
+    client._api_ops = fake
     return fake
 
 

@@ -178,10 +178,10 @@ Both projects run `scripts/ci/remote_runner_build.sh` as root in
 
 1. **Toolchain.** `make`, `git`, `curl`, `jq`, `zip` and `xz` from Debian,
    Docker 27.5.1 as static binaries and the buildx plugin 0.39.1, each checked
-   against a pinned SHA-256. Publishes that build the container images with
-   `docker buildx` (a `docker-container` builder, `linux/amd64`) need nothing
-   more; the AI stack's SAM build registers QEMU for its arm64 functions itself. The Docker
-   daemon runs in CodeBuild's privileged mode with its data root on the build's
+   against a pinned SHA-256. A publish builds every container image and Lambda
+   package it ships with `docker buildx` on this Docker and needs nothing more:
+   no publish runs `sam build`, and the arm64 Lambda images need no emulation
+   (see below). The Docker daemon runs in CodeBuild's privileged mode with its data root on the build's
    source volume, because overlay2 cannot stack on the container's own overlay
    root filesystem.
 2. **Checkout.** A blobless clone of the public repository, the bundle fetched
@@ -206,14 +206,15 @@ Both projects run `scripts/ci/remote_runner_build.sh` as root in
 6. **Results** copied to the artifact directory, which CodeBuild uploads to
    `runs/<run id>/results/` even when the command failed.
 
-The deploy project is x86_64 because that is what LMA's local build is known to
-work on: the AI stack's `sam build` runs in SAM's x86_64 build image and registers
-QEMU emulators (`multiarch/qemu-user-static`, pulled from Docker Hub) for its arm64
-functions, exactly as on an x86_64 workstation. On `develop` the container images
-are built by CodeBuild projects inside the deployed stack; where the publish builds
-the transcriber and Virtual Participant images itself, it builds them for
-`linux/amd64` with buildx, which the runner has. Nothing here needs an arm64
-compute type.
+The deploy project is x86_64. The publish it runs builds every container image the
+release ships, on the build's own Docker (`lma publish`'s default image builder
+finds it, so nothing is sent to the publish's separate CodeBuild image builder): the
+WebSocket transcriber and Virtual Participant images for `linux/amd64`, and the AI
+stack's Lambda images and zips for `linux/arm64` or `linux/amd64` per function. Each
+step of a Lambda image that runs code runs in the base image on the build host's own
+platform, and the arm64 image's last stage only copies files, so building it on
+x86_64 needs no QEMU ([Deployment artifacts](deployment-artifacts.md)). Nothing here
+needs an arm64 compute type.
 
 ## The stack
 

@@ -29,6 +29,30 @@ for _path in (str(LAYER), str(HERE.parent)):
 from tools._meeting_fakes import FakeTable, Recorder  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def api_requests_through_requests_post(monkeypatch):
+    """Send the API client's HTTP requests through ``requests.post``.
+
+    The tools reach the LMA API through ``lma_api_client`` (tools/appsync_client.py);
+    several tests here stand in for the HTTP request by replacing
+    ``requests.post`` (looked up on each request, so a test's replacement
+    applies). Without a replacement no request leaves the process: the AWS
+    guard in lma-ai-stack/conftest.py refuses it.
+    """
+    import json
+
+    import lma_api_client  # noqa: PLC0415
+
+    def send(method, url, body, headers, timeout):  # noqa: ARG001
+        import requests  # noqa: PLC0415
+
+        response = requests.post(url, data=body, headers=headers, timeout=timeout)
+        status = getattr(response, "status_code", 200)
+        return (status if isinstance(status, int) else 200), json.dumps(response.json()).encode()
+
+    monkeypatch.setattr(lma_api_client, "_urllib3_send", send)
+
+
 class RequestCounter:
     """The daily request count's conditional update (lma_request_limits), as DynamoDB applies it."""
 

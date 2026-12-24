@@ -416,6 +416,8 @@ PERMITTED_ACTIONS = {
     "bedrock:GetInferenceProfile",
     "bedrock:ApplyGuardrail",
     "appsync:GraphQL",
+    # The same narration on the LMA REST API's IAM route (addChatToken only).
+    "execute-api:Invoke",
     "kms:Decrypt",
     "kms:DescribeKey",
 }
@@ -425,6 +427,7 @@ PERMITTED_ACTIONS = {
 #: Narration, cancelling its own query, and its own logs and traces.
 PERMITTED_NON_READS = {
     "appsync:GraphQL",
+    "execute-api:Invoke",
     "logs:StopQuery",
     "logs:CreateLogStream",
     "logs:PutLogEvents",
@@ -519,6 +522,8 @@ def test_the_non_read_actions_are_only_the_kinds_the_docs_describe(
         "cloudformation:Delete",
         "cloudformation:Execute",
         "appsync:",
+        # The REST API's IAM route, the same calls as appsync:GraphQL.
+        "execute-api:",
         "xray:",
         "iam:",
         "lambda:",

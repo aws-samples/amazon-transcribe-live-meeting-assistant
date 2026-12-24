@@ -113,7 +113,8 @@ import {
     videoStartedFrame,
 } from './video-admission';
 
-import { ConsentApi, createSignedGraphqlCaller } from './consent/appsync';
+import { CONSENT_REQUEST_TIMEOUT_MS, ConsentApi } from './consent/appsync';
+import { createLmaApiCaller } from './lma-api';
 import {
     RETENTION_PLACEHOLDER,
     decideAtStart,
@@ -168,16 +169,24 @@ const CONSENT_CLOSE = { code: 1008, reason: 'meeting consent does not allow capt
 const s3Client = new S3Client({ region: AWS_REGION });
 
 // Meeting consent (docs/meeting-consent.md). A client's consent step is recorded
-// on the meeting through the AppSync API with this task's role; without the
+// on the meeting through the LMA API with this task's role (lma-api.ts: AppSync
+// at GRAPHQL_ENDPOINT unless LMA_API_TRANSPORT says otherwise); without the
 // endpoint no consent can be recorded, so an opt-in meeting is not captured.
-const GRAPHQL_ENDPOINT = process.env['GRAPHQL_ENDPOINT'] || '';
+// Configured at all (any of the three variables set): a setting the client
+// cannot use (an unknown transport, no LMA_API_URL for rest, a URL that is not
+// https) stops the server here, so that no START is taken without its checks.
+const LMA_API_CONFIGURED = ['GRAPHQL_ENDPOINT', 'LMA_API_TRANSPORT', 'LMA_API_URL'].some((name) =>
+    Boolean(process.env[name])
+);
 const CONSENT_EVIDENCE_PREFIX = process.env['CONSENT_EVIDENCE_PREFIX'] || 'lma-consent-evidence/';
-const graphqlCaller = GRAPHQL_ENDPOINT ? createSignedGraphqlCaller(GRAPHQL_ENDPOINT, AWS_REGION) : undefined;
+const graphqlCaller = LMA_API_CONFIGURED
+    ? createLmaApiCaller({ region: AWS_REGION, timeoutMs: CONSENT_REQUEST_TIMEOUT_MS })
+    : undefined;
 const consentApi = graphqlCaller ? new ConsentApi(graphqlCaller) : undefined;
 // The meeting-record read at START holds the client's audio, so its requests
 // are abandoned after a few seconds rather than the consent calls' timeout.
-const meetingRecordCaller = GRAPHQL_ENDPOINT
-    ? createSignedGraphqlCaller(GRAPHQL_ENDPOINT, AWS_REGION, { timeoutMs: MEETING_READ_ATTEMPT_TIMEOUT_MS })
+const meetingRecordCaller = LMA_API_CONFIGURED
+    ? createLmaApiCaller({ region: AWS_REGION, timeoutMs: MEETING_READ_ATTEMPT_TIMEOUT_MS })
     : undefined;
 
 // The file name a new meeting's stored files are named with is claimed for it
@@ -557,12 +566,12 @@ const checkMeetingAccess = async (
     caller: VerifiedStartCaller
 ): Promise<MeetingAccess> => {
     if (!graphqlCaller) {
-        // No AppSync API (GRAPHQL_ENDPOINT), so no meeting record to read: the
+        // No LMA API (GRAPHQL_ENDPOINT, or LMA_API_URL), so no meeting record to read: the
         // START is taken as it comes, and no meeting can be continued.
         if (!warnedNoMeetingApi) {
             warnedNoMeetingApi = true;
             server.log.warn(
-                '[START]: No GRAPHQL_ENDPOINT: meeting records are not read at START, ' +
+                '[START]: No LMA API endpoint: meeting records are not read at START, ' +
                     'and meetings cannot be continued.'
             );
         }

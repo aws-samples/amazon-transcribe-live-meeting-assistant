@@ -264,15 +264,16 @@ def created(monkeypatch):
         }
         return response
 
+    import boto3
     import botocore.auth
     import requests
 
     monkeypatch.setenv("APPSYNC_GRAPHQL_URL", "https://example.invalid/graphql")
     monkeypatch.setenv("VP_STATE_MACHINE_ARN", "")
+    monkeypatch.setattr(boto3, "Session", lambda: MagicMock())
     for module in (schedule_meeting, start_meeting_now):
         monkeypatch.setattr(module, "resolve_user_sub", lambda _user: None)
         monkeypatch.setattr(module, "has_zoom_credentials", lambda _sub: False)
-        monkeypatch.setattr(module.boto3, "Session", lambda: MagicMock())
     aws = MagicMock()
     aws.get_parameter.return_value = {
         "Parameter": {"Value": json.dumps({"LMAVirtualParticipantSchedulerStateMachine": "arn"})}

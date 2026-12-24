@@ -107,25 +107,37 @@ client = LMAClient(
 | `available_stacks()` | List publishable stack names | `list[str]` |
 | `check_prerequisites()` | Check publish prerequisites | `list[str]` (errors) |
 
-### `client.appsync` — AppSync GraphQL Helper
+### `client.api` — LMA API (and `client.appsync`)
 
-A SigV4-signed GraphQL helper for the LMA AppSync API. Uses the calling
-IAM principal (your AWS credentials) — no Cognito login is required, but
-the principal must be authorized for the LMA AppSync API.
+SigV4-signed calls to the LMA API with the calling IAM principal (your AWS
+credentials). No Cognito sign-in is needed, but the principal must be allowed
+to call the API (`appsync:GraphQL`, or `execute-api:Invoke` on the REST API's
+IAM route). `client.appsync` is the same object, kept for existing callers.
+
+The transport is `LMA_API_TRANSPORT`:
+
+- `appsync` (the default): the GraphQL operation is posted to the stack's AppSync endpoint.
+- `rest`: the operation's root field and its arguments are posted to the REST API's IAM route, `POST <ApiBaseUrl>/iam/op/<field>`, and the answer is reduced to the operation's selection set, as AppSync answers. The base URL is `LMA_API_URL`, or the stack's `ApiBaseUrl` output. A document must select exactly one root field, without an alias; subscriptions are not sent.
 
 | Method / property | Description | Returns |
 |-------------------|-------------|---------|
-| `graphql_url` (property) | Auto-resolved AppSync URL from CloudFormation outputs (`GraphqlApiUrl`, `AppSyncGraphqlUrl`, or the `LocalUITestingEnv` blob) | `str` |
-| `graphql(query, variables=None, operation_name=None, timeout_s=30.0)` | Execute a GraphQL query/mutation against the LMA AppSync API. Returns the `data` portion. | `dict` |
+| `graphql(query, variables=None, operation_name=None, timeout_s=30.0)` | Run a GraphQL query or mutation on the configured transport; the response's `data` | `dict` |
+| `call(field, arguments=None, timeout_s=30.0)` | One root field through the REST API whatever the transport, answered with every field of its return type | the field's value |
+| `transport` (property) | `appsync` or `rest` | `str` |
+| `graphql_url` (property) | The AppSync URL from the CloudFormation outputs (`GraphqlApiUrl`, `AppSyncGraphqlUrl`, or the `LocalUITestingEnv` blob) | `str` |
+| `api_url` (property) | The REST API's base URL (`LMA_API_URL`, else the `ApiBaseUrl` output) | `str` |
 
 ```python
-data = client.appsync.graphql(
-    query="query Q { listCalls { CallId } }",
+data = client.api.graphql(
+    "query ($c: ID!) { getCall(CallId: $c) { CallId Status } }",
+    {"c": call_id},
 )
-print(data["listCalls"])
+print(data["getCall"])
+
+call = client.api.call("getCall", {"CallId": call_id})  # REST API only
 ```
 
-Raises `LMAAppSyncError` on GraphQL errors / non-2xx, and `LMAConfigurationError` if the URL or AWS credentials cannot be resolved.
+Raises `LMAApiError` (a subclass of `LMAAppSyncError`, so existing handlers still catch it) when the API answers with errors or a non-2xx status, and `LMAConfigurationError` when a URL or AWS credentials cannot be resolved, the transport is unknown, or the REST API cannot serve the document.
 
 ### `client.vp` — Virtual Participant Operations
 
@@ -318,7 +330,8 @@ from lma_sdk.exceptions import (
     LMAValidationError,           # Input validation failure
     LMAAuthError,                 # Authentication failure
     LMATimeoutError,              # Operation timeout
-    LMAAppSyncError,              # AppSync GraphQL call failure
+    LMAAppSyncError,              # LMA API call failure (AppSync or REST)
+    LMAApiError,                  # The same, raised by client.api (a subclass)
     LMAVirtualParticipantError,   # Virtual Participant operation failure
 )
 ```
@@ -337,7 +350,8 @@ lma_sdk/
 ├── operations/                  # Thin namespace wrappers (public API)
 │   ├── stack.py                 # StackOperations
 │   ├── publish.py               # PublishOperations
-│   ├── appsync.py               # AppSyncOperations (SigV4 GraphQL helper)
+│   ├── api.py                   # ApiOperations (client.api: AppSync or REST, SigV4)
+│   ├── appsync.py               # AppSyncOperations, the same class (client.appsync)
 │   └── virtual_participant.py   # VirtualParticipantOperations
 └── _core/                       # Core implementations (internal)
     ├── stack.py                 # StackManager

@@ -3496,6 +3496,8 @@ Resources:
         VirtualParticipantTableName: !GetAtt AISTACK.Outputs.VirtualParticipantTableName
         LLMPromptTemplateTableName: !GetAtt LLMTEMPLATESTACK.Outputs.LLMPromptTemplateTableName
         AppSyncApiId: !GetAtt AISTACK.Outputs.AppSyncApiId
+        # The REST API whose IAM route the assistant may also call.
+        LMARestApiId: !GetAtt AISTACK.Outputs.RestApiId
         # Where the meeting assistant records each answer's token usage for the
         # meeting cost estimate.
         EventSourcingTableName: !GetAtt AISTACK.Outputs.EventSourcingTableName
@@ -3614,6 +3616,7 @@ Resources:
         # Where a streaming client's consent step is recorded on its meeting.
         AppSyncGraphQLUrl: !GetAtt AISTACK.Outputs.AppSyncGraphQLUrl
         AppSyncApiId: !GetAtt AISTACK.Outputs.AppSyncApiId
+        LMARestApiId: !GetAtt AISTACK.Outputs.RestApiId
         # Empty when voice enrollment is off, which is how the transcriber knows
         # not to ask. The AI stack decides that, since the enrollments live there.
         VoiceEnrollmentSeedsFunctionArn: !GetAtt AISTACK.Outputs.VoiceEnrollmentSeedsFunctionArn
@@ -3737,6 +3740,7 @@ Resources:
         CustomerManagedEncryptionKeyArn: !GetAtt CustomerManagedEncryptionKey.Arn
         GraphQLEndpoint: !GetAtt AISTACK.Outputs.AppSyncGraphQLUrl
         AppSyncEventApiUrl: !GetAtt AISTACK.Outputs.AppSyncEventApiUrl
+        LMARestApiId: !GetAtt AISTACK.Outputs.RestApiId
         CloudFrontDomainName: !GetAtt AISTACK.Outputs.CloudFrontDomainName
         VPTaskRegistryTableName: !GetAtt AISTACK.Outputs.VPTaskRegistryTableName
         DomSelectorCacheTableName: !GetAtt AISTACK.Outputs.DomSelectorCacheTableName

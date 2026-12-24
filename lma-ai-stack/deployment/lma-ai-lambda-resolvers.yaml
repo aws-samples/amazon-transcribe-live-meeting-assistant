@@ -3751,6 +3751,18 @@ Resources:
       CodeS3Location: ../source/appsync/chatAttachmentsLambda.js
 
 Outputs:
+  # The roles of the resolvers that call the API with their own credentials,
+  # which the API stack gives execute-api:Invoke on their fields of its IAM route.
+  SpeakerNameResolverRoleName:
+    Value: !Ref SpeakerNameResolverFunctionExecutionRole
+  AgendaDeriverRoleName:
+    Value: !Ref AgendaDeriverFunctionExecutionRole
+  LiveGuidanceAnalyzerRoleName:
+    Value: !Ref LiveGuidanceAnalyzerFunctionExecutionRole
+  MeetingWhiteboardsRoleName:
+    Value: !Ref MeetingWhiteboardsFunctionExecutionRole
+  AdvanceConsentResolverRoleName:
+    Value: !Ref AdvanceConsentResolverFunctionExecutionRole
   # Read by the meeting assist setup stack, which sets the function's KB_ID to
   # the transcript knowledge base.
   QueryKnowledgeBaseResolverFunctionName:

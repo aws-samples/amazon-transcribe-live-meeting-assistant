@@ -12,7 +12,7 @@
  * Every mutation answers with the whole record, which is what the flow
  * decides from; `ConsentRecord` is the part of it the flow reads.
  */
-import { createSignedFetcher } from 'aws-sigv4-fetch';
+import { createLmaApiCaller, type LmaApiCaller } from './lma-api.js';
 import { createLogger } from './logger.js';
 
 const log = createLogger('consent-api');
@@ -225,20 +225,20 @@ type GraphqlSender = (query: string, variables: Record<string, unknown>) => Prom
  */
 export const CONSENT_API_TIMEOUT_MS = 35_000;
 
-/** Sends one signed GraphQL request; throws ConsentApiError for an answered error. */
-export function signedGraphqlSender(endpoint: string, region: string, timeoutMs = CONSENT_API_TIMEOUT_MS): GraphqlSender {
-    const signedFetch = createSignedFetcher({ service: 'appsync', region });
+/**
+ * Sends one signed request to the LMA API (lma-api.ts, on the transport
+ * LMA_API_TRANSPORT names); throws ConsentApiError for an answered error.
+ */
+export function signedGraphqlSender(
+    region: string,
+    timeoutMs = CONSENT_API_TIMEOUT_MS,
+    call: LmaApiCaller = createLmaApiCaller({ region, timeoutMs }),
+): GraphqlSender {
     return async (query, variables) => {
-        const response = await signedFetch(endpoint, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ query, variables }),
-            signal: AbortSignal.timeout(timeoutMs),
-        });
-        if (!response.ok) {
-            throw new Error(`the consent API answered HTTP ${response.status}`);
+        const body = await call(query, variables);
+        if (body.httpStatus !== undefined && (body.httpStatus < 200 || body.httpStatus >= 300)) {
+            throw new Error(`the consent API answered HTTP ${body.httpStatus}`);
         }
-        const body = (await response.json()) as { data?: Record<string, unknown>; errors?: Array<{ message?: string; errorType?: string }> };
         if (body.errors && body.errors.length > 0) {
             const first = body.errors[0];
             throw new ConsentApiError(first.message || 'the consent API refused the request', first.errorType || '');

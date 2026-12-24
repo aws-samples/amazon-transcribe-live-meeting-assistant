@@ -68,13 +68,14 @@ def created(monkeypatch):
         }
         return response
 
+    import boto3
     import botocore.auth
     import requests
 
     monkeypatch.setenv("APPSYNC_GRAPHQL_URL", "https://example.invalid/graphql")
     monkeypatch.setattr(schedule_meeting, "resolve_user_sub", lambda _user: None)
     monkeypatch.setattr(schedule_meeting, "has_zoom_credentials", lambda _sub: False)
-    monkeypatch.setattr(schedule_meeting.boto3, "Session", lambda: MagicMock())
+    monkeypatch.setattr(boto3, "Session", lambda: MagicMock())
     monkeypatch.setattr(botocore.auth, "SigV4Auth", lambda *a, **k: MagicMock())
     monkeypatch.setattr(requests, "post", post)
     return sent

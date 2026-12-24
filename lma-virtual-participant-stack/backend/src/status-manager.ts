@@ -14,7 +14,7 @@ import {
 } from '@aws-sdk/client-elastic-load-balancing-v2';
 import { SecretsManagerClient, GetSecretValueCommand } from '@aws-sdk/client-secrets-manager';
 import { noteMeetingJoined } from './meeting-phase.js';
-import { createSignedFetcher } from 'aws-sigv4-fetch';
+import { createLmaApiCaller, lmaApiUrl, type LmaApiCaller } from './lma-api.js';
 import { details } from './details.js';
 import { isMicrovmLaunch, microvmVncEndpoint } from './launch-mode.js';
 import { agendaFromVpRow, type VpAgenda } from './meeting-agenda.js';
@@ -256,6 +256,7 @@ export const beginShutdown = (): void => {
 export class VirtualParticipantStatusManager {
   private participantId: string;
   private graphqlEndpoint: string;
+  private apiCaller: LmaApiCaller | undefined;
   private awsRegion: string;
   private dynamoClient: DynamoDBClient;
   private elbClient: ElasticLoadBalancingV2Client;
@@ -270,13 +271,13 @@ export class VirtualParticipantStatusManager {
 
   constructor(participantId: string) {
     this.participantId = participantId;
-    this.graphqlEndpoint = process.env.GRAPHQL_ENDPOINT || '';
+    this.graphqlEndpoint = lmaApiUrl();
     // AWS_REGION is reserved for MicroVM images, so the launcher passes the
     // region as VP_AWS_REGION. Prefer whatever the runtime set, then ours.
     this.awsRegion = process.env.AWS_REGION || process.env.VP_AWS_REGION || 'us-east-1';
     
     if (!this.graphqlEndpoint) {
-      log.warn('GRAPHQL_ENDPOINT not configured - GraphQL status updates disabled');
+      log.warn('LMA API endpoint not configured - GraphQL status updates disabled');
     }
 
     this.dynamoClient = new DynamoDBClient({
@@ -299,29 +300,15 @@ export class VirtualParticipantStatusManager {
     }
 
     try {
-      // Use AWS SigV4 signing (matching Python implementation)
-      const signedFetch = createSignedFetcher({
-        service: 'appsync',
-        region: this.awsRegion,
-      });
+      // Signed with this task's role, on the transport LMA_API_TRANSPORT names.
+      this.apiCaller ??= createLmaApiCaller({ region: this.awsRegion });
+      const responseData = await this.apiCaller(query, variables ?? {});
 
-      const payload = JSON.stringify({ query, variables });
-      
-      const response = await signedFetch(this.graphqlEndpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: payload,
-      });
-
-      if (!response.ok) {
-        log.error(`Failed to send GraphQL request: HTTP ${response.status}`);
+      if (responseData.httpStatus !== undefined && (responseData.httpStatus < 200 || responseData.httpStatus >= 300)) {
+        log.error(`Failed to send GraphQL request: HTTP ${responseData.httpStatus}`);
         return null;
       }
 
-      const responseData = await response.json();
-      
       if (responseData.errors) {
         log.error('GraphQL errors:', responseData.errors);
         throw new Error(`GraphQL errors: ${JSON.stringify(responseData.errors)}`);

@@ -16,13 +16,10 @@ manualActionMessage to its user along with the virtualParticipantUrl so
 they can open the LMA UI / VNC viewer and complete the challenge.
 """
 
-import json
 import logging
-import os
 from typing import Any, Dict
 
-import boto3
-
+from tools import appsync_client
 from tools.url_helper import get_meeting_url, get_virtual_participant_url
 
 logger = logging.getLogger()
@@ -94,10 +91,6 @@ def execute(
     if not virtual_participant_id:
         raise ValueError("virtualParticipantId is required")
 
-    appsync_url = os.environ.get("APPSYNC_GRAPHQL_URL")
-    if not appsync_url:
-        raise ValueError("APPSYNC_GRAPHQL_URL environment variable not set")
-
     query = """
     query GetVirtualParticipant($id: ID!) {
       getVirtualParticipant(id: $id) {
@@ -122,20 +115,7 @@ def execute(
     """
     variables = {"id": virtual_participant_id}
 
-    import requests
-    from botocore.auth import SigV4Auth
-    from botocore.awsrequest import AWSRequest
-
-    session = boto3.Session()
-    credentials = session.get_credentials()
-
-    headers = {"Content-Type": "application/json"}
-    body = json.dumps({"query": query, "variables": variables})
-    request = AWSRequest(method="POST", url=appsync_url, data=body, headers=headers)
-    SigV4Auth(credentials, "appsync", session.region_name).add_auth(request)
-    response = requests.post(appsync_url, headers=dict(request.headers), data=body, timeout=(5, 30))
-    response.raise_for_status()
-    result = response.json()
+    result = appsync_client.execute(query, variables)
 
     if "errors" in result:
         raise ValueError(f"Failed to load virtual participant: {result['errors'][0]['message']}")

@@ -13,7 +13,7 @@
 import WebSocket from 'ws';
 import { LambdaClient, InvokeCommand } from '@aws-sdk/client-lambda';
 import { defaultProvider } from '@aws-sdk/credential-provider-node';
-import { createSignedFetcher } from 'aws-sigv4-fetch';
+import { createLmaApiCaller, lmaApiUrl, type LmaApiCaller } from './lma-api.js';
 import { meterAsrMicrovm } from './metering.js';
 import { createLogger } from './logger.js';
 import {
@@ -200,39 +200,33 @@ const GET_ASR_CONFIG = `
   }
 `;
 
-/** Read the switches through AppSync (IAM-signed). Never throws: a failed read means Amazon Transcribe. */
+/**
+ * Read the switches through the LMA API (IAM-signed, lma-api.ts). Never
+ * throws: a failed read means Amazon Transcribe. `endpoint` is the configured
+ * API URL (none: the defaults); `call` is injected in tests.
+ */
 export async function fetchAsrRuntimeSwitches(
-    graphqlEndpoint: string = process.env.GRAPHQL_ENDPOINT || '',
-    fetchImpl: typeof fetch | undefined = undefined,
+    endpoint: string | undefined = undefined,
+    call: LmaApiCaller | undefined = undefined,
 ): Promise<AsrRuntimeSwitches> {
-    if (!graphqlEndpoint) {
-        return { ...DEFAULT_SWITCHES };
-    }
     try {
-        const signedFetch = fetchImpl ?? createSignedFetcher({ service: 'appsync', region: AWS_REGION });
-        const response = await signedFetch(graphqlEndpoint, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ query: GET_ASR_CONFIG, variables: { AsrConfigId: 'CustomAsrConfig' } }),
-        });
-        if (!response.ok) {
-            log.warn(`[ASR] getAsrConfig returned HTTP ${response.status}; using defaults`);
+        if (!(endpoint ?? lmaApiUrl())) {
             return { ...DEFAULT_SWITCHES };
         }
-        const body = (await response.json()) as {
-            data?: {
-                getAsrConfig?: {
-                    virtualParticipantEngineMicrovm?: boolean;
-                    diarizeVirtualParticipant?: boolean;
-                } | null;
-            };
-            errors?: unknown[];
-        };
+        const send = call ?? createLmaApiCaller({ region: AWS_REGION });
+        const body = await send(GET_ASR_CONFIG, { AsrConfigId: 'CustomAsrConfig' });
+        if (body.httpStatus !== undefined && (body.httpStatus < 200 || body.httpStatus >= 300)) {
+            log.warn(`[ASR] getAsrConfig returned HTTP ${body.httpStatus}; using defaults`);
+            return { ...DEFAULT_SWITCHES };
+        }
         if (body.errors?.length) {
             log.warn(`[ASR] getAsrConfig errors: ${JSON.stringify(body.errors)}; using defaults`);
             return { ...DEFAULT_SWITCHES };
         }
-        const record = body.data?.getAsrConfig;
+        const record = body.data?.['getAsrConfig'] as {
+            virtualParticipantEngineMicrovm?: boolean;
+            diarizeVirtualParticipant?: boolean;
+        } | null | undefined;
         return {
             virtualParticipantEngineMicrovm: record?.virtualParticipantEngineMicrovm === true,
             diarizeVirtualParticipant:
