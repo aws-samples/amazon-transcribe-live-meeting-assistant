@@ -133,6 +133,14 @@ def test_hotword_support_can_be_turned_off_with_the_environment(
     assert config.effective_decoding_method == "greedy_search"
 
 
+def test_an_unreadable_hotword_score_falls_back_to_the_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ASR_HOTWORDS_SCORE", "high")
+    config = build_offline_model_config(model_dir=_model_dir(tmp_path, bpe=True))
+    assert config.hotwords_score == DEFAULT_HOTWORDS_SCORE
+
+
 def test_a_non_transducer_model_never_supports_hotwords(tmp_path: Path) -> None:
     _model_dir(tmp_path, bpe=True)
     config = build_offline_model_config(model_dir=tmp_path, model_kind="cohere_transcribe")

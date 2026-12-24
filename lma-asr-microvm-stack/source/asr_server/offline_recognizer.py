@@ -719,7 +719,13 @@ def build_offline_model_config(
         candidate = Path(bpe_env) if bpe_env else root / _BPE_VOCAB_FILENAME
         # Optional: a bundle without the vocabulary decodes greedily, as it always has.
         bpe_vocab = candidate if candidate.is_file() else None
-    hotwords_score = float(os.environ.get(_HOTWORDS_SCORE_ENV, str(DEFAULT_HOTWORDS_SCORE)))
+    hotwords_score = DEFAULT_HOTWORDS_SCORE
+    if bpe_vocab is not None:
+        try:
+            hotwords_score = float(os.environ.get(_HOTWORDS_SCORE_ENV, str(DEFAULT_HOTWORDS_SCORE)))
+        except ValueError:
+            # A bad value must not stop the engine from starting.
+            hotwords_score = DEFAULT_HOTWORDS_SCORE
 
     vad_config = SileroVadConfig(
         model=vad_path,

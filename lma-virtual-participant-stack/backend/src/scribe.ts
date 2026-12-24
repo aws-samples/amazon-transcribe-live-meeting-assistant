@@ -44,8 +44,12 @@ import {
     spokenReplyAttribution,
     type UtteranceLine,
 } from './spoken-replies.js';
-import { CONSENT_LISTENING_HOTWORDS } from './consent-listener.js';
-import type { HeardResult, ListenerEngines, ListeningSession } from './consent-listener.js';
+import {
+    CONSENT_LISTENING_HOTWORDS,
+    type HeardResult,
+    type ListenerEngines,
+    type ListeningSession,
+} from './consent-listener.js';
 import { agentSpeakingDetector } from './agent-speaking-detector.js';
 import { configuredWakePhrases, foldWakeSpellings, isStopTalkingRequest } from './stop-request.js';
 import { OpenPartialTracker, assistantRowSpan, onAssistantTurn } from './translator-transcript.js';
