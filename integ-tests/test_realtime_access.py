@@ -235,7 +235,9 @@ def test_subscribing_follows_the_meeting_access_rule(
 # ── delivery ────────────────────────────────────────────────────────────────
 
 
-def _segment(meeting, segment_id: str, channel: str, text: str) -> dict:
+def _segment(meeting, users, segment_id: str, channel: str, text: str) -> dict:
+    """A final segment as the call event processor writes it: with the meeting's
+    owner and sharing list, which each message is filtered on."""
     return {
         "input": {
             "CallId": meeting.call_id,
@@ -248,6 +250,8 @@ def _segment(meeting, segment_id: str, channel: str, text: str) -> dict:
             "Channel": channel,
             "Speaker": "Integ",
             "Sentiment": "NEUTRAL",
+            "Owner": users["owner"].username,
+            "SharedWith": f"[{users['shared'].username}, {users['participant'].username}]",
         }
     }
 
@@ -283,7 +287,7 @@ def test_writes_through_the_rest_api_reach_exactly_their_readers(
             ):
                 status, body = transports.rest_iam(
                     "addTranscriptSegment",
-                    _segment(meeting, segment_id, channel, f"{channel} line"),
+                    _segment(meeting, users, segment_id, channel, f"{channel} line"),
                 )
                 assert status == 200, (status, body)
             status, body, _ = transports.rest(
