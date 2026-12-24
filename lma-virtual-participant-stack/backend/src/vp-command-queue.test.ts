@@ -117,6 +117,16 @@ test('a stale or unreadable item is deleted without running', async () => {
     assert.deepEqual(store.removed.sort(), ['s1', 's2', 's3']);
 });
 
+test('a command naming a tool the assistant does not offer is deleted without running', async () => {
+    const store = new FakeStore();
+    store.add('t1', command('other', 'evaluate_script'));
+    store.add('t2', command('shot', 'take_screenshot'));
+    const ran: VpCommand[] = [];
+    assert.equal(await queueWith(store, ran).pollOnce(), 1);
+    assert.deepEqual(ran.map((c) => c.toolName), ['take_screenshot']);
+    assert.deepEqual(store.removed.sort(), ['t1', 't2']);
+});
+
 test('a failed read never throws and the next read runs the command', async () => {
     const store = new FakeStore();
     store.add('s1', command('a'));

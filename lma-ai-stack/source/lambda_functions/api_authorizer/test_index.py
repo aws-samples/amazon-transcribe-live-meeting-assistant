@@ -236,6 +236,16 @@ def test_a_revoked_token_is_logged_with_its_verified_sub(caplog, metrics, wired)
     assert [json.loads(m)["Reason"] for m in metrics] == ["revoked"]
 
 
+def test_a_token_issued_in_the_second_of_the_revocation_is_refused_and_a_later_one_is_not(wired):
+    issued = int(time.time()) - 30
+    wired.revoke_user("owner@example.com", now=issued + 0.4)
+    same_second = KEYS.token(KEYS.claims(iat=issued, exp=issued + 3600))
+    with pytest.raises(index.Unauthorized):
+        index.handler(rest(same_second), None)
+    later = KEYS.token(KEYS.claims(iat=issued + 1, exp=issued + 3600))
+    assert index.handler(rest(later), None)["policyDocument"]["Statement"][0]["Effect"] == "Allow"
+
+
 def test_a_decision_that_cannot_be_made_is_logged_counted_and_raised(caplog, metrics, monkeypatch):
     caplog.set_level("INFO")
 

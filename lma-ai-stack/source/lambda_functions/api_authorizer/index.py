@@ -187,7 +187,10 @@ def handler(event: dict, context: Any) -> dict:
         role = tokens.role_of(claims)
         username = claims["cognito:username"]
         revoked_after = STORE.revoked_after(username)
-        if revoked_after is not None and int(claims["iat"]) < revoked_after:
+        # Whole seconds, written just after the change in Cognito: a token issued
+        # in that same second may predate the change, so it is refused too (a
+        # token renewed in that second is then renewed again).
+        if revoked_after is not None and int(claims["iat"]) <= revoked_after:
             raise tokens.TokenRejected("revoked")
     except tokens.TokenRejected as rejected:
         reason = REASON_CODES.get(rejected.reason, "invalid")

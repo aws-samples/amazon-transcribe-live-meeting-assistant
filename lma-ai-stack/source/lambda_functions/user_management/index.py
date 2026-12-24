@@ -645,6 +645,19 @@ def _realtime_publisher():
     return _REALTIME["publisher"]
 
 
+def _count_revocation_failure():
+    """One RealtimePublishFailures count when no publisher could be built. The
+    record is written as lma_realtime's publisher writes it, when that module
+    imports; otherwise the logged error is all there is."""
+    try:
+        # pylint: disable=import-outside-toplevel,import-error
+        from lma_realtime.publisher import Publisher
+
+        Publisher._metric(1)  # pylint: disable=protected-access
+    except Exception:  # pylint: disable=broad-exception-caught
+        logger.exception("Could not count a failure to end a user's sessions")
+
+
 def _end_sessions(username):
     """Refuse the tokens ``username`` holds now and close their realtime connections.
 
@@ -656,7 +669,13 @@ def _end_sessions(username):
     the RealtimePublishFailures metric, which the stack alarms on, and the
     tokens then end at their expiry.
     """
-    publisher = _realtime_publisher()
+    try:
+        publisher = _realtime_publisher()
+    except Exception:  # pylint: disable=broad-exception-caught
+        # The change in Cognito stands; the failure is reported, not raised.
+        logger.exception("Could not reach the realtime table to end a user's sessions")
+        _count_revocation_failure()
+        return False
     if publisher is None:
         return False
     for attempt in range(2):

@@ -32,6 +32,12 @@ export const POLL_INTERVAL_MS = 500;
 export const STALE_SECONDS = 60;
 /** How many handled sequence numbers are remembered. */
 export const SEEN_LIMIT = 500;
+/**
+ * The browser tools a queued command may name: the two the meeting assistant
+ * offers (lma_realtime/vp_commands.py TOOL_NAMES, which the producer checks).
+ * The queue's reader holds the same list, so nothing else reaches the browser.
+ */
+export const TOOL_NAMES: ReadonlySet<string> = new Set(['new_page', 'take_screenshot']);
 
 /** A command as the meeting assistant queues it. */
 export interface VpCommand {
@@ -205,6 +211,8 @@ export class VpCommandQueue {
             }
             if (!command || typeof command.toolName !== 'string') {
                 log.warn(`Dropping queued item ${item.seq}: not a command`);
+            } else if (!TOOL_NAMES.has(command.toolName)) {
+                log.warn(`Dropping queued item ${item.seq}: ${JSON.stringify(command.toolName).slice(0, 80)} is not a browser tool the assistant may use`);
             } else if (ageSeconds > this.staleSeconds) {
                 log.info(`Dropping command ${command.commandId} (${command.toolName}): queued ${Math.round(ageSeconds)} s ago`);
             } else {

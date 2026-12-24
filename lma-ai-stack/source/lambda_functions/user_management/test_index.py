@@ -1337,6 +1337,25 @@ def test_ending_sessions_is_tried_twice_and_a_failure_is_counted_not_raised(
     assert retried.revoked == ["someone@example.com"] and retried.failures == []
 
 
+def test_a_publisher_that_cannot_be_built_is_counted_not_raised(
+    cognito: FakeCognito, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken():
+        raise RuntimeError("the realtime table cannot be reached")
+
+    counted = []
+    monkeypatch.setattr(index, "_realtime_publisher", broken)
+    monkeypatch.setattr(index, "_count_revocation_failure", lambda: counted.append(1))
+    cognito.admins = [CALLER, "other-admin@example.com"]
+    cognito.get_user_result = cognito_user("someone@example.com")
+
+    result = index.handler(
+        admin_event("setUserRole", role_input("someone@example.com", "Participant")), None
+    )
+
+    assert result["role"] == "Participant" and counted == [1]
+
+
 def test_without_the_realtime_table_nothing_is_revoked(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(index, "REALTIME_TABLE", "")
     index._REALTIME.clear()
