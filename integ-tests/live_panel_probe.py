@@ -59,6 +59,8 @@ LIVE_TITLE = "Possibly inaccurate: the support window"
 LIVE_HEADLINE = "The support window is 12 months, not 6."
 MEETING_TITLE = "Asked to be added to the participant list"
 PAGE_WAIT_MS = 60000
+#: How long the status line may take to name the whiteboards (one poll and more).
+STATUS_WAIT_MS = 20000
 APPLY = (
     "mutation A($i: ApplyMeetingPlaybookInput!) { applyMeetingPlaybook(input: $i) {"
     " CallId Playbook { SkillId DisplayName QuickActions { Label } } } }"
@@ -96,6 +98,20 @@ def _wide(pw, app_url, username, password, call_id, publish_live) -> dict[str, A
         panel = page.get_by_test_id("live-panel")
         page.get_by_test_id("live-guidance-card").first.wait_for(timeout=PAGE_WAIT_MS)
         seen["title"] = panel.locator(".live-panel-title").inner_text()
+        # The playbook's whiteboards can be created after the page loaded; a
+        # page that polls for live updates shows them on its next poll (every
+        # 2 seconds), so wait for the status line to name them before reading it.
+        from playwright.sync_api import (  # pylint: disable=import-outside-toplevel
+            TimeoutError as PlaywrightTimeoutError,
+        )
+
+        try:
+            page.wait_for_function(
+                "() => /whiteboard/i.test(document.querySelector('[data-testid=\"live-status\"]')?.innerText || '')",
+                timeout=STATUS_WAIT_MS,
+            )
+        except PlaywrightTimeoutError:
+            pass  # read it as it is; the test names what is missing
         seen["status"] = page.get_by_test_id("live-status").inner_text()
         seen["cards_before"] = _titles(page)
         seen["panel_text_has_meeting_notice"] = MEETING_TITLE in panel.inner_text()
