@@ -36,6 +36,13 @@ signed in since the trigger was deployed. When the table cannot be read the
 times are left null and `lastSignInAvailable` is false, so the page does not
 report "not recorded" for a time it could not read.
 
+Ending access at once: after `setUserRole` and `deleteUser` the user's tokens
+issued until then are refused by the LMA API's authorizer (a revocation record
+in the realtime table, REALTIME_TABLE), and their open realtime WebSocket
+connections are closed (REALTIME_MANAGEMENT_ENDPOINT), so a deleted user loses
+access, and a user given another role reconnects with a token carrying it,
+without waiting for their token to expire. See `_end_sessions`.
+
 Last active: `listUsers` also adds each user's last activity, LastActiveAt in
 the same table, which the Cognito stack's pre token generation trigger writes on
 sign-in and token renewal and the MCP API key authorizer writes on API key use,
@@ -85,6 +92,8 @@ MEETING_RECORD_EXPIRATION_DAYS = float(os.environ.get("MEETING_RECORD_EXPIRATION
 # The Cognito stack's table of last sign-in times (key "UserSub"); empty when the
 # Cognito stack has none.
 USER_SIGN_IN_TABLE = os.environ.get("USER_SIGN_IN_TABLE", "")
+REALTIME_TABLE = os.environ.get("REALTIME_TABLE", "")
+REALTIME_MANAGEMENT_ENDPOINT = os.environ.get("REALTIME_MANAGEMENT_ENDPOINT", "")
 # BatchGetItem's limit on keys per request, and how often keys it leaves
 # unprocessed (throttling) are retried.
 BATCH_GET_MAX = 100
@@ -615,6 +624,54 @@ def set_user_account_names(event, args):
     return _with_names(_format_cognito_user(resp), profile, sub)
 
 
+_REALTIME = {}
+
+
+def _realtime_publisher():
+    """The realtime publisher (lma_realtime, the configuration layer), built once;
+    None on a deployment without the realtime table."""
+    if not (REALTIME_TABLE and REALTIME_MANAGEMENT_ENDPOINT):
+        return None
+    if "publisher" not in _REALTIME:
+        # pylint: disable=import-outside-toplevel,import-error
+        from lma_realtime.publisher import Publisher
+        from lma_realtime.sender import ApiGatewayManagementSender
+        from lma_realtime.store import DynamoStore
+
+        _REALTIME["publisher"] = Publisher(
+            DynamoStore(boto3.client("dynamodb"), REALTIME_TABLE),
+            ApiGatewayManagementSender(REALTIME_MANAGEMENT_ENDPOINT),
+        )
+    return _REALTIME["publisher"]
+
+
+def _end_sessions(username):
+    """Refuse the tokens ``username`` holds now and close their realtime connections.
+
+    The authorizer refuses a token issued before the revocation record (the REST
+    API caches its answer for a token for up to a minute); the WebSocket
+    connections are closed now. A user whose role changed signs in again, or
+    renews their token, and gets one with the new role. Tried twice. A failure
+    does not undo the change already made in Cognito: it is logged and counted in
+    the RealtimePublishFailures metric, which the stack alarms on, and the
+    tokens then end at their expiry.
+    """
+    publisher = _realtime_publisher()
+    if publisher is None:
+        return False
+    for attempt in range(2):
+        try:
+            publisher.revoke_user(username)
+            return True
+        except Exception:  # pylint: disable=broad-exception-caught
+            if attempt:
+                logger.exception("Could not end the sessions of a changed or deleted user")
+                publisher.count_failures(1)
+            else:
+                time.sleep(0.2)
+    return False
+
+
 def set_user_role(event, args):
     """Move a user to another role by changing their role group membership.
 
@@ -654,6 +711,8 @@ def set_user_role(event, args):
                 UserPoolId=USER_POOL_ID, Username=username, GroupName=group
             )
     _audit(event, "user.set_role", username, {"from": current, "to": role})
+    if role != current:
+        _end_sessions(username)
 
     resp = cognito.admin_get_user(UserPoolId=USER_POOL_ID, Username=username)
     return _format_cognito_user(resp)
@@ -697,6 +756,7 @@ def delete_user(event, args):
         cognito.admin_delete_user(UserPoolId=USER_POOL_ID, Username=username)
     except cognito.exceptions.UserNotFoundException as exc:
         raise ValidationError(f"User {username} not found") from exc
+    _end_sessions(username)
     # An account deleted with its consent records is named by its subject only,
     # as the erasure's own audit entry keeps no address either.
     _audit(

@@ -696,3 +696,116 @@ def test_a_list_in_a_string_field_is_written_as_appsync_writes_it() -> None:
     value = projection.project_field({**item}, "getCall", auth_mode="iam").value
     assert value["SharedWith"] == "[a@example.com, b@example.com]"
     assert projection._text({"k": True, "n": [1, None]}) == "{k=true, n=[1, null]}"
+
+
+# ── changesSince (a field only the REST API serves) ─────────────────────────
+
+
+def _journal_dispatcher(meeting: dict | None):
+    from lma_realtime.publisher import Publisher as RealtimePublisher
+    from lma_realtime.sender import RecordingSender
+    from lma_realtime.store import MemoryStore
+
+    store = MemoryStore()
+    dispatcher = _dispatcher()
+    dispatcher.publisher = RealtimePublisher(store, RecordingSender())
+    dispatcher._meeting = lambda call_id: meeting if call_id == "c1" else None
+    return dispatcher, store
+
+
+def _segment(**extra) -> dict:
+    return {
+        "PK": "trs#c1",
+        "SK": "s1",
+        "CallId": "c1",
+        "SegmentId": "s1",
+        "Channel": "CALLER",
+        "Transcript": "hello",
+        "IsPartial": False,
+        "Owner": OWNER,
+        "SharedWith": [LISTED],
+        **extra,
+    }
+
+
+def test_changes_since_is_routed_natively_and_has_no_appsync_resolver() -> None:
+    route = specs.routes()["fields"]["changesSince"]
+    assert route == {"type": "Query", "route": "native", "handler": "realtime.changes_since"}
+    entry = specs.rbac_manifest()["fields"]["changesSince"]
+    assert set(entry["cognito"]) == {"Admin", "User", "Participant"} and not entry["iam"]
+
+
+def test_changes_since_answers_the_head_then_what_was_published_after_it() -> None:
+    meeting = {"CallId": "c1", "Owner": OWNER, "SharedWith": [LISTED]}
+    dispatcher, _ = _journal_dispatcher(meeting)
+    head = dispatcher.handle(rest_event("changesSince", {"CallId": "c1"}, username=LISTED))
+    assert head["statusCode"] == 200, head
+    first = json.loads(head["body"])
+    assert first["items"] == [] and first["more"] is False and first["cursor"]
+
+    dispatcher.publisher.publish("addTranscriptSegment", _segment())
+    answer = dispatcher.handle(
+        rest_event(
+            "changesSince",
+            {"CallId": "c1", "Since": first["cursor"], "Fields": ["onAddTranscriptSegment"]},
+            username=LISTED,
+        )
+    )
+    assert answer["statusCode"] == 200, answer
+    page = json.loads(answer["body"])
+    assert [item["field"] for item in page["items"]] == ["onAddTranscriptSegment"]
+    data = json.loads(page["items"][0]["data"])  # AWSJSON: JSON text
+    assert data["SegmentId"] == "s1" and data["Transcript"] == "hello"
+    assert page["cursor"] == page["items"][0]["seq"]
+
+
+def test_changes_since_refuses_a_meeting_the_caller_may_not_read() -> None:
+    meeting = {"CallId": "c1", "Owner": OWNER, "SharedWith": [LISTED]}
+    dispatcher, _ = _journal_dispatcher(meeting)
+    for username, call_id in (("carol@example.com", "c1"), (OWNER, "missing")):
+        answer = dispatcher.handle(
+            rest_event("changesSince", {"CallId": call_id}, username=username)
+        )
+        assert answer["statusCode"] == 401 or answer["statusCode"] == 403, answer
+        assert json.loads(answer["body"])["errors"][0]["errorType"] == "Unauthorized"
+
+
+def test_changes_since_gives_a_participant_only_their_own_view() -> None:
+    meeting = {"CallId": "c1", "Owner": OWNER, "SharedWith": [LISTED]}
+    dispatcher, _ = _journal_dispatcher(meeting)
+    head = json.loads(
+        dispatcher.handle(
+            rest_event("changesSince", {"CallId": "c1"}, username=LISTED, role="Participant")
+        )["body"]
+    )["cursor"]
+    dispatcher.publisher.publish("addTranscriptSegment", _segment())
+    page = json.loads(
+        dispatcher.handle(
+            rest_event(
+                "changesSince",
+                {"CallId": "c1", "Since": head},
+                username=LISTED,
+                role="Participant",
+            )
+        )["body"]
+    )
+    assert {item["field"] for item in page["items"]} == {"onAddParticipantTranscriptSegment"}
+    # The owner of a meeting is not a Participant entry: refused.
+    refused = dispatcher.handle(
+        rest_event("changesSince", {"CallId": "c1"}, username=OWNER, role="Participant")
+    )
+    assert json.loads(refused["body"])["errors"][0]["errorType"] == "Unauthorized"
+
+
+def test_changes_since_needs_a_meeting_or_the_list_scope() -> None:
+    meeting = {"CallId": "c1", "Owner": OWNER, "SharedWith": [LISTED]}
+    dispatcher, _ = _journal_dispatcher(meeting)
+    bad = dispatcher.handle(rest_event("changesSince", {}))
+    assert bad["statusCode"] == 400, bad
+    listed = dispatcher.handle(rest_event("changesSince", {"Scope": "list"}))
+    assert listed["statusCode"] == 200, listed
+
+
+def test_changes_since_without_the_realtime_table_is_not_served() -> None:
+    answer = _dispatcher().handle(rest_event("changesSince", {"Scope": "list"}))
+    assert answer["statusCode"] == 404, answer

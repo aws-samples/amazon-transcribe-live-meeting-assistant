@@ -273,6 +273,10 @@ UNRESTRICTED_READS = [
 # unimportant. Moving a field onto one of the lists above is the deliberate act
 # that adding it here avoids.
 OTHER_FIELDS = [
+    # What the realtime API published since a cursor: served by the REST API
+    # only (a native route; AppSync has no resolver for it), after the same
+    # meeting check as subscribing, each item filtered as its live message was.
+    ("Query", "changesSince"),
     # Writes on the event-sourcing path, reached by the Kinesis consumer and the
     # Virtual Participant with SigV4 (`type Mutation @aws_iam`).
     ("Mutation", "createCall"),

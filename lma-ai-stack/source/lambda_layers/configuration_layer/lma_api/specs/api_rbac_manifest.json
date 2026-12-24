@@ -93,6 +93,15 @@
       ],
       "iam": true
     },
+    "changesSince": {
+      "type": "Query",
+      "cognito": [
+        "Admin",
+        "Participant",
+        "User"
+      ],
+      "iam": false
+    },
     "createAssistantAttachmentUpload": {
       "type": "Mutation",
       "cognito": [

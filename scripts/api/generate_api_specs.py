@@ -24,8 +24,10 @@ request path needs no GraphQL library and no lookup.
   its type-level auth, and each root field's return type, for projecting a
   result onto the fields the schema declares.
 * ``api_routes.json`` -- per Query and Mutation field, how it is served: the
-  Lambda function and payload profile, a Python port (``ops``) or a publish-only
-  operation. Built from ``scripts/api/inventory_appsync.py``.
+  Lambda function and payload profile, a Python port (``ops``), a publish-only
+  operation, or a field only the REST API serves (``native``, listed in
+  ``NATIVE_FIELDS``, which AppSync has no resolver for). Built from
+  ``scripts/api/inventory_appsync.py``.
 * ``subscription_map.json`` -- per Subscription field, its arguments, the
   mutations that feed it, how a subscriber's access is checked and how each
   message is filtered and journaled; and per mutation, the subscriptions it
@@ -398,12 +400,25 @@ def build_type_spec(document, schema) -> dict:
     }
 
 
+#: Fields only the REST API serves, with no AppSync resolver (AppSync answers
+#: them null): name -> (type, the ``lma_api`` handler that serves it).
+NATIVE_FIELDS = {"changesSince": ("Query", "realtime.changes_since")}
+
+
 def build_routes(schema, rows: list[dict]) -> dict:
     by_field = {row["field"]: row for row in rows if row["deployed"]}
     routes: dict[str, dict] = {}
     functions: dict[str, dict] = {}
     for type_name in ("Query", "Mutation"):
         for name in schema.get_type(type_name).fields:
+            if name in NATIVE_FIELDS:
+                native_type, handler = NATIVE_FIELDS[name]
+                if native_type != type_name:
+                    raise SpecError(f"{name}: native on {native_type}, schema on {type_name}")
+                if name in by_field:
+                    raise SpecError(f"{name} is native but has an AppSync resolver")
+                routes[name] = {"type": type_name, "route": "native", "handler": handler}
+                continue
             row = by_field.get(name)
             if row is None:
                 raise SpecError(f"{type_name}.{name} has no deployed resolver")
@@ -458,8 +473,9 @@ def build_routes(schema, rows: list[dict]) -> dict:
         "_comment": (
             "GENERATED FILE - do not edit. How the REST dispatcher serves each Query "
             "and Mutation field: invoke a resolver Lambda with a payload profile "
-            "(lambda), run a Python port of its AppSync templates (ops) or publish "
-            "without a write (publish). From the resolver inventory "
+            "(lambda), run a Python port of its AppSync templates (ops), publish "
+            "without a write (publish) or serve a REST-only field (native). From the "
+            "resolver inventory "
             "(scripts/api/inventory_appsync.py). "
             "Regenerate with python3 scripts/api/generate_api_specs.py."
         ),

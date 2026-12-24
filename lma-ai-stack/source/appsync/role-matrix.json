@@ -159,6 +159,15 @@
       "uiRoutes": []
     },
     {
+      "id": "realtime-catch-up",
+      "title": "Catching up on live updates: what was published to the caller's subscriptions after a cursor, after a reconnect or instead of a WebSocket",
+      "roles": ["Admin", "User", "Participant"],
+      "notes": "Each message is answered only to a caller its live delivery would have reached: a meeting's after the same access check as subscribing to it, list-level messages only those that named the caller. Partial transcript lines and streamed chat tokens are not kept.",
+      "appsync": ["Query.changesSince"],
+      "surfaces": [],
+      "uiRoutes": []
+    },
+    {
       "id": "meeting-assistant-attachments",
       "title": "Attaching files to the meeting assistant conversation on a meeting's page",
       "roles": ["Admin", "User"],

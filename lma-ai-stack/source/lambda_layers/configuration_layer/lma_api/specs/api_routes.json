@@ -1,5 +1,5 @@
 {
-  "_comment": "GENERATED FILE - do not edit. How the REST dispatcher serves each Query and Mutation field: invoke a resolver Lambda with a payload profile (lambda), run a Python port of its AppSync templates (ops) or publish without a write (publish). From the resolver inventory (scripts/api/inventory_appsync.py). Regenerate with python3 scripts/api/generate_api_specs.py.",
+  "_comment": "GENERATED FILE - do not edit. How the REST dispatcher serves each Query and Mutation field: invoke a resolver Lambda with a payload profile (lambda), run a Python port of its AppSync templates (ops), publish without a write (publish) or serve a REST-only field (native). From the resolver inventory (scripts/api/inventory_appsync.py). Regenerate with python3 scripts/api/generate_api_specs.py.",
   "version": 1,
   "functions": {
     "AdvanceConsentResolverFunction": {
@@ -508,6 +508,11 @@
       "function": "MeetingConsentResolverFunction",
       "payload": "std",
       "response": "shared_with_published"
+    },
+    "changesSince": {
+      "type": "Query",
+      "route": "native",
+      "handler": "realtime.changes_since"
     },
     "createAssistantAttachmentUpload": {
       "type": "Mutation",

@@ -135,6 +135,27 @@
         }
       ]
     },
+    "changesSince": {
+      "type": "Query",
+      "args": [
+        {
+          "name": "CallId",
+          "type": "ID"
+        },
+        {
+          "name": "Scope",
+          "type": "String"
+        },
+        {
+          "name": "Since",
+          "type": "String"
+        },
+        {
+          "name": "Fields",
+          "type": "[String]"
+        }
+      ]
+    },
     "createAssistantAttachmentUpload": {
       "type": "Mutation",
       "args": [

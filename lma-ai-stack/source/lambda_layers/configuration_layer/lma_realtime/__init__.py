@@ -19,8 +19,11 @@ Participant commands) and ``sender`` how a message reaches a connection (API
 Gateway's management API, or a local socket).
 
 Status: the WebSocket API (``lma-ai-realtime.yaml``: the ``realtime_handler``
-function) and the REST dispatcher, which publishes the mutations it serves, use
-this package and are deployed alongside AppSync, which still delivers every
-subscription the web UI opens. The ``changesSince`` query is added with the
-clients' move.
+function), the REST dispatcher, which publishes the mutations it serves and
+answers ``changesSince``, and the call event processor, which publishes its
+writes in process, use this package. The web UI subscribes here (or polls
+``changesSince`` where WebSockets are not available); AppSync is still
+deployed but no longer delivers anything. User management records a
+revocation and closes a user's connections when their role changes or they
+are deleted (``Publisher.revoke_user``).
 """

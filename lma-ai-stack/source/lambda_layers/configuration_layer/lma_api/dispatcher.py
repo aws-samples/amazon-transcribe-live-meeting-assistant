@@ -12,8 +12,9 @@
 3. ``validation.validate_arguments`` -- the arguments against the schema;
 4. the route (``specs/api_routes.json``): invoke the field's resolver Lambda
    with the payload its request template built and shape the result as its
-   response template did (``payloads``), or run the Python port of its
-   templates (``ops``);
+   response template did (``payloads``), run the Python port of its
+   templates (``ops``), or serve a field only this API has (``native``:
+   ``changesSince``, read from the realtime journal);
 5. ``projection`` -- the value reduced to the return type's fields;
 6. publish -- a mutation that feeds subscriptions is published to them
    (``lma_realtime``), and one that changes a meeting's sharing closes the
@@ -149,6 +150,8 @@ class Dispatcher:
         try:
             if route["route"] == "lambda":
                 value = self._lambda(route, field, arguments, request)
+            elif route["route"] == "native":
+                value = self._native(route, field, arguments, request)
             else:
                 value = self._port(route, field, arguments, request)
         except AppSyncError as error:
@@ -198,6 +201,24 @@ class Dispatcher:
                     shaped.message, UNHANDLED, status=errors.status_for(cause), data=shaped.data
                 ) from None
             raise
+
+    def _native(self, route: dict, field: str, arguments: dict, request: Request) -> Any:
+        if route.get("handler") != "realtime.changes_since" or self.publisher is None:
+            # A stack (or a local server) without the realtime table.
+            raise errors.ApiError(f"Field '{field}' is not served", "FieldUndefined", status=404)
+        from lma_realtime.journal import changes_since  # noqa: PLC0415
+
+        fields = arguments.get("Fields")
+        return changes_since(
+            self.publisher.store,
+            request.identity,
+            request.role,
+            call_id=arguments.get("CallId") or None,
+            scope=arguments.get("Scope") or None,
+            since=arguments.get("Since") or None,
+            fields=[f for f in fields if isinstance(f, str)] if isinstance(fields, list) else None,
+            read_meeting=self._meeting,
+        )
 
     def _port(self, route: dict, field: str, arguments: dict, request: Request) -> Any:
         resolver = ops.registry().get(field)
