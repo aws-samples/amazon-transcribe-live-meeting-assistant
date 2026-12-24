@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Deleting a stack removes the web UI's CloudFront distribution before the S3 bucket it serves the web UI from.** The distribution now depends on the custom resource that empties and deletes the bucket, so CloudFormation deletes the distribution first; creating and updating a stack are unchanged. A template test checks the same order for every distribution and every bucket it uses as an origin or for its logs.
 - **A Teams Virtual Participant on a stack with an Azure Communication Services (ACS) connection string no longer ends FAILED when ACS itself cannot be used.** It ended FAILED about a second into the join with `Denied by the resource provider.` when the ACS resource refused to issue it an identity (for example when the Azure subscription or the resource is disabled, or the resource no longer accepts the access key), and with `Teams SDK setup failed` when the embedded ACS meeting client did not load; with the join method chosen automatically (the default) it now joins the same meeting with the browser, as it already did when a meeting's organisation turns ACS users away. The VP log records Azure's answer at error level, and the join method reads *Browser, because Azure Communication Services was unavailable*, so fix the ACS resource or clear the connection string. See [Falling back to the browser join](docs/teams-acs-sdk.md#falling-back-to-the-browser-join).
 
 ## [0.4.2] - 2026-12-09
