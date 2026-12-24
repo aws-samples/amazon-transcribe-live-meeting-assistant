@@ -73,7 +73,7 @@ def changes_since(
             raise errors.unauthorized("changesSince", "Query", "meeting-access")
         partition = keys.meeting_journal(call_id)
     elif scope == "list":
-        partition = keys.list_journal(keys.ADMIN_LIST if is_admin(identity) else str(username))
+        partition = keys.ADMIN_JOURNAL if is_admin(identity) else keys.list_journal(str(username))
     else:
         raise errors.ApiError(
             "changesSince needs CallId or Scope list", "ValidationError", status=400

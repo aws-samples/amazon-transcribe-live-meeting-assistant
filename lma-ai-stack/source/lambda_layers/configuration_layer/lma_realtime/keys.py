@@ -11,7 +11,8 @@ subscription        ``s#<field>#m#<CallId>``, or    ``<connectionId>#<subscripti
                     ``s#<field>#*`` (no meeting)
 back-reference      ``c#<connectionId>``            ``s#<field>#<subscriptionId>#<scope>``
 meeting journal     ``j#m#<CallId>``                ``<seq>``
-list journal        ``j#l#<username>``, ``j#l#@admin``  ``<seq>``
+list journal        ``j#l#<username>``              ``<seq>``
+Admins' list journal ``j#a#all``                    ``<seq>``
 user revocation     ``u#<username>``                ``revoked``
 VP command          ``vpcmd#<callIdHash>``          ``<seq>``
 ==================  ==============================  ================================
@@ -36,7 +37,9 @@ import time
 
 ANY_MEETING = "*"
 SUBSCRIPTION_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
-ADMIN_LIST = "@admin"
+#: The Admins' list journal has a partition of its own, outside the per-user
+#: ``j#l#<username>`` space, which a username of any text could otherwise reach.
+ADMIN_JOURNAL = "j#a#all"
 
 CONNECTION_TTL_SECONDS = 2 * 3600 + 15 * 60
 JOURNAL_TTL_SECONDS = 24 * 3600

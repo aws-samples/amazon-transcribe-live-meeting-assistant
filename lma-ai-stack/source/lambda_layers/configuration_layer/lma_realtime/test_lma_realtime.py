@@ -243,8 +243,10 @@ def test_the_journal_records_the_meeting_and_each_readers_list() -> None:
     result = {"CallId": "c1", "Owner": OWNER, "SharedWith": f"[{LISTED}]", "Status": "ENDED"}
     publisher(store).publish("updateCallStatus", result)
     assert store.query(keys.meeting_journal("c1"))
-    for user in (OWNER, LISTED, keys.ADMIN_LIST):
+    for user in (OWNER, LISTED):
         assert store.query(keys.list_journal(user)), user
+    assert store.query(keys.ADMIN_JOURNAL)
+    assert not store.query(keys.list_journal("@admin"))
     assert not store.query(keys.list_journal(STRANGER))
 
 
@@ -551,6 +553,28 @@ def test_unsharing_closes_the_subscriptions_it_no_longer_allows() -> None:
     assert [c[1] for c in closed] == ["k-listed"]
     assert sender.frames("k-listed") == [{"type": "complete", "id": "s1", "reason": "revoked"}]
     assert not sender.frames("k-owner")
+
+
+def test_revocation_closes_exactly_the_subscription_it_judged() -> None:
+    store, sender = MemoryStore(), RecordingSender()
+    subscriber(store, "k1", "s1", "onSendChatMessage", LISTED, "User", {"CallId": "c1"})
+    store.put_subscription(
+        "k1",
+        "s2",
+        "onSendChatMessage",
+        "c2",
+        {"Username": LISTED, "Role": "User", "Args": {"CallId": "c2"}, "TokenExp": NOW + 3600},
+        now=NOW,
+    )
+    publisher(store, sender).revoke_meeting("c2", {**MEETING, "CallId": "c2", "SharedWith": []})
+    assert [s[2] for s in store.subscriptions_of("k1")] == ["s1"]
+
+
+def test_a_subscription_id_is_open_once_per_connection() -> None:
+    store = MemoryStore()
+    subscriber(store, "k1", "s1", "onUpdateCall", OWNER, "User", {"CallId": "c1"})
+    with pytest.raises(ValueError):
+        store.put_subscription("k1", "s1", "onUpdateCall", "c2", {}, now=NOW)
 
 
 def test_deleting_a_meeting_completes_every_subscription_to_it() -> None:

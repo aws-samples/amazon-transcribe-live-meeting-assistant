@@ -99,6 +99,10 @@ class Store:
         attributes: dict,
         now: float | None = None,
     ) -> dict:
+        if any(found == subscription_id for _, _, found in self.subscriptions_of(connection_id)):
+            raise ValueError(
+                f"subscription id {subscription_id} is already open on this connection"
+            )
         now = time.time() if now is None else now
         expires = int(now) + keys.CONNECTION_TTL_SECONDS
         item = {
@@ -138,6 +142,15 @@ class Store:
                 self.delete(ref["PK"], ref["SK"])
                 return True
         return False
+
+    def delete_subscription_of(
+        self, connection_id: str, subscription_id: str, field: str, call_id: str | None
+    ) -> None:
+        """Delete one subscription named in full (and its back-reference)."""
+        key = keys.subscription(field, call_id, connection_id, subscription_id)
+        ref = keys.back_reference(connection_id, field, call_id, subscription_id)
+        self.delete(key["PK"], key["SK"])
+        self.delete(ref["PK"], ref["SK"])
 
     def delete_connection(self, connection_id: str) -> None:
         for field, call_id, subscription_id in self.subscriptions_of(connection_id):

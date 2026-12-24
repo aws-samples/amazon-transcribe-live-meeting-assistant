@@ -10,8 +10,11 @@ results of one mutation, as the call event processor writes them):
 2. projects the result onto each field's return type (for the Participant
    transcript, onto the fields its resolver allowed);
 3. records it in the journal: the meeting's (``j#m#<CallId>``) and, for
-   list-level fields, the owner's, each SharedWith entry's and the Admins'
-   (``j#l#...``); transcript partials and chat tokens are not recorded;
+   list-level fields, the owner's and each SharedWith entry's (``j#l#...``)
+   and the Admins' (``j#a#all``), so a list-level message costs two writes plus
+   one per SharedWith entry (list-level fields are the low-rate ones: meetings
+   and Virtual Participants created, shared, deleted); transcript partials and
+   chat tokens are not recorded;
 4. reads the subscriptions naming the meeting and those naming none, keeps the
    ones the message reaches (``filters.matches``), and sends each one frame:
    ``{"type": "data", "id", "seq", "data"}``, or ``"batch"`` when several
@@ -151,11 +154,11 @@ class Publisher:
                         field_name
                     ] = message
                 elif scope == "list":
-                    owners = {keys.ADMIN_LIST}
+                    partitions.setdefault(keys.ADMIN_JOURNAL, {})[field_name] = message
+                    readers = set(shared_with_entries(result.get("SharedWith")))
                     if isinstance(result.get("Owner"), str) and result["Owner"]:
-                        owners.add(result["Owner"])
-                    owners.update(shared_with_entries(result.get("SharedWith")))
-                    for user in owners:
+                        readers.add(result["Owner"])
+                    for user in readers:
                         partitions.setdefault(keys.list_journal(user), {})[field_name] = message
         written = 0
         now = self.clock()
@@ -388,7 +391,9 @@ class Publisher:
             for subscription in self.store.query(keys.subscription_partition(name, call_id)):
                 if meeting is not None and still_allowed(plan, subscription, meeting):
                     continue
-                self.store.delete_subscription(subscription["ConnId"], subscription["SubId"])
+                self.store.delete_subscription_of(
+                    subscription["ConnId"], subscription["SubId"], name, call_id
+                )
                 frames.setdefault(subscription["ConnId"], []).append(
                     {"type": "complete", "id": subscription["SubId"], "reason": reason}
                 )

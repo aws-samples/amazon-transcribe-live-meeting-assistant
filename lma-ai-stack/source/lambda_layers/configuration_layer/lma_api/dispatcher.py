@@ -30,6 +30,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import random
+import time
 from decimal import Decimal
 from typing import Any, Callable, Mapping
 
@@ -283,6 +285,7 @@ class LambdaInvoker:
                 code = error.response.get("Error", {}).get("Code", "")
                 if attempt == 2 or code not in RETRYABLE_INVOKE_ERRORS:
                     raise errors.internal() from error
+                time.sleep(0.1 + random.random() * 0.2)
         raw = answer["Payload"].read()
         data = json.loads(raw) if raw else None
         if answer.get("FunctionError"):
