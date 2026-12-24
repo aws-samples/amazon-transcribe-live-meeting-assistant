@@ -351,6 +351,7 @@ run. Run them as `AWS_PROFILE=default LMA_TEST_USER_SECRET_ID=<secret> <FLAG>=1
 | `LMA_TEST_RECORDING_PLAYBACK` | `test_recording_header.py` (the playback case) | Chromium |
 | `LMA_TEST_GUIDANCE_CHECKS` | `test_guidance_checks.py` | about 10 minutes |
 | `LMA_TEST_GUIDANCE_TIMING` | `test_guidance_timing.py` | about 4 minutes |
+| `LMA_TEST_ASR_SESSIONS` | `test_asr_listening_session.py` | the ASR MicroVM stack; about 3 minutes of MicroVM time |
 | `LMA_TEST_ASSISTANT_PROFILE` | `test_assistant_profile.py` | an installed, active MCP server for its per-server check |
 | `LMA_TEST_ASSISTANT_SKILLS` | `test_assistant_skills.py` | |
 | `LMA_TEST_HOSTING_ASSISTANT` | `test_hosting_presets.py` (the requester check) | |
