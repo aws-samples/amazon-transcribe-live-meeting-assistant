@@ -12,12 +12,15 @@ person who asked. Messages are also kept for 24 hours in a journal per meeting
 and per user (``journal``), so a client that reconnects, or one that polls
 instead of holding a WebSocket, asks for what it missed with ``changesSince``.
 
-``subscribe`` holds the checks made when a subscription is opened, ``store``
-the table layout (``RealtimeTable``: connections, subscriptions, journal,
-revocations, Virtual Participant commands) and ``sender`` how a message
-reaches a connection (API Gateway's management API, or a local socket).
+``subscribe`` holds the checks made when a subscription is opened,
+``connections`` the WebSocket API's routes, ``store`` the table layout
+(``RealtimeTable``: connections, subscriptions, journal, revocations, Virtual
+Participant commands) and ``sender`` how a message reaches a connection (API
+Gateway's management API, or a local socket).
 
-Status: no function imports this package yet. The WebSocket API, its
-handler, ``RealtimeTable`` and the ``changesSince`` query are added in later
-changes; until then AppSync delivers every subscription.
+Status: the WebSocket API (``lma-ai-realtime.yaml``: the ``realtime_handler``
+function) and the REST dispatcher, which publishes the mutations it serves, use
+this package and are deployed alongside AppSync, which still delivers every
+subscription the web UI opens. The ``changesSince`` query is added with the
+clients' move.
 """

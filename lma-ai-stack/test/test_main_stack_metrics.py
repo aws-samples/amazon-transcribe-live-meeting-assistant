@@ -66,6 +66,7 @@ TRANSCRIBER_CATALOGUE_TS = (
     / "catalogue.ts"
 )
 VP_TEMPLATE = REPO_ROOT / "lma-virtual-participant-stack" / "template.yaml"
+API_TEMPLATE = REPO_ROOT / "lma-ai-stack" / "deployment" / "lma-ai-api.yaml"
 VP_SRC = REPO_ROOT / "lma-virtual-participant-stack" / "backend" / "src"
 VP_CATALOGUE_TS = VP_SRC / "metrics-catalogue.ts"
 MONITORING_DOC = REPO_ROOT / "docs" / "monitoring.md"
@@ -84,6 +85,7 @@ if str(CONFIG_LAYER_ROOT) not in sys.path:
     sys.path.insert(0, str(CONFIG_LAYER_ROOT))
 
 import lma_events  # noqa: E402
+from lma_realtime import publisher as realtime_publisher  # noqa: E402
 
 ALARM_TYPE = "AWS::CloudWatch::Alarm"
 
@@ -211,6 +213,9 @@ EMITTERS = {
     # Also the MicroVM launch type's environment: its launcher copies this task
     # definition's container environment into each MicroVM.
     "TaskDefinition": (VP_TEMPLATE, catalogue.Component.VIRTUAL_PARTICIPANT),
+    # The realtime publisher runs in the REST API's dispatcher (a nested stack
+    # of the AI stack, given the main stack's name as LMAStackName).
+    "ApiDispatcherFunction": (API_TEMPLATE, catalogue.Component.REALTIME_PUBLISHER),
 }
 
 
@@ -927,6 +932,16 @@ def test_the_monitoring_doc_tabulates_every_emitted_metric():
         if documented[name] != expected[name]
     }
     assert not wrong_unit, f"the metric table states the wrong unit: {wrong_unit}"
+
+
+def test_the_realtime_publisher_names_the_catalogues_metric():
+    """lma_realtime is in the configuration layer and cannot import the catalogue,
+    so it spells the name out; a name that drifted would be a series the
+    dashboard and the alarm never read."""
+    assert realtime_publisher.FAILURE_METRIC == catalogue.REALTIME_PUBLISH_FAILURES
+    assert catalogue.names_for(catalogue.Component.REALTIME_PUBLISHER) == (
+        realtime_publisher.FAILURE_METRIC,
+    )
 
 
 def test_the_meeting_event_publisher_names_the_catalogues_metrics():

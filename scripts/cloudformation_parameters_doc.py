@@ -392,6 +392,22 @@ CLASSIFICATION: Dict[str, Classification] = {
     "PermissionsBoundaryArn": _c(
         RESOURCE, "Attached as the permissions boundary of every IAM role the stack creates."
     ),
+    # LMA API (REST and WebSocket, alongside AppSync)
+    "ApiEndpointVisibility": _c(
+        RESOURCE,
+        "Sets the LMA REST API's endpoint type, and for PRIVATE its resource policy limiting it to the named VPC endpoints.",
+    ),
+    "ApiVpcEndpointIds": _c(
+        RESOURCE, "Names the VPC endpoints of a PRIVATE LMA REST API, in its endpoint configuration and resource policy."
+    ),
+    "ApiAllowedIPv4Ranges": _c(
+        RESOURCE,
+        "Decides whether an AWS WAF web ACL allowing only these ranges exists and is associated with the LMA REST API.",
+    ),
+    "EnableApiGatewayAccessLogs": _c(
+        RESOURCE,
+        "Decides whether the LMA REST and WebSocket API stages write access logs, and whether their log groups exist.",
+    ),
     # Workshop options
     "ModelValidation": _c(
         DEPLOY_CHECK,

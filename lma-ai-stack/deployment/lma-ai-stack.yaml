@@ -569,12 +569,11 @@ Parameters:
     Type: String
     Default: "0.0.0.0/0"
     Description: >-
-      (Optional) Comma-separated list of IPv4 CIDR ranges allowed to access protected
-      regional resources (MCP API Gateway, and optionally other regional resources).
-      Default "0.0.0.0/0" disables WAF and allows all IPs.
+      (Optional) Comma-separated list of IPv4 CIDR ranges allowed to call the LMA
+      REST API (lma-ai-api.yaml). Default "0.0.0.0/0" associates no web ACL.
       Example to restrict: "192.168.1.0/24, 10.0.0.0/16"
-      When set to any non-default value, a REGIONAL WAFv2 WebACL is created and associated
-      with eligible resources (currently the MCP API Gateway stage when EnableMCPServer=true).
+      When set to any non-default value, a REGIONAL WAFv2 web ACL allowing only these
+      ranges is created and associated with the REST API's stage.
     AllowedPattern: '^([0-9]{1,3}\.){3}[0-9]{1,3}\/[0-9]{1,2}(,\s*([0-9]{1,3}\.){3}[0-9]{1,3}\/[0-9]{1,2})*$'
     ConstraintDescription: Must be valid comma-separated list of IPv4 CIDR ranges
 
@@ -630,6 +629,36 @@ Parameters:
       (Optional) ARN of an existing IAM managed policy to use as permissions boundary for IAM roles.
       If provided, this policy will limit the maximum permissions that can be granted to IAM roles
       in this stack, providing an additional layer of security.
+
+  ApiEndpointVisibility:
+    Type: String
+    Default: REGIONAL
+    AllowedValues:
+      - REGIONAL
+      - PRIVATE
+    Description: >-
+      The LMA REST API's endpoint (lma-ai-api.yaml), deployed alongside AppSync:
+      REGIONAL, or PRIVATE (reachable only through the interface VPC endpoints
+      in ApiVpcEndpointIds).
+
+  ApiVpcEndpointIds:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: >-
+      The execute-api interface VPC endpoints a PRIVATE REST API is reachable
+      through. Required when ApiEndpointVisibility is PRIVATE.
+
+  EnableApiGatewayAccessLogs:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >-
+      Write API Gateway access logs for the REST and realtime WebSocket APIs.
+      Needs the Region's API Gateway account setting to name a CloudWatch Logs
+      role, which LMA does not own. Their functions log every request and
+      connection either way.
 
   EnableDataRetentionOnDelete:
     Type: String
@@ -845,6 +874,19 @@ Outputs:
           - HasWebAppCustomDomain
           - !Ref WebAppCustomDomainName
           - !GetAtt WebAppCloudFrontDistribution.DomainName
+  ApiBaseUrl:
+    Description: >-
+      The LMA REST API (POST <ApiBaseUrl>/op/<field>), deployed alongside
+      AppSync, which the web UI and the backends still use
+    Value: !GetAtt ApiStack.Outputs.ApiBaseUrl
+  RestApiId:
+    Description: The LMA REST API's id
+    Value: !GetAtt ApiStack.Outputs.RestApiId
+  RealtimeUrl:
+    Description: >-
+      The LMA realtime WebSocket API, deployed alongside AppSync's
+      subscriptions, which the web UI still uses
+    Value: !GetAtt RealtimeStack.Outputs.RealtimeUrl
   ConfigurationTableName:
     Description: >-
       The DynamoDB table holding runtime configuration: the deployment
@@ -7017,137 +7059,6 @@ Resources:
       # similar to: https://github.com/aws/aws-cdk/issues/16598
       # XrayEnabled: true
 
-  # The GraphQL API's log group, /aws/appsync/apis/<api id>, is created by
-  # AppSync rather than declared here, so CloudFormation cannot set its
-  # retention; this custom resource does, creating the group first if AppSync
-  # has not yet, and again whenever CloudWatchLogsExpirationInDays changes. The
-  # group is left in place when the stack is deleted, as AppSync leaves it.
-  AppSyncLogRetentionRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: "2012-10-17"
-        Statement:
-          - Effect: Allow
-            Principal:
-              Service: lambda.amazonaws.com
-            Action: sts:AssumeRole
-      ManagedPolicyArns:
-        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXRayDaemonWriteAccess"
-      PermissionsBoundary: !If
-        - HasPermissionsBoundary
-        - !Ref PermissionsBoundaryArn
-        - !Ref AWS::NoValue
-      Policies:
-        # Writes to its own declared log group only. No logs:CreateLogGroup:
-        # see the custom resource section of lma-ai-stack/test/test_log_destinations.py.
-        - PolicyName: FunctionLogGroup
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Effect: Allow
-                Action:
-                  - logs:CreateLogStream
-                  - logs:PutLogEvents
-                Resource: !GetAtt AppSyncLogRetentionFunctionLogGroup.Arn
-        - PolicyName: AppSyncLogRetention
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Effect: Allow
-                Action:
-                  - logs:CreateLogGroup
-                  - logs:PutRetentionPolicy
-                  - logs:AssociateKmsKey
-                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/appsync/apis/${AppSyncApiEncrypted.ApiId}*"
-              # CloudWatch Logs checks a key passed as kmsKeyId (to CreateLogGroup
-              # or AssociateKmsKey) with the caller's own permissions, so the
-              # function needs kms:DescribeKey on it; without it AppSyncLogRetention
-              # fails with AccessDenied when it is created (a new stack, or the
-              # upgrade that adds it).
-              - Effect: Allow
-                Action:
-                  - kms:DescribeKey
-                Resource: !Ref CustomerManagedEncryptionKeyArn
-
-  AppSyncLogRetentionFunctionLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub "/${AWS::StackName}/lambda/AppSyncLogRetentionFunction"
-      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
-      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
-
-  AppSyncLogRetentionFunction:
-    Type: AWS::Lambda::Function
-    DependsOn:
-      - AppSyncLogRetentionFunctionLogGroup
-    Metadata:
-      cfn_nag:
-        rules_to_suppress:
-          - id: W89
-            reason: Function does not require VPC access
-          - id: W92
-            reason: Function does not require reserved concurrency
-    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency"
-    # checkov:skip=CKV_AWS_116: "DLQ not required for custom resource function"
-    # checkov:skip=CKV_AWS_117: "Function does not require VPC access"
-    Properties:
-      Handler: index.handler
-      Runtime: python3.12
-      Timeout: 60
-      Role: !GetAtt AppSyncLogRetentionRole.Arn
-      LoggingConfig:
-        LogGroup: !Sub "/${AWS::StackName}/lambda/AppSyncLogRetentionFunction"
-      TracingConfig:
-        Mode: Active
-      Code:
-        ZipFile: |
-          import logging
-
-          import boto3
-          import cfnresponse
-
-          logger = logging.getLogger()
-          logger.setLevel(logging.INFO)
-          logs = boto3.client("logs")
-
-
-          def handler(event, context):
-              try:
-                  if event["RequestType"] == "Delete":
-                      cfnresponse.send(event, context, cfnresponse.SUCCESS, {})
-                      return
-                  properties = event["ResourceProperties"]
-                  group = properties["LogGroupName"]
-                  key = properties.get("KmsKeyId") or ""
-                  try:
-                      if key:
-                          logs.create_log_group(logGroupName=group, kmsKeyId=key)
-                      else:
-                          logs.create_log_group(logGroupName=group)
-                  except logs.exceptions.ResourceAlreadyExistsException:
-                      if key:
-                          try:
-                              logs.associate_kms_key(logGroupName=group, kmsKeyId=key)
-                          except Exception as error:  # the retention still applies
-                              logger.warning("could not associate %s with %s: %s", key, group, error)
-                  logs.put_retention_policy(
-                      logGroupName=group, retentionInDays=int(properties["RetentionInDays"])
-                  )
-                  logger.info("%s keeps entries for %s days", group, properties["RetentionInDays"])
-                  cfnresponse.send(event, context, cfnresponse.SUCCESS, {}, physicalResourceId=group)
-              except Exception as error:
-                  logger.exception("could not set the retention")
-                  cfnresponse.send(event, context, cfnresponse.FAILED, {}, reason=str(error))
-
-  AppSyncLogRetention:
-    Type: Custom::AppSyncLogRetention
-    Properties:
-      ServiceToken: !GetAtt AppSyncLogRetentionFunction.Arn
-      LogGroupName: !Sub "/aws/appsync/apis/${AppSyncApiEncrypted.ApiId}"
-      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
-      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
-
   AppSyncSchema:
     Type: AWS::AppSync::GraphQLSchema
     Properties:
@@ -7225,6 +7136,103 @@ Resources:
         VncEdgeTokenSigningSecret: !Ref VncEdgeTokenSigningSecret
         VPTaskRegistry: !Ref VPTaskRegistry
         VPTaskRegistryArn: !GetAtt VPTaskRegistry.Arn
+
+  # The LMA API without AppSync, deployed alongside it: nothing reads these two
+  # stacks' endpoints yet, and AppSync still serves the web UI and the backends.
+  # The realtime WebSocket API, its connection handler, the Lambda authorizer
+  # it shares with the REST API, and RealtimeTable (lma-ai-realtime.yaml).
+  RealtimeStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: ../deployment/lma-ai-realtime.yaml
+      Parameters:
+        AIStackName: !Ref AWS::StackName
+        CloudWatchLogsExpirationInDays: !Ref CloudWatchLogsExpirationInDays
+        CognitoClientId: !Ref CognitoClientId
+        ConfigurationPythonLayer: !Ref ConfigurationPythonLayer
+        CustomerManagedEncryptionKeyArn: !Ref CustomerManagedEncryptionKeyArn
+        EnableApiGatewayAccessLogs: !Ref EnableApiGatewayAccessLogs
+        EventSourcingTable: !Ref EventSourcingTable
+        EventSourcingTableArn: !GetAtt EventSourcingTable.Arn
+        LogLevel: !Ref LogLevel
+        MeetingDataPointInTimeRecoveryDays: !Ref MeetingDataPointInTimeRecoveryDays
+        PermissionsBoundaryArn: !Ref PermissionsBoundaryArn
+        UserPoolId: !Ref UserPoolId
+
+  # The REST API: POST /op/{field} for signed-in users, POST /iam/op/{field}
+  # for backends, one dispatcher that invokes the same resolver Lambdas as the
+  # AppSync data sources (each passed by its ARN) or runs the Python port of a
+  # field's templates, and publishes to the realtime API (lma-ai-api.yaml).
+  ApiStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: ../deployment/lma-ai-api.yaml
+      Parameters:
+        AIStackName: !Ref AWS::StackName
+        # The web UI's origin (on WebAppCustomDomainName when it is set).
+        AllowedOrigins: !Sub
+          - "https://${WebAppDomain}"
+          - WebAppDomain: !If
+              - HasWebAppCustomDomain
+              - !Ref WebAppCustomDomainName
+              - !GetAtt WebAppCloudFrontDistribution.DomainName
+        ApiAuthorizerFunctionArn: !GetAtt RealtimeStack.Outputs.ApiAuthorizerFunctionArn
+        ApiEndpointVisibility: !Ref ApiEndpointVisibility
+        ApiVpcEndpointIds: !Join [",", !Ref ApiVpcEndpointIds]
+        CloudWatchLogsExpirationInDays: !Ref CloudWatchLogsExpirationInDays
+        ConfigurationPythonLayer: !Ref ConfigurationPythonLayer
+        CustomerManagedEncryptionKeyArn: !Ref CustomerManagedEncryptionKeyArn
+        EnableApiGatewayAccessLogs: !Ref EnableApiGatewayAccessLogs
+        EventSourcingTable: !Ref EventSourcingTable
+        EventSourcingTableArn: !GetAtt EventSourcingTable.Arn
+        LMAStackName: !Ref LMAStackName
+        LogLevel: !Ref LogLevel
+        MeetingRecordExpirationInDays: !Ref MeetingRecordExpirationInDays
+        PermissionsBoundaryArn: !Ref PermissionsBoundaryArn
+        RealtimeManagementEndpoint: !GetAtt RealtimeStack.Outputs.RealtimeManagementEndpoint
+        RealtimePublisherPolicyArn: !GetAtt RealtimeStack.Outputs.RealtimePublisherPolicyArn
+        RealtimeTable: !GetAtt RealtimeStack.Outputs.RealtimeTableName
+        VirtualParticipantTable: !Ref VirtualParticipantTable
+        VirtualParticipantTableArn: !GetAtt VirtualParticipantTable.Arn
+        WAFAllowedIPv4Ranges: !Ref WAFAllowedIPv4Ranges
+        # The resolver Lambdas, one per function api_routes.json names.
+        AdvanceConsentResolverFunctionArn: !GetAtt LambdaResolversStack.Outputs.AdvanceConsentResolverFunctionArn
+        AgendaDeriverFunctionArn: !GetAtt LambdaResolversStack.Outputs.AgendaDeriverFunctionArn
+        CallCostResolverFunctionArn: !GetAtt LambdaResolversStack.Outputs.CallCostResolverFunctionArn
+        ChatAttachmentsResolverFunctionArn: !GetAtt ChatAttachmentsResolverFunction.Arn
+        ConfigurationRevisionsResolverFunctionArn: !GetAtt LambdaResolversStack.Outputs.ConfigurationRevisionsResolverFunctionArn
+        ListCallsGsiResolverFunctionArn: !GetAtt ListCallsGsiResolverFunction.Arn
+        LiveGuidanceAnalyzerFunctionArn: !GetAtt LambdaResolversStack.Outputs.LiveGuidanceAnalyzerFunctionArn
+        MCPApiKeyManagerFunctionArn: !If [ShouldEnableMCPServer, !GetAtt MCPApiKeyManagerFunction.Arn, ""]
+        MCPServerManagerFunctionArn: !GetAtt MCPServerManagerFunction.Arn
+        MeetingArchiveFunctionArn: !GetAtt MeetingArchiveFunction.Arn
+        MeetingConsentResolverFunctionArn: !GetAtt MeetingConsentResolverFunction.Arn
+        MeetingControlsResolverFunctionArn: !GetAtt MeetingControlsResolverFunction.Arn
+        MeetingInvitationParserFunctionArn: !GetAtt LambdaResolversStack.Outputs.MeetingInvitationParserFunctionArn
+        MeetingPreparationResolverFunctionArn: !GetAtt LambdaResolversStack.Outputs.MeetingPreparationResolverFunctionArn
+        MeetingReopenResolverFunctionArn: !GetAtt LambdaResolversStack.Outputs.MeetingReopenResolverFunctionArn
+        MeetingWhiteboardsFunctionArn: !GetAtt LambdaResolversStack.Outputs.MeetingWhiteboardsFunctionArn
+        MicrovmVncTokenFunctionArn: !GetAtt LambdaResolversStack.Outputs.MicrovmVncTokenFunctionArn
+        OAuthManagerFunctionArn: !GetAtt OAuthManagerFunction.Arn
+        ParticipantMeetingResolverFunctionArn: !GetAtt LambdaResolversStack.Outputs.ParticipantMeetingResolverFunctionArn
+        QueryKnowledgeBaseResolverFunctionArn: !GetAtt LambdaResolversStack.Outputs.QueryKnowledgeBaseResolverFunctionArn
+        SkillsManagerFunctionArn: !GetAtt SkillsManagerFunction.Arn
+        SpeakerNameResolverFunctionArn: !GetAtt LambdaResolversStack.Outputs.SpeakerNameResolverFunctionArn
+        StrandsChatInterfaceFunctionArn: !GetAtt LambdaResolversStack.Outputs.StrandsChatInterfaceFunctionArn
+        SummaryRegeneratorFunctionArn: !GetAtt SummaryRegeneratorFunction.Arn
+        TroubleshootingResolverFunctionArn: !GetAtt TroubleshootingResolverFunction.Arn
+        UpdateAsrConfigResolverFunctionArn: !GetAtt LambdaResolversStack.Outputs.UpdateAsrConfigResolverFunctionArn
+        UpdateChatButtonConfigResolverFunctionArn: !GetAtt LambdaResolversStack.Outputs.UpdateChatButtonConfigResolverFunctionArn
+        UpdateLLMPromptTemplateResolverFunctionArn: !GetAtt LambdaResolversStack.Outputs.UpdateLLMPromptTemplateResolverFunctionArn
+        UpdateNovaSonicConfigResolverFunctionArn: !GetAtt LambdaResolversStack.Outputs.UpdateNovaSonicConfigResolverFunctionArn
+        UploadMeetingInitiatorFunctionArn: !GetAtt UploadMeetingInitiatorFunction.Arn
+        UserManagementFunctionArn: !GetAtt UserManagementFunction.Arn
+        VideoKeyframesResolverFunctionArn: !GetAtt VideoKeyframesResolverFunction.Arn
+        VirtualParticipantManagerFunctionArn: !GetAtt VirtualParticipantManagerFunction.Arn
+        VncEdgeTokenFunctionArn: !GetAtt LambdaResolversStack.Outputs.VncEdgeTokenFunctionArn
+        VocabularySuggestionsFunctionArn: !GetAtt LambdaResolversStack.Outputs.VocabularySuggestionsFunctionArn
+        VoiceEnrollmentManagerFunctionArn: !If [ShouldEnableVoiceEnrollment, !GetAtt VoiceEnrollmentManagerFunction.Arn, ""]
+        ZoomCredentialsManagerFunctionArn: !GetAtt ZoomCredentialsManagerFunction.Arn
 
   # Virtual Participant Status Changed, read from the Virtual Participant
   # table's stream. Only when the main stack created the meeting event bus.
@@ -10005,7 +10013,7 @@ Resources:
       Name: MCPApiKeyAuth
       RestApiId: !Ref MCPApiKeyRestApi
       Type: REQUEST
-      AuthorizerUri: !Sub "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${MCPApiKeyAuthorizerFunction.Arn}/invocations"
+      AuthorizerUri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${MCPApiKeyAuthorizerFunction.Arn}/invocations"
       AuthorizerResultTtlInSeconds: 0
 
   MCPApiKeyResource:
@@ -10029,7 +10037,7 @@ Resources:
       Integration:
         Type: AWS_PROXY
         IntegrationHttpMethod: POST
-        Uri: !Sub "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${MCPServerAnalyticsFunction.Arn}/invocations"
+        Uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${MCPServerAnalyticsFunction.Arn}/invocations"
 
   MCPApiKeyRootMethod:
     Type: AWS::ApiGateway::Method
@@ -10044,7 +10052,7 @@ Resources:
       Integration:
         Type: AWS_PROXY
         IntegrationHttpMethod: POST
-        Uri: !Sub "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${MCPServerAnalyticsFunction.Arn}/invocations"
+        Uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${MCPServerAnalyticsFunction.Arn}/invocations"
 
   # Responses API Gateway writes itself (a refused key, throttling, an
   # integration error) carry the same security headers as the function's own
@@ -10116,7 +10124,7 @@ Resources:
       FunctionName: !GetAtt MCPServerAnalyticsFunction.Arn
       Action: lambda:InvokeFunction
       Principal: apigateway.amazonaws.com
-      SourceArn: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${MCPApiKeyRestApi}/*"
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${MCPApiKeyRestApi}/*"
 
   MCPApiKeyAuthorizerPermission:
     Type: AWS::Lambda::Permission
@@ -10125,7 +10133,7 @@ Resources:
       FunctionName: !GetAtt MCPApiKeyAuthorizerFunction.Arn
       Action: lambda:InvokeFunction
       Principal: apigateway.amazonaws.com
-      SourceArn: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${MCPApiKeyRestApi}/authorizers/${MCPApiKeyAuthorizer}"
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${MCPApiKeyRestApi}/authorizers/${MCPApiKeyAuthorizer}"
 
   # AppSync data source and resolvers for API Key Manager
   MCPApiKeyManagerDataSource:

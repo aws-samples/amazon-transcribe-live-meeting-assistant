@@ -17,7 +17,10 @@
 # API itself stay in the parent and arrive as parameters. A few resolvers are
 # declared here too, under "Resolvers declared in this stack" at the end, when
 # the parent has no room left for them; the parent orders this stack after its
-# schema, which every resolver needs.
+# schema, which every resolver needs. So is the custom resource that sets the
+# retention of the GraphQL API's own log group (AppSyncLogRetention), for the
+# same reason. The REST API (lma-ai-api.yaml) invokes these functions too, by
+# the ARNs this stack outputs.
 #
 # Log groups are named /<AI stack name>/resolvers/lambda/<function>: under the AI
 # stack's own prefix, so the troubleshooting agent and `lma logs` find them as
@@ -3359,6 +3362,140 @@ Resources:
         LambdaFunctionArn: !GetAtt VocabularySuggestionsFunction.Arn
 
   ##########################################################################
+  # Moved here from lma-ai-stack.yaml to make room there for the REST and
+  # realtime API stacks; its Delete does nothing, so the move leaves the
+  # API's log group as it was.
+  # The GraphQL API's log group, /aws/appsync/apis/<api id>, is created by
+  # AppSync rather than declared here, so CloudFormation cannot set its
+  # retention; this custom resource does, creating the group first if AppSync
+  # has not yet, and again whenever CloudWatchLogsExpirationInDays changes. The
+  # group is left in place when the stack is deleted, as AppSync leaves it.
+  AppSyncLogRetentionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXRayDaemonWriteAccess"
+      PermissionsBoundary: !If
+        - HasPermissionsBoundary
+        - !Ref PermissionsBoundaryArn
+        - !Ref AWS::NoValue
+      Policies:
+        # Writes to its own declared log group only. No logs:CreateLogGroup:
+        # see the custom resource section of lma-ai-stack/test/test_log_destinations.py.
+        - PolicyName: FunctionLogGroup
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt AppSyncLogRetentionFunctionLogGroup.Arn
+        - PolicyName: AppSyncLogRetention
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:PutRetentionPolicy
+                  - logs:AssociateKmsKey
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/appsync/apis/${AppSyncApiId}*"
+              # CloudWatch Logs checks a key passed as kmsKeyId (to CreateLogGroup
+              # or AssociateKmsKey) with the caller's own permissions, so the
+              # function needs kms:DescribeKey on it; without it AppSyncLogRetention
+              # fails with AccessDenied when it is created (a new stack, or the
+              # upgrade that adds it).
+              - Effect: Allow
+                Action:
+                  - kms:DescribeKey
+                Resource: !Ref CustomerManagedEncryptionKeyArn
+
+  AppSyncLogRetentionFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/${AIStackName}/resolvers/lambda/AppSyncLogRetentionFunction"
+      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
+  AppSyncLogRetentionFunction:
+    Type: AWS::Lambda::Function
+    DependsOn:
+      - AppSyncLogRetentionFunctionLogGroup
+    Metadata:
+      cfn_nag:
+        rules_to_suppress:
+          - id: W89
+            reason: Function does not require VPC access
+          - id: W92
+            reason: Function does not require reserved concurrency
+    # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency"
+    # checkov:skip=CKV_AWS_116: "DLQ not required for custom resource function"
+    # checkov:skip=CKV_AWS_117: "Function does not require VPC access"
+    Properties:
+      Handler: index.handler
+      Runtime: python3.12
+      Timeout: 60
+      Role: !GetAtt AppSyncLogRetentionRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref AppSyncLogRetentionFunctionLogGroup
+      TracingConfig:
+        Mode: Active
+      Code:
+        ZipFile: |
+          import logging
+
+          import boto3
+          import cfnresponse
+
+          logger = logging.getLogger()
+          logger.setLevel(logging.INFO)
+          logs = boto3.client("logs")
+
+
+          def handler(event, context):
+              try:
+                  if event["RequestType"] == "Delete":
+                      cfnresponse.send(event, context, cfnresponse.SUCCESS, {})
+                      return
+                  properties = event["ResourceProperties"]
+                  group = properties["LogGroupName"]
+                  key = properties.get("KmsKeyId") or ""
+                  try:
+                      if key:
+                          logs.create_log_group(logGroupName=group, kmsKeyId=key)
+                      else:
+                          logs.create_log_group(logGroupName=group)
+                  except logs.exceptions.ResourceAlreadyExistsException:
+                      if key:
+                          try:
+                              logs.associate_kms_key(logGroupName=group, kmsKeyId=key)
+                          except Exception as error:  # the retention still applies
+                              logger.warning("could not associate %s with %s: %s", key, group, error)
+                  logs.put_retention_policy(
+                      logGroupName=group, retentionInDays=int(properties["RetentionInDays"])
+                  )
+                  logger.info("%s keeps entries for %s days", group, properties["RetentionInDays"])
+                  cfnresponse.send(event, context, cfnresponse.SUCCESS, {}, physicalResourceId=group)
+              except Exception as error:
+                  logger.exception("could not set the retention")
+                  cfnresponse.send(event, context, cfnresponse.FAILED, {}, reason=str(error))
+
+  AppSyncLogRetention:
+    Type: Custom::AppSyncLogRetention
+    Properties:
+      ServiceToken: !GetAtt AppSyncLogRetentionFunction.Arn
+      LogGroupName: !Sub "/aws/appsync/apis/${AppSyncApiId}"
+      RetentionInDays: !Ref CloudWatchLogsExpirationInDays
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+
   # Resolvers declared in this stack (see the header). Each names the API
   # and a data source; the parent orders this stack after its schema.
   ##########################################################################
@@ -3672,3 +3809,34 @@ Outputs:
     Value: !Ref LivePassFollowUpScheduleGroup
   LivePassFollowUpSchedulerRoleArn:
     Value: !GetAtt LivePassFollowUpSchedulerRole.Arn
+  # The resolver functions the REST API's dispatcher invokes (lma-ai-api.yaml).
+  AdvanceConsentResolverFunctionArn:
+    Value: !GetAtt AdvanceConsentResolverFunction.Arn
+  CallCostResolverFunctionArn:
+    Value: !GetAtt CallCostResolverFunction.Arn
+  ConfigurationRevisionsResolverFunctionArn:
+    Value: !GetAtt ConfigurationRevisionsResolverFunction.Arn
+  MeetingInvitationParserFunctionArn:
+    Value: !GetAtt MeetingInvitationParserFunction.Arn
+  MeetingPreparationResolverFunctionArn:
+    Value: !GetAtt MeetingPreparationResolverFunction.Arn
+  MeetingReopenResolverFunctionArn:
+    Value: !GetAtt MeetingReopenResolverFunction.Arn
+  MicrovmVncTokenFunctionArn:
+    Value: !GetAtt MicrovmVncTokenFunction.Arn
+  ParticipantMeetingResolverFunctionArn:
+    Value: !GetAtt ParticipantMeetingResolverFunction.Arn
+  QueryKnowledgeBaseResolverFunctionArn:
+    Value: !GetAtt QueryKnowledgeBaseResolverFunction.Arn
+  StrandsChatInterfaceFunctionArn:
+    Value: !GetAtt StrandsChatInterfaceFunction.Arn
+  UpdateAsrConfigResolverFunctionArn:
+    Value: !GetAtt UpdateAsrConfigResolverFunction.Arn
+  UpdateChatButtonConfigResolverFunctionArn:
+    Value: !GetAtt UpdateChatButtonConfigResolverFunction.Arn
+  UpdateLLMPromptTemplateResolverFunctionArn:
+    Value: !GetAtt UpdateLLMPromptTemplateResolverFunction.Arn
+  UpdateNovaSonicConfigResolverFunctionArn:
+    Value: !GetAtt UpdateNovaSonicConfigResolverFunction.Arn
+  VncEdgeTokenFunctionArn:
+    Value: !GetAtt VncEdgeTokenFunction.Arn

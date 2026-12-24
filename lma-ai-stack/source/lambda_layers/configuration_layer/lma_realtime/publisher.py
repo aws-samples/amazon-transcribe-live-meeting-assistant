@@ -62,6 +62,8 @@ LOGGER = logging.getLogger(__name__)
 MAX_FRAME_BYTES = 120_000
 MAX_JOURNAL_PAYLOAD_BYTES = 64_000
 TOKEN_GRACE_SECONDS = 300
+#: The metric each failure is counted in (metrics_utils.catalogue holds the same name).
+FAILURE_METRIC = "RealtimePublishFailures"
 STUB_KEYS = ("CallId", "SegmentId", "WhiteboardId", "MessageId", "NotificationId", "id")
 
 
@@ -387,13 +389,11 @@ class Publisher:
                                 {
                                     "Namespace": namespace,
                                     "Dimensions": [[]],
-                                    "Metrics": [
-                                        {"Name": "RealtimePublishFailures", "Unit": "Count"}
-                                    ],
+                                    "Metrics": [{"Name": FAILURE_METRIC, "Unit": "Count"}],
                                 }
                             ],
                         },
-                        "RealtimePublishFailures": failures,
+                        FAILURE_METRIC: failures,
                     }
                 )
             )
