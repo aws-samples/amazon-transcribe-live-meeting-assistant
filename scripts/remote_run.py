@@ -63,6 +63,7 @@ import json
 import os
 import secrets
 import shlex
+import signal
 import stat
 import subprocess  # noqa: S404 - fixed git argv lists, no shell
 import sys
@@ -856,17 +857,61 @@ def _load_config(args: argparse.Namespace) -> Config:
     return config
 
 
+#: The runner's template, which ``configure --create-if-missing`` deploys.
+RUNNER_TEMPLATE = Path(__file__).resolve().parent / "ci" / "cfn" / "remote-runner.yml"
+#: How long ``configure --create-if-missing`` waits for the stack to be created.
+CREATE_WAIT_MINUTES = 20
+
+
+def ensure_runner_stack(
+    cfn: Any,
+    stack_name: str,
+    template: Path = RUNNER_TEMPLATE,
+    log: Callable[[str], None] = _write_stderr,
+    wait_minutes: int = CREATE_WAIT_MINUTES,
+) -> dict[str, Any]:
+    """The runner stack, created from ``template`` first when it does not exist.
+
+    An existing stack is only read, never updated: a stack that is there is used
+    as it is, so a run cannot change the runner other runs depend on. A stack in a
+    state other than ``CREATE_COMPLETE`` or ``UPDATE_COMPLETE`` is refused.
+    """
+    stack = _stack(cfn, stack_name)
+    if stack is None:
+        log(f"remote-runner: {stack_name} does not exist here; creating it from {template.name}")
+        cfn.create_stack(
+            StackName=stack_name,
+            TemplateBody=template.read_text(encoding="utf-8"),
+            Capabilities=["CAPABILITY_NAMED_IAM"],
+            OnFailure="DELETE",
+            Tags=[{"Key": "Purpose", "Value": "lma-remote-runner"}],
+        )
+        cfn.get_waiter("stack_create_complete").wait(
+            StackName=stack_name,
+            WaiterConfig={"Delay": 15, "MaxAttempts": max(1, wait_minutes * 4)},
+        )
+        stack = _stack(cfn, stack_name)
+    status = (stack or {}).get("StackStatus", "missing")
+    if status not in STACK_SUCCESS:
+        raise RemoteRunError(
+            f"{stack_name} is {status}; it must be CREATE_COMPLETE or UPDATE_COMPLETE"
+        )
+    return stack
+
+
 def _configure(args: argparse.Namespace) -> int:
     session = _session(args.profile, args.region)
-    check_account(session.client("sts"), args.account)
-    outputs = {
-        o["OutputKey"]: o["OutputValue"]
-        for o in session.client("cloudformation")
-        .describe_stacks(StackName=args.stack_name)["Stacks"][0]
-        .get("Outputs", [])
-    }
+    sts = session.client("sts")
+    account = sts.get_caller_identity()["Account"] if args.account == "auto" else args.account
+    check_account(sts, account)
+    cfn = session.client("cloudformation")
+    if args.create_if_missing:
+        stack = ensure_runner_stack(cfn, args.stack_name)
+    else:
+        stack = cfn.describe_stacks(StackName=args.stack_name)["Stacks"][0]
+    outputs = {o["OutputKey"]: o["OutputValue"] for o in stack.get("Outputs", [])}
     config = Config(
-        account=args.account,
+        account=account,
         region=args.region,
         gate_project=outputs["GateProjectName"],
         deploy_project=outputs["DeployProjectName"],
@@ -982,6 +1027,10 @@ def _common_run_options(parser: argparse.ArgumentParser, timeout: int) -> None:
     parser.add_argument("command", nargs=argparse.REMAINDER, help="-- <command...>")
 
 
+def _interrupt(signum: int, frame: Any) -> None:
+    raise KeyboardInterrupt(f"signal {signum}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
     parser.add_argument(
@@ -993,7 +1042,17 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command_name", required=True)
 
     configure = sub.add_parser("configure", help="record the account and the stack's outputs")
-    configure.add_argument("--account", required=True, help="the development account id")
+    configure.add_argument(
+        "--account",
+        required=True,
+        help="the development account id, or `auto` for the credentials' own account",
+    )
+    configure.add_argument(
+        "--create-if-missing",
+        action="store_true",
+        help="create the runner stack from scripts/ci/cfn/remote-runner.yml if it does not "
+        "exist (an existing stack is never updated)",
+    )
     configure.add_argument("--region", required=True)
     configure.add_argument("--stack-name", default=DEFAULT_STACK)
     configure.add_argument("--profile", default=DEFAULT_PROFILE)
@@ -1041,6 +1100,9 @@ def main(argv: list[str] | None = None) -> int:
     package.set_defaults(func=_package)
 
     args = parser.parse_args(argv)
+    # A CI job's script timeout ends the client with SIGTERM. Raised as an
+    # interrupt, it stops the build (see run) instead of leaving it running.
+    previous = signal.signal(signal.SIGTERM, _interrupt)
     try:
         return args.func(args)
     except RemoteRunError as error:
@@ -1048,6 +1110,8 @@ def main(argv: list[str] | None = None) -> int:
     except Exception:  # noqa: BLE001 - exit 1 would read as a command failure
         traceback.print_exc()
         return _no_verdict(_write_stderr, EXIT_CLIENT_ERROR, "the client failed")
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 if __name__ == "__main__":

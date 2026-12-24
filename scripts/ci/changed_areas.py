@@ -766,15 +766,32 @@ STEPS: dict[str, Step] = {
     "desktop_macos": _step(
         "Desktop Capture App: macOS build and self-test (GitHub job)", "desktop_macos"
     ),
+    # `make images-smoke`: every image the publish builds (the transcriber and
+    # Virtual Participant images, the AI stack's Lambda images and zips, the
+    # meeting assistant setup stack's zips and layers), uploading nothing. Their
+    # sources, the templates that name the Lambda builds, and lib/'s builders.
+    "images_smoke": _step(
+        "Publish-time image builds (GitHub job)",
+        "vp",
+        "transcriber",
+        "lambdas",
+        "layers",
+        "templates",
+        "sdk_cli",
+    ),
 }
 
 #: Steps the GitLab pipeline does not run, and why. Each is a job of its own in the
-#: GitHub workflow, on a hosted runner for an operating system GitLab has no runner
-#: for, and is gated as a whole by ``needs.select.outputs.<key>``. The GitLab job
+#: GitHub workflow, on a hosted runner with something GitLab's runners lack (an
+#: operating system, or a Docker daemon), and is gated as a whole by ``needs.select.outputs.<key>``. The GitLab job
 #: still receives a ``CI_RUN_<KEY>`` for each, and ignores it.
 GITHUB_ONLY_STEPS: dict[str, str] = {
     "desktop_windows": "needs a Windows runner (windows-latest); GitLab has none",
     "desktop_macos": "needs a macOS runner (macos-latest); GitLab has none",
+    "images_smoke": (
+        "needs a Docker daemon; GitLab has no runner here that can start one (its "
+        "runners are unprivileged, so a docker-in-docker service never comes up)"
+    ),
 }
 
 

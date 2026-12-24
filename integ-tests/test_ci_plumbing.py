@@ -1088,6 +1088,39 @@ def test_the_nightly_publish_and_deploy_capture_what_the_cause_step_reads() -> N
     assert "| tee -a deploy-output.log" in _nightly_deploy_command()
 
 
+def _minutes(value: str) -> int:
+    assert value.endswith("m"), value
+    return int(value[:-1])
+
+
+def test_the_nightly_publish_runs_in_codebuild_with_its_docker() -> None:
+    """The runners cannot run Docker, so the job hands the whole publish to CodeBuild.
+
+    It must build every image in that build (LMA_IMAGE_BUILDER=local there), with
+    --force, and the build's own limit must end before the job's script does, so
+    an overrun is reported by the build rather than cut off with the job.
+    """
+    import yaml
+
+    root = Path(__file__).resolve().parents[1]
+    job = yaml.safe_load((root / ".gitlab-ci.yml").read_text())["nightly_publish"]
+    script = "\n".join(job["script"])
+    assert "scripts/ci/gitlab_remote_run.sh deploy" in script
+    after = script.split("scripts/ci/gitlab_remote_run.sh deploy", 1)[1]
+    assert "--env LMA_IMAGE_BUILDER=local" in after.split("-- lma publish", 1)[0]
+    assert "-- lma publish" in after and "--force" in after
+    variables = job["variables"]
+    assert "LMA_IMAGE_BUILDER" not in variables, "the job itself builds nothing"
+    build_minutes = int(variables["LMA_NIGHTLY_PUBLISH_BUILD_MINUTES"])
+    assert build_minutes < _minutes(variables["RUNNER_SCRIPT_TIMEOUT"]) < _minutes(job["timeout"])
+    # Nothing on the runner needs Docker, SAM, Node or the AWS CLI any more.
+    setup = "\n".join(job["before_script"])
+    for tool in ("aws-sam-cli", "nodejs.org", "awscli-exe"):
+        assert tool not in setup, tool
+    wrapper = (root / "scripts/ci/gitlab_remote_run.sh").read_text()
+    assert "--create-if-missing" in wrapper and "--upstream-ref HEAD" in wrapper
+
+
 def test_a_skip_from_an_off_by_default_feature_is_not_an_environment_gap() -> None:
     """`--no-skips` must distinguish a gap from a feature nobody enabled.
 

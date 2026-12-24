@@ -671,7 +671,7 @@ test-coverage-python: ## Coverage for the Python suites only (faster; no npm)
 # These target names collide with real paths (e.g. the integ-tests/ dir), so
 # declare them PHONY or make treats them as up-to-date files and skips them.
 .PHONY: docker-build-check docker-build-check-transcriber docker-build-check-vp \
-        docker-build-check-all integ-tests integ-tests-live integ-tests-nightly integ-tests-poll-mode \
+        docker-build-check-all images-smoke integ-tests integ-tests-live integ-tests-nightly integ-tests-poll-mode \
         integ-deploy-and-test test-lambdas \
         test-vp test-vp-template test-vp-microvm-e2e test-ai-stack \
         test-integ-plumbing test-coverage test-coverage-python test-asr \
@@ -709,6 +709,15 @@ docker-build-check-vp: ## Build the Virtual Participant image (heavy; downloads 
 
 docker-build-check-all: docker-build-check-transcriber docker-build-check-vp ## Build BOTH container images locally
 	@echo -e "$(GREEN)✅ All Docker build checks passed!$(NC)"
+
+# Every image `lma publish` builds (transcriber, Virtual Participant, the AI
+# stack's Lambda images and zips, the meeting assistant setup stack's zips and
+# layers), with the publish's own builders and --no-cache, uploading nothing.
+# Needs Docker with buildx and `make setup-python`; no AWS. The GitLab
+# images_smoke job runs it on the remote runner's gate project.
+images-smoke: ## Build every publish-time image locally, upload nothing (needs Docker; IMAGES_SMOKE_ARGS=...)
+	@$(DOCKER_BUILD_CHECK_PREFLIGHT)
+	$(PYTHON) scripts/ci/images_smoke.py $(IMAGES_SMOKE_ARGS)
 
 # Container-level e2e for the MicroVM launch path. Needs no AWS: it drives the
 # Lambda MicroVMs lifecycle hooks against a locally-run container and asserts

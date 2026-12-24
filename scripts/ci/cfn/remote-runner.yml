@@ -5,7 +5,10 @@
 # CPU-heavy developer work (test suites, lint, Docker and SAM builds, whole
 # `lma deploy --from-code` and publish runs) on on-demand compute, so a loaded
 # shared development host does not have to. It is developer tooling, not part of
-# the product: no LMA template refers to it and no CI job uses it. The client is
+# the product: no LMA template refers to it. The GitLab nightly's publish runs on
+# the deploy project (nightly_publish in .gitlab-ci.yml, through
+# scripts/ci/gitlab_remote_run.sh), and creates this stack in its account on its
+# first night if the stack is missing; it never updates an existing one. The client is
 # scripts/remote_run.py (`make remote TARGET=...`, `make remote-deploy STACK=...`),
 # the build half is scripts/ci/remote_runner_build.sh, and docs/remote-runner.md
 # describes the whole thing, including how broad the deploy role is.
