@@ -263,8 +263,19 @@ def appsync_shaped(status: int, body: Any, root) -> tuple[int, dict]:
     if 200 <= status < 300:
         return 200, {"data": {root.name: select(body, root.selections)}}
     errors = body.get("errors") if isinstance(body, dict) else None
-    if isinstance(errors, list) and errors:
+    refused_request = (
+        status in (401, 403)
+        and isinstance(errors, list)
+        and bool(errors)
+        and all(isinstance(e, dict) and e.get("errorType") == "UnauthorizedException" for e in errors)
+    )
+    if isinstance(errors, list) and errors and not refused_request:
+        # The API's own error body: a field's error, which AppSync answered with 200.
         return 200, {"data": {root.name: None}, "errors": errors}
+    if refused_request:
+        # API Gateway refusing the request (its gateway responses carry AppSync's
+        # words); it keeps its status, as AppSync's refusals did.
+        return status, {"errors": errors}
     message = body.get("message") if isinstance(body, dict) else None
     error_type = "UnauthorizedException" if status in (401, 403) else f"HTTP{status}"
     return status, {"errors": [{"errorType": error_type, "message": str(message or f"HTTP {status}")}]}

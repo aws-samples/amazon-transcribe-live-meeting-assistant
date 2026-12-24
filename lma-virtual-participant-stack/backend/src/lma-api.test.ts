@@ -167,6 +167,15 @@ test('rest errors are answered in AppSync shape', async () => {
     assert.deepEqual(answer.errors, [{ message: 'Missing Authentication Token', errorType: 'Unauthorized', path: ['getCall'] }]);
     // API Gateway refused the request itself: its status, as AppSync's refusals.
     assert.equal(answer.httpStatus, 403);
+
+    // The stack's gateway responses word a refusal as AppSync did, in an errors
+    // body; that is still the gateway refusing the request, not a field's error.
+    const denied = recorder([403, { errors: [{ message: 'You are not authorized to make this call.', errorType: 'UnauthorizedException' }] }]);
+    call = createLmaApiCaller({ region: 'us-east-1', transport: 'rest', apiUrl: API_URL, credentials, fetchImpl: denied.fetchImpl });
+    answer = await call('query { getCall(CallId: "c") { CallId } }', {});
+    assert.equal(answer.data, null);
+    assert.equal(answer.errors?.[0].errorType, 'UnauthorizedException');
+    assert.equal(answer.httpStatus, 403);
 });
 
 test('rest refuses subscriptions and multi-field documents before sending', async () => {
