@@ -2342,6 +2342,11 @@ Resources:
                 # create or update runs (MCPLayerCodeBuildRun, no ACTION) logs the
                 # error and succeeds instead, because failing it would fail the
                 # stack operation and its rollback would run this build again.
+                # Two builds that overlap each attach and record their own layer; the
+                # one that finishes last wins both, so the record and the function
+                # agree. PACKAGED_SERVERS counts what the build installs packages for
+                # (every server that is not streamable-http), as mcp_server_manager
+                # decides which changes start a build.
                 - |
                   if ! (
                     fail_attach() {

@@ -3,11 +3,13 @@
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
 
-"""The setup custom resource finds the transcript knowledge base query function.
+"""The setup custom resource: the transcript knowledge base query function, and
+the meeting assistant's layers.
 
-The function lives in the AI stack's Lambda resolvers nested stack, so the AI
-stack has no resource of that logical ID; the main template passes the
-function's name in instead.
+The query function lives in the AI stack's Lambda resolvers nested stack, so the
+AI stack has no resource of that logical ID; the main template passes the
+function's name in instead. The resource also sets the meeting assistant's
+layers to the list its template gives the function (ensureMeetingAssistLayers).
 """
 
 from __future__ import annotations
@@ -138,4 +140,12 @@ def test_the_setup_resource_is_given_the_functions_own_layer_list():
         if "lambda:GetLayerVersion" in statement["Action"]
         for r in statement["Resource"]
     ]
-    assert len(granted) == 4
+    names = [g["Sub"].split(":layer:")[1] for g in granted]
+    assert names == [
+        "Boto3Layer:*",
+        "${LMAStackName}-strands-layer:*",
+        "ConfigurationPythonLayer:*",
+        "${LMAStackName}-AISTACK-*-mcp-servers:*",
+    ]
+    strands = resources["StrandsLayer"]["Properties"]["LayerName"]["Sub"]
+    assert strands == "${LMAStackName}-strands-layer"
