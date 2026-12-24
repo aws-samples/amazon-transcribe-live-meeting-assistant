@@ -4,6 +4,10 @@
 
 # Virtual Participant Enhancements CloudFormation Template
 # This template adds the enhanced VP features to the existing LMA stack
+#
+# No stack nests this template. Its VirtualParticipantManager function has the
+# same name as the AI stack's (${LMAStackName}-VirtualParticipantManager), so it
+# cannot be deployed beside an LMA stack whose name is LMAStackName.
 
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31

@@ -175,6 +175,8 @@ An update publishes a new image only when it changes the files the image is buil
 
 Wait until the stack is back in `UPDATE_ROLLBACK_COMPLETE`, then run the same update again (`lma-cli deploy ... --wait`, or **Update** in the CloudFormation console with the same template and parameters). For a new stack, wait for `ROLLBACK_COMPLETE`, delete the stack, and create it again with the same parameters.
 
+`lma deploy --wait` does this once by itself: when every root cause of the failure is a MicroVM image that did not stabilize, it runs the update again after the rollback, or deletes the new stack and creates it again, and says so. `--microvm-image-retries` sets how many times (0 to 3, default 1). A failure that has any other root cause is reported as before. See [`lma deploy`](lma-cli.md).
+
 ### Update Fails Because a Log Group Already Exists
 
 After an update that rolled back, the next update of a stack deployed from an earlier template can fail before any resource changes, with an event such as:

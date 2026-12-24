@@ -61,6 +61,8 @@ import {
     peopleCloseVerdict,
     PeoplePaneGuard,
     PeopleTreeRow,
+    readSettledPeopleTree,
+    SettledPeopleTree,
     TEAMS_PEOPLE_BUTTON_SELECTORS,
     TEAMS_PEOPLE_ROLE_BADGE_SELECTOR,
     TEAMS_PEOPLE_TREE_SELECTOR,
@@ -736,6 +738,9 @@ export default class Teams {
             if (verdict === 'chat-turned-off') void meetingConsent.noteChatTurnedOff();
             if (verdict === 'give-up') {
                 this.peopleGuard.disable();
+                // No count from the pane stands once it is not opened again,
+                // including one a screenshot's reading just recorded.
+                this.lastPeopleCount = null;
                 log.always(
                     '[teams-people] the chat compose box did not come back after the People pane was closed; ' +
                         'the People pane is not opened again in this meeting, so the participant list is not read and not shown in the consent evidence.',
@@ -780,9 +785,65 @@ export default class Teams {
     }
 
     /**
+     * The names the VP itself may be listed under in the People pane. The name
+     * Teams shows for the VP is the one it joined under, which
+     * sanitizeTeamsDisplayName may have changed from the configured one.
+     */
+    private ownPeopleNames(): string[] {
+        return [details.lmaIdentity, details.scribeIdentity, details.scribeName, sanitizeTeamsDisplayName(details.scribeIdentity)];
+    }
+
+    /**
+     * A settled list read with the pane open for a participant-list
+     * screenshot: its count is used as a reading's would be, so the next
+     * watchdog or consent request need not open the pane again.
+     */
+    private notePeopleSettled(settled: SettledPeopleTree): void {
+        const reading = settled.rows ? parsePeopleTree(settled.rows, this.ownPeopleNames()) : null;
+        if (!reading?.ok || this.peopleGuard.disabled) return;
+        this.peopleGuard.noteRead(reading.names);
+        this.lastPeopleCount = { count: reading.count, at: Date.now() };
+        meetingConsent.noteAttendeeCount(reading.count);
+        log.info(`[teams-people] People pane read for the participant-list screenshot: ${reading.count} in the meeting, the VP included; ${reading.names.length} other name(s) (read over ${(settled.openMs / 1000).toFixed(1)} s${settled.changed ? '; the list changed while the pane was open' : ''}).`);
+    }
+
+    /** The open People pane's list, as rows for parsePeopleTree; null when it is not on screen. Never throws. */
+    private readPeopleRows(page: Page): Promise<PeopleTreeRow[] | null> {
+        return page
+            .evaluate(
+                ({ tree, badge }) => {
+                    const list = document.querySelector(tree);
+                    if (!list) return null;
+                    return Array.from(list.querySelectorAll('[role="treeitem"]')).slice(0, 300).map((item) => {
+                        // Its own text: nested treeitems (a section's participants) left out.
+                        const parts: string[] = [];
+                        const walk = (node: Node): void => {
+                            node.childNodes.forEach((child) => {
+                                if (child.nodeType === Node.TEXT_NODE) parts.push(child.textContent || '');
+                                else if (child instanceof Element && child.getAttribute('role') !== 'treeitem') walk(child);
+                            });
+                        };
+                        walk(item);
+                        const nameSpan = Array.from(item.querySelectorAll('span[title]')).find(
+                            (span) => span.closest('[role="treeitem"]') === item && !span.closest(badge),
+                        );
+                        return {
+                            level: Number(item.getAttribute('aria-level') || 0),
+                            text: parts.join(' ').replace(/\s+/g, ' ').trim().slice(0, 200),
+                            name: nameSpan?.getAttribute('title') || null,
+                        };
+                    });
+                },
+                { tree: TEAMS_PEOPLE_TREE_SELECTOR, badge: TEAMS_PEOPLE_ROLE_BADGE_SELECTOR },
+            )
+            .catch(() => null);
+    }
+
+    /**
      * The participant list for the consent flow (consent-runtime.ts,
      * readRoster), from the People pane on the light-meetings client: opened,
-     * read and closed at once, at most once every PEOPLE_READ_INTERVAL_MS
+     * read until its list settles (readSettledPeopleTree, 4-10 s) and closed,
+     * at most once every PEOPLE_READ_INTERVAL_MS
      * (the last list read answers the requests in between), only while no
      * post or screenshot holds the chat pane, and never once PeoplePaneGuard
      * is disabled. Its "In this meeting (N)" count goes to the consent flow as
@@ -794,41 +855,16 @@ export default class Teams {
         const step = this.peopleGuard.next();
         if (step === 'off') return null;
         if (step === 'cached') return this.peopleGuard.cached;
-        // The name Teams shows for the VP is the one it joined under, which
-        // sanitizeTeamsDisplayName may have changed from the configured one.
-        const ownNames = [details.lmaIdentity, details.scribeIdentity, details.scribeName, sanitizeTeamsDisplayName(details.scribeIdentity)];
+        const ownNames = this.ownPeopleNames();
         return this.chatLock.runIfFree(async () => {
             const opened = await this.openPeoplePane(page);
             let rows: PeopleTreeRow[] | null = null;
+            let settled: SettledPeopleTree | null = null;
             if (opened === 'open') {
-                rows = await page
-                    .evaluate(
-                        ({ tree, badge }) => {
-                            const list = document.querySelector(tree);
-                            if (!list) return null;
-                            return Array.from(list.querySelectorAll('[role="treeitem"]')).slice(0, 300).map((item) => {
-                                // Its own text: nested treeitems (a section's participants) left out.
-                                const parts: string[] = [];
-                                const walk = (node: Node): void => {
-                                    node.childNodes.forEach((child) => {
-                                        if (child.nodeType === Node.TEXT_NODE) parts.push(child.textContent || '');
-                                        else if (child instanceof Element && child.getAttribute('role') !== 'treeitem') walk(child);
-                                    });
-                                };
-                                walk(item);
-                                const nameSpan = Array.from(item.querySelectorAll('span[title]')).find(
-                                    (span) => span.closest('[role="treeitem"]') === item && !span.closest(badge),
-                                );
-                                return {
-                                    level: Number(item.getAttribute('aria-level') || 0),
-                                    text: parts.join(' ').replace(/\s+/g, ' ').trim().slice(0, 200),
-                                    name: nameSpan?.getAttribute('title') || null,
-                                };
-                            });
-                        },
-                        { tree: TEAMS_PEOPLE_TREE_SELECTOR, badge: TEAMS_PEOPLE_ROLE_BADGE_SELECTOR },
-                    )
-                    .catch(() => null);
+                // Read until the list settles: the roster reaches the page only
+                // while the pane is open, so the first list shown can be an old one.
+                settled = await readSettledPeopleTree(() => this.readPeopleRows(page));
+                rows = settled.rows;
             }
             if (opened !== 'no-button') await this.closePeoplePane(page);
             const reading = rows ? parsePeopleTree(rows, ownNames) : null;
@@ -841,7 +877,8 @@ export default class Teams {
             this.peopleGuard.noteRead(names);
             if (this.peopleGuard.disabled) return null;
             if (reading?.ok) {
-                log.info(`[teams-people] People pane read: ${reading.count} in the meeting, the VP included; ${reading.names.length} other name(s).`);
+                const over = settled ? ` (read over ${(settled.openMs / 1000).toFixed(1)} s${settled.changed ? '; the list changed while the pane was open' : ''})` : '';
+                log.info(`[teams-people] People pane read: ${reading.count} in the meeting, the VP included; ${reading.names.length} other name(s)${over}.`);
                 this.lastPeopleCount = { count: reading.count, at: Date.now() };
                 meetingConsent.noteAttendeeCount(reading.count);
             } else {
@@ -2066,8 +2103,13 @@ export default class Teams {
                     peopleClicked = opened !== 'no-button';
                     if (opened !== 'open') {
                         log.info(`[consent] no participant-list screenshot: ${opened === 'no-button' ? 'no People button found' : 'the People pane showed no list'}.`);
+                        return false;
                     }
-                    return opened === 'open';
+                    // The list the screenshot shows is the settled one, as for a
+                    // reading. This holds the chat lock 4-10 s longer, so a post
+                    // queued behind the evidence capture waits that much more.
+                    this.notePeopleSettled(await readSettledPeopleTree(() => this.readPeopleRows(page)));
+                    return true;
                 },
                 restore: async () => {
                     if (!peopleClicked) return;

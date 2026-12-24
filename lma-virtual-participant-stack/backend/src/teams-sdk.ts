@@ -333,7 +333,9 @@ export default class TeamsSdk {
         let identityClient: CommunicationIdentityClient;
         try {
             identityClient = new CommunicationIdentityClient(connectionString);
-        } catch {
+        } catch (error) {
+            // Only the error's name: its message would repeat the string.
+            log.warn(`[teams-sdk] the ACS client could not read the connection string (${(error as Error)?.name ?? 'unknown error'})`);
             throw new Error(INVALID_CONNECTION_STRING_MESSAGE);
         }
         // Scope the token to this meeting instead of the 24h default (ACS allows

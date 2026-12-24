@@ -1205,8 +1205,13 @@ an unidentified participant listed for good. There the VP reads the
 participant list from the People pane instead: it opens the pane from the
 toolbar, reads the *"In this meeting (N)"* section (N counts the VP) and the
 display name of each participant under it, leaving out the VP itself and any
-role badge such as *Organizer*, and closes the pane again at once, normally
-within a few seconds. It does this when the consent flow asks for the list
+role badge such as *Organizer*, and closes the pane again, normally 5 to 7
+seconds after opening it and at most about 15. The live participant list reaches the client only while
+the pane is open, so the list it shows on opening can be the one from when it
+was last open: the VP keeps the pane open for at least 4 seconds, reads the
+list every half second, and takes the reading (and a participant-list
+screenshot) once the list has stayed the same for 2 seconds, keeping the pane
+open for 10 seconds at most. It does this when the consent flow asks for the list
 (every 10 seconds while the meeting runs a consent flow), but opens the pane
 at most once a minute: between readings the last list read is used. It never
 opens it while a message is being posted or an evidence screenshot taken. N is

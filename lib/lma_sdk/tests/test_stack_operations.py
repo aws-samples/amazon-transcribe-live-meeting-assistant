@@ -388,3 +388,65 @@ class TestStackLogGroups:
 
         assert len(groups) == 2
         assert "/test-lma-stack/lambda/FetchTranscript" in groups
+
+
+class TestMicrovmImageRetryable:
+    """is_retryable_microvm_image_failure() tells a MicroVM image build failure apart."""
+
+    @staticmethod
+    def _analysis(*causes):
+        from lma_sdk.models.stack import FailureAnalysis, FailureCause
+
+        return FailureAnalysis(
+            stack_name="LMA-T",
+            root_causes=[
+                FailureCause(resource=r, resource_type=t, reason=why, status="CREATE_FAILED", stack="LMA-T")
+                for r, t, why in causes
+            ],
+        )
+
+    def test_an_image_that_did_not_stabilize_is_retryable(self):
+        from lma_sdk._core.stack import is_retryable_microvm_image_failure
+
+        analysis = self._analysis(
+            (
+                "AsrMicrovmImage",
+                "AWS::Lambda::MicrovmImage",
+                "Resource of type 'AWS::Lambda::MicrovmImage' with identifier 'x' did not stabilize.",
+            )
+        )
+        assert is_retryable_microvm_image_failure(analysis)
+
+    def test_an_image_update_whose_microvm_did_not_start_is_retryable(self):
+        from lma_sdk._core.stack import is_retryable_microvm_image_failure
+
+        analysis = self._analysis(
+            (
+                "AsrMicrovmImage",
+                "AWS::Lambda::MicrovmImage",
+                "MicroVMImage update failed (version 40.0): MicroVM terminated before it started",
+            )
+        )
+        assert is_retryable_microvm_image_failure(analysis)
+
+    def test_another_root_cause_beside_the_image_is_not_retryable(self):
+        from lma_sdk._core.stack import is_retryable_microvm_image_failure
+
+        analysis = self._analysis(
+            ("AsrMicrovmImage", "AWS::Lambda::MicrovmImage", "x did not stabilize."),
+            ("WebAppBucket", "AWS::S3::Bucket", "already exists"),
+        )
+        assert not is_retryable_microvm_image_failure(analysis)
+
+    def test_an_image_failure_for_another_reason_is_not_retryable(self):
+        from lma_sdk._core.stack import is_retryable_microvm_image_failure
+
+        analysis = self._analysis(
+            ("AsrMicrovmImage", "AWS::Lambda::MicrovmImage", "Access denied for the build role"),
+        )
+        assert not is_retryable_microvm_image_failure(analysis)
+
+    def test_no_root_cause_is_not_retryable(self):
+        from lma_sdk._core.stack import is_retryable_microvm_image_failure
+
+        assert not is_retryable_microvm_image_failure(self._analysis())
