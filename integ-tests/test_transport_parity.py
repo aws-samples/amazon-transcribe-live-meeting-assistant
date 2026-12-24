@@ -124,11 +124,17 @@ def _text(message: str | None) -> str:
     return ARN.sub("<arn>", message or "")
 
 
+#: Fields a resolver computes afresh on every call (the time of the
+#: computation), which two calls a second apart answer differently.
+VOLATILE_FIELDS = {"ComputedAt"}
+
+
 def _comparable(value):
-    """A value with presigned URL signatures and AWSJSON serialization set aside."""
+    """A value with presigned URL signatures, AWSJSON serialization and the
+    fields of ``VOLATILE_FIELDS`` set aside."""
     value = api.normalized(value)
     if isinstance(value, dict):
-        return {k: _comparable(v) for k, v in value.items()}
+        return {k: _comparable(v) for k, v in value.items() if k not in VOLATILE_FIELDS}
     if isinstance(value, list):
         return [_comparable(v) for v in value]
     if isinstance(value, str):
