@@ -6,8 +6,8 @@
 # This template adds the enhanced VP features to the existing LMA stack
 #
 # No stack nests this template. Its VirtualParticipantManager function is named
-# ${LMAStackName}-VirtualParticipantManager, which the AI stack's function had in
-# releases whose functions were zip packages.
+# ${LMAStackName}-VirtualParticipantManager; the AI stack's is
+# ${LMAStackName}-VirtualParticipantManager-img, so the two do not collide.
 
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31

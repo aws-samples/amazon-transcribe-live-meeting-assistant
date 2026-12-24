@@ -7060,8 +7060,9 @@ Resources:
   # publish` writes in; see lma-ai-lambda-images.yaml.
   #
   # The TemplateURL paths of the nested stacks are relative to this template's
-  # directory and also resolve from lma-ai-stack/out/, where `lma publish`
-  # writes the stamped copies that `sam package` uploads.
+  # directory. `lma publish` writes stamped copies of all four templates to
+  # lma-ai-stack/out/ and points each TemplateURL at the copy beside it
+  # (./<template>) before `sam package` uploads them.
   LambdaImagesStack:
     Type: AWS::CloudFormation::Stack
     Properties:

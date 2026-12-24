@@ -93,6 +93,12 @@ MyFunctionLogGroup:
 MyFunction:
   Type: AWS::Serverless::Function
   Metadata:
+    # Built by `lma publish` (lambda_build.py); Layers names the
+    # source/lambda_layers/ directories the code imports.
+    LmaImage:
+      Source: ../source/lambda_functions/my_function
+      Layers:
+        - configuration_layer
     cfn_nag:
       rules_to_suppress:
         - id: W89
@@ -104,10 +110,12 @@ MyFunction:
   # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency"
   # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data"
   Properties:
-    FunctionName: !Sub "${AWS::StackName}-MyFunction"
-    Handler: lambda_function.handler
-    Runtime: python3.12
-    CodeUri: ../source/lambda_functions/my_function
+    FunctionName: !Sub "${LMAStackName}-MyFunction-img"   # only if a fixed name is needed
+    PackageType: Image
+    ImageUri: !Sub "${LambdaImagesStack.Outputs.RepositoryUri}@<IMAGE_DIGEST:my_function.x86_64>"
+    ImageConfig:
+      Command:
+        - lambda_function.handler
     Description: One-line description of what this function does
     Timeout: 60
     MemorySize: 256

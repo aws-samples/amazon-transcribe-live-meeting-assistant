@@ -417,7 +417,9 @@ $(SAM_INVOKE_TARGETS): local-invoke-%: $(LAMBDA_FUNCTIONS_DIR)/% | $(OUT_DIR) $(
 		exit 1; \
 	} || true
 
-test-local-invoke-default: $(SAM_INVOKE_TARGETS)
+test-local-invoke-default:
+	@echo '[ERROR] SAM local invokes no longer work for the AI stack: $(LMA_PUBLISH_HINT)' >&2
+	@exit 1
 .PHONY: test-local-invoke-default
 
 ####
@@ -452,7 +454,7 @@ test-lambda-unit:
 	exit $$FAILED
 .PHONY: test-lambda-unit
 
-test: test-lambda-unit test-local-invoke-default
+test: test-lambda-unit
 .PHONY: test
 
 ##########################################################################
