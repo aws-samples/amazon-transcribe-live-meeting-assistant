@@ -20,7 +20,7 @@ Read-only, seconds, runs against any stack:
 ``test_mcp_layer_leaves_out_the_meeting_assistant_s_pinned_packages``
     The attached MCP servers layer holds no Strands, boto3, botocore or
     s3transfer distribution, so the function imports the versions its own
-    layers pin. Downloads the layer (tens of MB); skips when none is attached.
+    layers provide. Downloads the layer (tens of MB); skips when none is attached.
 
 The unit tests in ``lma-ai-stack/test/test_mcp_layer_attach.py`` run the layer
 build's attach step against a stand-in AWS CLI; this checks the result on a
@@ -72,9 +72,7 @@ def test_meeting_assistant_keeps_its_own_layers(stack_name: str, region: str | N
     assert "ConfigurationPythonLayer" in names, names
 
 
-def test_meeting_assistant_has_the_recorded_mcp_layer(
-    stack_name: str, region: str | None
-):
+def test_meeting_assistant_has_the_recorded_mcp_layer(stack_name: str, region: str | None):
     session = boto3.Session(region_name=region)
     cfn = session.client("cloudformation")
     ai_stack = _resource_id(cfn, stack_name, "AISTACK")
@@ -86,27 +84,19 @@ def test_meeting_assistant_has_the_recorded_mcp_layer(
     if not parameter:
         pytest.skip("this stack's AI stack does not record the MCP servers layer yet")
     recorded = session.client("ssm").get_parameter(Name=parameter)["Parameter"]["Value"]
-    attached = [
-        arn for arn in _layers(stack_name, region) if "mcp-servers" in _layer_name(arn)
-    ]
+    attached = [arn for arn in _layers(stack_name, region) if "mcp-servers" in _layer_name(arn)]
     if recorded == "none":
-        # A build with no packaged server may still attach a layer of shared
-        # packages; nothing requires it, so either is correct.
+        # A build with no packaged server may still attach a layer, which holds
+        # no packages; nothing requires it, so either is correct.
         assert len(attached) <= 1, attached
     else:
         assert attached == [recorded], f"recorded {recorded}, attached {attached}"
 
 
-def test_mcp_layer_leaves_out_the_meeting_assistant_s_pinned_packages(
-    stack_name: str, region: str | None
-):
-    attached = [
-        arn for arn in _layers(stack_name, region) if "mcp-servers" in _layer_name(arn)
-    ]
+def test_mcp_layer_leaves_out_the_meeting_assistant_s_pinned_packages(stack_name: str, region: str | None):
+    attached = [arn for arn in _layers(stack_name, region) if "mcp-servers" in _layer_name(arn)]
     if not attached:
-        pytest.skip(
-            "no MCP servers layer is attached (no installed server has a package)"
-        )
+        pytest.skip("no MCP servers layer is attached")
     client = boto3.Session(region_name=region).client("lambda")
     location = client.get_layer_version_by_arn(Arn=attached[-1])["Content"]["Location"]
     with tempfile.TemporaryFile() as tmp:
@@ -121,7 +111,6 @@ def test_mcp_layer_leaves_out_the_meeting_assistant_s_pinned_packages(
         for n in names
         if (m := re.fullmatch(r"python/([^/]+)-[^/-]+\.dist-info/METADATA", n))
     }
-    assert dists, "the MCP servers layer holds no distributions"
     assert not dists & PINNED_ELSEWHERE, sorted(dists & PINNED_ELSEWHERE)
     for package in ("boto3", "botocore", "strands"):
         assert not any(n.startswith(f"python/{package}/") for n in names), package
