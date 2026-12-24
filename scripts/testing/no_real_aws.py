@@ -16,8 +16,8 @@ Two things happen:
   replaced with fake ones and the instance metadata lookup is turned off, so a
   client built by a test, or at import by the module under test, signs with
   credentials no AWS account accepts. Skipped for a session run with
-  ``LMA_EVALUATE_APPSYNC=1``, whose opted-in tests need the caller's own
-  credentials.
+  ``LMA_TESTS_ALLOW_REAL_AWS=1``, whose opted-in tests need the caller's own
+  credentials. Nothing in CI sets it.
 * **No request leaves the process.** ``botocore``'s ``Endpoint._send``, the one
   place a request goes onto the network, is replaced. A test that sends one fails
   -- even when the code under test catches the exception, as the meeting
@@ -27,7 +27,8 @@ Two things happen:
 
 botocore's ``Stubber`` and moto's ``mock_aws`` answer a request before it reaches
 ``_send``, so tests that use them need nothing. A test that has to call AWS for
-real (the AppSync template evaluations) carries ``@pytest.mark.real_aws``.
+real carries ``@pytest.mark.real_aws`` (no test in the repository does today;
+the guard's own test uses the marker on a generated test).
 
 HTTP sent other than through botocore (``requests``, ``urllib``) is not covered.
 """
@@ -43,7 +44,7 @@ import pytest
 MARKER = "real_aws"
 
 #: A session run with this set to "1" keeps the caller's credentials.
-REAL_CREDENTIALS_ENV_VAR = "LMA_EVALUATE_APPSYNC"
+REAL_CREDENTIALS_ENV_VAR = "LMA_TESTS_ALLOW_REAL_AWS"
 
 FAKE_CREDENTIALS = {
     "AWS_ACCESS_KEY_ID": "testing",

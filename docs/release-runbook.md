@@ -79,6 +79,15 @@ it points under `<prefix>/<x.y.z>/`. The verification step checks both.
   even with `CONFIRM=<x.y.z>`, and refuses `CONFIRM=` where there is no terminal.
 - `make release` runs on `develop`; a real run stops on any other branch.
 - `gh` is signed in with access to the public repository.
+- A release that needs an action from people who upgrade (the first release without
+  AppSync does: upgrade with no meetings in progress, download the browser extension
+  and the Desktop Capture App again, move AppSync callers to the REST API, delete the
+  old GraphQL API log group) has its steps both in its CHANGELOG entries, which become
+  the GitHub Release's notes, and in the release's section of
+  [Version Migration Notes](stack-updates-and-upgrades.md#version-migration-notes).
+  When the version is stamped, give that section the version's own heading (for
+  example, "Upgrading from 0.4.x" becomes `v<x.y.z>`, and point the links
+  to `#upgrading-from-04x` at the new anchor).
 
 ## 2. Ordered steps
 

@@ -255,7 +255,7 @@ export const beginShutdown = (): void => {
 
 export class VirtualParticipantStatusManager {
   private participantId: string;
-  private graphqlEndpoint: string;
+  private apiUrl: string;
   private apiCaller: LmaApiCaller | undefined;
   private awsRegion: string;
   private dynamoClient: DynamoDBClient;
@@ -271,12 +271,12 @@ export class VirtualParticipantStatusManager {
 
   constructor(participantId: string) {
     this.participantId = participantId;
-    this.graphqlEndpoint = lmaApiUrl();
+    this.apiUrl = lmaApiUrl();
     // AWS_REGION is reserved for MicroVM images, so the launcher passes the
     // region as VP_AWS_REGION. Prefer whatever the runtime set, then ours.
     this.awsRegion = process.env.AWS_REGION || process.env.VP_AWS_REGION || 'us-east-1';
     
-    if (!this.graphqlEndpoint) {
+    if (!this.apiUrl) {
       log.warn('LMA API endpoint not configured - GraphQL status updates disabled');
     }
 
@@ -294,7 +294,7 @@ export class VirtualParticipantStatusManager {
   }
 
   private async signAndSendGraphQLRequest(query: string, variables: any): Promise<any> {
-    if (!this.graphqlEndpoint) {
+    if (!this.apiUrl) {
       log.info('GraphQL endpoint not configured - skipping GraphQL update');
       return null;
     }
@@ -583,7 +583,7 @@ export class VirtualParticipantStatusManager {
    * Null when it cannot be read, so the list read at startup is kept.
    */
   async getParticipantList(): Promise<MeetingParticipant[] | null> {
-    if (!this.graphqlEndpoint) return null;
+    if (!this.apiUrl) return null;
     try {
       const query = `
         query GetVirtualParticipant($id: ID!) {
@@ -604,7 +604,7 @@ export class VirtualParticipantStatusManager {
 
   /** The meeting record's participant list; null while there is no record, or when it cannot be read. */
   async getMeetingParticipants(callId: string): Promise<MeetingParticipant[] | null> {
-    if (!this.graphqlEndpoint) return null;
+    if (!this.apiUrl) return null;
     try {
       const query = `
         query GetCall($CallId: ID!) {
@@ -627,7 +627,7 @@ export class VirtualParticipantStatusManager {
    * overridden by the captions.
    */
   async getSpeakerIdentities(callId: string): Promise<string | null> {
-    if (!this.graphqlEndpoint || !callId) return null;
+    if (!this.apiUrl || !callId) return null;
     try {
       const query = `
         query GetCall($CallId: ID!) {
@@ -645,7 +645,7 @@ export class VirtualParticipantStatusManager {
 
   /** Put a participant list on the meeting record (updateCallParticipants, as a backend role). */
   async setMeetingParticipants(callId: string, participants: MeetingParticipant[]): Promise<boolean> {
-    if (!this.graphqlEndpoint) return false;
+    if (!this.apiUrl) return false;
     try {
       const mutation = `
         mutation UpdateCallParticipants($input: UpdateCallParticipantsInput!) {
@@ -804,7 +804,7 @@ export class VirtualParticipantStatusManager {
    * launch.
    */
   async getCallSession(): Promise<VpCallSession | null> {
-    if (!this.graphqlEndpoint) return null;
+    if (!this.apiUrl) return null;
     let result: any;
     const query = (fields: string) => `
         query GetVirtualParticipant($id: ID!) {

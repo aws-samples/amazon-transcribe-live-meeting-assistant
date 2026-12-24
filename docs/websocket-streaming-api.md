@@ -10,6 +10,8 @@ title: "LMA WebSocket Audio Streaming API Specification"
 
 This document specifies everything a client application needs to connect, authenticate, and stream real-time audio to the LMA (Live Meeting Assistant) WebSocket transcriber service.
 
+> This page covers the **audio streaming** WebSocket. To read meetings, transcripts and assistant answers, or to receive live updates, use the LMA REST API and the realtime WebSocket API described in [LMA API: REST and Realtime WebSocket](api-and-realtime.md).
+
 ---
 
 ## Table of Contents

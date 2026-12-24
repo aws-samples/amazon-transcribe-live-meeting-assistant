@@ -552,7 +552,7 @@
               Once the VP joins the meeting, the <code>callId</code> is emitted via
               <br /><code>LMA_VP_STATUS_CHANGED</code> and this iframe loads automatically.
               <br />If the backend hasn't finished creating the call record yet, the
-              transcript embed's own AppSync subscription will keep polling and auto-fill
+              transcript embed's own realtime subscription will keep listening and auto-fill
               — no page refresh needed.
             </div>
           </div>
@@ -584,7 +584,7 @@
       emits <code>LMA_VP_CREATED</code> back with <code>vpId</code>, and streams
       <code>LMA_VP_STATUS_CHANGED</code> events (including <code>callId</code> as soon as the VP
       joins). The parent then reveals the four monitor iframes — the transcript and summary
-      iframes use the new AppSync-subscription auto-refresh, so they load their "Waiting for
+      iframes use the realtime-subscription auto-refresh, so they load their "Waiting for
       meeting to start…" state and self-populate when the call appears. Zero manual refreshes.
     </div>
   </main>
@@ -710,7 +710,7 @@ function showMonitorIframes({ vpId, callId }) {
     // Bottom-left: transcript - only load once we know the real callId,
     // which the VP loader emits via LMA_VP_STATUS_CHANGED as soon as the
     // VP creates the call. Before that, the placeholder is shown.
-    // (Once loaded, the transcript embed uses its own AppSync auto-refresh
+    // (Once loaded, the transcript embed uses its own realtime auto-refresh
     //  to handle the case where the call record hasn't been fully created
     //  in DDB yet — see EmbedCallDetails auto-refresh.)
     {

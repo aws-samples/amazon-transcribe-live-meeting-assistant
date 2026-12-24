@@ -86,7 +86,7 @@ MCP client connects to REST API Gateway endpoint
 
 ```
 User chooses a scope and clicks "Generate API Key" on the MCP Servers Configuration page
-  → AppSync mutation: generateMCPApiKey(scope: "read" | "read-write")
+  → LMA API mutation: generateMCPApiKey(scope: "read" | "read-write")
   → MCPApiKeyManagerFunction Lambda
     → Verifies user doesn't already have a key (queries UserIdIndex GSI)
     → Generates key: "lma_" + uuid4
@@ -111,19 +111,19 @@ The scope applies to the API key endpoint. A legacy key keeps `schedule_meeting`
 
 ## Access to Meetings
 
-Scope decides which tools a key may call; access decides which meetings each tool acts on. Every meeting tool answers the callers the meeting page answers (the AppSync `getCall` rule): a member of the **Admin** group, the meeting's owner, or a user the meeting is shared with. `get_meeting_summary`, `get_meeting_transcript` and `list_meetings` apply the same rule. A few operations narrow it to the meeting's owner or an Admin, as the meeting page does: deleting a meeting, changing who it is shared with, and reading its consent evidence images (the `consent` section of `get_meeting_record`; `get_meeting_consent`, which returns the record without the images, answers everyone the meeting page's Consent section does). A Virtual Participant is read on the same rule against its own record, and changed (its schedule and meeting preparation edited with `update_scheduled_meeting`, or ended) by its owner or an Admin only. A meeting that does not exist and one the caller may not see are refused with the same message.
+Scope decides which tools a key may call; access decides which meetings each tool acts on. Every meeting tool answers the callers the meeting page answers (the `getCall` rule): a member of the **Admin** group, the meeting's owner, or a user the meeting is shared with. `get_meeting_summary`, `get_meeting_transcript` and `list_meetings` apply the same rule. A few operations narrow it to the meeting's owner or an Admin, as the meeting page does: deleting a meeting, changing who it is shared with, and reading its consent evidence images (the `consent` section of `get_meeting_record`; `get_meeting_consent`, which returns the record without the images, answers everyone the meeting page's Consent section does). A Virtual Participant is read on the same rule against its own record, and changed (its schedule and meeting preparation edited with `update_scheduled_meeting`, or ended) by its owner or an Admin only. A meeting that does not exist and one the caller may not see are refused with the same message.
 
-The server checks access itself before calling anything else, because it calls AppSync and LMA's other Lambda functions with its own IAM role, which those treat as a trusted backend. Where a resolver Lambda decides access from the caller's identity (the meeting controls behind deleting and sharing, and the summary regenerator), the server invokes it directly with the MCP caller's identity, so that resolver's own rule applies as well.
+The server checks access itself before calling anything else, because it calls the LMA API and LMA's other Lambda functions with its own IAM role, which those treat as a trusted backend. Where a resolver Lambda decides access from the caller's identity (the meeting controls behind deleting and sharing, and the summary regenerator), the server invokes it directly with the MCP caller's identity, so that resolver's own rule applies as well.
 
 ## Files
 
 | File | Purpose |
 |------|---------|
-| `lma-ai-stack/deployment/lma-ai-stack.yaml` | All CF resources: MCPApiKeysTable, MCPApiKeyAuthorizerFunction, MCPApiKeyManagerFunction, MCPApiKeyRestApi (REQUEST authorizer, no IdentitySource), AppSync data source + 3 resolvers, MCPServerApiKeyEndpoint output |
+| `lma-ai-stack/deployment/lma-ai-stack.yaml` | All CF resources: MCPApiKeysTable, MCPApiKeyAuthorizerFunction, MCPApiKeyManagerFunction, MCPApiKeyRestApi (REQUEST authorizer, no IdentitySource), MCPServerApiKeyEndpoint output (the three key operations are routed to MCPApiKeyManagerFunction in `lma_api/specs/api_routes.json`) |
 | `lma-main.yaml` | MCPServerApiKeyEndpoint output (pass-through from nested stack) |
 | `lma-ai-stack/source/api/schema.graphql` | MCPApiKey type, GenerateMCPApiKeyOutput type, generateMCPApiKey/revokeMCPApiKey mutations, listMCPApiKeys query |
 | `lma-ai-stack/source/lambda_functions/mcp_api_key_authorizer/index.py` | REQUEST authorizer — accepts both `Authorization: Bearer` and `x-api-key` headers, hashes token, DynamoDB lookup, returns IAM policy + user context |
-| `lma-ai-stack/source/lambda_functions/mcp_api_key_manager/index.py` | AppSync resolver — generate/list/revoke per-user API keys, one key per user enforced |
+| `lma-ai-stack/source/lambda_functions/mcp_api_key_manager/index.py` | Resolver Lambda behind the LMA API's key operations — generate/list/revoke per-user API keys, one key per user enforced |
 | `lma-ai-stack/source/lambda_functions/mcp_analytics/index.py` | MCP JSON-RPC 2.0 protocol handler (initialize, tools/list, tools/call, ping) for the API Gateway path, including the key scope check; on the BedrockAgentCore path, the gateway's REQUEST interceptor and the seven original tools, with the tool named in the Lambda context (see [Connecting with a User Identity](#connecting-with-a-user-identity)) |
 | `lma-ai-stack/source/lambda_functions/mcp_analytics/gateway_identity.py` | The caller of a BedrockAgentCore Gateway call: the interceptor's answer, the propagated access token's verification and the user pool lookup of the account and its groups |
 | `lma-ai-stack/source/lambda_functions/mcp_analytics/tool_definitions.py` | MCP definitions of the meeting tools, with the annotations the scope check reads |
@@ -198,7 +198,7 @@ The update is the `updateScheduledVirtualParticipant` write the Virtual Particip
 
 The REST endpoint waits at most 29 seconds for an answer (the API Gateway integration limit). The meeting assistant can take longer than that to answer a question that needs several of its tools; the client then receives a gateway timeout, but the assistant still finishes, and its answer is added to the meeting's assistant conversation, where `get_meeting_transcript` with `format: "json"` and `includeAssistant: true` returns it.
 
-Each tool reuses the code path the meeting page uses: the AppSync mutations `updateCallAgenda`, `updateCallMeetingContext`, `updateCallChecklist`, `updateCallChecklistItem`, `updateCallLabels`, `updateCallAudience`, `updateScheduledVirtualParticipant` and `endVirtualParticipant`, each selecting every field the meeting page's `onUpdateCall` subscription does, so open meeting pages show the change; the queries `getCallCost`, `getVideoKeyframes`, `getChatAttachments` and `getMeetingConsent`; the meeting controls Lambda behind `deleteMeetings` and `shareMeetings`; the summary regenerator behind `regenerateCallSummary`; and, for `ask_meeting_assistant`, the AsyncAgentAssistOrchestrator invoked with the same request the meeting page's chat sends. Sharing through the MCP server does not send the `onShareMeetings` notification that refreshes the recipients' open meeting lists; they see the meeting the next time their list loads.
+Each tool reuses the code path the meeting page uses: the LMA API mutations `updateCallAgenda`, `updateCallMeetingContext`, `updateCallChecklist`, `updateCallChecklistItem`, `updateCallLabels`, `updateCallAudience`, `updateScheduledVirtualParticipant` and `endVirtualParticipant`, each selecting every field the meeting page's `onUpdateCall` subscription does, so open meeting pages show the change; the queries `getCallCost`, `getVideoKeyframes`, `getChatAttachments` and `getMeetingConsent`; the meeting controls Lambda behind `deleteMeetings` and `shareMeetings`; the summary regenerator behind `regenerateCallSummary`; and, for `ask_meeting_assistant`, the AsyncAgentAssistOrchestrator invoked with the same request the meeting page's chat sends. Sharing through the MCP server does not send the `onShareMeetings` notification that refreshes the recipients' open meeting lists; they see the meeting the next time their list loads.
 
 ### Reading a Transcript Page by Page
 
@@ -276,11 +276,11 @@ Located on the **MCP Servers Configuration** page (`/configuration/mcp-servers`)
 - API keys are less secure than 3LO — no token expiration, no refresh rotation
 - Keys are SHA-256 hashed at rest — DynamoDB compromise doesn't expose usable keys
 - A new key has the **Read only** scope unless **Read and write** is chosen; give a client a read-write key only when it needs to change something
-- Users can only manage their own keys (enforced by AppSync identity context)
+- Users can only manage their own keys (enforced from the caller's verified identity)
 - API Gateway throttling: 50 burst, 100 sustained requests/sec
 - Keys can be revoked immediately by the user
 - `lma_` prefix makes keys identifiable if leaked in logs
-- The authorizer logs each request's ID, HTTP method and resource path, and names a matched key only by its stored 12-character prefix (the prefix shown in the key list); at the default `AppSyncFieldLogLevel` (`ERROR`) the AppSync API's logs exclude resolver arguments and results, including the key returned when one is generated
+- The authorizer logs each request's ID, HTTP method and resource path, and names a matched key only by its stored 12-character prefix (the prefix shown in the key list); the LMA REST API's dispatcher logs one line per request without its arguments or result, so the key returned when one is generated is not logged
 - REQUEST authorizer with no IdentitySource means every request invokes the authorizer Lambda (no bypass via missing headers)
 
 ## Testing
@@ -295,8 +295,8 @@ Located on the **MCP Servers Configuration** page (`/configuration/mcp-servers`)
 
 The integration suite's `integ-tests/test_mcp_api_key_logging.py` generates a
 key as the Cognito test user, calls the endpoint with it and with an unknown
-key, revokes it, and checks what the authorizer's and the AppSync API's log
-groups recorded. It runs in `make integ-tests` whenever a test user is
+key, revokes it, and checks what the authorizer's and the REST API dispatcher's
+log groups recorded. It runs in `make integ-tests` whenever a test user is
 configured; see [integ-tests/README.md](../integ-tests/README.md).
 
 `integ-tests/test_mcp_meeting_tools.py` runs under the same conditions. It

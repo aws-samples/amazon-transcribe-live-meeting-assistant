@@ -1,0 +1,7 @@
+# Local mode (scripts/local): the local API server and its tests.
+aiohttp>=3.14,<4
+# The API authorizer verifies ID tokens with PyJWT (as its own requirements.txt).
+pyjwt[crypto]>=2.10.1,<3
+boto3>=1.40
+pyyaml>=6
+pytest>=8

@@ -48,6 +48,12 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/ruff check .
 ```
 
+**Local mode** (the LMA REST and realtime APIs on `127.0.0.1`, against the AWS Emulator; see `docs/local-mode.md`):
+```bash
+make local-api          # bootstrap local tables, then serve on 127.0.0.1:8787 (LMA_LOCAL_AUTH=dev for local tokens)
+make test-local-mode    # unit tests; the emulator smoke test runs when aws-emulator is installed
+```
+
 **Virtual Participant** (in `lma-virtual-participant-stack/backend/`):
 ```bash
 npm install && npm run build   # TypeScript build
@@ -162,7 +168,7 @@ The speech engine is pluggable. By default meetings are transcribed by Amazon Tr
 
 **Key source locations:**
 - Lambda functions: `lma-ai-stack/source/lambda_functions/` (19 functions)
-- LMA API definition: `lma-ai-stack/source/api/` (`schema.graphql`, `role-matrix.json`); routes in `lma_api/specs/api_routes.json`
+- LMA API definition: `lma-ai-stack/source/api/` (`schema.graphql`, `role-matrix.json`); routes in `lma-ai-stack/source/lambda_layers/configuration_layer/lma_api/specs/api_routes.json`; the client-facing REST and realtime protocol is documented in `docs/api-and-realtime.md`
 - React UI: `lma-ai-stack/source/ui/`
 - Lambda layers: `lma-ai-stack/source/lambda_layers/`
 - CloudFormation templates: `lma-ai-stack/deployment/`

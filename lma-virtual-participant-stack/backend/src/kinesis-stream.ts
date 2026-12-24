@@ -438,7 +438,7 @@ class KinesisStreamManager {
    * belt-and-braces write for a VP whose startup link did not happen.
    */
   private async linkCallToVP(vpId: string, callId: string): Promise<void> {
-    if (!details.graphqlEndpoint) {
+    if (!details.apiUrl) {
         log.warn('Warning: no LMA API endpoint, cannot link CallId');
         return;
     }

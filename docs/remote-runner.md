@@ -256,7 +256,7 @@ bucket has no public or cross-account grant.
 A from-code deploy creates the whole LMA stack set with the caller's own
 credentials (`lma deploy` passes no CloudFormation service role), so the deploy
 role holds the control-plane actions of every service an LMA template creates
-resources in: API Gateway, Application Auto Scaling, AppSync, EC2 Auto Scaling,
+resources in: API Gateway, Application Auto Scaling, AppSync (to delete it on an update from 0.4.x), EC2 Auto Scaling,
 Amazon Bedrock and Bedrock AgentCore, CloudFormation, CloudFront, CloudWatch and
 CloudWatch Logs, CodeBuild, Amazon Cognito, DynamoDB, EC2 (including VPCs),
 ECR, ECS, Elastic Load Balancing, EventBridge and EventBridge Scheduler, Kinesis,

@@ -1015,7 +1015,7 @@ def test_every_operation_names_the_roles_of_its_field_in_the_role_matrix() -> No
     roles = {
         operation.split(".", 1)[1]: tuple(capability["roles"])
         for capability in capabilities
-        for operation in capability["appsync"]
+        for operation in capability["api"]
     }
 
     assert {field: entry[1] for field, entry in index.OPERATIONS.items()} == {

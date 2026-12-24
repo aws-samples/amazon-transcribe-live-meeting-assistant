@@ -95,7 +95,7 @@ picker; no drag-and-drop of URLs and no cloud-storage browsing.
 
 5. Click **Upload & Transcribe**. The progress bar shows:
 
-   - *Preparing secure upload…* — the UI is asking AppSync for a 15-minute
+   - *Preparing secure upload…* — the UI is asking the LMA API for a 15-minute
      presigned PUT URL.
    - *Uploading file to Amazon S3… (N%)* — the file streams directly from
      your browser to S3.

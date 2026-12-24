@@ -44,6 +44,11 @@
  *
  * Subscription arguments other than CallId (Channel, MessageId) are also
  * checked here against each message, since the journal is read per meeting.
+ *
+ * `subscribe()` returns the function that ends the subscription; its
+ * `catchUp()` reads the journal for what the subscription may have missed
+ * while its connection stayed open (the chat bridge uses it for an answer
+ * whose completion marker has not arrived).
  */
 
 import { ConsoleLogger } from 'aws-amplify/utils';
@@ -69,6 +74,9 @@ const MAX_PAGES = 10;
 const WS_OPEN = 1;
 
 /** The JSON an AWSJSON value holds (the API sends it as text). */
+/** The lowest sequence number at `millis` (lma_realtime.keys.seq_floor). */
+export const seqFloor = (millis) => `${String(Math.max(Math.floor(millis), 0)).padStart(13, '0')}-`;
+
 const parseJson = (value) => {
   if (typeof value !== 'string') return value ?? null;
   try {
@@ -552,6 +560,7 @@ export const createRealtimeClient = ({
       seen: new Set(),
       order: [],
       ended: false,
+      madeAt: clock(),
     };
     subs.set(sub.id, sub);
     clearTimeout(idleTimer);
@@ -565,7 +574,7 @@ export const createRealtimeClient = ({
     } else if (current.open) {
       send(current, subscribeFrame(sub));
     }
-    return () => {
+    const stop = () => {
       if (sub.ended) return;
       end(sub);
       if (current?.open) send(current, { action: 'unsubscribe', id: sub.id });
@@ -580,6 +589,15 @@ export const createRealtimeClient = ({
         }, IDLE_CLOSE_MS);
       }
     };
+    // Reads the journal for what this subscription may have missed: what was
+    // published after the last message it received, or since it was made.
+    // For a subscriber that knows something should have arrived by now (an
+    // answer whose completion marker has not come); deduplicated as usual.
+    stop.catchUp = async () => {
+      if (sub.ended || !sub.args.CallId) return;
+      await catchUp(sub, sub.cursor || sub.floor || seqFloor(sub.madeAt));
+    };
+    return stop;
   };
 
   close = () => {

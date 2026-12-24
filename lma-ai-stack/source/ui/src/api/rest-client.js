@@ -27,7 +27,7 @@
  * without one.
  *
  * Subscriptions: `graphql()` returns, synchronously, an object with
- * `subscribe({ next, error, complete })` returning `{ unsubscribe }`, served by
+ * `subscribe({ next, error, complete })` returning `{ unsubscribe, catchUp }`, served by
  * the shared realtime client (`realtime-client.js`); each message is
  * `{ data: { [field]: item } }`, the item reduced to the selection set.
  */
@@ -174,7 +174,9 @@ const subscription = (root) => ({
       error: (error) => target.error?.(error),
       complete: () => target.complete?.(),
     });
-    return { unsubscribe };
+    // catchUp(): read the journal for what this subscription may have missed
+    // (see realtime-client.js).
+    return { unsubscribe, catchUp: () => unsubscribe.catchUp?.() };
   },
 });
 

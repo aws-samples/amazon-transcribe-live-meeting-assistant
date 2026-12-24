@@ -413,8 +413,7 @@ bakes the deployment's real values into it; the checked-in copy is a placeholder
 |---|---|---|---|
 | `wssEndpoint` | `--endpoint` | `LMA_WS_ENDPOINT` | WebSocket transcriber URL |
 | `webEndpoint` | `--web-endpoint` | `LMA_WEB_ENDPOINT` | Web UI base (for "Open in LMA"; a **different** CloudFront distro than the WS host) |
-| `apiEndpoint` | `--api-endpoint` | `LMA_API_ENDPOINT` | LMA's REST API base URL, for **Continue an existing meeting…** (preferred over `graphqlEndpoint`) |
-| `graphqlEndpoint` | `--graphql-endpoint` | `LMA_GRAPHQL_ENDPOINT` | LMA's AppSync GraphQL URL, used for **Continue an existing meeting…** when `apiEndpoint` is empty (the option is hidden when both are empty) |
+| `apiEndpoint` | `--api-endpoint` | `LMA_API_ENDPOINT` | LMA's REST API base URL, for **Continue an existing meeting…** (the option is hidden when it is empty) |
 | `userPoolId` | `--user-pool-id` | `LMA_USER_POOL_ID` | Cognito pool id |
 | `clientId` | `--client-id` | `LMA_CLIENT_ID` | Cognito app client id |
 | `region` | `--region` | `LMA_REGION` | Region (else inferred from pool id prefix) |

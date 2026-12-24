@@ -31,11 +31,7 @@ import CryptoKit
 ///   --api-endpoint https://<id>.execute-api.<region>.amazonaws.com/prod
 ///                (or LMA_API_ENDPOINT; baked into lma-config.json as
 ///                apiEndpoint) — the REST API "Continue an existing meeting…"
-///                asks to reopen the meeting; preferred over --graphql-endpoint
-///   --graphql-endpoint https://<id>.appsync-api.<region>.amazonaws.com/graphql
-///                (or LMA_GRAPHQL_ENDPOINT; baked into lma-config.json as
-///                graphqlEndpoint) — the AppSync API "Continue an existing
-///                meeting…" asks to reopen the meeting
+///                asks to reopen the meeting
 ///   --auto-stop-silence 10  (or LMA_AUTO_STOP_SILENCE) — stop the recording
 ///                after this many minutes in which neither channel had sound
 ///                (0 or "off" turns it off). In the menu-bar app (--gui) it
@@ -55,13 +51,11 @@ struct Config {
     /// reopenMeeting answered it; 0 for a new meeting (the default). Sent in
     /// every START for the stream, reconnects included.
     var sessionNumber: Int = 0
-    /// LMA's REST API base URL, for reopenMeeting (preferred). Empty in packages
-    /// stamped by stacks that predate the REST API.
+    /// LMA's REST API base URL, for reopenMeeting. Empty in packages stamped by
+    /// stacks that predate the REST API, which then cannot offer "Continue an
+    /// existing meeting…". (A graphqlEndpoint key such packages may carry is
+    /// ignored.)
     var apiEndpoint: String = ""
-    /// LMA's AppSync GraphQL endpoint, for reopenMeeting when apiEndpoint is
-    /// empty. Empty in packages built before "Continue an existing meeting…",
-    /// which then cannot offer it.
-    var graphqlEndpoint: String = ""
     /// Auto-stop after this many minutes of silence (SilenceAutoStop.swift), from
     /// --auto-stop-silence / LMA_AUTO_STOP_SILENCE; 0 = off. nil when the launch
     /// did not set it, so the menu-bar app's own Settings choice applies.
@@ -256,7 +250,6 @@ struct Config {
             appVersion: value("app-version", "LMA_APP_VERSION", "appVersion")
         )
         config.apiEndpoint = value("api-endpoint", "LMA_API_ENDPOINT", "apiEndpoint")
-        config.graphqlEndpoint = value("graphql-endpoint", "LMA_GRAPHQL_ENDPOINT", "graphqlEndpoint")
         config.autoStopSilenceRaw = value("auto-stop-silence", "LMA_AUTO_STOP_SILENCE")
         config.autoStopSilenceMinutes = SilenceAutoStop.parseMinutes(config.autoStopSilenceRaw)
         return config

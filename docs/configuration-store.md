@@ -483,7 +483,7 @@ starting `Invalid: `, which the web UI's Configuration page matches on.
 
 ### The editor's read and save
 
-Two GraphQL operations, both for the **Admin** group on the AppSync field and
+Two GraphQL operations, both for the **Admin** group on the API field and
 again in the resolver Lambda behind them, which is the configuration history's:
 
 | Operation | What it does |
@@ -750,7 +750,7 @@ The configuration editor can also label the revision a save records, as part of
 the save.
 
 Underneath, these are GraphQL operations for the **Admin** group, pinned on the
-AppSync field and checked again in the resolver Lambda behind it. Each takes a
+API field and checked again in the resolver Lambda behind it. Each takes a
 `Profile`, which defaults to `custom` (the profile earlier releases created on
 every deployment, which a deployment may no longer have); the Configuration
 page passes the profile it shows.
@@ -1102,8 +1102,8 @@ Under the hood:
   run, which nobody is waiting on, is served from the cache.
 - `Query.getLLMPromptTemplate` and `Mutation.updateLLMPromptTemplate` are both
   served by one Lambda resolver. The read moved off its DynamoDB data source
-  because the body is compressed and an AppSync JavaScript resolver has no way
-  to decompress one. The field still answers with a JSON string, as it always
+  because the body is compressed and the table read it used (an AppSync
+  JavaScript resolver in earlier releases) had no way to decompress one. The field still answers with a JSON string, as it always
   has, but what is in it is now the record's prompts plus its `Version`,
   `UpdatedBy` and `UpdatedAt` — rather than the whole DynamoDB item, which also
   carried the partition key and the seeded guidance text. The UI read neither of

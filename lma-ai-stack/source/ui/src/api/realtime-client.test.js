@@ -312,6 +312,57 @@ describe('realtime-client', () => {
     expect(next).toHaveBeenCalledWith({ CallId: 'c-1', Full: true });
   });
 
+  it('reads the journal on request for what an open subscription stopped receiving', async () => {
+    // The connection stays open but its subscription stops receiving (the
+    // server no longer holds it, or the frames never arrive): an answer's
+    // completion marker is journaled, and catchUp() reads it from there.
+    const client = make();
+    const next = vi.fn();
+    const stop = client.subscribe('onAddChatToken', { CallId: 'c-1', MessageId: 'm-1' }, { next });
+    await flush();
+    socket().open();
+    socket().frame({ type: 'ack', id: 's1', cursor: 'a0' });
+    socket().frame({ type: 'data', id: 's1', seq: 'a1', data: { MessageId: 'm-1', Token: 'The ', Sequence: 0 } });
+    fetchChanges.mockResolvedValueOnce({
+      items: [
+        { field: 'onAddChatToken', seq: 'a1', data: JSON.stringify({ MessageId: 'm-1', Token: 'The ', Sequence: 0 }) },
+        {
+          field: 'onAddChatToken',
+          seq: 'a3',
+          data: JSON.stringify({ MessageId: 'm-2', Token: 'x', IsComplete: true }),
+        },
+        {
+          field: 'onAddChatToken',
+          seq: 'a9',
+          data: JSON.stringify({ MessageId: 'm-1', Token: 'The whole answer.', IsComplete: true }),
+        },
+      ],
+      cursor: 'a9',
+      more: false,
+    });
+    await stop.catchUp();
+    expect(fetchChanges).toHaveBeenLastCalledWith({ CallId: 'c-1', Since: 'a1', Fields: ['onAddChatToken'] });
+    // Once each, and only this answer's.
+    expect(next.mock.calls.map(([item]) => item.Token)).toEqual(['The ', 'The whole answer.']);
+    expect(socket().closedWith).toBeNull();
+  });
+
+  it('catches up from when it was made a subscription that received nothing', async () => {
+    const client = make();
+    const stop = client.subscribe('onAddChatToken', { CallId: 'c-1', MessageId: 'm-1' }, { next: vi.fn() });
+    await flush();
+    socket().open();
+    await stop.catchUp();
+    expect(fetchChanges).toHaveBeenLastCalledWith({
+      CallId: 'c-1',
+      Since: `${String(NOW).padStart(13, '0')}-`,
+      Fields: ['onAddChatToken'],
+    });
+    stop();
+    await stop.catchUp();
+    expect(fetchChanges).toHaveBeenCalledTimes(1);
+  });
+
   it('unsubscribes, and closes the connection once nothing is subscribed', async () => {
     const client = make();
     const stop = client.subscribe('onCreateCall', {}, {});

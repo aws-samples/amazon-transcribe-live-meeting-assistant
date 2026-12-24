@@ -41,16 +41,11 @@ public sealed class Config
     public int SessionNumber;
     /// <summary>
     /// LMA's REST API base URL, for reopenMeeting ("Continue an existing
-    /// meeting…"), preferred over GraphqlEndpoint. Baked into lma-config.json as
-    /// apiEndpoint; empty in packages stamped by stacks that predate the REST API.
+    /// meeting…"). Baked into lma-config.json as apiEndpoint; empty in packages
+    /// stamped by stacks that predate the REST API, which then cannot offer it
+    /// (a graphqlEndpoint key such packages may carry is ignored).
     /// </summary>
     public string ApiEndpoint = "";
-    /// <summary>
-    /// LMA's AppSync GraphQL endpoint, for reopenMeeting when ApiEndpoint is
-    /// empty. Baked into lma-config.json as graphqlEndpoint; empty in packages
-    /// built before the option, which then cannot offer it.
-    /// </summary>
-    public string GraphqlEndpoint = "";
     /// <summary>
     /// Auto-stop after this many minutes of silence (SilenceAutoStop.cs), from
     /// --auto-stop-silence / LMA_AUTO_STOP_SILENCE; 0 = off. null when the launch
@@ -205,7 +200,6 @@ public sealed class Config
             Region = Value("region", "LMA_REGION", "region"),
             WebEndpoint = Value("web-endpoint", "LMA_WEB_ENDPOINT", "webEndpoint"),
             ApiEndpoint = Value("api-endpoint", "LMA_API_ENDPOINT", "apiEndpoint"),
-            GraphqlEndpoint = Value("graphql-endpoint", "LMA_GRAPHQL_ENDPOINT", "graphqlEndpoint"),
             RecordingDisclaimer = Value("disclaimer", "LMA_RECORDING_DISCLAIMER", "recordingDisclaimer",
                                         DefaultDisclaimer),
             VideoEnabled = new[] { "1", "true", "yes" }.Contains(Value("video", "LMA_VIDEO").ToLowerInvariant()),

@@ -317,8 +317,8 @@ def test_iam_operations_refuse_the_web_ui_identity_pool_credentials(deployment, 
     # The mutations a signed-in role may also call are left out: some start real
     # work (a Virtual Participant, a model call) for a caller they admit.
     operations = sorted(
-        [op for op in matrix["backendOnly"]["appsync"] if not op.startswith("Subscription.")]
-        + [op for op in matrix["alsoIam"]["appsync"] if op.startswith("Query.")]
+        [op for op in matrix["backendOnly"]["api"] if not op.startswith("Subscription.")]
+        + [op for op in matrix["alsoIam"]["api"] if op.startswith("Query.")]
     )
     for label in ("sec-admin", "sec-owner", "sec-participant"):
         session = probe.identity_session(deployment, accounts[label])

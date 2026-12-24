@@ -80,7 +80,7 @@ Those same requests are counted against each person's daily limit; see
 
 ### Through the API
 
-`Query.getCallCost(CallId)` on the AppSync API returns the itemised estimate for one
+`Query.getCallCost(CallId)` on the LMA API returns the itemised estimate for one
 meeting. It answers the same callers `getCall` answers: an Admin, the meeting's
 owner, anyone the meeting is shared with, and a backend role signing with IAM.
 
@@ -411,7 +411,7 @@ include:
 - Resources that run whether or not a meeting is in progress: the WebSocket
   transcriber's Fargate service, NAT gateways, the Application Load Balancer,
   CloudFront, and Virtual Participant EC2 hosts.
-- Per-request charges of the services LMA is built on: AppSync, DynamoDB, Kinesis
+- Per-request charges of the services LMA is built on: API Gateway, DynamoDB, Kinesis
   Data Streams, LMA's own Lambda functions, S3 storage of recordings, and CloudWatch
   Logs.
 - Amazon Bedrock Knowledge Base queries made by the meeting assistant's document and

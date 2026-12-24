@@ -27,13 +27,13 @@ def load() -> dict:
     return json.loads(MATRIX_PATH.read_text(encoding="utf-8"))
 
 
-def appsync_roles(matrix: dict) -> dict[str, tuple[str, ...]]:
-    """Every AppSync operation ("Type.field") and the signed-in roles it admits."""
+def api_roles(matrix: dict) -> dict[str, tuple[str, ...]]:
+    """Every LMA API operation ("Type.field") and the signed-in roles it admits."""
     roles: dict[str, tuple[str, ...]] = {}
     for capability in matrix["capabilities"]:
-        for operation in capability["appsync"]:
+        for operation in capability["api"]:
             roles[operation] = tuple(capability["roles"])
-    for operation in matrix["backendOnly"]["appsync"]:
+    for operation in matrix["backendOnly"]["api"]:
         roles[operation] = ()
     return roles
 

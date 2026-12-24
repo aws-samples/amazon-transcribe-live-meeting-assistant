@@ -23,7 +23,7 @@
  */
 import { randomBytes } from 'node:crypto';
 
-import { ConsentApi, ConsentApiError, ConsentRecordView } from './appsync';
+import { ConsentApi, ConsentApiError, ConsentRecordView } from './api-client';
 import {
     ClientConsent,
     ConsentRule,

@@ -2804,8 +2804,8 @@ meeting's deletion or expiry to remove. If the image is deleted but
 `ImageDeletedAt` cannot be recorded, the failure is logged with the evidence
 id, and the entry goes on looking as if its image were kept.
 
-**Timing.** The check runs while the request waits. AppSync answers a request
-within 30 seconds; a check that takes longer still stores its result, but the
+**Timing.** The check runs while the request waits. The REST API answers a
+request within 29 seconds; a check that takes longer still stores its result, but the
 request returns an error and no `onUpdateMeetingConsent` message is sent, so the
 result is seen on the next read of the record.
 
@@ -2849,8 +2849,9 @@ see is refused in the same way as one that does not exist.
 
 ## API
 
-All the operations are on the AppSync GraphQL API, with Cognito user pool or
-IAM authorization. Every mutation answers with a `MeetingConsentUpdate`
+All the operations are on the LMA REST API ([LMA API: REST and Realtime
+WebSocket](api-and-realtime.md)), called with a Cognito ID token or signed
+with IAM credentials. Every mutation answers with a `MeetingConsentUpdate`
 (`CallId`, `Owner`, `SharedWith`, `Consent`), which is also what the
 `onUpdateMeetingConsent(CallId)` subscription carries. A subscriber receives
 the `Consent` fields the writer selected, so a writer should select the whole

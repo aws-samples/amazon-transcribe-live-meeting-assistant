@@ -235,7 +235,7 @@ The role provides access to the following AWS services required by LMA:
 | **Compute & Serverless** | Lambda, Step Functions, CodeBuild, ECS, ECR |
 | **AI/ML Services** | Bedrock, Bedrock AgentCore, Transcribe, Translate, Comprehend |
 | **Storage & Data** | S3, S3 Vectors, DynamoDB, Kinesis |
-| **API & Application** | AppSync, CloudFront, Elastic Load Balancing |
+| **API & Application** | API Gateway, CloudFront, Elastic Load Balancing; AppSync, only to delete the AppSync resources of a stack updated from 0.4.x or earlier |
 | **Security & Identity** | Cognito, KMS, Secrets Manager |
 | **Messaging & Events** | SNS, SQS, SES, EventBridge, EventBridge Scheduler |
 | **Monitoring** | CloudWatch Logs, X-Ray |
@@ -246,7 +246,7 @@ The role provides access to the following AWS services required by LMA:
 
 - **Trust policy** restricts role assumption to `cloudformation.amazonaws.com` only
 - **Permissions boundary** — when `PermissionsBoundaryArn` is supplied, `iam:CreateRole`, `iam:PutRolePolicy` and `iam:AttachRolePolicy` are conditioned on `iam:PermissionsBoundary`, so the roles created for LMA would stay within that boundary policy. LMA cannot yet deploy in that configuration, so the parameter defaults to empty; see [Permissions boundary](#permissions-boundary-not-yet-supported-end-to-end)
-- **PassRole** lets CloudFormation hand the roles it creates to the services that consume them (Lambda, ECS, CodeBuild, AppSync, Step Functions, Bedrock, and the other services listed above)
+- **PassRole** lets CloudFormation hand the roles it creates to the services that consume them (Lambda, ECS, CodeBuild, API Gateway, Step Functions, Bedrock, and the other services listed above)
 - **Service-linked role creation** is limited to the ECS and Application Auto Scaling (ECS) services
 - All CloudFormation operations using this role are logged in **CloudTrail**
 - Organizations may further restrict permissions based on their specific compliance requirements

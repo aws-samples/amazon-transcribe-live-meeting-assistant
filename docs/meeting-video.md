@@ -705,7 +705,7 @@ finds the images. The item has:
 
 ## Reading key frames
 
-The AppSync API has a query and a subscription:
+The LMA API has a query and a subscription (see [LMA API: REST and Realtime WebSocket](api-and-realtime.md) for how to call them):
 
 ```graphql
 query {

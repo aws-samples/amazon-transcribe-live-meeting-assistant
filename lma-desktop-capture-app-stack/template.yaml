@@ -215,10 +215,6 @@ Resources:
         wssEndpoint: !Ref WebSocketEndpoint
         webEndpoint: !Ref CloudfrontEndpoint
         apiEndpoint: !Ref ApiBaseUrl
-        # Kept, empty, for builds that read it before apiEndpoint: the stack no
-        # longer has a GraphQL endpoint, so such a build cannot reopen a meeting
-        # and must be downloaded again.
-        graphqlEndpoint: ""
         userPoolId: !Ref CognitoUserPoolId
         clientId: !Ref CognitoClientId
         region: !Ref Region

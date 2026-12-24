@@ -48,7 +48,7 @@ export const MEETING_CONSENT = declareSection({
 });
 
 /** The LMA API's URL on the configured transport (lma-api.ts), or '' without one. */
-const graphqlEndpoint = (): string => lmaApiUrl();
+const apiUrl = (): string => lmaApiUrl();
 
 /** How long one read of this VP's consent choice may take before joining. */
 const VP_CHOICE_READ_TIMEOUT_MS = 5_000;
@@ -92,7 +92,7 @@ export const meetingConsent = new MeetingConsentFlow({
     },
     api: () => {
         const callId = kinesisStreamManager.currentCallId;
-        if (!graphqlEndpoint() || !callId) return null;
+        if (!apiUrl() || !callId) return null;
         // The row's own id, as the backend set it; never one made up here.
         return createConsentApi(callId, signedGraphqlSender(REGION), {
             virtualParticipantId: process.env.VIRTUAL_PARTICIPANT_ID || undefined,
@@ -133,7 +133,7 @@ export const meetingConsent = new MeetingConsentFlow({
 /** The consent choice stored on this VP's row when it was created. */
 async function readVpChoice(): Promise<VpConsentChoice | null> {
     const vpId = details.invite.virtualParticipantId;
-    if (!vpId || !graphqlEndpoint()) return null;
+    if (!vpId || !apiUrl()) return null;
     // Short: this read holds up the join, and one that fails is retried after
     // joining with capture withheld (meeting-consent.ts), so nothing is lost.
     const send = signedGraphqlSender(REGION, VP_CHOICE_READ_TIMEOUT_MS);
@@ -161,7 +161,7 @@ async function readConsentSection(): Promise<Record<string, unknown>> {
  * consent. A local test run has no API and runs no consent flow.
  */
 export async function prepareMeetingConsent(): Promise<{ holdCapture: boolean; deferVideo: boolean }> {
-    if (process.env.LOCAL_TEST === 'true' || !graphqlEndpoint()) {
+    if (process.env.LOCAL_TEST === 'true' || !apiUrl()) {
         log.info('[consent] no LMA API endpoint (local test); the consent flow does not run');
         return { holdCapture: false, deferVideo: false };
     }

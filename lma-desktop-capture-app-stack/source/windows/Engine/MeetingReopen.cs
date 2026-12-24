@@ -10,8 +10,8 @@ namespace LMA;
 ///
 /// Before streaming, the app asks LMA's API to reopen the meeting (the
 /// `reopenMeeting` mutation) with the signed-in user's Cognito ID token: on the
-/// REST API (`POST &lt;apiEndpoint&gt;/op/reopenMeeting`) when lma-config.json
-/// names it, otherwise on the AppSync endpoint an older stack baked in. The server checks that the signed-in user is the
+/// REST API (`POST &lt;apiEndpoint&gt;/op/reopenMeeting`, apiEndpoint from
+/// lma-config.json). The server checks that the signed-in user is the
 /// meeting's owner or an Admin, that the meeting is not still being captured
 /// and that its transcript has not been deleted, and answers with the next
 /// capture session's number. The app then streams with the meeting's ID as its
@@ -38,10 +38,6 @@ public static class MeetingReopen
         public static Result Ok(Session s) => new(s, null);
         public static Result Fail(Failure f) => new(null, f);
     }
-
-    public const string Mutation =
-        "mutation ReopenMeeting($input: ReopenMeetingInput!) { " +
-        "reopenMeeting(input: $input) { CallId SessionNumber SessionOffsetSeconds ReopenedAt } }";
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
 
@@ -73,20 +69,16 @@ public static class MeetingReopen
         return text;
     }
 
-    /// <summary>Where the request goes: the REST API (apiEndpoint) or AppSync (graphqlEndpoint).</summary>
-    public sealed record Target(bool Rest, string Endpoint);
-
     private static bool Usable(string? endpoint) =>
         !string.IsNullOrEmpty(endpoint) && !endpoint.Contains("[placeholder]") &&
         Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
 
-    /// <summary>The REST API when lma-config.json names a usable one, otherwise AppSync; null when neither is usable.</summary>
-    public static Target? ChooseTarget(string? apiEndpoint, string? graphqlEndpoint)
-    {
-        if (Usable(apiEndpoint)) return new Target(true, apiEndpoint!);
-        if (Usable(graphqlEndpoint)) return new Target(false, graphqlEndpoint!);
-        return null;
-    }
+    /// <summary>
+    /// The REST API base URL the request goes to: apiEndpoint from lma-config.json
+    /// when it is a usable https URL, otherwise null (a download without one cannot
+    /// continue meetings).
+    /// </summary>
+    public static string? ChooseTarget(string? apiEndpoint) => Usable(apiEndpoint) ? apiEndpoint : null;
 
     /// <summary>
     /// The POST to the REST API: `{"arguments": {"input": {"CallId": ...}}}` to
@@ -113,7 +105,7 @@ public static class MeetingReopen
     }
 
     /// <summary>
-    /// The REST API's answer, read as AppSync's: the body is the field's value, or
+    /// The REST API's answer: the body is the field's value, or
     /// `{"errors": [...]}` with the same error types whatever the HTTP status. A
     /// refusal from API Gateway itself (no `errors`) is reported by its status.
     /// </summary>
@@ -142,27 +134,7 @@ public static class MeetingReopen
         return ParseResponse("{\"data\":{\"reopenMeeting\":" + root.GetRawText() + "}}", status);
     }
 
-    /// <summary>The POST to the AppSync endpoint, authorized with the user's Cognito token; null for a non-https endpoint.</summary>
-    public static HttpRequestMessage? BuildRequest(string endpoint, string token, string callId)
-    {
-        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) return null;
-        var body = JsonSerializer.Serialize(new Dictionary<string, object>
-        {
-            ["query"] = Mutation,
-            ["variables"] = new Dictionary<string, object>
-            {
-                ["input"] = new Dictionary<string, object> { ["CallId"] = callId },
-            },
-        });
-        var req = new HttpRequestMessage(HttpMethod.Post, uri)
-        {
-            Content = new StringContent(body, Encoding.UTF8, "application/json"),
-        };
-        req.Headers.TryAddWithoutValidation("Authorization", token);
-        return req;
-    }
-
-    /// <summary>The answer to the mutation: the session, or why there is none.</summary>
+    /// <summary>The answer as `{"data": {"reopenMeeting": ...}, "errors": [...]}`: the session, or why there is none.</summary>
     public static Result ParseResponse(string json, int status)
     {
         JsonDocument doc;
@@ -227,25 +199,17 @@ public static class MeetingReopen
     }
 
     /// <summary>Ask LMA to reopen the meeting. `token` is the user's Cognito ID token, which the REST API requires.</summary>
-    public static async Task<Result> ReopenAsync(string? apiEndpoint, string? graphqlEndpoint, string token, string callId)
+    public static async Task<Result> ReopenAsync(string? apiEndpoint, string token, string callId)
     {
-        var target = ChooseTarget(apiEndpoint, graphqlEndpoint);
+        var target = ChooseTarget(apiEndpoint);
         if (target == null) return Result.Fail(new Failure(FailureKind.NotConfigured));
-        using var req = target.Rest
-            ? BuildRestRequest(target.Endpoint, token, callId)
-            : BuildRequest(target.Endpoint, token, callId);
+        using var req = BuildRestRequest(target, token, callId);
         if (req == null) return Result.Fail(new Failure(FailureKind.NotConfigured));
         try
         {
             using var response = await Http.SendAsync(req).ConfigureAwait(false);
             var status = (int)response.StatusCode;
-            if (target.Rest)
-                return ParseRestResponse(await response.Content.ReadAsStringAsync().ConfigureAwait(false), status);
-            if (status == 401 || status == 403)
-                return Result.Fail(new Failure(FailureKind.Unavailable,
-                    Message: $"Your session was not accepted (HTTP {status}); sign in again."));
-            var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-            return ParseResponse(body, status);
+            return ParseRestResponse(await response.Content.ReadAsStringAsync().ConfigureAwait(false), status);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {
@@ -270,23 +234,6 @@ public static class MeetingReopen
             MeetingId("https://d111.cloudfront.net/#/calls") ?? "null", "null");
         Check("an empty paste is refused", MeetingId("   ") ?? "null", "null");
         Check("a link with no meeting ID is refused", MeetingId("https://x/#/calls/") ?? "null", "null");
-
-        using (var req = BuildRequest("https://abc.appsync-api.us-east-1.amazonaws.com/graphql", "id-token", "m 1"))
-        {
-            Check("request is a POST", req?.Method.Method ?? "null", "POST");
-            Check("request carries the token as Authorization",
-                req != null && req.Headers.TryGetValues("Authorization", out var v) ? string.Join(",", v) : "null",
-                "id-token");
-            var body = req?.Content?.ReadAsStringAsync().GetAwaiter().GetResult() ?? "{}";
-            using var parsed = JsonDocument.Parse(body);
-            var callId = parsed.RootElement.GetProperty("variables").GetProperty("input").GetProperty("CallId").GetString();
-            Check("request names the meeting", callId ?? "null", "m 1");
-            Check("request names the mutation",
-                (parsed.RootElement.GetProperty("query").GetString() ?? "").Contains("reopenMeeting(input: $input)").ToString(),
-                "True");
-        }
-        Check("an endpoint that is not https is refused",
-            (BuildRequest("http://x/graphql", "t", "m") == null).ToString(), "True");
 
         var ok = ParseResponse(
             "{\"data\":{\"reopenMeeting\":{\"CallId\":\"m 1\",\"SessionNumber\":3,\"SessionOffsetSeconds\":1807,\"ReopenedAt\":\"x\"}}}", 200);
@@ -314,15 +261,12 @@ public static class MeetingReopen
              == FailureKind.Unavailable).ToString(), "True");
         Check("a new meeting names no session", (Config.StartSessionNumber(0) == null).ToString(), "True");
         Check("a continued meeting names its session", (Config.StartSessionNumber(3) ?? 0).ToString(), "3");
-        // The REST API (apiEndpoint), preferred over AppSync.
+        // The REST API (apiEndpoint).
         const string api = "https://r.execute-api.us-east-1.amazonaws.com/prod";
-        Check("REST endpoint is preferred",
-            (ChooseTarget(api, "https://g/graphql") == new Target(true, api)).ToString(), "True");
-        Check("AppSync endpoint when the REST one is empty",
-            (ChooseTarget("", "https://g/graphql") == new Target(false, "https://g/graphql")).ToString(), "True");
-        Check("AppSync endpoint when the REST one is not https",
-            (ChooseTarget("http://r/prod", "https://g/graphql") == new Target(false, "https://g/graphql")).ToString(), "True");
-        Check("no endpoint, nothing to reopen with", (ChooseTarget("", "[placeholder]") == null).ToString(), "True");
+        Check("REST endpoint is used", ChooseTarget(api) ?? "null", api);
+        Check("no REST endpoint, nothing to reopen with", (ChooseTarget("") == null).ToString(), "True");
+        Check("a REST endpoint that is not https is refused", (ChooseTarget("http://r/prod") == null).ToString(), "True");
+        Check("a placeholder endpoint is refused", (ChooseTarget("[placeholder]") == null).ToString(), "True");
         using (var rest = BuildRestRequest(api + "/", "id-token", "m 1"))
         {
             Check("REST request goes to /op/reopenMeeting", rest?.RequestUri?.ToString() ?? "null", api + "/op/reopenMeeting");

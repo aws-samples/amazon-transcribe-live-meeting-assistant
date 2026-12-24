@@ -94,8 +94,8 @@ def load_schema():
 
 def matrix_roles(matrix: dict) -> dict[str, tuple[str, ...]]:
     """Every API operation and the signed-in roles it admits (none: backend only)."""
-    roles = {op: tuple(c["roles"]) for c in matrix["capabilities"] for op in c["appsync"]}
-    roles.update({op: () for op in matrix["backendOnly"]["appsync"]})
+    roles = {op: tuple(c["roles"]) for c in matrix["capabilities"] for op in c["api"]}
+    roles.update({op: () for op in matrix["backendOnly"]["api"]})
     return roles
 
 

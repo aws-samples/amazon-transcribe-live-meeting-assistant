@@ -92,6 +92,7 @@ AREAS: dict[str, str] = {
     "agent_instructions": "CLAUDE.md, AGENTS.md and .claude/ at any depth (instructions)",
     "docs_site": "the docs site's build: its package files, scripts and Astro config",
     "demo_recorder": "product demo recorder, its helpers and the synthetic meeting kit",
+    "local_mode": "local mode (scripts/local): the local API server, its bootstrap and tests",
     "release_tooling": "the release script (scripts/release.py, make release)",
     "solution_profile": (
         "the solution profile, its vendored contract and its check, and every file the "
@@ -320,6 +321,7 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
     ("integ-tests/**", "integ_plumbing"),
     ("scripts/security/**", "security_tests"),
     # --- demo recorder and tooling -------------------------------------------
+    ("scripts/local/**", "local_mode"),
     ("scripts/ux_recorder*.py", "demo_recorder"),
     ("scripts/ux_test_session.py", "demo_recorder"),
     ("scripts/demo_storyboards.yaml", "demo_recorder"),
@@ -481,6 +483,10 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # credentials only on CI runners (scripts/security/tests/test_srt_setup.py), and
     # the assessment to running with SRT's scanner venv first on PATH (test_srt_run.py).
     ("scripts/srt/setup.py", "security_tests"),
+    # The suppressions file's order and its writer are checked by
+    # scripts/security/tests/test_srt_suppressions.py.
+    (".srt/suppressions.json", "security_tests"),
+    ("scripts/srt/save_suppressions.py", "security_tests"),
     ("scripts/srt/run.py", "security_tests"),
     ("scripts/srt/clean.py", "security_tests"),
     # ...hold the snapshot's scope list to the testing doc's (test_curate_snapshot.py),
@@ -544,6 +550,13 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # WebSocket START frame to the schema, the configuration layer and the
     # transcriber's CallMetaData (scripts/tests/test_synthetic_meetings.py).
     ("lma-ai-stack/source/api/schema.graphql", "demo_recorder"),
+    # Local mode runs the API's own handlers in process and imports one resolver
+    # (scripts/local/test_local_mode.py).
+    (f"{FUNCTIONS}/api_authorizer/**", "local_mode"),
+    (f"{FUNCTIONS}/api_dispatcher/**", "local_mode"),
+    (f"{FUNCTIONS}/realtime_handler/**", "local_mode"),
+    (f"{FUNCTIONS}/meeting_reopen_resolver/**", "local_mode"),
+    ("lma-cognito-stack/deployment/lma-cognito-stack.yaml", "local_mode"),
     (f"{LAYERS}/configuration_layer/lma_channels/__init__.py", "demo_recorder"),
     (f"{TRANSCRIBER}/source/app/src/calleventdata/eventtypes.ts", "demo_recorder"),
     # ...and its cleanup to the partitions the meeting delete removes.
@@ -678,6 +691,7 @@ STEPS: dict[str, Step] = {
         "layers",
         "pr_review",
         "demo_recorder",
+        "local_mode",
         "python_tooling",
         "solution_profile_check",
         "release_tooling",
@@ -745,6 +759,13 @@ STEPS: dict[str, Step] = {
         "agent_instructions",
         "docs",
         "templates",
+    ),
+    # Local mode's unit tests import the API's authorizer, dispatcher and realtime
+    # handler, the configuration layer, and read the templates' tables and
+    # functions and the route map; the emulator smoke test skips in CI (no
+    # emulator), and is run locally.
+    "local_mode": _step(
+        "Local mode tests", "local_mode", "layers", "templates", "config_stacks", "api_definition"
     ),
     # Seconds. Runs for the profile and its check, for the files its cross-checks
     # read, and for any file the profile cites as evidence (a deleted or renamed

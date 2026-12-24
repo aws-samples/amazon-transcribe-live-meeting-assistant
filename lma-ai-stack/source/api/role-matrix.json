@@ -1,5 +1,5 @@
 {
-  "description": "Who may use what in LMA. The single source of truth for the roles of every AppSync operation, every other surface that accepts a user pool token, and every web UI route. lma-ai-stack/test/test_role_matrix.py holds schema.graphql, the role table in docs/user-based-access-control.md and the surface list to this file; the UI, transcriber and Lambda tests named under effectiveRole hold their copies of the role rule to its vectors; integ-tests/test_role_access.py calls the operations on a deployed stack as each role.",
+  "description": "Who may use what in LMA. The single source of truth for the roles of every LMA API operation (each capability's api list), every other surface that accepts a user pool token, and every web UI route. lma-ai-stack/test/test_role_matrix.py holds schema.graphql, the role table in docs/user-based-access-control.md and the surface list to this file; the UI, transcriber and Lambda tests named under effectiveRole hold their copies of the role rule to its vectors; integ-tests/test_role_access.py calls the operations on a deployed stack as each role.",
   "roles": {
     "Admin": "Member of the Admin Cognito group. Every meeting, the configuration and user management.",
     "User": "A user in neither the Admin nor the Participant group. Their own meetings and those shared with them, and every meeting source.",
@@ -29,7 +29,7 @@
       "title": "Participant home page",
       "roles": ["Participant"],
       "notes": "Admins and Users open the meetings list instead.",
-      "appsync": [],
+      "api": [],
       "surfaces": [],
       "uiRoutes": ["/home"]
     },
@@ -38,7 +38,7 @@
       "title": "A Participant's read-only view of the meetings shared with them: the list, and each meeting's transcript (live while it is in progress), summary, meeting chat, recordings and consent record",
       "roles": ["Participant"],
       "notes": "Only meetings whose sharing list names them. Not the owner's own material: the meeting context, checklist, labels, guidance, whiteboards, the assistant's answers, the sharing list and the participant addresses. Recordings play through links the server signs for the meeting; the identity pool gives a Participant transcript translation only.",
-      "appsync": [
+      "api": [
         "Query.listParticipantMeetings",
         "Query.getParticipantMeeting",
         "Query.getParticipantMeetingTranscript",
@@ -53,7 +53,7 @@
       "title": "Meetings list and meeting pages: transcripts, summaries, recordings, key frames, notifications, whiteboards, archives and cost",
       "roles": ["Admin", "User"],
       "notes": "Admin: every meeting. User: their own meetings and those shared with them. Recordings play and download through links the server signs on request (getMeetingRecordingLinks), after the same check as getCall.",
-      "appsync": [
+      "api": [
         "Query.getCall",
         "Query.getMeetingRecordingLinks",
         "Query.listCallsDateRange",
@@ -91,7 +91,7 @@
       "title": "Editing, sharing, deleting and reopening meetings: speakers, summaries, agendas, preparation, labels, guidance and whiteboards",
       "roles": ["Admin", "User"],
       "notes": "Admin: every meeting. User: the meetings each operation's own rule allows (sharing and deleting: their own).",
-      "appsync": [
+      "api": [
         "Query.listSummaryProfiles",
         "Mutation.updateSpeakerIdentities",
         "Mutation.resolveSpeakerNames",
@@ -126,7 +126,7 @@
       "title": "Meeting consent records",
       "roles": ["Admin", "User"],
       "notes": "Admin: every meeting. User: the meetings they own or that are shared with them.",
-      "appsync": [
+      "api": [
         "Query.getMeetingConsent",
         "Query.getMeetingConsentDefaults",
         "Mutation.startMeetingConsent",
@@ -145,7 +145,7 @@
       "title": "A meeting's stored chat attachments: their cards, AI titles and summaries, and downloading them",
       "roles": ["Admin", "User", "Participant"],
       "notes": "Admin: every meeting. User: their own meetings and those shared with them. Participant: the meetings shared with them, read-only, without the attachment's sharing list or storage key. Every role downloads through short-lived links the server signs on request, after the meeting-access check; no other attachment operation admits a Participant.",
-      "appsync": ["Query.getChatAttachments"],
+      "api": ["Query.getChatAttachments"],
       "surfaces": [],
       "uiRoutes": []
     },
@@ -154,7 +154,7 @@
       "title": "The meeting assistant chat on a meeting's page",
       "roles": ["Admin", "User", "Participant"],
       "notes": "Admin: every meeting. User: their own meetings and those shared with them. Participant: the meetings shared with them, answered with the tools approved for Participant use and from that meeting only, and not added to its transcript. For every role, a question and its streamed answer are delivered to the person who asked only.",
-      "appsync": ["Mutation.sendChatMessage", "Subscription.onAddChatToken"],
+      "api": ["Mutation.sendChatMessage", "Subscription.onAddChatToken"],
       "surfaces": [],
       "uiRoutes": []
     },
@@ -163,7 +163,7 @@
       "title": "Catching up on live updates: what was published to the caller's subscriptions after a cursor, after a reconnect or instead of a WebSocket",
       "roles": ["Admin", "User", "Participant"],
       "notes": "Each message is answered only to a caller its live delivery would have reached: a meeting's after the same access check as subscribing to it, list-level messages only those that named the caller. Partial transcript lines and streamed chat tokens are not kept.",
-      "appsync": ["Query.changesSince"],
+      "api": ["Query.changesSince"],
       "surfaces": [],
       "uiRoutes": []
     },
@@ -172,7 +172,7 @@
       "title": "Attaching files to the meeting assistant conversation on a meeting's page",
       "roles": ["Admin", "User"],
       "notes": "For a meeting the caller may read: Admin, every meeting; User, their own meetings and those shared with them. A file is kept for the attacher's conversation only and only the meeting assistant reads it, for the person who attached it. Participants attach no files.",
-      "appsync": ["Mutation.createAssistantAttachmentUpload"],
+      "api": ["Mutation.createAssistantAttachmentUpload"],
       "surfaces": [],
       "uiRoutes": []
     },
@@ -181,7 +181,7 @@
       "title": "The Meetings Query Tool, the knowledge base, the chat buttons, the meeting page's chat notifications, and reading the installed MCP servers and skills",
       "roles": ["Admin", "User"],
       "notes": "",
-      "appsync": [
+      "api": [
         "Subscription.onSendChatMessage",
         "Query.queryKnowledgeBase",
         "Query.getChatButtonConfig",
@@ -199,7 +199,7 @@
       "title": "Meeting sources: Stream Audio/Video, Upload Audio, the browser extension and the Desktop Capture App",
       "roles": ["Admin", "User"],
       "notes": "",
-      "appsync": ["Mutation.createUploadMeeting", "Query.getAsrConfig"],
+      "api": ["Mutation.createUploadMeeting", "Query.getAsrConfig"],
       "surfaces": ["transcriber-websocket"],
       "uiRoutes": ["/stream", "/upload", "/browser-extension", "/desktop-capture-app"]
     },
@@ -208,7 +208,7 @@
       "title": "Virtual Participant: launch, schedule, view, share, end and rejoin",
       "roles": ["Admin", "User"],
       "notes": "Admin: every Virtual Participant. User: their own and those shared with them.",
-      "appsync": [
+      "api": [
         "Query.listVirtualParticipants",
         "Query.getVirtualParticipant",
         "Query.parseMeetingInvitation",
@@ -244,7 +244,7 @@
       "title": "AWS credentials the web UI signs its own requests with: the deployment settings and transcript translation",
       "roles": ["Admin", "User"],
       "notes": "No access to the recordings bucket: recordings are read through server-issued links. No access to AWS Step Functions: a Virtual Participant is launched through startVirtualParticipant, which builds the launch on the server.",
-      "appsync": [],
+      "api": [],
       "surfaces": ["identity-pool-credentials"],
       "uiRoutes": []
     },
@@ -253,7 +253,7 @@
       "title": "Translating a meeting's transcript (the Translate switch), with the web UI's identity pool credentials",
       "roles": ["Admin", "User", "Participant"],
       "notes": "Participant: on the meetings shared with them. Their identity pool role allows Amazon Translate's TranslateText and the Amazon Comprehend language detection it uses, and nothing else. Translation is billed per character to the deployment's AWS account, for every role alike.",
-      "appsync": [],
+      "api": [],
       "surfaces": ["identity-pool-translation"],
       "uiRoutes": []
     },
@@ -262,7 +262,7 @@
       "title": "MCP API keys and the hosted MCP server (API key and OAuth endpoints)",
       "roles": ["Admin", "User"],
       "notes": "Admin: every meeting through MCP. User: their own meetings and those shared with them. The OAuth endpoint serves the seven original tools, the API key endpoint every tool.",
-      "appsync": ["Mutation.generateMCPApiKey", "Mutation.revokeMCPApiKey", "Query.listMCPApiKeys"],
+      "api": ["Mutation.generateMCPApiKey", "Mutation.revokeMCPApiKey", "Query.listMCPApiKeys"],
       "surfaces": ["mcp-api-key-endpoint", "mcp-oauth-gateway"],
       "uiRoutes": ["/configuration/mcp-servers"]
     },
@@ -271,7 +271,7 @@
       "title": "Enrolling your own voice",
       "roles": ["Admin", "User", "Participant"],
       "notes": "Each person their own voice only: enrolling it, and deleting it.",
-      "appsync": [
+      "api": [
         "Query.voiceEnrollmentTerms",
         "Mutation.grantVoiceConsent",
         "Mutation.enrolMyVoice",
@@ -285,7 +285,7 @@
       "title": "Configuration: settings, profiles and their history, prompt templates, chat buttons, voice assistant, transcription engine and cost prices",
       "roles": ["Admin"],
       "notes": "",
-      "appsync": [
+      "api": [
         "Query.getConfiguration",
         "Query.listConfigurationRevisions",
         "Query.getConfigurationRevision",
@@ -314,7 +314,7 @@
       "title": "Custom vocabulary suggestions: reviewing them, and accepting them into or rejecting them from an Amazon Transcribe custom vocabulary",
       "roles": ["Admin"],
       "notes": "On the Configuration page, in the Amazon Transcribe section. The resolver checks the Admin group again.",
-      "appsync": [
+      "api": [
         "Query.listVocabularySuggestions",
         "Mutation.acceptVocabularySuggestions",
         "Mutation.rejectVocabularySuggestions"
@@ -327,7 +327,7 @@
       "title": "Installing and changing MCP servers and skills, and importing or exporting their libraries",
       "roles": ["Admin"],
       "notes": "",
-      "appsync": [
+      "api": [
         "Mutation.installMCPServer",
         "Mutation.uninstallMCPServer",
         "Mutation.updateMCPServer",
@@ -351,7 +351,7 @@
       "title": "Consent given in advance: your own consents, your names in meetings, a meeting's consent page, and asking to be added to its participant list",
       "roles": ["Admin", "User", "Participant"],
       "notes": "Each person their own consents and their own names in meetings only, kept under the email address the user pool holds for them. Giving consent needs that address on the meeting's participant list, whose people see the meeting's name, organizer and labels on its consent page; someone not on it is told only that, and may ask to be added, which is shown in LMA to the people who see the meeting's participant list.",
-      "appsync": [
+      "api": [
         "Query.listMyAdvanceConsents",
         "Query.getAdvanceConsentInvitation",
         "Mutation.giveAdvanceConsent",
@@ -367,7 +367,7 @@
       "title": "A meeting's participant list: changing it and reading whether each person on it has an LMA account",
       "roles": ["Admin", "User"],
       "notes": "Admin: every meeting. User: their own meetings only, not those shared with them, and at most 300 different addresses looked up a day. The list can be changed at any time, before, during and after the meeting; named by a Virtual Participant's id, the change is to its meeting's list once the meeting exists, and to the Virtual Participant's own list until then, on the Virtual Participant's owner. The list itself is part of the meeting record, read with it; the account answer is none or, to an Admin, the account's role, and to a User only that an account exists; nothing else about it.",
-      "appsync": ["Mutation.updateCallParticipants", "Query.getMeetingParticipantAccounts"],
+      "api": ["Mutation.updateCallParticipants", "Query.getMeetingParticipantAccounts"],
       "surfaces": [],
       "uiRoutes": []
     },
@@ -376,7 +376,7 @@
       "title": "Administering everyone's consents given in advance: listing them, withdrawing one on a person's behalf, and erasing a person's consent records",
       "roles": ["Admin"],
       "notes": "On My consents, as the All consents (admin) view. A withdrawal on a person's behalf has the effect of their own and is shown to them as an administrator's. An erasure withdraws consents in force first, removes the consent items and keeps an audit entry without their content; each meeting's own consent record is not changed.",
-      "appsync": [
+      "api": [
         "Query.listAllAdvanceConsents",
         "Mutation.withdrawAdvanceConsentAsAdmin",
         "Mutation.deleteAdvanceConsentRecords"
@@ -389,7 +389,7 @@
       "title": "Finding an LMA account by name or address to add to a participant list",
       "roles": ["Admin", "User"],
       "notes": "At least 3 characters, matched as the start of an account's display name, short name or email address; at most 10 accounts, each answered with its display name and address only, and no way to page further. A User searches at most 200 times a day.",
-      "appsync": ["Query.searchAccounts"],
+      "api": ["Query.searchAccounts"],
       "surfaces": [],
       "uiRoutes": []
     },
@@ -398,7 +398,7 @@
       "title": "Creating Participant accounts for the people on a meeting's participant list",
       "roles": ["Admin", "User"],
       "notes": "Admin: any meeting. User: their own meetings only, at most 25 accounts a day. Only addresses on the meeting's list without an account, and only ever the Participant role; other roles and role changes stay with User Management.",
-      "appsync": ["Mutation.createParticipantAccounts"],
+      "api": ["Mutation.createParticipantAccounts"],
       "surfaces": [],
       "uiRoutes": []
     },
@@ -407,7 +407,7 @@
       "title": "User Management: adding and deleting users, choosing their roles and setting their names in meetings",
       "roles": ["Admin"],
       "notes": "A new user may be invited to any meeting: the invitation then links to its consent page, and the address is added to its participant list. An Admin may set any user's display name and short names.",
-      "appsync": [
+      "api": [
         "Query.listUsers",
         "Mutation.createUser",
         "Mutation.setUserRole",
@@ -422,14 +422,14 @@
       "title": "Troubleshooting agent",
       "roles": ["Admin"],
       "notes": "",
-      "appsync": ["Mutation.startTroubleshooting", "Query.getTroubleshootingJob"],
+      "api": ["Mutation.startTroubleshooting", "Query.getTroubleshootingJob"],
       "surfaces": [],
       "uiRoutes": ["/troubleshooting"]
     }
   ],
   "backendOnly": {
     "description": "Answered only to backend roles signing with SigV4 (@aws_iam alone): the meeting pipeline, the Virtual Participant and the hosted MCP server. Every signed-in role is refused them.",
-    "appsync": [
+    "api": [
       "Mutation.createCall",
       "Mutation.recordMeetingConsentNotice",
       "Mutation.updateCallStatus",
@@ -457,7 +457,7 @@
   },
   "alsoIam": {
     "description": "Operations a signed-in role may call that also accept backend roles signing with SigV4 (@aws_iam beside the role list): the lma CLI and SDK, the Virtual Participant and other backend functions.",
-    "appsync": [
+    "api": [
       "Query.getCall",
       "Query.listSummaryProfiles",
       "Query.getTranscriptSegments",
@@ -567,7 +567,7 @@
     }
   },
   "probe": {
-    "description": "How integ-tests/test_role_access.py calls the operations. Every operation is called as each role it refuses, with placeholder arguments, and must be refused by AppSync before its resolver runs. Queries are also called as each role they admit and must not be refused; mutations are not, since they change data. Queries listed under skipAllowed call a model and are called only as the roles they refuse. The resolvers of the queries under placeholderRefusedForNonAdmins refuse a non-Admin for a meeting they cannot see, which a placeholder meeting always is, in the same words as AppSync, so they are called only as Admin among the roles they admit. Subscriptions are held to the matrix by the schema contract test only.",
+    "description": "How integ-tests/test_role_access.py calls the operations. Every operation is called as each role it refuses, with placeholder arguments, and must be refused by the API before its resolver runs. Queries are also called as each role they admit and must not be refused; mutations are not, since they change data. Queries listed under skipAllowed call a model and are called only as the roles they refuse. The resolvers of the queries under placeholderRefusedForNonAdmins refuse a non-Admin for a meeting they cannot see, which a placeholder meeting always is, in the same words as the API, so they are called only as Admin among the roles they admit. Subscriptions are held to the matrix by the schema contract test only.",
     "skipAllowed": ["Query.queryKnowledgeBase", "Query.parseMeetingInvitation"],
     "placeholderRefusedForNonAdmins": ["Query.listMeetingNotifications", "Query.getMyMeetingNotificationState"]
   }

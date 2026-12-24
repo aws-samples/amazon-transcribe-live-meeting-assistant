@@ -83,9 +83,9 @@ FIELDS = {
     for node in _root_nodes()
     for field in node.fields or []
 }
-MATRIX_ROLES = role_matrix.appsync_roles(MATRIX)
-ALSO_IAM = set(MATRIX["alsoIam"]["appsync"])
-BACKEND_ONLY = set(MATRIX["backendOnly"]["appsync"])
+MATRIX_ROLES = role_matrix.api_roles(MATRIX)
+ALSO_IAM = set(MATRIX["alsoIam"]["api"])
+BACKEND_ONLY = set(MATRIX["backendOnly"]["api"])
 
 
 # ── the matrix itself ───────────────────────────────────────────────────────
@@ -104,10 +104,10 @@ def test_every_capability_names_known_roles_and_has_a_title() -> None:
 
 
 def test_no_operation_route_or_surface_is_listed_twice() -> None:
-    for key in ("appsync", "surfaces", "uiRoutes"):
+    for key in ("api", "surfaces", "uiRoutes"):
         listed = [item for capability in MATRIX["capabilities"] for item in capability[key]]
-        if key == "appsync":
-            listed += MATRIX["backendOnly"]["appsync"]
+        if key == "api":
+            listed += MATRIX["backendOnly"]["api"]
         duplicates = sorted({item for item in listed if listed.count(item) > 1})
         assert not duplicates, f"{key} listed more than once: {duplicates}"
 

@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
@@ -88,6 +89,20 @@ class Socket:
     received: int = 0
     sent: list = field(default_factory=list)
     closed: bool = False
+    closed_at: float | None = None
+    #: (time, type, subscription id) of each frame received, for diagnosis.
+    frames: list = field(default_factory=list)
+
+    def note(self, payload) -> None:
+        self.received += 1
+        kind, sub_id = "?", None
+        try:
+            message = json.loads(payload) if isinstance(payload, str) else None
+        except ValueError:
+            message = None
+        if isinstance(message, dict):
+            kind, sub_id = str(message.get("type")), message.get("id")
+        self.frames.append((time.time(), kind, sub_id))
 
     @property
     def host(self) -> str:
@@ -104,9 +119,13 @@ class SocketLog:
         def opened(ws) -> None:
             entry = Socket(ws.url)
             self.sockets.append(entry)
-            ws.on("framereceived", lambda _payload: setattr(entry, "received", entry.received + 1))
+            ws.on("framereceived", entry.note)
             ws.on("framesent", lambda payload: entry.sent.append(payload if isinstance(payload, str) else ""))
-            ws.on("close", lambda _ws: setattr(entry, "closed", True))
+
+            def on_close(_ws) -> None:
+                entry.closed, entry.closed_at = True, time.time()
+
+            ws.on("close", on_close)
 
         page.on("websocket", opened)
         return self
