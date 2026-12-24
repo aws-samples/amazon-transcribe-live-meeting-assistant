@@ -287,3 +287,115 @@ def test_unresolved_tokens_are_refused():
 def test_check_buildx_reports_a_missing_docker(monkeypatch):
     monkeypatch.setattr(images.shutil, "which", lambda _name: None)
     assert "Docker" in images.check_buildx()
+
+
+# --------------------------------------------------------------------------- #
+# Base images in the cache key
+# --------------------------------------------------------------------------- #
+
+TRANSCRIBER_LIKE = """\
+# syntax=docker/dockerfile:1
+ARG NODE_VERSION=22
+FROM public.ecr.aws/docker/library/node:${NODE_VERSION}-bookworm AS builder
+RUN echo build \\
+    && echo more
+FROM --platform=linux/amd64 public.ecr.aws/docker/library/debian:bookworm-slim AS ffmpeg-build
+FROM builder AS again
+FROM scratch
+FROM public.ecr.aws/docker/library/node:${NODE_VERSION}-slim AS runtime
+COPY --from=builder /app /app
+"""
+
+
+def test_parse_base_images_skips_stages_and_scratch_and_substitutes_args():
+    assert images.parse_base_images(TRANSCRIBER_LIKE) == [
+        "public.ecr.aws/docker/library/node:22-bookworm",
+        "public.ecr.aws/docker/library/debian:bookworm-slim",
+        "public.ecr.aws/docker/library/node:22-slim",
+    ]
+    assert images.parse_base_images(TRANSCRIBER_LIKE, {"NODE_VERSION": "24"})[0].endswith("node:24-bookworm")
+    assert images.parse_base_images("FROM python:3.12@sha256:" + "a" * 64 + "\n") == ["python:3.12@sha256:" + "a" * 64]
+
+
+class _Response:
+    def __init__(self, headers=None, body=b""):
+        self.headers = headers or {}
+        self._body = body
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        return False
+
+
+def test_resolve_base_image_follows_an_anonymous_token_challenge():
+    import urllib.error
+
+    digest = "sha256:" + "b" * 64
+    seen = []
+
+    def opener(request, timeout):
+        seen.append((request.get_method(), request.full_url, request.headers.get("Authorization")))
+        if "token" in request.full_url:
+            return _Response(body=b'{"token": "anon"}')
+        if request.headers.get("Authorization") != "Bearer anon":
+            raise urllib.error.HTTPError(
+                request.full_url, 401, "Unauthorized",
+                {"WWW-Authenticate": 'Bearer realm="https://public.ecr.aws/token/",service="public.ecr.aws",scope="aws"'},
+                None,
+            )
+        return _Response(headers={"Docker-Content-Digest": digest})
+
+    assert images.resolve_base_image("public.ecr.aws/docker/library/node:22-slim", opener=opener) == digest
+    assert seen[0][1] == "https://public.ecr.aws/v2/docker/library/node/manifests/22-slim"
+    assert seen[-1] == ("HEAD", seen[0][1], "Bearer anon")
+
+
+def test_resolve_base_image_maps_docker_hub_names_and_keeps_pinned_digests():
+    urls = []
+
+    def opener(request, timeout):
+        urls.append(request.full_url)
+        return _Response(headers={"Docker-Content-Digest": "sha256:" + "c" * 64})
+
+    images.resolve_base_image("alpine:3.20", opener=opener)
+    assert urls == ["https://registry-1.docker.io/v2/library/alpine/manifests/3.20"]
+    pinned = "sha256:" + "d" * 64
+    assert images.resolve_base_image(f"node@{pinned}", opener=opener) == pinned
+
+
+def test_an_unreachable_registry_stops_the_publish_with_the_image_named():
+    import urllib.error
+
+    def opener(request, timeout):
+        raise urllib.error.URLError("no route")
+
+    with pytest.raises(images.ImageBuildError, match="debian:bookworm-slim"):
+        images.resolve_base_image("public.ecr.aws/docker/library/debian:bookworm-slim", opener=opener)
+
+
+def test_a_new_base_image_digest_changes_the_key_and_rebuilds(tmp_path):
+    context = _context(tmp_path, "FROM public.ecr.aws/docker/library/python:3.12-slim\n")
+    spec = images.ImageSpec("vp", context, "linux/amd64")
+    builder = FakeBuilder()
+    layout = tmp_path / "layout"
+    current = {"digest": "sha256:" + "1" * 64}
+
+    def resolver(ref):
+        assert ref == "public.ecr.aws/docker/library/python:3.12-slim"
+        return current["digest"]
+
+    first = images.build_images([spec], layout, runner=builder, resolver=resolver, log=lambda _l: None)
+    images.build_images([spec], layout, runner=builder, resolver=resolver, log=lambda _l: None)
+    assert len(builder.builds()) == 1
+    assert first["vp"]["baseImages"] == {"public.ecr.aws/docker/library/python:3.12-slim": current["digest"]}
+
+    current["digest"] = "sha256:" + "2" * 64
+    images.build_images([spec], layout, runner=builder, resolver=resolver, log=lambda _l: None)
+    assert len(builder.builds()) == 2
+    # Every build pulls, so BuildKit uses the base the key names.
+    assert all("--pull" in command for command in builder.builds())

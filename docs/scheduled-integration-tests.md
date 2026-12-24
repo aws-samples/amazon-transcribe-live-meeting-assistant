@@ -164,6 +164,20 @@ runtime as an import error rather than at build time. **Leave the default
 (`true`) alone locally**, where Docker is a prerequisite and
 `lma publish` checks for it.
 
+The transcriber and Virtual Participant container images need Docker as well,
+so `nightly_publish` also sets **`LMA_IMAGE_BUILDER=remote`**: the publish
+builds each image in AWS CodeBuild in the stack's account, downloads the result
+and carries on as after a local build (see
+[Building the images without Docker](deployment-artifacts.md#building-the-images-without-docker)).
+The role in `AWS_CREDS_TARGET_ROLE` therefore needs, besides what the deploy
+needs, the CodeBuild, CloudWatch Logs and IAM permissions on the builder's own
+project, log group and role that section lists (a role with
+`AdministratorAccess` in a dedicated test account, as recommended under
+[3. An IAM role the pipeline can assume](#3-an-iam-role-the-pipeline-can-assume), has them); the first night creates the
+three, and later nights reuse them. Each night builds both images (the job
+publishes with `--force`), which takes CodeBuild build minutes inside the job's
+hour.
+
 ## How a failure reaches you
 
 Four independent paths, so a red nightly cannot go unnoticed:

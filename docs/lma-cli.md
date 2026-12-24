@@ -55,6 +55,7 @@ lma publish --public
 | `--region TEXT` | AWS Region to publish to (default: `AWS_DEFAULT_REGION`, then the AWS CLI profile). The artifact bucket, every packaged template URL, and the AWS and SAM CLI commands the build runs all use this Region; see [Region resolution](#region-resolution) |
 | `--public` | Make artifacts publicly readable |
 | `--force` | Force full rebuild (delete checksums) |
+| `--image-builder [auto\|local\|remote]` | Where the container images are built: `local` Docker with buildx, `remote` (AWS CodeBuild in the publishing account), or `auto` (local when Docker with buildx works, else remote). Default: `LMA_IMAGE_BUILDER`, then `auto`. See [Building the images without Docker](deployment-artifacts.md#building-the-images-without-docker) |
 | `--version TEXT` | Override version string |
 | `--no-validate` | Skip CloudFormation template validation |
 | `-v, --verbose` | Enable verbose build output |
@@ -171,7 +172,7 @@ lma logs FetchTranscript --since 60 --limit 200
 
 ### `lma check-prereqs` — Prerequisite Check
 
-Verify all publish prerequisites are installed (Docker, SAM CLI, Node.js, etc.).
+Verify all publish prerequisites are installed (SAM CLI, Node.js, etc.). Docker with buildx is required only when `LMA_IMAGE_BUILDER` is `local`; otherwise the command warns when it is missing, because the container images will then be built in AWS CodeBuild.
 
 ```bash
 lma check-prereqs

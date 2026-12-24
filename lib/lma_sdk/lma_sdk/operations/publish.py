@@ -70,6 +70,7 @@ class PublishOperations:
         force: bool = False,
         allow_untracked: bool = False,
         progress_callback: Callable[[str, str], None] | None = None,
+        image_builder: str | None = None,
     ) -> PublishResult:
         """Publish LMA artifacts to S3.
 
@@ -90,6 +91,10 @@ class PublishOperations:
                 Untracked files will still be silently dropped from the source
                 bundle; use at your own risk.
             progress_callback: Optional callback(stack_name, message).
+            image_builder: Where the container images are built: ``auto`` (local
+                Docker with buildx when it works, else AWS CodeBuild in the
+                publishing account), ``local`` or ``remote``. Default:
+                ``LMA_IMAGE_BUILDER``, then ``auto``.
 
         Returns:
             PublishResult with per-stack outcomes and deployment URLs.
@@ -114,5 +119,6 @@ class PublishOperations:
             stacks=stacks,
             force=force,
             allow_untracked=allow_untracked,
+            image_builder=image_builder,
         )
         return self._publisher.publish(config, progress_callback)
