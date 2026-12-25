@@ -2285,6 +2285,11 @@ Resources:
       # every server when none does (the walk could not reach it, for
       # example from a server whose package is not a distribution here).
       #
+      # (Packaging) With no package installed, which is every new stack and
+      # every stack whose servers are all streamable-http, the layer would
+      # be an empty zip, which Lambda refuses to publish. It then holds one
+      # text file at the layer's root, /opt, which is not on the import path.
+      #
       # Attach the new layer version in place of the earlier one, keeping
       # every other layer of the function (its boto3, Strands and
       # configuration layers), then record which MCP layer the function
@@ -2541,6 +2546,11 @@ Resources:
                   fi
                 - cd ../..
                 - echo "Packaging Lambda layer"
+                - |
+                  if [ -z "$(find layer -type f -print -quit)" ]; then
+                    echo "No MCP server package was installed; the layer holds only a note";
+                    echo "No installed MCP server has a package." > layer/mcp-servers-layer.txt;
+                  fi
                 - cd layer && zip -r ../mcp-layer.zip . -q && cd ..
                 - LAYER_SIZE_BYTES=$(stat -c%s mcp-layer.zip)
                 - LAYER_SIZE_MB=$((LAYER_SIZE_BYTES / 1024 / 1024))
