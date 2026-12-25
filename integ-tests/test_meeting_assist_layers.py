@@ -20,7 +20,11 @@ Read-only, seconds, runs against any stack:
 ``test_mcp_layer_leaves_out_the_meeting_assistant_s_pinned_packages``
     The attached MCP servers layer holds no Strands, boto3, botocore or
     s3transfer distribution, so the function imports the versions its own
-    layers provide. Downloads the layer (tens of MB); skips when none is attached.
+    layers provide. Downloads the layer (tens of MB). A stack with no MCP server
+    installed has no layer to check, so the test skips there, marked
+    ``optional_feature`` so that ``--no-skips`` (the scheduled run) leaves the
+    skip alone: whether a stack has an MCP server is a choice about that stack,
+    not a gap in the run.
 
 The unit tests in ``lma-ai-stack/test/test_mcp_layer_attach.py`` run the layer
 build's attach step against a stand-in AWS CLI; this checks the result on a
@@ -94,10 +98,15 @@ def test_meeting_assistant_has_the_recorded_mcp_layer(stack_name: str, region: s
         assert attached == [recorded], f"recorded {recorded}, attached {attached}"
 
 
-def test_mcp_layer_leaves_out_the_meeting_assistant_s_pinned_packages(stack_name: str, region: str | None):
+def test_mcp_layer_leaves_out_the_meeting_assistant_s_pinned_packages(
+    stack_name: str, region: str | None, request: pytest.FixtureRequest
+):
     attached = [arn for arn in _layers(stack_name, region) if "mcp-servers" in _layer_name(arn)]
     if not attached:
-        pytest.skip("no MCP servers layer is attached")
+        # No MCP server is installed on this stack (the scheduled run's stack
+        # has none), so --no-skips leaves this skip alone (conftest.py).
+        request.node.add_marker(pytest.mark.optional_feature)
+        pytest.skip("no MCP servers layer is attached (no MCP server is installed on this stack)")
     client = boto3.Session(region_name=region).client("lambda")
     location = client.get_layer_version_by_arn(Arn=attached[-1])["Content"]["Location"]
     with tempfile.TemporaryFile() as tmp:
