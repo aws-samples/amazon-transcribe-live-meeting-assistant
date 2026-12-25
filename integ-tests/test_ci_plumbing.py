@@ -3640,9 +3640,10 @@ def test_the_ws_stream_probe_records_the_engine_with_the_meeting() -> None:
         mock.patch.object(ws_stream_probe, "_stream_wav", new=mock.AsyncMock(return_value="OPEN")),
         mock.patch.object(ws_stream_probe, "_event_sourcing_table", return_value="table"),
         mock.patch.object(ws_stream_probe.time, "sleep"),
-        # Each reading 25 s after the last: one poll inside the 60 s, then past it.
+        # Each reading 40 s after the last: the deadline is taken at 0 s, one poll
+        # runs at 40 s, and the reading at 80 s ends the 60 s wait.
         mock.patch.object(
-            ws_stream_probe.time, "monotonic", side_effect=(25.0 * n for n in itertools.count())
+            ws_stream_probe.time, "monotonic", side_effect=(40.0 * n for n in itertools.count())
         ),
     ):
         result = ws_stream_probe.run_probe("stack", region="us-east-2", call_id="m")
@@ -3650,6 +3651,7 @@ def test_the_ws_stream_probe_records_the_engine_with_the_meeting() -> None:
     assert result["meeting_created"] is True
     assert result["segment_count"] == 0
     assert result["transcription_engine"] == "TRANSCRIBE"
+    assert ddb.get_item.call_count == 1
 
 
 @pytest.mark.parametrize(
