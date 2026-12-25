@@ -15,6 +15,10 @@ are granted ``execute-api:Invoke`` on every field of the REST API's IAM route
 fields, and this test holds every template to that: a new broad grant without
 the Deny, or a new administrator mutation left out of an existing Deny, fails
 here.
+
+A backend API function (``lma_api/backend.py``) given every field
+(``LMA_BACKEND_FIELDS: "*"``) is held to the same rule: its
+``LMA_BACKEND_DENIED_FIELDS`` must name each of these mutations.
 """
 
 from __future__ import annotations
@@ -116,8 +120,38 @@ BROAD_GRANTS = _broad_grants()
 
 
 def test_the_broad_grants_are_found() -> None:
-    """Guards the scan: the four roles this was written for must be among them."""
-    assert len(BROAD_GRANTS) >= 4
+    """Guards the scan: the three roles this was written for must be among them."""
+    assert len(BROAD_GRANTS) >= 3
+
+
+def _backend_functions_given_every_field() -> List[Any]:
+    found = []
+    for template in TEMPLATES:
+        body = yaml.load(template.read_text(encoding="utf-8"), Loader=_CfnLoader)  # noqa: S506
+        for name, resource in (body.get("Resources") or {}).items():
+            properties = resource.get("Properties") or {}
+            if properties.get("Handler") != "index.backend_handler":
+                continue
+            env = (properties.get("Environment") or {}).get("Variables") or {}
+            if str(env.get("LMA_BACKEND_FIELDS", "")).strip() == "*":
+                found.append(pytest.param(env, id=f"{template.relative_to(REPO)}:{name}"))
+    return found
+
+
+BACKEND_FUNCTIONS = _backend_functions_given_every_field()
+
+
+def test_the_backend_function_given_every_field_is_found() -> None:
+    assert len(BACKEND_FUNCTIONS) >= 1
+
+
+@pytest.mark.parametrize("field", FIELDS)
+@pytest.mark.parametrize("env", BACKEND_FUNCTIONS)
+def test_a_backend_function_given_every_field_is_denied_the_administrator_mutations(
+    env: dict, field: str
+) -> None:
+    denied = {name.strip() for name in str(env.get("LMA_BACKEND_DENIED_FIELDS", "")).split(",")}
+    assert field in denied, denied
 
 
 @pytest.mark.parametrize("field", FIELDS)

@@ -866,6 +866,16 @@ Outputs:
       The LMA REST API's name, the ApiName dimension of its AWS/ApiGateway
       metrics (the operational dashboard and the API server-error alarm)
     Value: !GetAtt RealtimeStack.Outputs.RestApiName
+  TranscriberBackendApiFunctionArn:
+    Description: >-
+      The function the WebSocket transcriber invokes for its LMA API requests,
+      in place of the REST API (it runs inside the VPC)
+    Value: !GetAtt ApiStack.Outputs.TranscriberBackendApiFunctionArn
+  VirtualParticipantBackendApiFunctionArn:
+    Description: >-
+      The function the Virtual Participant invokes for its LMA API requests,
+      in place of the REST API (it runs inside the VPC)
+    Value: !GetAtt ApiStack.Outputs.VirtualParticipantBackendApiFunctionArn
   RealtimeApiId:
     Description: >-
       The realtime WebSocket API's id, the ApiId dimension of its

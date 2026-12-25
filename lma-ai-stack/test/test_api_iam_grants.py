@@ -14,9 +14,12 @@ left out, since the dispatcher refuses them either way.
 
 The AI stack's and its resolvers stack's roles are granted in the API stack
 (``<Name>ApiCallerPolicy``), whose IAM route they could not name without a
-dependency cycle; the transcriber's, the Virtual Participant's and the meeting
-assistant's roles in their own templates, on the API whose id ``lma-main.yaml``
-passes them. No AWS: the templates are read as data.
+dependency cycle; the meeting assistant's roles in their own template, on the
+API whose id ``lma-main.yaml`` passes it. The transcriber and the Virtual
+Participant, which run inside the VPC, call no IAM route: each invokes a
+backend function of its own, whose field list ``test_backend_api_functions.py``
+pins (and finds no execute-api grant on their roles: ``ROLES`` lists every
+role that has one). No AWS: the templates are read as data.
 
 Regenerate the fixture after an intended change with
 ``python3 lma-ai-stack/test/test_api_iam_grants.py --write``.
@@ -114,8 +117,6 @@ ROLES = {
     ),
     ("meetingassist", "StrandsMeetingAssistFunctionRole"): None,
     ("meetingassist", "TroubleshootingAgentFunctionRole"): None,
-    ("vp", "TaskRole"): None,
-    ("transcriber", "TranscriberWebsocketTaskDefTaskRoleDefaultPolicy"): None,
 }
 
 TEMPLATES = {
@@ -255,11 +256,12 @@ def test_each_api_stack_policy_is_attached_to_the_role_it_is_named_for(templates
             assert outputs[parameter]["Value"] == {"Ref": role}
 
 
-def test_the_main_stack_passes_the_rest_api_to_the_other_stacks():
+def test_the_main_stack_passes_the_rest_api_to_the_meeting_assistant():
     main = _load(REPO / "lma-main.yaml")["Resources"]
-    for stack in ("MEETINGASSISTSETUP", "WEBSOCKETTRANSCRIBERSTACK", "VIRTUALPARTICIPANTSTACK"):
-        parameters = main[stack]["Properties"]["Parameters"]
-        assert parameters["LMARestApiId"] == {"Fn::GetAtt": "AISTACK.Outputs.RestApiId"}, stack
+    parameters = main["MEETINGASSISTSETUP"]["Properties"]["Parameters"]
+    assert parameters["LMARestApiId"] == {"Fn::GetAtt": "AISTACK.Outputs.RestApiId"}
+    for stack in ("WEBSOCKETTRANSCRIBERSTACK", "VIRTUALPARTICIPANTSTACK"):
+        assert "LMARestApiId" not in main[stack]["Properties"]["Parameters"], stack
 
 
 if __name__ == "__main__" and sys.argv[1:] == ["--write"]:

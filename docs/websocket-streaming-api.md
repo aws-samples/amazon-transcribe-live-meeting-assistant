@@ -390,8 +390,9 @@ capturing and do not reconnect for that meeting.
 | `MEETING_NOT_CHECKED` | The server could not read the meeting record (it tried twice, waiting up to 3 seconds each time). Try again. |
 | `CALLER_NOT_VERIFIED` | The connection's access token did not verify at START, carried no username, or named another user than the upgrade did (see [Authentication](#4-authentication)). Reconnect with a fresh access token. |
 
-The server reads the meeting record through the LMA REST API's IAM route, with
-the transcriber task's role.
+The server reads the meeting record by invoking the transcriber's backend API
+function (`TranscriberBackendApiFunction`) with the transcriber task's role; see
+[Backends that run inside the VPC](api-and-realtime.md#backends-that-run-inside-the-vpc).
 
 #### Continuing an existing meeting
 

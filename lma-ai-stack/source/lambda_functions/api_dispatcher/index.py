@@ -4,6 +4,12 @@
 # See the LICENSE file in the project root for full license information.
 """The LMA REST API's dispatcher: ``POST /op/{field}`` and ``POST /iam/op/{field}``.
 
+``handler`` serves the REST API. ``backend_handler`` serves the backend
+functions (``<Caller>BackendApiFunction`` in lma-ai-api.yaml), which a backend
+inside the VPC invokes directly instead of calling the REST API; who the caller
+is and which fields it may call come from the function's configuration
+(``lma_api.backend``), never from the event.
+
 Every request is served by ``lma_api.dispatcher.Dispatcher`` (see its
 docstring: identity, group floor, arguments, the field's resolver Lambda or
 Python port, projection, publishing, the response). This module wires it to:
@@ -34,6 +40,7 @@ from typing import Any
 
 import boto3
 from botocore.config import Config
+from lma_api.backend import caller_from_environment
 from lma_api.dispatcher import Dispatcher, LambdaInvoker
 from lma_api.dynamodb import TOKEN_SECRET_ENV
 from lma_api.ops import Runtime
@@ -100,6 +107,65 @@ def handler(event: dict, context: Any) -> dict:
                 "auth": mode,
                 "caller": caller,
                 "status": answer.get("statusCode"),
+                "ms": round((time.monotonic() - started) * 1000),
+            }
+        )
+    )
+    return answer
+
+
+#: The caller a backend function serves (None in the REST API's function, and in
+#: a backend function whose configuration is unusable: every request refused).
+BACKEND_CALLER = caller_from_environment()
+
+#: The backend functions' server errors (the catalogue's BACKEND_API_SERVER_ERRORS),
+#: which API Gateway's 5XXError does not count since these requests bypass it.
+SERVER_ERROR_METRIC = "BackendApiServerErrors"
+
+
+def _server_error_metric(caller: str, sink=print) -> None:
+    """One embedded-metric record of SERVER_ERROR_METRIC: the total (no dimension)
+    and the count per caller (``Caller``, one per backend function), in
+    METRIC_NAMESPACE; nothing when it is unset."""
+    namespace = os.environ.get("METRIC_NAMESPACE", "").strip()
+    if not namespace:
+        return
+    sink(
+        json.dumps(
+            {
+                "_aws": {
+                    "Timestamp": int(time.time() * 1000),
+                    "CloudWatchMetrics": [
+                        {
+                            "Namespace": namespace,
+                            "Dimensions": [[], ["Caller"]],
+                            "Metrics": [{"Name": SERVER_ERROR_METRIC, "Unit": "Count"}],
+                        }
+                    ],
+                },
+                "Caller": caller or "unconfigured",
+                SERVER_ERROR_METRIC: 1,
+            }
+        )
+    )
+
+
+def backend_handler(event: dict, context: Any) -> dict:
+    started = time.monotonic()
+    answer = DISPATCHER.handle_backend(event, BACKEND_CALLER)
+    field = event.get("field") if isinstance(event, dict) else None
+    status = answer.get("statusCode")
+    if isinstance(status, int) and status >= 500:
+        _server_error_metric(BACKEND_CALLER.name if BACKEND_CALLER else "")
+    LOGGER.info(
+        json.dumps(
+            {
+                "access": "lma-api",
+                "requestId": getattr(context, "aws_request_id", None),
+                "field": field if isinstance(field, str) else None,
+                "auth": "backend",
+                "caller": BACKEND_CALLER.name if BACKEND_CALLER else "",
+                "status": status,
                 "ms": round((time.monotonic() - started) * 1000),
             }
         )

@@ -219,6 +219,10 @@ EMITTERS = {
     "ApiDispatcherFunction": (API_TEMPLATE, catalogue.Component.REALTIME_PUBLISHER),
     # The API's authorizer, in the realtime nested stack (also given LMAStackName).
     "ApiAuthorizerFunction": (REALTIME_TEMPLATE, catalogue.Component.API_AUTHORIZER),
+    # The backend API functions (beside the dispatcher, same nested stack), which
+    # count their server errors and also run the realtime publisher.
+    "TranscriberBackendApiFunction": (API_TEMPLATE, catalogue.Component.BACKEND_API),
+    "VirtualParticipantBackendApiFunction": (API_TEMPLATE, catalogue.Component.BACKEND_API),
 }
 
 
@@ -955,6 +959,17 @@ def test_the_api_authorizer_names_the_catalogues_metric():
     assert f'DENIAL_METRIC = "{catalogue.API_AUTHORIZER_DENIALS}"' in source
     assert catalogue.names_for(catalogue.Component.API_AUTHORIZER) == (
         catalogue.API_AUTHORIZER_DENIALS,
+    )
+
+
+def test_the_backend_api_functions_name_the_catalogues_metric():
+    """api_dispatcher cannot import the catalogue, so it spells the name out."""
+    source = (
+        REPO_ROOT / "lma-ai-stack/source/lambda_functions/api_dispatcher/index.py"
+    ).read_text(encoding="utf-8")
+    assert f'SERVER_ERROR_METRIC = "{catalogue.BACKEND_API_SERVER_ERRORS}"' in source
+    assert catalogue.names_for(catalogue.Component.BACKEND_API) == (
+        catalogue.BACKEND_API_SERVER_ERRORS,
     )
 
 

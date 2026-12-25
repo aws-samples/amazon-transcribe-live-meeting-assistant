@@ -284,21 +284,17 @@ Parameters:
       Transcription Engine switches are read from it at meeting start, so a
       change needs no stack update.
 
-  LMARestApiId:
+  LMAApiFunctionArn:
     Type: String
     Default: ""
     Description: >-
-      (Optional) The ID of the LMA REST API, whose IAM route the task role may
-      call for the meeting record reads and the consent mutations.
-
-  LMAApiUrl:
-    Type: String
-    Default: ""
-    Description: >-
-      (Optional) The LMA REST API's base URL. A meeting whose client sends a
-      consent step has it recorded on the meeting through this API's IAM route
-      (LMA_API_TRANSPORT rest), with the task's role. When empty no consent can
-      be recorded, so a meeting in an opt-in deployment is not recorded or
+      (Optional) The ARN of the transcriber's LMA API function (the AI stack's
+      TranscriberBackendApiFunctionArn). The task invokes it, with the task's
+      role, for the meeting record read at START and to record a meeting's
+      consent step (LMA_API_TRANSPORT lambda); it does not call the REST API,
+      so no request from the VPC goes to API Gateway. When empty the task has
+      no LMA API: meeting records are not read at START and no consent can be
+      recorded, so a meeting in an opt-in deployment is not recorded or
       transcribed.
 
   AsrDiarizationAvailable:
@@ -532,8 +528,7 @@ Conditions:
   HasAsrConfigTable: !Not [!Equals [!Ref AsrConfigTableName, ""]]
   HasEventSourcingTable: !Not [!Equals [!Ref EventSourcingTableName, ""]]
   HasConfigurationTable: !Not [!Equals [!Ref ConfigurationTableName, ""]]
-  HasLMARestApi: !Not [!Equals [!Ref LMARestApiId, ""]]
-  HasLMAApiUrl: !Not [!Equals [!Ref LMAApiUrl, ""]]
+  HasLMAApiFunction: !Not [!Equals [!Ref LMAApiFunctionArn, ""]]
   ShouldEnableTranscriberAutoScaling:
     !Equals [!Ref TranscriberAutoScalingEnabled, "true"]
 
@@ -1280,25 +1275,17 @@ Resources:
               Effect: Allow
               Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${AsrConfigTableName}"
             - !Ref AWS::NoValue
-          # Record a meeting's consent step: the meeting's owner (getCall), read
-          # first, the retention sentences a client fills a notice's {retention}
-          # with (getMeetingConsentDefaults), and the consent mutations a backend
-          # role may call, on this deployment's LMA REST API's IAM route, and
-          # nothing else on it. Evidence images are written under
-          # lma-consent-evidence/ by the bucket statement above.
+          # The LMA API: the transcriber's own API function, which serves the
+          # meeting's owner (getCall), read first, the retention sentences a
+          # client fills a notice's {retention} with (getMeetingConsentDefaults)
+          # and the consent mutations, and nothing else (its
+          # LMA_BACKEND_FIELDS, in lma-ai-api.yaml). Evidence images are
+          # written under lma-consent-evidence/ by the bucket statement above.
           - !If
-            - HasLMARestApi
-            - Action: execute-api:Invoke
+            - HasLMAApiFunction
+            - Action: lambda:InvokeFunction
               Effect: Allow
-              Resource:
-                - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/getCall"
-                - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/getMeetingConsentDefaults"
-                - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/startMeetingConsent"
-                - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/recordMeetingConsentNotice"
-                - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/recordMeetingConsentEvent"
-                - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/attestMeetingConsent"
-                - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/addMeetingConsentEvidence"
-                - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/verifyMeetingConsentEvidence"
+              Resource: !Ref LMAApiFunctionArn
             - !Ref AWS::NoValue
           # Metering records for the meeting cost estimate (mtr#), and the row
           # that holds a new meeting's file name, claimed at START (sn#):
@@ -1410,11 +1397,12 @@ Resources:
               Value: !Ref ConfigurationTableName
             # Meeting consent: where a client's consent step is recorded, and the
             # recordings-bucket folder its evidence images are stored under.
-            # The REST API's IAM route, when the main stack names it.
+            # The transcriber's API function, when the main stack names it
+            # (source/app/src/lma-api.ts, the lambda transport).
             - Name: LMA_API_TRANSPORT
-              Value: !If [HasLMAApiUrl, "rest", ""]
-            - Name: LMA_API_URL
-              Value: !Ref LMAApiUrl
+              Value: !If [HasLMAApiFunction, "lambda", ""]
+            - Name: LMA_API_FUNCTION
+              Value: !Ref LMAApiFunctionArn
             - Name: CONSENT_EVIDENCE_PREFIX
               Value: "lma-consent-evidence/"
             # Voice enrollment. Empty unless the deployment has it switched on,

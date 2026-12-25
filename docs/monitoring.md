@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT-0
 
 # Monitoring & Alerting
 
-LMA deploys an SNS topic for operational alerts, 17 alarms that notify it, and
+LMA deploys an SNS topic for operational alerts, 18 alarms that notify it, and
 one CloudWatch dashboard per deployment. Everything described here is created by
 `lma-main.yaml` as part of the normal stack deployment — there is nothing extra
 to install — but **one manual step is required before any alert is delivered**:
@@ -70,6 +70,7 @@ problem.
 | `meetings-without-transcript` | Three or more audio sessions streamed for at least thirty seconds and produced no transcript at all, in any of the last three 5-minute windows (`Sum` of `StreamingSessionsWithoutTranscript`, `>= 3`). Reads a metric LMA publishes. | `AlertsTopic` | `EnableOperationalAlarms` (`true`) |
 | `meeting-events-publish-failures` | Five or more meeting lifecycle events could not be put on the meeting event bus in any of the last three 5-minute windows (`Sum` of `MeetingEventsPublishFailed`, `>= 5`). A failed event is dropped so the meeting is unaffected, and a rule on the bus never sees it. Reads a metric LMA publishes. See [Meeting Lifecycle Events](meeting-events.md). | `AlertsTopic` | `EnableOperationalAlarms` (`true`) and `EnableMeetingEvents` (`true`) |
 | `realtime-publish-failures` | Ten or more results of the LMA REST API were not delivered live to their WebSocket subscribers, or subscriptions not closed after a sharing change, in any of the last three 5-minute windows (`Sum` of `RealtimePublishFailures`, `>= 10`). Each result is kept in the realtime journal for 24 hours. Reads a metric LMA publishes. | `AlertsTopic` | `EnableOperationalAlarms` (`true`) |
+| `backend-api-server-errors` | Five or more requests of the WebSocket transcriber or the Virtual Participant to their backend API functions were answered with a server error, in any of the last three 5-minute windows (`Sum` of `BackendApiServerErrors`, `>= 5`). These requests do not pass through API Gateway, so `api-5xx-errors` does not count them; the `Caller` dimension names the backend. Reads a metric LMA publishes. | `AlertsTopic` | `EnableOperationalAlarms` (`true`) |
 
 Each alarm carries an `AlarmDescription` written as the first few steps of a
 runbook, because the description is the only context that travels with the
@@ -241,6 +242,7 @@ name without being edited.
 | `MeetingEventsPublishFailed` | Count | Meeting events (as above) | A meeting lifecycle event could not be put on the bus after its retries, or the bus rejected it. The meeting is unaffected and the event is not sent again. Alarmed. |
 | `RealtimePublishFailures` | Count | Realtime publisher (the LMA REST API's dispatcher) | A result of the REST API not delivered live to its WebSocket subscribers (the publisher's time budget ran out, or the subscriptions could not be read), or a subscription not closed after a sharing change. The write succeeded and the result is in the 24-hour realtime journal, which a client that reconnects or polls reads. Alarmed. |
 | `ApiAuthorizerDenials` | Count | The LMA API's authorizer (REST API requests and realtime WebSocket connections) | A request or connection refused, as a total and per reason code in the `Reason` dimension (`missing_token`, `malformed`, `bad_signature`, `wrong_audience`, `wrong_token_use`, `expired`, `revoked`, `no_role` and the others the authorizer logs). Each refusal is also one line in the authorizer's log. Expired tokens are routine; a rise in the other reasons is worth a look. |
+| `BackendApiServerErrors` | Count | The backend API functions (`TranscriberBackendApiFunction`, `VirtualParticipantBackendApiFunction`) | A request of the WebSocket transcriber or the Virtual Participant answered with a server error (5xx), as a total and per backend in the `Caller` dimension (`transcriber`, `virtual-participant`). Alarmed. |
 
 ### How they are published, and what that implies
 
@@ -369,10 +371,10 @@ needing a second round trip through somebody's inbox.
 In us-east-1, a standard-resolution CloudWatch alarm costs $0.10 per alarm
 metric per month, with the first ten alarm metrics included at no charge. **An
 alarm built on a metric-math expression bills per metric referenced in the
-expression, not per alarm**, so the 17 alarms here are 19 billable alarm metrics
-— fifteen reading a single metric each, plus two metric-math alarms reading two
-metrics each. That is $0.90 per month for an account with the free allowance
-still available, and $1.90 per month for one that has already used it elsewhere.
+expression, not per alarm**, so the 18 alarms here are 20 billable alarm metrics
+— sixteen reading a single metric each, plus two metric-math alarms reading two
+metrics each. That is $1.00 per month for an account with the free allowance
+still available, and $2.00 per month for one that has already used it elsewhere.
 With `EnableMeetingEvents` set to `false` the meeting events alarm is not created,
 which takes one alarm metric off these figures.
 
@@ -428,7 +430,7 @@ mislead. Reading top to bottom:
 | Audio sessions that produced no transcript | `StreamingSessionsWithoutTranscript` against `StreamingSessionsStarted`, annotated at the alarm threshold | Sessions that streamed audio and got nothing back. Sessions under thirty seconds are not counted, so a value here is a session that ran long enough for silence to be a fault rather than a user who changed their mind — though a muted room or a meeting abandoned at minute two still lands here, which is why the alarm needs three in a window. Read against sessions opened: one in fifty is a different problem from one in two. |
 | Nova Sonic streams refused | `NovaSonicStreamsThrottled` | Whether this stack's voice assistants are being refused Nova Sonic streams for the account's concurrency quota of 20 per region. Each refusal degrades an assistant rather than failing it — see [Nova Sonic Concurrency Quota](voice-assistant.md#nova-sonic-concurrency-quota) for what each one does — so a value here is a capacity signal: fewer concurrent voice-assistant meetings in the account and region, or another region, is the remedy, since the quota cannot be raised. |
 | Meeting lifecycle events | `MeetingEventsPublished` and `MeetingEventsPublishFailed`, annotated at the alarm threshold | Whether events are reaching the meeting event bus. Published counts every event put on the bus, whether or not a rule matches it; a failed event is dropped, so a rule never sees it. Empty when `EnableMeetingEvents` is `false`. See [Meeting Lifecycle Events](meeting-events.md). |
-| LMA API | `RealtimePublishFailures`, annotated at the alarm threshold, and `ApiAuthorizerDenials` on the right axis | Whether results of the LMA REST API reach their WebSocket subscribers live, and how many requests and connections the API's authorizer refused. Expired tokens are routine refusals; the authorizer's log has one line per decision with its reason. |
+| LMA API | `RealtimePublishFailures`, annotated at the alarm threshold, `BackendApiServerErrors`, and `ApiAuthorizerDenials` on the right axis | Whether results of the LMA REST API reach their WebSocket subscribers live, how many requests of the WebSocket transcriber and the Virtual Participant their backend API functions answered with a server error, and how many requests and connections the API's authorizer refused. Expired tokens are routine refusals; the authorizer's log has one line per decision with its reason. |
 | Four error-log tables | The most recent 50 lines matching `/ERROR/` in the Call Event Processor, the Virtual Participant launch state machine, the Virtual Participant container and the WebSocket transcriber container log groups | A first look without leaving the dashboard. These are CloudWatch Logs Insights queries, so they run on demand and are billed per query, not continuously. |
 
 The dashboard is created whether or not `EnableOperationalAlarms` is `true`.

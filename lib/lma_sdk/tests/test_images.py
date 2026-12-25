@@ -169,6 +169,29 @@ def test_build_images_builds_once_then_reuses_the_cache(tmp_path):
     assert not list(layout.glob("lma-image-*"))
 
 
+@pytest.mark.parametrize("workers", [1, 4])
+def test_images_with_the_same_sources_are_built_once(tmp_path, workers):
+    """Several functions can share one code directory: one build serves them all,
+    and no two builds race to write the same cache record."""
+    context = _context(tmp_path)
+    specs = [
+        images.ImageSpec(name, context, "linux/arm64", stacks=("ai",))
+        for name in ("ApiDispatcherFunction", "TranscriberBackendApiFunction", "VirtualParticipantBackendApiFunction")
+    ]
+    other = images.ImageSpec("other", _context(tmp_path / "o", "FROM scratch\nLABEL x=1\n"), "linux/arm64")
+    builder = FakeBuilder()
+    layout = tmp_path / "layout"
+
+    records = images.build_images([*specs, other], layout, runner=builder, log=lambda _l: None, workers=workers)
+
+    assert len(builder.builds()) == 2
+    assert list(records) == [s.key for s in specs] + ["other"]
+    digests = {records[s.key]["digest"] for s in specs}
+    assert len(digests) == 1 and records["other"]["digest"] not in digests
+    assert [records[s.key]["key"] for s in specs] == [s.key for s in specs]
+    assert not list((layout / "cache").glob(".*.tmp"))
+
+
 def test_no_cache_rebuilds_with_pull(tmp_path):
     context = _context(tmp_path)
     spec = images.ImageSpec("vp", context, "linux/amd64", build_args={"BUILD_SOURCE": "publish"})

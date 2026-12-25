@@ -16,8 +16,9 @@ In process a field is not reached through an IAM grant naming it, so
 fields the role may call on the IAM route. The in-process writer also needs the
 tables, the realtime publisher's policy and the pagination token secret.
 
-The transcriber's task sends to the REST API when the main stack gives it the
-URL. No AWS: the templates are read as data.
+The transcriber's task invokes its own API function (``lambda``) when the main
+stack gives it one (``test_backend_api_functions.py``). No AWS: the templates
+are read as data.
 """
 
 from __future__ import annotations
@@ -174,14 +175,17 @@ def test_the_in_process_writer_has_what_the_dispatcher_has(templates) -> None:
     assert vp_table, "the in-process Virtual Participant updates need the table"
 
 
-def test_the_transcriber_calls_the_rest_api_when_given_its_url(templates) -> None:
+def test_the_transcriber_invokes_its_api_function_when_given_one(templates) -> None:
     transcriber = templates["transcriber"]
     found = json.dumps(transcriber["Resources"], default=str)
-    assert '"Name": "LMA_API_TRANSPORT", "Value": {"Fn::If": ["HasLMAApiUrl", "rest", ""]}' in found
-    assert '"Name": "LMA_API_URL", "Value": {"Ref": "LMAApiUrl"}' in found
-    main = grants._load(grants.REPO / "lma-main.yaml")["Resources"]
-    parameters = main["WEBSOCKETTRANSCRIBERSTACK"]["Properties"]["Parameters"]
-    assert parameters["LMAApiUrl"] == {"Fn::GetAtt": "AISTACK.Outputs.ApiBaseUrl"}
+    assert (
+        '"Name": "LMA_API_TRANSPORT", "Value": {"Fn::If": ["HasLMAApiFunction", "lambda", ""]}'
+        in found
+    )
+    assert '"Name": "LMA_API_FUNCTION", "Value": {"Ref": "LMAApiFunctionArn"}' in found
+    # Without the function the task has no LMA API at all (no REST URL).
+    assert '"LMA_API_URL"' not in found
+    assert "LMAApiUrl" not in transcriber["Parameters"]
 
 
 def test_user_management_ends_sessions_on_the_realtime_table(templates) -> None:

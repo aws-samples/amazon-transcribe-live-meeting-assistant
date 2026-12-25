@@ -14,7 +14,7 @@ import {
 } from '@aws-sdk/client-elastic-load-balancing-v2';
 import { SecretsManagerClient, GetSecretValueCommand } from '@aws-sdk/client-secrets-manager';
 import { noteMeetingJoined } from './meeting-phase.js';
-import { createLmaApiCaller, lmaApiUrl, type LmaApiCaller } from './lma-api.js';
+import { createLmaApiCaller, lmaApiTarget, type LmaApiCaller } from './lma-api.js';
 import { details } from './details.js';
 import { isMicrovmLaunch, microvmVncEndpoint } from './launch-mode.js';
 import { agendaFromVpRow, type VpAgenda } from './meeting-agenda.js';
@@ -271,7 +271,7 @@ export class VirtualParticipantStatusManager {
 
   constructor(participantId: string) {
     this.participantId = participantId;
-    this.apiUrl = lmaApiUrl();
+    this.apiUrl = lmaApiTarget();
     // AWS_REGION is reserved for MicroVM images, so the launcher passes the
     // region as VP_AWS_REGION. Prefer whatever the runtime set, then ours.
     this.awsRegion = process.env.AWS_REGION || process.env.VP_AWS_REGION || 'us-east-1';

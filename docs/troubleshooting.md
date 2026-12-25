@@ -72,7 +72,7 @@ Use the following paths to access logs for each LMA component:
 
 - **WebSocket Fargate task**: ECS console > Clusters > LMA-WEBSOCKETTRANSCRIBERSTACK-xxxx-TranscribingCluster > Tasks > Logs > View in CloudWatch
 - **Call Event Processor Lambda**: Lambda console > AISTACK-CallEventProcessor > Monitor > View logs in CloudWatch
-- **LMA API**: the API dispatcher's log group, `/<AI stack name>/api/lambda/ApiDispatcherFunction`, and the authorizer's, `/<AI stack name>/realtime/lambda/ApiAuthorizerFunction`; API Gateway console > the stack's REST API (`<AI stack name>-api`) > Dashboard for its metrics
+- **LMA API**: the API dispatcher's log group, `/<AI stack name>/api/lambda/ApiDispatcherFunction`, the backend API functions' log groups beside it (`TranscriberBackendApiFunction` and `VirtualParticipantBackendApiFunction`, which serve the WebSocket transcriber's and the Virtual Participant's requests), and the authorizer's, `/<AI stack name>/realtime/lambda/ApiAuthorizerFunction`; API Gateway console > the stack's REST API (`<AI stack name>-api`) > Dashboard for its metrics
 - **Step Functions**: For VP scheduling issues, check the Step Functions execution history in the Step Functions console
 
 ### Log Format

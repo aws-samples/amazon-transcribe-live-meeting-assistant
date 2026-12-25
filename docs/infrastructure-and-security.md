@@ -358,7 +358,13 @@ about the function changes.
   Participant live view's load balancer (EC2 and Fargate launch types) is set
   up the same way.
 - **Security groups** for network-level access control between components
-- **Optional**: Use an existing VPC and subnets instead of the auto-created network infrastructure
+- **Optional**: Use an existing VPC and subnets instead of the auto-created network infrastructure.
+  The private subnets must reach the AWS service APIs the tasks call, through
+  a NAT gateway or interface VPC endpoints. The AWS Lambda API is one of them:
+  the WebSocket transcriber and the Virtual Participant invoke their LMA API
+  functions directly instead of calling the REST API, so an `execute-api`
+  interface endpoint with private DNS in the VPC does not affect them (see
+  [Backends that run inside the VPC](api-and-realtime.md#backends-that-run-inside-the-vpc)).
 
 ### VPC Block Public Access
 
@@ -490,6 +496,7 @@ The stack deploys a REST API (`ApiBaseUrl`) and a realtime WebSocket API (`Realt
 |---------|-------------|
 | **Lambda authorizer** | `POST /op/{field}` and the WebSocket API's `$connect` admit only an ID token of the LMA user pool issued to the web UI's app client, checked for its signature, issuer, audience, token use, expiry and role. On the WebSocket API the token is offered as a `Sec-WebSocket-Protocol` value, never in the URL, and the handshake is answered with `lma-realtime` alone |
 | **IAM route** | `POST /iam/op/{field}` admits only SigV4-signed requests whose credentials are granted `execute-api:Invoke` on that field's path |
+| **Backend API functions** | The WebSocket transcriber's and the Virtual Participant's task roles are each granted `lambda:InvokeFunction` on their own function (`TranscriberBackendApiFunction`, `VirtualParticipantBackendApiFunction`) and on no IAM route field. Each function serves the fields listed in its configuration, as an IAM caller, and takes no identity from the request |
 | **Field roles** | Each field admits the roles the GraphQL schema names for it, and every subscription checks the meeting's owner and sharing list when it is opened and again for each message |
 | **Other paths** | Every other method and path is refused by API Gateway; the CORS preflight (`OPTIONS`) is answered by API Gateway with headers only, and names the web UI's origin only |
 | **Endpoint type** | `ApiEndpointVisibility`: `REGIONAL`, or `PRIVATE`, reachable only through the interface VPC endpoints in `ApiVpcEndpointIds` |

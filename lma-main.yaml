@@ -3692,9 +3692,9 @@ Resources:
         # The shared configuration table, which the switches above are read
         # from; the ASR table stays as the fallback read.
         ConfigurationTableName: !GetAtt AISTACK.Outputs.ConfigurationTableName
-        # Where a streaming client's consent step is recorded on its meeting.
-        LMARestApiId: !GetAtt AISTACK.Outputs.RestApiId
-        LMAApiUrl: !GetAtt AISTACK.Outputs.ApiBaseUrl
+        # Where a streaming client's consent step is recorded on its meeting:
+        # the transcriber's own API function, which it invokes directly.
+        LMAApiFunctionArn: !GetAtt AISTACK.Outputs.TranscriberBackendApiFunctionArn
         # Empty when voice enrollment is off, which is how the transcriber knows
         # not to ask. The AI stack decides that, since the enrollments live there.
         VoiceEnrollmentSeedsFunctionArn: !GetAtt AISTACK.Outputs.VoiceEnrollmentSeedsFunctionArn
@@ -3816,12 +3816,12 @@ Resources:
         LMASettingsParameterName: !Ref LMASettingsParameter
         UpdateLMASettingsFunctionArn: !GetAtt UpdateLMASettingsFunction.Arn
         CustomerManagedEncryptionKeyArn: !GetAtt CustomerManagedEncryptionKey.Arn
-        # The REST API the Virtual Participant sends its requests to, and the
-        # realtime table it reads the meeting assistant's browser commands from.
-        LMAApiUrl: !GetAtt AISTACK.Outputs.ApiBaseUrl
+        # The Virtual Participant's own API function, which it invokes for its
+        # API requests, and the realtime table it reads the meeting
+        # assistant's browser commands from.
+        LMAApiFunctionArn: !GetAtt AISTACK.Outputs.VirtualParticipantBackendApiFunctionArn
         RealtimeTableName: !GetAtt AISTACK.Outputs.RealtimeTableName
         RealtimeTableArn: !GetAtt AISTACK.Outputs.RealtimeTableArn
-        LMARestApiId: !GetAtt AISTACK.Outputs.RestApiId
         CloudFrontDomainName: !GetAtt AISTACK.Outputs.CloudFrontDomainName
         VPTaskRegistryTableName: !GetAtt AISTACK.Outputs.VPTaskRegistryTableName
         DomSelectorCacheTableName: !GetAtt AISTACK.Outputs.DomSelectorCacheTableName
@@ -4239,8 +4239,11 @@ Resources:
       AlarmDescription: >-
         The LMA REST API returned five or more server errors in a five-minute
         window. The web UI reads every meeting, transcript and summary through
-        this API, and the backends write through it, so users see empty pages
-        or a transcript that stops advancing. Read the API dispatcher's log
+        this API, and the Lambda backends write through it, so users see empty
+        pages or a transcript that stops advancing. The WebSocket transcriber
+        and the Virtual Participant do not use this API (they invoke their
+        backend API functions): their server errors raise
+        <stack>-backend-api-server-errors instead. Read the API dispatcher's log
         group (/<AI stack name>/api/lambda/ApiDispatcherFunction) for the failing field, then
         that field's resolver function: a DynamoDB table being throttled and a
         resolver Lambda timing out both surface here as 5XX. Refused requests
@@ -4486,6 +4489,35 @@ Resources:
       AlarmActions:
         - !Ref AlertsTopic
 
+  BackendApiServerErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: ShouldCreateOperationalAlarms
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-backend-api-server-errors"
+      AlarmDescription: >-
+        The backend API functions that the WebSocket transcriber and the
+        Virtual Participant invoke for their LMA API requests answered five or
+        more requests with a server error in a five-minute window (any of the
+        last three). The
+        transcriber reads the meeting record at START and records consent
+        through its function, so streams may be refused; the Virtual
+        Participant's status updates and meeting reads go through its own.
+        The metric's Caller dimension names which. Read the function's log
+        group (/<AI stack name>/api/lambda/TranscriberBackendApiFunction or
+        VirtualParticipantBackendApiFunction) for the failing field, then that
+        field's resolver function.
+      Namespace: !Ref AWS::StackName
+      MetricName: BackendApiServerErrors
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertsTopic
+
   RealtimePublishFailuresAlarm:
     Type: AWS::CloudWatch::Alarm
     Condition: ShouldCreateOperationalAlarms
@@ -4498,8 +4530,10 @@ Resources:
         subscriptions, or could not close a subscription after a sharing change.
         The write itself succeeded, and every result is kept in the realtime
         journal for 24 hours, where a client that reconnects or polls reads it.
-        Read the API dispatcher's log group (/<AI stack>/api/lambda/ApiDispatcherFunction)
-        for 'realtime' warnings and errors over the same period.
+        Read the API dispatcher's log group (/<AI stack>/api/lambda/ApiDispatcherFunction),
+        and the backend API functions' (TranscriberBackendApiFunction and
+        VirtualParticipantBackendApiFunction, beside it), for 'realtime'
+        warnings and errors over the same period.
       Namespace: !Ref AWS::StackName
       MetricName: RealtimePublishFailures
       Statistic: Sum
@@ -4899,12 +4933,13 @@ Resources:
               {
                 "type": "metric", "x": 0, "y": 58, "width": 12, "height": 6,
                 "properties": {
-                  "title": "LMA API: realtime messages not delivered live (each is kept in the 24-hour journal for clients to catch up from), and requests and connections the authorizer refused",
+                  "title": "LMA API: realtime messages not delivered live (each is kept in the 24-hour journal for clients to catch up from), server errors of the transcriber's and the VP's backend API functions, and requests and connections the authorizer refused",
                   "region": "${AWS::Region}",
                   "stat": "Sum",
                   "period": 300,
                   "metrics": [
                     ["${AWS::StackName}", "RealtimePublishFailures", {"label": "Not delivered live"}],
+                    ["${AWS::StackName}", "BackendApiServerErrors", {"label": "Backend API server errors"}],
                     ["${AWS::StackName}", "ApiAuthorizerDenials", {"label": "Refused by the authorizer", "yAxis": "right"}]
                   ],
                   "annotations": {

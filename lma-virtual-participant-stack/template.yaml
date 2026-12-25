@@ -95,20 +95,16 @@ Parameters:
     Type: String
     Description: Update LMA Settings Lambda function ARN
 
-  LMARestApiId:
+  LMAApiFunctionArn:
     Type: String
     Default: ""
     Description: >-
-      (Optional) The ID of the LMA REST API, whose IAM route the Virtual
-      Participant calls for its status updates and meeting reads.
-
-  LMAApiUrl:
-    Type: String
-    Default: ""
-    Description: >-
-      (Optional) The LMA REST API's base URL (the AI stack's ApiBaseUrl). When
-      supplied, the Virtual Participant sends its API requests to the REST
-      API's IAM route.
+      (Optional) The ARN of the Virtual Participant's LMA API function (the AI
+      stack's VirtualParticipantBackendApiFunctionArn). When supplied, the
+      Virtual Participant invokes it, with its task role, for its status
+      updates and meeting reads (LMA_API_TRANSPORT lambda); it does not call
+      the REST API, so no request from the VPC goes to API Gateway. When empty
+      the Virtual Participant has no LMA API and sends no status updates.
 
   RealtimeTableName:
     Type: String
@@ -682,7 +678,7 @@ Parameters:
       troubleshooting, INFO for normal operation.
 
 Conditions:
-  HasLMARestApi: !Not [!Equals [!Ref LMARestApiId, ""]]
+  HasLMAApiFunction: !Not [!Equals [!Ref LMAApiFunctionArn, ""]]
   HasRealtimeTable: !And
     - !Not [!Equals [!Ref RealtimeTableName, ""]]
     - !Not [!Equals [!Ref RealtimeTableArn, ""]]
@@ -1128,29 +1124,19 @@ Resources:
                 Action:
                   - "comprehend:DetectPiiEntities"
                 Resource: "*"
-        # The LMA REST API's IAM route: every field, less the administrator
-        # mutations (the MCP server library import, the skill writes, and
-        # rejoinVirtualParticipant and reopenMeeting, which are for operators).
+        # The LMA API: the Virtual Participant's own API function, which serves
+        # every field less the administrator mutations (its LMA_BACKEND_FIELDS
+        # and LMA_BACKEND_DENIED_FIELDS, in lma-ai-api.yaml). Used by the ECS
+        # tasks and by the running MicroVM alike.
         - !If
-          - HasLMARestApi
-          - PolicyName: LMARestApiPolicy
+          - HasLMAApiFunction
+          - PolicyName: LMAApiFunctionPolicy
             PolicyDocument:
               Version: 2012-10-17
               Statement:
                 - Effect: Allow
-                  Action: execute-api:Invoke
-                  Resource: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/*"
-                - Effect: Deny
-                  Action: execute-api:Invoke
-                  Resource:
-                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/importMCPServerLibrary"
-                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/rejoinVirtualParticipant"
-                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/reopenMeeting"
-                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/createSkill"
-                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/updateSkill"
-                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/deleteSkill"
-                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/importSkill"
-                    - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LMARestApiId}/prod/POST/iam/op/importSkillLibrary"
+                  Action: lambda:InvokeFunction
+                  Resource: !Ref LMAApiFunctionArn
           - !Ref AWS::NoValue
         # The meeting's browser command queue in the realtime table
         # (backend/src/vp-command-queue.ts): read and delete, and only under the
@@ -2644,12 +2630,12 @@ Resources:
               Value: !Ref StopRecordingMessage
             - Name: EXIT_MESSAGE
               Value: !Ref ExitMessage
-            # Where the API requests go (backend/src/lma-api.ts): the REST
-            # API's IAM route.
+            # Where the API requests go (backend/src/lma-api.ts): the Virtual
+            # Participant's API function, invoked directly (the lambda transport).
             - Name: LMA_API_TRANSPORT
-              Value: rest
-            - Name: LMA_API_URL
-              Value: !Ref LMAApiUrl
+              Value: !If [HasLMAApiFunction, "lambda", ""]
+            - Name: LMA_API_FUNCTION
+              Value: !Ref LMAApiFunctionArn
             # The table the meeting assistant queues browser commands in.
             - Name: REALTIME_TABLE
               Value: !Ref RealtimeTableName
