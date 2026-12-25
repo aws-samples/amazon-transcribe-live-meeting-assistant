@@ -69,6 +69,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -361,7 +362,9 @@ def _member(archive: tarfile.TarFile, name: str) -> Any:
 def _atomic_json(path: Path, data: object) -> bytes:
     body = (json.dumps(data, indent=1, sort_keys=True) + "\n").encode("utf-8")
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
+    # A name of its own per write, so two writers of one path never share the
+    # temporary file (the last replace wins, with a whole file either way).
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     tmp.write_bytes(body)
     os.replace(tmp, path)
     return body
@@ -866,6 +869,7 @@ def build_images(
     specs = list(specs)
     records: dict = {}
     to_build: list = []
+    same_sources: list = []
     seen: set = set()
     for spec in specs:
         if spec.key in seen:
@@ -889,6 +893,11 @@ def build_images(
         # told at once rather than after the build (a remote build adds the index
         # in CodeBuild and needs nothing here).
         soci = soci_command(layout_dir / "tools", run) if spec.soci and tar_builder is None else None
+        if any(item[1] == cached for item in to_build):
+            # Another image of this publish has the same sources (several functions
+            # can share one code directory): built once, below, and reused.
+            same_sources.append((spec, cached, bases))
+            continue
         to_build.append((spec, cached, bases, soci))
     if to_build and tar_builder is None:
         ensure_builder(run)
@@ -925,14 +934,19 @@ def build_images(
             shutil.rmtree(tmp_dir, ignore_errors=True)
         _atomic_json(cached, {"digest": manifest.digest, "key": spec.key})
         log(f"[{spec.key}] built {manifest.digest}")
-        return spec.key, _record(spec, manifest, bases)
+        return spec.key, _record(spec, manifest, bases), cached, manifest
 
     if workers > 1 and len(to_build) > 1:
         with concurrent.futures.ThreadPoolExecutor(min(workers, len(to_build))) as pool:
             built = list(pool.map(build, to_build))
     else:
         built = [build(item) for item in to_build]
-    records.update(built)
+    by_cache = {cached: manifest for _key, _record_, cached, manifest in built}
+    records.update((key, record) for key, record, _cached, _manifest in built)
+    for spec, cached, bases in same_sources:
+        manifest = by_cache[cached]
+        log(f"[{spec.key}] reusing the image built from the same sources ({manifest.digest})")
+        records[spec.key] = _record(spec, manifest, bases)
     return {spec.key: records[spec.key] for spec in specs}
 
 
