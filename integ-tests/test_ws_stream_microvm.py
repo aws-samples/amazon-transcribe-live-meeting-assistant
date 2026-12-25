@@ -17,7 +17,11 @@ than passing on Transcribe's segments.
 
 Skipped, as an optional feature under --no-skips, on a stack without the ASR
 MicroVM stack (EnableMicrovmAsr=false, or a Region without Lambda MicroVMs).
-About 40 seconds of one MicroVM.
+That is the only skip the marker is meant for. The module-wide marker also lets
+the skips for a missing Cognito test user or missing pycognito/websockets pass
+under --no-skips; test_ws_stream_transcribes_to_meeting has the same needs
+without the marker, so a run missing them still fails there. About 40 seconds
+of one MicroVM.
 """
 
 from __future__ import annotations
