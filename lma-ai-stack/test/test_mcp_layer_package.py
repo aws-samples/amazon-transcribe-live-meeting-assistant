@@ -2,12 +2,14 @@
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
 
-"""Packaging the MCP servers layer when no server installed a package.
+"""Packaging the MCP servers layer when no MCP server is configured.
 
 The MCP layer build (``MCPLayerBuildProject``) zips ``layer/`` and publishes it.
 Lambda refuses to publish a zip without a file in it ("Uploaded file must be a
-non-empty zip"), and with no package-based MCP server installed, which is every
-new stack, the layer holds only its empty ``python/`` directory. The packaging
+non-empty zip"), and with no MCP server configured, which is every new stack
+and a stack whose last server was uninstalled, the layer holds only the empty
+``python/`` directory the build creates. With any server configured, Step 2
+writes its package list, ``python/mcp-servers.txt``, into it. The packaging
 commands are run here as the buildspec writes them, under ``bash`` with the real
 ``zip``, and the archive they make is read back.
 """
@@ -42,6 +44,7 @@ def _package(tmp_path: Path, files: dict[str, str]) -> zipfile.ZipFile:
         if os.environ.get("CI"):
             pytest.fail("zip is not installed; CI must install it to run the buildspec step")
         pytest.skip("zip is not installed")
+    # The build creates layer/python before Step 2; find -type f ignores it.
     (tmp_path / "layer" / "python").mkdir(parents=True)
     for name, text in files.items():
         path = tmp_path / "layer" / name
@@ -69,3 +72,10 @@ def test_a_layer_without_packages_is_zipped_with_a_file_in_it(tmp_path: Path) ->
 def test_a_layer_with_packages_holds_only_them(tmp_path: Path) -> None:
     files = _files(_package(tmp_path, {"python/some_server/__init__.py": "VALUE = 1\n"}))
     assert files == ["python/some_server/__init__.py"]
+
+
+def test_a_layer_of_servers_without_packages_keeps_only_the_package_list(tmp_path: Path) -> None:
+    # Step 2 writes the list whenever a server is configured, even one with no
+    # package (streamable-http), so the zip already holds a file.
+    files = _files(_package(tmp_path, {"python/mcp-servers.txt": ""}))
+    assert files == ["python/mcp-servers.txt"]
