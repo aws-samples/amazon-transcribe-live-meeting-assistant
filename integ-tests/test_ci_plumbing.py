@@ -3429,3 +3429,95 @@ def test_a_scheduled_vp_gets_as_long_to_write_its_meeting_as_a_launched_one_to_j
         test_meeting_preparation.SCHEDULED_JOIN_TO_RECORD_TIMEOUT_S
         >= test_vp_live_meeting.JOIN_TIMEOUT_S
     )
+
+
+def test_the_ws_stream_probe_reads_the_engine_the_meeting_record_names() -> None:
+    import ws_stream_probe
+
+    assert ws_stream_probe.transcription_engine(None) is None
+    assert ws_stream_probe.transcription_engine({"PK": {"S": "c#m"}}) is None
+    assert (
+        ws_stream_probe.transcription_engine({"TranscriptionEngine": {"S": "TRANSCRIBE"}})
+        == "TRANSCRIBE"
+    )
+    assert (
+        ws_stream_probe.transcription_engine({"TranscriptionEngine": {"S": "MICROVM_ASR"}})
+        == "MICROVM_ASR"
+    )
+
+
+def test_the_ws_stream_probe_records_the_engine_with_the_meeting() -> None:
+    import itertools
+
+    import ws_stream_probe
+
+    ddb = mock.Mock()
+    ddb.get_item.return_value = {
+        "Item": {"PK": {"S": "c#m"}, "TranscriptionEngine": {"S": "TRANSCRIBE"}}
+    }
+    ddb.query.return_value = {"Count": 0}
+    cfn = mock.Mock()
+    session = mock.Mock(region_name="us-east-2")
+    session.client.side_effect = lambda name: {"cloudformation": cfn, "dynamodb": ddb}[name]
+    with (
+        mock.patch.object(ws_stream_probe.boto3, "Session", return_value=session),
+        mock.patch.object(
+            ws_stream_probe,
+            "_outputs",
+            return_value={
+                "LMAWebsocketEndpoint": "wss://example/api/v1/ws",
+                "CognitoUserPoolClientId": "client",
+                "MCPServerUserPoolId": "pool",
+            },
+        ),
+        mock.patch.object(ws_stream_probe.cognito_test_user, "resolve", return_value=("u", "p")),
+        mock.patch.object(ws_stream_probe, "_mint_tokens", return_value={}),
+        mock.patch.object(ws_stream_probe.meeting_cleanup, "track"),
+        mock.patch.object(ws_stream_probe, "_stream_wav", new=mock.AsyncMock(return_value="OPEN")),
+        mock.patch.object(ws_stream_probe, "_event_sourcing_table", return_value="table"),
+        mock.patch.object(ws_stream_probe.time, "sleep"),
+        # Each reading 40 s after the last: the deadline is taken at 0 s, one poll
+        # runs at 40 s, and the reading at 80 s ends the 60 s wait.
+        mock.patch.object(
+            ws_stream_probe.time, "monotonic", side_effect=(40.0 * n for n in itertools.count())
+        ),
+    ):
+        result = ws_stream_probe.run_probe("stack", region="us-east-2", call_id="m")
+
+    assert result["meeting_created"] is True
+    assert result["segment_count"] == 0
+    assert result["transcription_engine"] == "TRANSCRIBE"
+    assert ddb.get_item.call_count == 1
+
+
+@pytest.mark.parametrize(
+    ("engine", "named", "pointed_at"),
+    [
+        ("TRANSCRIBE", "Amazon Transcribe", "[TRANSCRIBING]"),
+        ("MICROVM_ASR", "the ASR MicroVM engine", "/aws/lambda-microvms/"),
+    ],
+)
+def test_a_meeting_without_segments_is_reported_with_the_engine_its_record_names(
+    engine: str, named: str, pointed_at: str
+) -> None:
+    import ws_stream_probe
+
+    message = ws_stream_probe.no_segments_message(
+        {"call_id": "ws-probe-1", "transcription_engine": engine}
+    )
+    assert "ws-probe-1" in message
+    assert f"names {named} as the engine" in message
+    assert pointed_at in message
+    assert "processTranscriptionResults" in message
+    # The message states the recorded engine, never a default it assumes.
+    assert "by default" not in message
+
+
+def test_a_meeting_whose_record_names_no_engine_is_reported_as_such() -> None:
+    import ws_stream_probe
+
+    message = ws_stream_probe.no_segments_message(
+        {"call_id": "ws-probe-2", "transcription_engine": None}
+    )
+    assert "names no transcription engine" in message
+    assert "[ASR]" in message and "[TRANSCRIBING]" in message

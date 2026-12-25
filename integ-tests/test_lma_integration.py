@@ -490,7 +490,7 @@ def test_ws_stream_transcribes_to_meeting(client: LMAClient) -> None:
     except ImportError:
         pytest.skip("pycognito / websockets not installed (pip install -r integ-tests/requirements.txt)")
 
-    from ws_stream_probe import cleanup, run_probe
+    from ws_stream_probe import cleanup, no_segments_message, run_probe
 
     result = run_probe(client.stack_name, region=client.region)
     try:
@@ -504,13 +504,7 @@ def test_ws_stream_transcribes_to_meeting(client: LMAClient) -> None:
             f"Kinesis->CallEventProcessor->AppSync path is broken (often a "
             f"gql/AppSync schema-introspection failure)."
         )
-        assert result["segment_count"] > 0, (
-            f"connected and meeting created, but 0 transcript segments for "
-            f"{result['call_id']} — the speech engine (the ASR MicroVM engine by "
-            f"default, or Amazon Transcribe streaming) or the segment write path is "
-            f"broken. Check the transcriber log's [ASR] lines for which engine ran, "
-            f"then processTranscriptionResults."
-        )
+        assert result["segment_count"] > 0, no_segments_message(result)
     finally:
         cleanup(client.stack_name, result["call_id"], region=client.region)
 
