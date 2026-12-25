@@ -2191,8 +2191,9 @@ Resources:
       # every server when none does (the walk could not reach it, for
       # example from a server whose package is not a distribution here).
       #
-      # (Packaging) With no MCP server configured, which is every new stack
-      # and a stack whose last server was uninstalled, the layer would be an
+      # (Packaging) With no MCP server configured, which happens when the
+      # last server is uninstalled (a stack create or release update starts
+      # no build then, see MCPLayerCodeBuildRun), the layer would be an
       # empty zip, which Lambda refuses to publish. It then holds one text
       # file at the layer's root, /opt, which is not on the import path. With
       # any server configured, Step 2's mcp-servers.txt is already in it.

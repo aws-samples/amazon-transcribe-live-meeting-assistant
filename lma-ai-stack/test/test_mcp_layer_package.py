@@ -6,8 +6,9 @@
 
 The MCP layer build (``MCPLayerBuildProject``) zips ``layer/`` and publishes it.
 Lambda refuses to publish a zip without a file in it ("Uploaded file must be a
-non-empty zip"), and with no MCP server configured, which is every new stack
-and a stack whose last server was uninstalled, the layer holds only the empty
+non-empty zip"), and with no MCP server configured, which happens when the
+last server is uninstalled (a stack create or release update starts no build
+then; see MCPLayerCodeBuildRun), the layer holds only the empty
 ``python/`` directory the build creates. With any server configured, Step 2
 writes its package list, ``python/mcp-servers.txt``, into it. The packaging
 commands are run here as the buildspec writes them, under ``bash`` with the real
