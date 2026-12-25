@@ -20,11 +20,12 @@ Read-only, seconds, runs against any stack:
 ``test_mcp_layer_leaves_out_the_meeting_assistant_s_pinned_packages``
     The attached MCP servers layer holds no Strands, boto3, botocore or
     s3transfer distribution, so the function imports the versions its own
-    layers provide. Downloads the layer (tens of MB). A stack with no MCP server
-    installed has no layer to check, so the test skips there, marked
-    ``optional_feature`` so that ``--no-skips`` (the scheduled run) leaves the
-    skip alone: whether a stack has an MCP server is a choice about that stack,
-    not a gap in the run.
+    layers provide. Downloads the layer (tens of MB). With no layer attached
+    and the AI stack's record ``none`` (or absent), no MCP server is installed
+    and there is nothing to check: the test skips, marked ``optional_feature``
+    so that ``--no-skips`` (the scheduled run) leaves the skip alone, since
+    whether a stack has an MCP server is a choice about that stack, not a gap in
+    the run. With no layer attached but a layer recorded, it fails.
 
 The unit tests in ``lma-ai-stack/test/test_mcp_layer_attach.py`` run the layer
 build's attach step against a stand-in AWS CLI; this checks the result on a
@@ -76,7 +77,8 @@ def test_meeting_assistant_keeps_its_own_layers(stack_name: str, region: str | N
     assert "ConfigurationPythonLayer" in names, names
 
 
-def test_meeting_assistant_has_the_recorded_mcp_layer(stack_name: str, region: str | None):
+def _recorded_mcp_layer(stack_name: str, region: str | None) -> str | None:
+    """The MCP servers layer the AI stack records, ``none``, or None with no record."""
     session = boto3.Session(region_name=region)
     cfn = session.client("cloudformation")
     ai_stack = _resource_id(cfn, stack_name, "AISTACK")
@@ -86,8 +88,14 @@ def test_meeting_assistant_has_the_recorded_mcp_layer(stack_name: str, region: s
     }
     parameter = outputs.get("MCPServersLayerParameterName")
     if not parameter:
+        return None
+    return session.client("ssm").get_parameter(Name=parameter)["Parameter"]["Value"]
+
+
+def test_meeting_assistant_has_the_recorded_mcp_layer(stack_name: str, region: str | None):
+    recorded = _recorded_mcp_layer(stack_name, region)
+    if recorded is None:
         pytest.skip("this stack's AI stack does not record the MCP servers layer yet")
-    recorded = session.client("ssm").get_parameter(Name=parameter)["Parameter"]["Value"]
     attached = [arn for arn in _layers(stack_name, region) if "mcp-servers" in _layer_name(arn)]
     if recorded == "none":
         # A build with no packaged server may still attach a layer, which holds
@@ -102,10 +110,13 @@ def test_mcp_layer_leaves_out_the_meeting_assistant_s_pinned_packages(
 ):
     attached = [arn for arn in _layers(stack_name, region) if "mcp-servers" in _layer_name(arn)]
     if not attached:
-        # No MCP server is installed on this stack (the scheduled run's stack
-        # has none), so --no-skips leaves this skip alone (conftest.py).
+        recorded = _recorded_mcp_layer(stack_name, region)
+        if recorded not in (None, "none"):
+            pytest.fail(f"the AI stack records {recorded}, but no MCP servers layer is attached")
+        # No MCP server is installed, so there is no layer to check, and
+        # --no-skips leaves this skip alone (conftest.py).
         request.node.add_marker(pytest.mark.optional_feature)
-        pytest.skip("no MCP servers layer is attached (no MCP server is installed on this stack)")
+        pytest.skip("no MCP server is installed on this stack, so no MCP servers layer is attached")
     client = boto3.Session(region_name=region).client("lambda")
     location = client.get_layer_version_by_arn(Arn=attached[-1])["Content"]["Location"]
     with tempfile.TemporaryFile() as tmp:
