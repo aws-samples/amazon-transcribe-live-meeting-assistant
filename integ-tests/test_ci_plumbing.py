@@ -3428,6 +3428,39 @@ def test_the_served_embed_origins_check_holds_the_empty_default_too(monkeypatch)
         )
 
 
+def test_the_mcp_layer_contents_check_skips_as_an_optional_feature_with_no_mcp_server() -> None:
+    """With no layer attached and the AI stack's record ``none``, no MCP server is
+    installed; the skip must carry optional_feature so --no-skips leaves it a skip."""
+    import test_meeting_assist_layers as layers  # noqa: PLC0415
+
+    added: list = []
+    request = mock.Mock()
+    request.node.add_marker.side_effect = added.append
+    for recorded in ("none", None):
+        added.clear()
+        with (
+            mock.patch.object(layers, "_layers", return_value=[]),
+            mock.patch.object(layers, "_recorded_mcp_layer", return_value=recorded),
+            pytest.raises(pytest.skip.Exception, match="no MCP server is installed"),
+        ):
+            layers.test_mcp_layer_leaves_out_the_meeting_assistant_s_pinned_packages("s", None, request)
+        assert [m.name for m in added] == ["optional_feature"], recorded
+
+
+def test_the_mcp_layer_contents_check_fails_when_a_recorded_layer_is_not_attached() -> None:
+    import test_meeting_assist_layers as layers  # noqa: PLC0415
+
+    request = mock.Mock()
+    arn = "arn:aws:lambda:us-east-1:123456789012:layer:s-mcp-servers:3"
+    with (
+        mock.patch.object(layers, "_layers", return_value=[]),
+        mock.patch.object(layers, "_recorded_mcp_layer", return_value=arn),
+        pytest.raises(pytest.fail.Exception, match="no MCP servers layer is attached"),
+    ):
+        layers.test_mcp_layer_leaves_out_the_meeting_assistant_s_pinned_packages("s", None, request)
+    request.node.add_marker.assert_not_called()
+
+
 class _FakeProfileStore:
     """A store with profiles, as on a deployment that runs its read-only default profile."""
 
