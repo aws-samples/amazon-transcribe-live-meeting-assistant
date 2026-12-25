@@ -7,9 +7,15 @@ tab / the utilities/websocket-client does — mints a real Cognito access token
 (SRP), opens wss://.../api/v1/ws, sends a START control message, streams a REAL
 stereo WAV file at real-time pace, sends END, then verifies the full pipeline:
 
-    WS upgrade holds  ->  Amazon Transcribe produces segments  ->  Kinesis  ->
+    WS upgrade holds  ->  the speech engine produces segments  ->  Kinesis  ->
     CallEventProcessor  ->  DynamoDB (meeting row `c#<id>` + transcript segments
     `trs#<id>`).
+
+The speech engine is the one the stack gives Stream Audio: Amazon Transcribe by
+default, or the ASR MicroVM engine where the stack has it and an admin moved the
+source onto it. ``start_fields={"asrEngine": "microvm"}`` asks for the MicroVM
+engine for this meeting alone, as the desktop apps' --asr-engine does. The
+result's ``transcription_engine`` is the engine the meeting record names.
 
 This exercises, in one shot, every regression this batch hit:
   * @fastify/websocket 11 upgrade ordering (a 500 here => connection drops)
@@ -161,9 +167,66 @@ def _count_segments(ddb, table: str, call_id: str) -> int:
     return resp.get("Count", 0)
 
 
-def _meeting_exists(ddb, table: str, call_id: str) -> bool:
+def _meeting_record(ddb, table: str, call_id: str) -> dict | None:
+    """The meeting row ``c#<id>``, or None while it has not been written."""
     pk = f"c#{call_id}"
-    return "Item" in ddb.get_item(TableName=table, Key={"PK": {"S": pk}, "SK": {"S": pk}})
+    return ddb.get_item(TableName=table, Key={"PK": {"S": pk}, "SK": {"S": pk}}).get("Item")
+
+
+def _meeting_exists(ddb, table: str, call_id: str) -> bool:
+    return _meeting_record(ddb, table, call_id) is not None
+
+
+#: The meeting record's TranscriptionEngine values (capture-context.ts in the
+#: transcriber), and where each engine's own log lines are.
+_ENGINES = {
+    "TRANSCRIBE": (
+        "Amazon Transcribe",
+        "the transcriber log's [TRANSCRIBING] lines for this meeting",
+    ),
+    "MICROVM_ASR": (
+        "the ASR MicroVM engine",
+        "the transcriber log's [ASR] lines for this meeting and the MicroVM's runtime "
+        "log group (/aws/lambda-microvms/...)",
+    ),
+}
+
+
+def transcription_engine(record: dict | None) -> str | None:
+    """The engine the meeting record names (TRANSCRIBE or MICROVM_ASR), if any.
+
+    The transcriber writes it with the meeting's start, and writes it again when
+    another engine takes the meeting over (a MicroVM that could not start falls
+    back to Amazon Transcribe), so it names the engine that transcribed it.
+    """
+    if not record:
+        return None
+    return (record.get("TranscriptionEngine") or {}).get("S") or None
+
+
+def no_segments_message(result: dict) -> str:
+    """Why a probe whose meeting was created has no transcript segments.
+
+    Names the engine from the meeting record rather than assuming one: Amazon
+    Transcribe is the default for every meeting source, and the ASR MicroVM
+    engine is used only where the stack has it and the meeting asked for it or
+    an admin moved Stream Audio onto it.
+    """
+    engine = result.get("transcription_engine")
+    head = f"connected and meeting created, but 0 transcript segments for {result['call_id']}"
+    if engine in _ENGINES:
+        name, where = _ENGINES[engine]
+        return (
+            f"{head}. Its record names {name} as the engine that transcribed it, so "
+            f"either that engine returned no text or the segment write path is broken. "
+            f"Check {where}, then the CallEventProcessor log (processTranscriptionResults)."
+        )
+    return (
+        f"{head}, and its record names no transcription engine "
+        f"(TranscriptionEngine={engine!r}), so the transcriber may not have started "
+        f"one. Check the transcriber log's [ASR] and [TRANSCRIBING] lines for this "
+        f"meeting, then the CallEventProcessor log (processTranscriptionResults)."
+    )
 
 
 def run_probe(stack_name: str, region: str | None = None,
@@ -211,6 +274,7 @@ def run_probe(stack_name: str, region: str | None = None,
         "call_id": call_id, "ws_endpoint": ws_ep, "wav": str(wav),
         "final_state": state, "connected": state == "OPEN",
         "meeting_created": False, "segment_count": 0, "table": None,
+        "transcription_engine": None,
     }
     if verify_transcription:
         table = _event_sourcing_table(cfn, stack_name)
@@ -218,8 +282,10 @@ def run_probe(stack_name: str, region: str | None = None,
         # Poll: Transcribe + the KDS->Lambda pipeline take a few seconds after END.
         deadline = time.monotonic() + 60.0
         while time.monotonic() < deadline:
-            if _meeting_exists(ddb, table, call_id):
+            record = _meeting_record(ddb, table, call_id)
+            if record is not None:
                 result["meeting_created"] = True
+                result["transcription_engine"] = transcription_engine(record)
                 result["segment_count"] = _count_segments(ddb, table, call_id)
                 if result["segment_count"] > 0:
                     break
