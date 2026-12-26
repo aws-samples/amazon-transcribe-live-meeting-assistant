@@ -222,35 +222,36 @@ Four independent paths, so a red nightly cannot go unnoticed:
 1. **Slack.** Each job's `after_script` can post to a channel, and exactly one
    of them does per run: `nightly_publish` and `nightly_deploy` post only when
    they fail, the test shards never post, and `nightly_integ_report` posts pass
-   or fail for all shards together. The message carries
-   the stack name, the counts, the template that was deployed, each failure
-   with the start of its assertion message, a one-line tally of modules, and a
-   link to the job — or, when an earlier stage failed, which stage it was,
-   why, and what that leaves the stack in. For a failed publish the reason is
-   the decisive lines of the job's output; for a failed deploy it is read from
-   the stack's events, through every nested stack to the resources that failed
-   on their own account, and for a failed in-stack CodeBuild image build, the
-   lines of that build's log just before it gave up
-   (`integ-tests/failure_cause.py`). Needs the `SLACK_WEBHOOK_URL` variable from
+   or fail for all shards together. The message is short: on a pass, the
+   branch, commit, tests passed and the night's duration, then one line of what
+   ran and how many tests were skipped (opt-in, and unexpected); on a failure,
+   where it failed (the stage, or which test shards), the failed and passed
+   counts, up to three failed tests with a phrase each, one line of cause, and
+   the same line of what ran. For a failed publish the cause is the first
+   decisive line of the job's output; for a failed deploy it is the first
+   resource that failed on its own account, read from the stack's events through
+   every nested stack, with the first line of a failed in-stack CodeBuild image
+   build's log, and the line of what ran names the state the deploy left the
+   stack in (`integ-tests/failure_cause.py`, whose full output is the job's
+   `failure-cause.txt` artifact). When the tests failed, the cause is the
+   triage agent's root cause, when it determined one. The one link is the
+   pipeline on a pass, its test report when tests failed, and the failed job
+   when an earlier stage failed. Needs the `SLACK_WEBHOOK_URL` variable from
    [step 4](#4-cicd-variables); absent, the job logs one line and skips the
-   post. Setup is in [step 6](#6-optional-the-slack-notification).
+   post. Setup and examples are in [step 6](#6-optional-the-slack-notification).
 
-   Modules whose every check passed are counted, not named; the modules that
-   skipped checks are named on one line with how many each skipped. The JUnit
-   report in the job artifacts names every check that ran.
-
-   When some failures are not LMA's own, the failures are listed in three
-   groups, LMA's first: **LMA failures**; **run setup**, a test that
-   `--no-skips` failed because the run lacks something it needs (a variable, a
-   secret, a dependency), or a fixture that found its setup missing; and **the
-   Virtual Participant could not get into a third-party meeting**, which the
-   Google Meet test marks only when every VP it launched ended (`ENDED` or
-   `COMPLETED`) without joining. A `FAILED` VP, one that never became active,
-   and any other failure of a test that joins a real meeting are LMA's. Each
-   heading carries its count, and a group the list's cap cuts off is still
-   named. A night whose
-   only failures are the last two kinds says so in its headline. The groups come
-   from the `lma_failure_kind` JUnit property (`integ-tests/failure_kind.py`).
+   LMA's own failures are listed first. A test that `--no-skips` failed because
+   the run lacks something it needs (a variable, a secret, a dependency), or
+   whose fixture found its setup missing, is tagged **[run setup]**, and its
+   skip is counted as unexpected. A failure the Google Meet test marks as the
+   Virtual Participant not getting into the third-party meeting, which it does
+   only when every VP it launched ended (`ENDED` or `COMPLETED`) without
+   joining, is tagged **[meeting platform]**. A `FAILED` VP, one that never
+   became active, and any other failure of a test that joins a real meeting are
+   LMA's. A night whose only failures are those two kinds says so in its
+   headline. The kinds come from the `lma_failure_kind` JUnit property
+   (`integ-tests/failure_kind.py`). The JUnit report in the job artifacts names
+   every check that ran.
 2. **Email.** GitLab's **scheduled-pipeline failure notification** goes to the
    owner of the schedule. This is on by default for scheduled pipelines; confirm
    the schedule's owner is a person who reads that mailbox, because the schedule
@@ -282,8 +283,9 @@ pytest output.
 So when the suite fails, `integ-tests/failure_agent.py` runs Claude Code
 headless against Bedrock, hands it the JUnit report and the run's full output
 **on disk**, and lets it grep those, read the repository, and query the live
-stack. Its report is appended to the Slack message under a `🤖 Triage:`
-heading, and kept as the shard's `triage-report-<K>.txt` artifact. On disk rather than in
+stack. Its `ROOT CAUSE:` line, when it determined one, is the Slack
+message's cause line, and the whole report is kept as the shard's
+`triage-report-<K>.txt` artifact. On disk rather than in
 the prompt because a nightly's output is tens of thousands of lines, most of
 them pytest progress: a file it greps costs almost nothing, where the same text
 as prompt tokens would not.
@@ -691,14 +693,39 @@ it **From a webhook**, and declare four variables on the trigger, all of type
 
 | Variable | Carries |
 |---|---|
-| `status` | `✅ PASSED`, `❌ FAILED`, or `⚠️ CANCELED` |
-| `commit` | the short commit SHA the run used |
-| `job_url` | a link to the job, as a bare URL |
-| `summary` | the stack, the counts, and any failing tests with their assertions |
+| `status` | the headline: pass or fail, where it failed, the branch and short commit, the counts |
+| `commit` | the short commit SHA the run used (also in the headline) |
+| `job_url` | the one link, as a bare URL: the pipeline on a pass, its test report when tests failed, the failed job when publish or deploy failed |
+| `summary` | the lines under the headline |
 
-Then add a **Send a message to a channel** step whose template uses those
-variables, pick the channel, publish the workflow, and copy the webhook URL into
-`SLACK_WEBHOOK_URL`.
+Then add a **Send a message to a channel** step whose template is `{{status}}`,
+`{{summary}}` and `{{job_url}}` on three lines, pick the channel, publish the
+workflow, and copy the webhook URL into `SLACK_WEBHOOK_URL`.
+
+The message is short on purpose. A pass is two lines and the link:
+
+```text
+✅ LMA nightly passed — develop 26b6b5e2 · 657 passed · 100 min
+Ran: publish, deploy, tests (3 shards) · Skipped: 168 opt-in (0 unexpected)
+```
+
+A failure is at most six lines and the link: the headline, up to three lines
+naming a failed test and why, one line of cause from `integ-tests/failure_cause.py`
+or the triage agent when there is one, and what ran:
+
+```text
+❌ LMA nightly failed at tests (shards 2, 3) — develop 1134038e · 2 failed / 649 passed
+• test_ws_stream_transcribes_to_meeting — connected and meeting created, but 0 transcript segments for… (engine: Amazon Transcribe)
+• test_mcp_layer_leaves_out_the_meeting_assistant_s_pinned_pa… — unexpected skip: no MCP servers layer is attached [run setup]
+Cause (triage agent, shard 2): The commit 1134038 added a new test test_mcp_layer_leaves_out_the_meeting_assistant_s_pinned_packages that skips when no MCP…
+Ran: publish, deploy, tests (3 shards) · Skipped: 166 opt-in (1 unexpected)
+```
+
+"Opt-in" counts every skip the run allows (an opt-in case or an optional
+feature the stack does not have); "unexpected" counts the skips `--no-skips`
+turned into failures. A `[run setup]` or `[meeting platform]` tag marks a failure
+that is not LMA's own. Assertions, tracebacks and the triage agent's full report
+are in the job artifacts behind the link.
 
 Four things about this are easy to get wrong and fail quietly:
 
