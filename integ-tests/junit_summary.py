@@ -16,9 +16,20 @@ Usage (see .gitlab-ci.yml)::
     python integ-tests/junit_summary.py \\
         --report integ-tests-report-1.xml integ-tests-report-2.xml \\
         --status "$CI_JOB_STATUS" \\
-        --job-url "$CI_JOB_URL" \\
-        --commit "$CI_COMMIT_SHA" \\
-        --stack "$LMA_INTEG_STACK" > slack-payload.json
+        --job-url "$CI_JOB_URL" --pipeline-url "$CI_PIPELINE_URL" \\
+        --commit "$CI_COMMIT_SHA" --branch "$CI_COMMIT_REF_NAME" \\
+        --started "$CI_PIPELINE_CREATED_AT" > slack-payload.json
+
+WHAT IT SAYS. One short message a night, because a long one is noise in the
+channel. A pass is two lines: the headline (branch, commit, tests passed,
+duration) and what ran and was skipped. A failure is at most six: the headline
+(which stage or shards failed, failed and passed counts), up to three lines
+naming a failed test and why in a phrase, one line of cause from
+failure_cause.py or the triage agent when there is one, and what ran. A skip
+that ``--no-skips`` turned into a failure is counted as unexpected; every skip
+left in the report is an opt-in or optional feature the run allows. Stack
+traces, the agent's full reasoning and the stack's events are in the job
+artifacts, behind the one link.
 
 PAYLOAD SHAPE. The target is a Slack **Workflow Builder** webhook, not an
 incoming webhook: installing a Slack app needs workspace-admin approval that a
@@ -29,8 +40,10 @@ declared on the trigger, and ignores anything it does not recognise. So the four
 keys below — ``status``, ``commit``, ``job_url``, ``summary`` — are a contract
 with the workflow and must be declared there, as Text, under exactly these
 names. Renaming one here without renaming it there posts a message with a blank
-variable rather than failing. The stack name and the per-test detail are folded
-into ``summary`` for that reason, rather than being keys of their own.
+variable rather than failing. ``status`` carries the whole headline (which also
+names the commit), ``summary`` the lines under it, and ``job_url`` the one link,
+so the workflow's template is ``{{status}}``, ``{{summary}}`` and ``{{job_url}}``
+on three lines.
 
 The workflow's message template must not use Slack's ``<url|label>`` link syntax
 or typed backticks and asterisks. Those are API mrkdwn: they render only in a
@@ -48,33 +61,30 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 
-# Slack rejects a whole message past 4000 characters rather than truncating it,
-# and the summary is one variable among several in the workflow's template. Well
-# under the cap, with the full detail a click away in the job artifacts.
-_DEFAULT_MAX_CHARS = 2000
+# Slack rejects a whole message past 4000 characters rather than truncating it.
+# The post is a few short lines by design, so this is only a backstop against a
+# pathological report; the full detail is a click away in the pipeline.
+_DEFAULT_MAX_CHARS = 1200
 
-# Per-failure budget. A pytest assertion message can be hundreds of lines of
-# diff; the first few lines are what identifies the failure in a chat message.
+# Kept for the triage agent's brief (failure_agent.py reads ``message``): a
+# pytest assertion message can be hundreds of lines of diff.
 _MAX_FAILURE_CHARS = 240
-_MAX_FAILURES_LISTED = 8
 
-# The triage agent's report gets its own budget on top of the body's, so a
-# verbose agent cannot crowd out the test results it is commenting on. Both
-# budgets together have to stay inside Slack's own 4000-character message cap,
-# which the whole post is rejected for exceeding.
-_MAX_AGENT_CHARS = 1200
-
-# Why a publish or deploy failed (see failure_cause.py). Inside the body's own
-# budget rather than on top of it: for those stages it is most of the message.
-_MAX_CAUSE_CHARS = 1400
-
-# The one-line list of modules that skipped checks, and how many each.
-_MAX_SKIPS_CHARS = 300
+# The post's own budgets. One message per night, read in a busy channel: a
+# headline that says pass or fail, at most three lines naming what failed and
+# why, one line of cause, and one line of what ran.
+_MAX_FAILURES_LISTED = 3
+_MAX_NAME_CHARS = 60
+_MAX_REASON_CHARS = 110
+_MAX_CAUSE_CHARS = 160
+_MAX_NOTE_CHARS = 160
 
 # The nightly builds the branch, deploys it, then tests it, and each of those is
 # a separate job so that each gets its own freshly vended AWS credentials. Any
@@ -86,21 +96,6 @@ _DEPLOY_STAGE = "deploy"
 _TESTS_STAGE = "tests"
 STAGES = (_PUBLISH_STAGE, _DEPLOY_STAGE, _TESTS_STAGE)
 
-# Where to look first, per stage. Plain text, no backticks or asterisks: a
-# message composed in Slack's Workflow Builder renders those literally.
-_STAGE_TRIAGE = {
-    _PUBLISH_STAGE: (
-        "The build of the branch failed before anything was deployed, so the "
-        "stack still holds the previous build and is unchanged. This is a build "
-        "failure, not a test failure: read the job log, not the stack."
-    ),
-    _DEPLOY_STAGE: (
-        "The branch built but CloudFormation did not accept it. A rollback left "
-        "unfinished is resumed by the next nightly deploy before it deploys; a "
-        "failure that repeats is the branch, or a stack that needs a person."
-    ),
-}
-
 
 @dataclass
 class _Failure:
@@ -110,15 +105,26 @@ class _Failure:
     # "lma", "environment" or "external": the lma_failure_kind property
     # (failure_kind.PROPERTY, written by failure_kind.mark), unset meaning LMA's own.
     group: str = "lma"
+    # The speech engine a streamed meeting's record names, when the failure
+    # message says (ws_stream_probe.no_segments_message): which engine produced
+    # no text is the first thing to know about a stream that got no segments.
+    engine: str | None = None
+    # Which shard's report it came from, 1-based; None for a single report.
+    shard: int | None = None
+
+    @property
+    def unexpected_skip(self) -> bool:
+        """A skip that ``--no-skips`` turned into a failure (conftest.py)."""
+        return "skipped under --no-skips" in self.message
 
 
-#: The headings the failures are listed under, in this order. LMA's own come
-#: first: they are the ones that say the branch is broken. The other two need
-#: someone to fix the run or wait out a platform, not the code.
-_GROUP_HEADINGS = {
-    "lma": "LMA failures:",
-    "environment": "Run setup (a variable, secret or dependency the run lacks), not LMA:",
-    "external": "Virtual Participant could not get into the third-party meeting (likely the platform):",
+#: The failure kinds, in the order the post lists them. LMA's own come first:
+#: they are the ones that say the branch is broken. The other two need someone
+#: to fix the run or wait out a platform, not the code, and are tagged so.
+_GROUP_TAGS = {
+    "lma": "",
+    "environment": " [run setup]",
+    "external": " [meeting platform]",
 }
 
 
@@ -129,12 +135,26 @@ FAILURE_KIND_PROPERTY = "lma_failure_kind"
 
 def _group_of(case: ET.Element, message: str) -> str:
     for prop in case.iter("property"):
-        if prop.get("name") == FAILURE_KIND_PROPERTY and prop.get("value") in _GROUP_HEADINGS:
+        if prop.get("name") == FAILURE_KIND_PROPERTY and prop.get("value") in _GROUP_TAGS:
             return prop.get("value") or "lma"
     # A report written before the property existed still says why.
     if "skipped under --no-skips" in message:
         return "environment"
     return "lma"
+
+
+# How ws_stream_probe.no_segments_message names the engine (#1671).
+_ENGINE_NAMED = re.compile(r"record names (.+?) as the engine")
+_ENGINE_NONE = "names no transcription engine"
+
+
+def _engine_of(text: str) -> str | None:
+    match = _ENGINE_NAMED.search(text)
+    if match:
+        return match.group(1)
+    if _ENGINE_NONE in text:
+        return "none recorded"
+    return None
 
 
 @dataclass
@@ -162,10 +182,18 @@ class _Report:
     # Reports that could not be read, when others could. The run is summarised
     # from the readable ones, and these say what the summary is missing.
     gaps: list[str] = field(default_factory=list)
+    # How many reports (shard jobs) this was merged from, and which of them
+    # (1-based) left no readable report.
+    shards: int = 1
+    missing_shards: list[int] = field(default_factory=list)
 
     @property
     def passed(self) -> int:
         return max(self.total - self.failures - self.errors - self.skipped, 0)
+
+    @property
+    def failed(self) -> list[_Failure]:
+        return [failure for failure in self.detail if failure.kind != "SKIPPED"]
 
 
 def _text_of(element: ET.Element) -> str:
@@ -189,21 +217,16 @@ def _first_lines(text: str, limit: int = _MAX_FAILURE_CHARS) -> str:
     return collapsed
 
 
-def _capped(text: str, limit: int) -> str:
-    """Trim to a budget while keeping the line structure.
-
-    Unlike ``_first_lines`` this preserves newlines, because it is used on
-    prose written to be read as lines rather than on a traceback being reduced
-    to one identifying string. Cuts at the last line break inside the budget so
-    the result never ends mid-sentence.
-    """
+def _clip(text: str, limit: int) -> str:
+    """One line of at most ``limit`` characters, cut at a word where it can be."""
+    text = " ".join(text.split())
     if len(text) <= limit:
         return text
-    cut = text[:limit]
-    boundary = cut.rfind("\n")
-    if boundary > limit // 2:
-        cut = cut[:boundary]
-    return cut.rstrip() + "\n… (truncated — the full report is in the job artifacts)"
+    cut = text[: limit - 1]
+    space = cut.rfind(" ")
+    if space > limit // 2:
+        cut = cut[:space]
+    return cut.rstrip(" ,;:—-") + "…"
 
 
 def _read_optional(path: str | None) -> str | None:
@@ -222,10 +245,9 @@ def _read_optional(path: str | None) -> str | None:
         return None
 
 
-def _agent_reports(paths: list[str] | None) -> str | None:
-    """The triage agents' reports, one per shard that produced one, joined."""
-    texts = [text.strip() for text in map(_read_optional, paths or []) if text and text.strip()]
-    return "\n\n".join(texts) or None
+def _agent_reports(paths: list[str] | None) -> list[str | None]:
+    """The triage agents' reports, one per shard in shard order, None where absent."""
+    return [text.strip() or None if text else None for text in map(_read_optional, paths or [])]
 
 
 def parse_report(path: Path) -> _Report:
@@ -263,18 +285,17 @@ def parse_report(path: Path) -> _Report:
             for tag, kind in (("failure", "FAILED"), ("error", "ERROR"), ("skipped", "SKIPPED")):
                 for element in case.findall(tag):
                     outcome = kind.lower()
-                    message = _first_lines(_text_of(element))
+                    text = _text_of(element)
+                    message = _first_lines(text)
                     report.detail.append(
                         _Failure(
                             name=name,
                             kind=kind,
                             message=message,
                             group=_group_of(case, message) if kind != "SKIPPED" else "lma",
+                            engine=_engine_of(text) if kind != "SKIPPED" else None,
                         )
                     )
-            # Every case, not just the interesting ones: a reader wants to see
-            # WHICH checks ran, and a count alone cannot show that the one test
-            # they care about was among them.
             report.cases.append(
                 _Case(
                     name=name,
@@ -286,215 +307,271 @@ def parse_report(path: Path) -> _Report:
     return report
 
 
-def _group_heading(group: str, count: int) -> str:
-    """A group's heading with its count: "LMA failures (3):"."""
-    text = _GROUP_HEADINGS[group]
-    return f"{text[:-1]} ({count}):"
-
-
-def _only_outside_lma(report: _Report) -> bool:
-    """Whether the report's failures are all run-setup or platform ones."""
-    failed = [failure for failure in report.detail if failure.kind != "SKIPPED"]
-    return (
-        not report.problem
-        and not report.gaps
-        and bool(failed)
-        and all(failure.group != "lma" for failure in failed)
-    )
-
-
 def merge_reports(reports: list[_Report]) -> _Report:
     """One report for a run that the scheduled pipeline split into shard jobs.
 
-    Totals are summed and the cases kept in shard order. When no shard's report
-    could be read, the result carries every shard's ``problem``; when only some
-    could, their problems become ``gaps``, so the summary counts what ran and
-    still says which part of the suite has no result.
+    The reports are the shards' in shard order. Totals are summed, each failure
+    remembers its shard, and the cases are kept in shard order. When no shard's
+    report could be read, the result carries every shard's ``problem``; when
+    only some could, their problems become ``gaps``, so the summary counts what
+    ran and still says which part of the suite has no result.
     """
     if len(reports) == 1:
         return reports[0]
-    readable = [r for r in reports if not r.problem]
-    missing = [r.problem for r in reports if r.problem]
+    readable = [(i, r) for i, r in enumerate(reports, start=1) if not r.problem]
+    missing = [i for i, r in enumerate(reports, start=1) if r.problem]
     if not readable:
-        return _Report(problem="\n".join(missing))
-    merged = _Report(gaps=missing)
-    for report in readable:
+        return _Report(
+            problem="\n".join(r.problem or "" for r in reports),
+            shards=len(reports),
+            missing_shards=missing,
+        )
+    merged = _Report(
+        gaps=[reports[i - 1].problem or "" for i in missing],
+        shards=len(reports),
+        missing_shards=missing,
+    )
+    for index, report in readable:
         merged.total += report.total
         merged.failures += report.failures
         merged.errors += report.errors
         merged.skipped += report.skipped
         merged.duration += report.duration
+        for failure in report.detail:
+            failure.shard = index
         merged.detail.extend(report.detail)
         merged.cases.extend(report.cases)
         merged.gaps.extend(report.gaps)
     return merged
 
 
-def _case_lines(report: _Report) -> list[str]:
-    """What the run covered, in at most two lines.
+def _duration(seconds: float) -> str:
+    """"95s" under two minutes, "75 min" under two hours, "2 h 5 min" above."""
+    if seconds < 120:
+        return f"{seconds:.0f}s"
+    minutes = round(seconds / 60)
+    if minutes < 120:
+        return f"{minutes} min"
+    return f"{minutes // 60} h {minutes % 60} min"
 
-    The failures are already listed by name above this, so the only coverage
-    detail worth a line of chat is the part that did not run: the skipped
-    checks, grouped by module with a count. Modules whose every check passed
-    are counted, not named; the JUnit report in the job artifacts names every
-    check. (The full per-module listing this replaced ran to a hundred-odd
-    lines of ticks and was cut by the character cap before it ended.)
-    """
-    if not report.cases:
-        return []
 
-    by_module: dict[str, list[_Case]] = {}
-    for case in report.cases:
-        label = (case.module or "tests").rsplit(".", 1)[-1] or case.module
-        by_module.setdefault(label, []).append(case)
+def _elapsed(started: str | None, now: datetime | None) -> float | None:
+    """Seconds since ``started`` (ISO 8601, as $CI_PIPELINE_CREATED_AT), or None."""
+    if not started:
+        return None
+    try:
+        begun = datetime.fromisoformat(started.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if begun.tzinfo is None:
+        begun = begun.replace(tzinfo=timezone.utc)
+    seconds = ((now or datetime.now(timezone.utc)) - begun).total_seconds()
+    return seconds if seconds >= 0 else None
 
-    clean = failing = 0
-    skips: dict[str, int] = {}
-    for module, cases in by_module.items():
-        outcomes = {case.outcome for case in cases}
-        if outcomes & {"failed", "error"}:
-            failing += 1
-        skipped = sum(1 for case in cases if case.outcome == "skipped")
-        if skipped:
-            skips[module] = skipped
-        if outcomes == {"passed"}:
-            clean += 1
 
-    parts = [f"{clean} all passed"]
-    if failing:
-        parts.append(f"{failing} with failures")
-    if skips:
-        parts.append(f"{len(skips)} with skips")
-    lines = [f"Modules ({len(by_module)}): " + ", ".join(parts)]
-    if skips:
-        named = ", ".join(f"{module} ({count})" for module, count in skips.items())
-        lines.append("Skipped in: " + _first_lines(named, _MAX_SKIPS_CHARS))
+# The pieces of a failure message that only repeat what the bullet already
+# says: the exception class, and the rewritten-skip preamble.
+_EXCEPTION_PREFIX = re.compile(r"^(?:[\w.]+\.)?\w*(?:Error|Exception|Failed)\w*:\s*")
+_NO_SKIPS = re.compile(r"skipped under --no-skips[^:]*:\s*(.*)", re.S)
+_SKIP_REASON = re.compile(r"Skipped: ([^'\"]+)")
+
+
+def _reason(failure: _Failure) -> str:
+    """Why one test failed, in a phrase: the first sentence of its message."""
+    text = failure.message.replace(" …", "")
+    if failure.unexpected_skip:
+        match = _NO_SKIPS.search(text)
+        inner = match.group(1) if match else ""
+        quoted = _SKIP_REASON.search(inner)
+        why = (quoted.group(1) if quoted else inner).strip(" '\")(")
+        return _clip(f"unexpected skip: {why}" if why else "unexpected skip", _MAX_REASON_CHARS)
+    text = _EXCEPTION_PREFIX.sub("", text)
+    # The first sentence, or the part before a dash that starts an explanation.
+    first = re.split(r"(?<=[^.\s]{2})\. | — ", text, maxsplit=1)[0]
+    if failure.engine:
+        engine = f" (engine: {failure.engine})"
+        return _clip(first, _MAX_REASON_CHARS - len(engine)) + engine
+    return _clip(first or "no message", _MAX_REASON_CHARS)
+
+
+def _bullets(report: _Report, limit: int = _MAX_FAILURES_LISTED) -> list[str]:
+    """At most ``limit`` lines naming what failed and why, LMA's own first."""
+    order = list(_GROUP_TAGS)
+    shown = sorted(report.failed, key=lambda failure: order.index(failure.group))
+    lines = [
+        f"• shard {shard} — no test report (the job ended before pytest wrote one)"
+        for shard in report.missing_shards
+    ]
+    lines += [
+        f"• {_clip(failure.name, _MAX_NAME_CHARS)} — {_reason(failure)}{_GROUP_TAGS[failure.group]}"
+        for failure in shown
+    ]
+    if len(lines) > limit:
+        more = len(lines) - (limit - 1)
+        lines = lines[: limit - 1] + [f"• +{more} more — see the test report"]
     return lines
 
 
-def _duration(seconds: float) -> str:
-    """"95s" under two minutes, "75 min" above."""
-    return f"{seconds:.0f}s" if seconds < 120 else f"{seconds / 60:.0f} min"
+def _cause_line(cause: str | None, agent_report: str | list[str | None] | None) -> str | None:
+    """One line of why, from failure_cause.py or the triage agent, or None.
+
+    failure_cause.py writes a stack state line, then the failed resources as
+    "• Resource: reason" lines, or the decisive lines of the job log; the first
+    failed resource is the cause (with the first line of its build log, when
+    failure_cause quoted one under it), the first log line otherwise. The agent
+    writes "ROOT CAUSE: …"; one that says "not determined" is no cause. Given
+    one agent report per shard, the first with a cause is quoted and its shard
+    named, since the post may list failures from several.
+    """
+    if cause and cause.strip():
+        raw = [line for line in cause.splitlines() if line.strip()]
+        lines = [line.strip() for line in raw]
+        resource = None
+        for index, line in enumerate(raw):
+            if line.startswith("•"):
+                resource = line[1:].strip()
+                # The indented line under a failed in-stack build is the
+                # build log's own reason, which says more than "did not complete".
+                if index + 1 < len(raw) and raw[index + 1].startswith("    "):
+                    resource += f" — {raw[index + 1].strip()}"
+                break
+        other = next(
+            (line for line in lines if not line.startswith("Stack is ") and not line.endswith(":")),
+            None,
+        )
+        picked = resource or other or lines[0]
+        return _clip(f"Cause: {picked}", _MAX_CAUSE_CHARS)
+    reports = agent_report if isinstance(agent_report, list) else [agent_report]
+    for shard, text in enumerate(reports, start=1):
+        for line in (text or "").splitlines():
+            match = re.match(r"\s*ROOT CAUSE:\s*(.*)", line)
+            if match and match.group(1) and not match.group(1).lower().startswith("not determined"):
+                source = f"triage agent, shard {shard}" if len(reports) > 1 else "triage agent"
+                return _clip(f"Cause ({source}): {match.group(1)}", _MAX_CAUSE_CHARS)
+    return None
 
 
-def build_summary(
+_STACK_STATE = re.compile(r"Stack is ([A-Z_]+)")
+
+
+def _ran_line(report: _Report, stage: str, cause: str | None) -> str:
+    """What ran and what was skipped, in one line."""
+    if stage == _PUBLISH_STAGE:
+        return "Ran: publish (failed) · Not run: deploy, tests (the stack is unchanged)"
+    if stage == _DEPLOY_STAGE:
+        state = _STACK_STATE.search(cause or "")
+        left = f"; stack left {state.group(1)}" if state else ""
+        return f"Ran: publish, deploy (failed{left}) · Not run: tests"
+    shards = f" ({report.shards} shards)" if report.shards > 1 else ""
+    ran = f"Ran: publish, deploy, tests{shards}"
+    if report.problem:
+        return f"{ran} · no test report to count skips from"
+    unexpected = sum(1 for failure in report.failed if failure.unexpected_skip)
+    return f"{ran} · Skipped: {report.skipped} opt-in ({unexpected} unexpected)"
+
+
+def _commit_label(branch: str | None, commit: str | None) -> str:
+    short = (commit or "unknown")[:8]
+    return f"{branch} {short}" if branch else short
+
+
+def _failed_where(report: _Report, stage: str) -> str:
+    """"tests (shards 2, 3)": the stage, and which shards when there are several."""
+    if stage != _TESTS_STAGE or report.shards <= 1:
+        return stage
+    shards = sorted({f.shard for f in report.failed if f.shard} | set(report.missing_shards))
+    if not shards:
+        return stage
+    label = "shard" if len(shards) == 1 else "shards"
+    return f"{stage} ({label} {', '.join(map(str, shards))})"
+
+
+def build_message(
     report: _Report,
     *,
-    stack: str | None = None,
-    region: str | None = None,
-    ok: bool = True,
+    status: str,
+    commit: str = "",
+    branch: str | None = None,
     stage: str = _TESTS_STAGE,
-    template_url: str | None = None,
-    agent_report: str | None = None,
+    agent_report: str | list[str | None] | None = None,
     cause: str | None = None,
     note: str | None = None,
-    max_chars: int = _DEFAULT_MAX_CHARS,
-) -> str:
-    """Compose the human-readable body of the notification."""
-    where = stack or "(stack not named)"
-    if region:
-        where = f"{where} ({region})"
+    started: str | None = None,
+    now: datetime | None = None,
+) -> tuple[str, list[str], bool]:
+    """The headline, the lines under it, and whether this is a failure post.
 
-    lines: list[str] = []
+    A pass is two lines: the headline, and what ran and was skipped. A failure
+    is at most six: the headline, up to three lines naming what failed and
+    why, a line of cause when there is one, and what ran. A note about a stale
+    commit adds a line to either, because testing old code is worth saying.
+    """
+    normalised = (status or "").strip().lower()
+    canceled = normalised in ("canceled", "cancelled")
+    where = _commit_label(branch, commit)
+    failed_count = report.failures + report.errors
+    note_line = _clip(note, _MAX_NOTE_CHARS) if note and note.strip() else None
+
     if stage != _TESTS_STAGE:
-        # A stage before the tests failed, so there is no report to summarise
-        # and its absence is not the news. Name the stage that failed instead:
-        # "no results to report" would read as a broken notification rather
-        # than as a build that never got as far as testing.
-        lines.append(f"Stack {where} — the {stage} stage failed, so no tests ran.")
-        if cause and cause.strip():
-            # The reason first: it is what decides who acts and how, and the
-            # stage's general guidance below is the same every night.
-            lines.append("")
-            lines.append(_capped(cause.strip(), _MAX_CAUSE_CHARS))
-        lines.append("")
-        lines.append(_STAGE_TRIAGE.get(stage, _STAGE_TRIAGE[_DEPLOY_STAGE]))
-        body = "\n".join(lines).strip()
-        if len(body) > max_chars:
-            body = body[:max_chars].rstrip() + "\n… (truncated — see the job log)"
-        return body
+        # A stage before the tests failed (only failures post from there): no
+        # report exists, and its absence is not the news.
+        verb = "canceled" if canceled else "failed"
+        icon = "⚠️" if canceled else "❌"
+        headline = f"{icon} LMA nightly {verb} at {stage} — {where} · no tests ran"
+        lines = [line for line in (_cause_line(cause, None), note_line) if line]
+        return headline, lines + [_ran_line(report, stage, cause)], True
+
+    clean = (
+        normalised == "success"
+        and not report.problem
+        and not report.gaps
+        and not failed_count
+        and report.total > 0
+    )
+    if clean:
+        took = _elapsed(started, now)
+        duration = _duration(took if took is not None else report.duration)
+        headline = f"✅ LMA nightly passed — {where} · {report.passed} passed · {duration}"
+        return headline, [line for line in (_ran_line(report, stage, None), note_line) if line], False
 
     if report.problem:
-        lines.append(f"Stack {where} — no results to report.")
-        lines.append(report.problem)
+        counts = "no test results"
+    elif report.total == 0:
+        counts = "no tests collected"
     else:
-        lines.append(
-            f"Stack {where} — {report.passed} passed, "
-            f"{report.failures + report.errors} failed, "
-            f"{report.skipped} skipped, in {_duration(report.duration)}"
-        )
-        for gap in report.gaps:
-            lines.append(f"⚠️ Part of the suite has no result. {gap}")
-    if note and note.strip():
-        # About which commit was tested, so it applies whatever the report says.
-        lines.append(_capped(note.strip(), _MAX_CAUSE_CHARS))
-    if not report.problem:
-        if template_url:
-            # What was actually deployed and tested. Worth a line because the
-            # nightly builds and deploys the commit before testing it, so "which
-            # artifacts" is a real question with a real answer.
-            lines.append(f"Deployed: {template_url}")
-        if report.total == 0:
-            # Red flag of its own: the suite collected nothing, which under
-            # --no-skips should be impossible. A green job here would mean the
-            # nightly tested nothing at all.
-            lines.append(
-                "No tests ran. The suite collected nothing — check the pytest "
-                "invocation and the stack name."
-            )
-        shown = [failure for failure in report.detail if failure.kind != "SKIPPED"] or [
-            failure for failure in report.detail if failure.kind == "SKIPPED"
-        ]
-        if shown:
-            # Grouped only when some failure is not LMA's own: a night whose
-            # every failure is LMA's reads as before.
-            grouped = any(failure.group != "lma" for failure in shown)
-            order = list(_GROUP_HEADINGS)
-            listed = sorted(shown, key=lambda failure: order.index(failure.group)) if grouped else shown
-            # Each heading carries its group's count, so a group cut by the cap
-            # below is still named, with its count, after the list.
-            counts = {group: sum(1 for f in shown if f.group == group) for group in order}
-            heading = None
-            for failure in listed[:_MAX_FAILURES_LISTED]:
-                if grouped and failure.group != heading:
-                    heading = failure.group
-                    lines.append("")
-                    lines.append(_group_heading(heading, counts[heading]))
-                elif heading is None and not grouped:
-                    heading = "lma"
-                    lines.append("")
-                lines.append(f"{failure.kind} {failure.name}")
-                if failure.message:
-                    lines.append(f"    {failure.message}")
-            remaining = len(shown) - _MAX_FAILURES_LISTED
-            if remaining > 0:
-                lines.append(f"… and {remaining} more — see the JUnit report in the artifacts.")
-                if grouped:
-                    seen = {failure.group for failure in listed[:_MAX_FAILURES_LISTED]}
-                    for group in order:
-                        if counts[group] and group not in seen:
-                            lines.append(f"  (not listed) {_group_heading(group, counts[group])}")
+        counts = f"{failed_count} failed / {report.passed} passed"
+    if failed_count and not report.problem and not report.gaps and all(
+        failure.group != "lma" for failure in report.failed
+    ):
+        counts += " (run setup or meeting platform only)"
+    if canceled:
+        headline = f"⚠️ LMA nightly canceled at {_failed_where(report, stage)} — {where} · {counts}"
+    elif normalised == "success":
+        # The job and its report disagree; say so rather than post green.
+        headline = f"⚠️ LMA nightly passed, but its report does not — {where} · {counts}"
+    else:
+        headline = f"❌ LMA nightly failed at {_failed_where(report, stage)} — {where} · {counts}"
 
-        case_lines = _case_lines(report)
-        if case_lines:
-            lines.append("")
-            lines.extend(case_lines)
+    if report.problem:
+        bullets = ["• no test report from any shard (the jobs ended before pytest wrote one)"]
+    elif report.total == 0:
+        bullets = ["• the suite collected no tests: check the pytest invocation and the stack name"]
+    else:
+        # One fewer when the note takes a line, so the post stays inside six.
+        bullets = _bullets(report, _MAX_FAILURES_LISTED - (1 if note_line else 0))
+    lines = bullets + [
+        line for line in (_cause_line(None, agent_report), note_line) if line
+    ]
+    return headline, lines + [_ran_line(report, stage, None)], True
 
-    body = "\n".join(lines).strip()
 
-    # The triage agent's reading of the failure, if it ran. Appended AFTER the
-    # deterministic body is already within budget, and given its own slice of
-    # the message, so a long agent report can never push the test results out
-    # of the notification: the facts outrank the interpretation of them.
-    if agent_report and agent_report.strip():
-        if len(body) > max_chars:
-            body = body[:max_chars].rstrip() + "\n… (truncated — full report in the job artifacts)"
-        head = _capped(agent_report.strip(), _MAX_AGENT_CHARS)
-        return f"{body}\n\n🤖 Triage:\n{head}"
-
-    if len(body) > max_chars:
-        body = body[:max_chars].rstrip() + "\n… (truncated — full report in the job artifacts)"
-    return body
+def build_summary(report: _Report, **kwargs) -> str:
+    """The lines under the headline, as the ``summary`` variable carries them."""
+    kwargs.setdefault("status", "success" if kwargs.pop("ok", True) else "failed")
+    max_chars = kwargs.pop("max_chars", _DEFAULT_MAX_CHARS)
+    _, lines, _ = build_message(report, **kwargs)
+    body = "\n".join(lines)
+    return body if len(body) <= max_chars else _clip(body, max_chars)
 
 
 def build_payload(
@@ -503,50 +580,47 @@ def build_payload(
     status: str,
     job_url: str,
     commit: str,
-    stack: str | None = None,
-    region: str | None = None,
+    pipeline_url: str = "",
+    branch: str | None = None,
     stage: str = _TESTS_STAGE,
-    template_url: str | None = None,
-    agent_report: str | None = None,
+    agent_report: str | list[str | None] | None = None,
     cause: str | None = None,
     note: str | None = None,
+    started: str | None = None,
+    now: datetime | None = None,
     max_chars: int = _DEFAULT_MAX_CHARS,
 ) -> dict[str, str]:
-    """Build the flat, all-string object a Workflow Builder trigger accepts."""
-    normalised = (status or "").strip().lower()
-    if normalised == "success":
-        headline, ok = "✅ PASSED", True
-    elif normalised in ("canceled", "cancelled"):
-        headline, ok = "⚠️ CANCELED", False
+    """Build the flat, all-string object a Workflow Builder trigger accepts.
+
+    ``status`` carries the headline, ``summary`` the lines under it, and
+    ``job_url`` the one link: the pipeline on a pass, its test report when
+    tests failed, and the failed job when a stage before the tests failed,
+    because that job's log is where its reason is.
+    """
+    headline, lines, failed = build_message(
+        report,
+        status=status,
+        commit=commit,
+        branch=branch,
+        stage=stage,
+        agent_report=agent_report,
+        cause=cause,
+        note=note,
+        started=started,
+        now=now,
+    )
+    if not pipeline_url or stage != _TESTS_STAGE:
+        link = job_url or pipeline_url
     else:
-        headline, ok = "❌ FAILED", False
-
-    # Every failure is run setup or a meeting the VP could not get into.
-    if not ok and normalised not in ("canceled", "cancelled") and _only_outside_lma(report):
-        headline = "❌ FAILED (only run setup or a meeting join)"
-    # A job that reports success while its report lists failures means the two
-    # disagree; say so rather than posting a green headline over red detail.
-    if ok and not report.problem and (report.failures or report.errors):
-        headline = "⚠️ PASSED (report lists failures)"
-    elif ok and not report.problem and report.gaps:
-        headline = "⚠️ PASSED (a shard has no report)"
-
+        link = f"{pipeline_url.rstrip('/')}/test_report" if failed else pipeline_url
+    body = "\n".join(lines)
+    if len(body) > max_chars:
+        body = body[: max_chars - 1].rstrip() + "…"
     return {
         "status": headline,
         "commit": (commit or "unknown")[:8],
-        "job_url": job_url or "",
-        "summary": build_summary(
-            report,
-            stack=stack,
-            region=region,
-            ok=ok,
-            stage=stage,
-            template_url=template_url,
-            agent_report=agent_report,
-            cause=cause,
-            note=note,
-            max_chars=max_chars,
-        ),
+        "job_url": link or "",
+        "summary": body,
     }
 
 
@@ -558,8 +632,8 @@ def main(argv: list[str] | None = None) -> int:
         nargs="+",
         default=["integ-tests-report.xml"],
         help=(
-            "Path to the pytest JUnit XML, or one per shard job; they are "
-            "summarised as one run (default: integ-tests-report.xml)."
+            "Path to the pytest JUnit XML, or one per shard job in shard order; "
+            "they are summarised as one run (default: integ-tests-report.xml)."
         ),
     )
     args_parser.add_argument(
@@ -568,9 +642,23 @@ def main(argv: list[str] | None = None) -> int:
         help="Job status, e.g. $CI_JOB_STATUS. Anything but 'success' reads as failed.",
     )
     args_parser.add_argument("--job-url", default="", help="Job URL, e.g. $CI_JOB_URL.")
+    args_parser.add_argument(
+        "--pipeline-url",
+        default="",
+        help="Pipeline URL, e.g. $CI_PIPELINE_URL: the link for the tests stage's post.",
+    )
     args_parser.add_argument("--commit", default="", help="Commit SHA, e.g. $CI_COMMIT_SHA.")
-    args_parser.add_argument("--stack", default=None, help="Target stack name, for the summary.")
-    args_parser.add_argument("--region", default=None, help="Target region, for the summary.")
+    args_parser.add_argument(
+        "--branch", default="", help="Branch tested, e.g. $CI_COMMIT_REF_NAME, for the headline."
+    )
+    args_parser.add_argument(
+        "--started",
+        default="",
+        help=(
+            "When the pipeline started, e.g. $CI_PIPELINE_CREATED_AT: a pass gives "
+            "the night's duration from it, else the reports' test time."
+        ),
+    )
     args_parser.add_argument(
         "--stage",
         default=_TESTS_STAGE,
@@ -578,22 +666,17 @@ def main(argv: list[str] | None = None) -> int:
         help=(
             "Which stage of the nightly is reporting. Anything but "
             f"'{_TESTS_STAGE}' means the run failed before the tests, and the "
-            "summary names that stage instead of summarising a report that was "
+            "post names that stage instead of summarising a report that was "
             f"never written (default: {_TESTS_STAGE})."
         ),
-    )
-    args_parser.add_argument(
-        "--template-url",
-        default=None,
-        help="The template this run deployed and tested, shown in the summary.",
     )
     args_parser.add_argument(
         "--agent-report",
         nargs="+",
         default=None,
         help=(
-            "Paths to the triage agents' reports, one per shard. Each is appended "
-            "under a 'Triage' heading when it exists and is non-empty; a missing file is "
+            "Paths to the triage agents' reports, one per shard. Its ROOT CAUSE "
+            "line becomes the post's cause line; a missing or empty file is "
             "not an error, because the agent is advisory and may not have run."
         ),
     )
@@ -602,8 +685,8 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help=(
             "Path to the reason a publish or deploy failed, from "
-            "failure_cause.py. Shown under the failed stage when the file exists "
-            "and is non-empty; ignored for the tests stage, which has its report."
+            "failure_cause.py. Its first failed resource or decisive log line "
+            "becomes the cause line; ignored for the tests stage."
         ),
     )
     args_parser.add_argument(
@@ -611,7 +694,7 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help=(
             "Path to a line about the commit tested (upstream_note.py), shown "
-            "under the counts when the file exists and is non-empty."
+            "when the file exists and is non-empty."
         ),
     )
     args_parser.add_argument(
@@ -622,18 +705,19 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = args_parser.parse_args(argv)
 
+    stage = args.stage
     payload = build_payload(
         merge_reports([parse_report(Path(path)) for path in args.report]),
         status=args.status,
         job_url=args.job_url,
+        pipeline_url=args.pipeline_url,
         commit=args.commit,
-        stack=args.stack,
-        region=args.region,
-        stage=args.stage,
-        template_url=args.template_url,
+        branch=args.branch or None,
+        stage=stage,
         agent_report=_agent_reports(args.agent_report),
-        cause=_read_optional(args.cause),
+        cause=_read_optional(args.cause) if stage != _TESTS_STAGE else None,
         note=_read_optional(args.note),
+        started=args.started or None,
         max_chars=args.max_chars,
     )
     json.dump(payload, sys.stdout)
@@ -641,7 +725,7 @@ def main(argv: list[str] | None = None) -> int:
     # payload being piped to curl. This is what makes the job log end with the
     # run's result rather than with pytest's last line, including on the runs
     # where no webhook is configured and nothing is posted anywhere.
-    print(f"{payload['status']}\n{payload['summary']}", file=sys.stderr)
+    print(f"{payload['status']}\n{payload['summary']}\n{payload['job_url']}", file=sys.stderr)
     return 0
 
 

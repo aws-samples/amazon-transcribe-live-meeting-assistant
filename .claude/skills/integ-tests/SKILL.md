@@ -124,7 +124,10 @@ Two things to know before changing it: the four payload keys (`status`, `commit`
 which silently ignores keys it does not declare, so a rename posts a blank
 variable rather than failing; and the summary must stay free of Slack's
 `<url|label>` syntax, backticks and asterisks, which Workflow Builder renders
-literally. `junit_summary.py` must never raise — it runs after a job that may
+literally. The post is short by request: two lines on a pass, at most six on a
+failure (headline, up to three failed tests with a phrase each, one cause line,
+what ran and was skipped), with detail left in the artifacts behind the one link;
+keep it that way. `junit_summary.py` must never raise — it runs after a job that may
 have died anywhere — and its cases are covered in `test_ci_plumbing.py`.
 
 ## Security tests
