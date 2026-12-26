@@ -563,9 +563,8 @@ ai_mr_review:
   # two values without passing an artifact between them.
   LMA_ARTIFACT_BUCKET_BASENAME: lma-integtest-nightly-artifacts
   LMA_ARTIFACT_PREFIX: nightly
-  # Derived once, here, from the three values above. The deploy job deploys it
-  # and the notification names it, so "which artifacts was this?" has an answer
-  # in the channel rather than only in a job log.
+  # Derived once, here, from the three values above, for the deploy job; the
+  # deploy job's log names it, so "which artifacts was this?" has an answer.
   LMA_TEMPLATE_URL: "https://s3.${AWS_DEFAULT_REGION}.amazonaws.com/${LMA_ARTIFACT_BUCKET_BASENAME}-${AWS_DEFAULT_REGION}/${LMA_ARTIFACT_PREFIX}/lma-main.yaml"
   # What the Slack post below summarises. Publish and deploy have no report
   # (a missing one is expected there); the test shards and the report job
@@ -576,7 +575,10 @@ ai_mr_review:
 # One Slack post per run. The publish and deploy jobs post only when they fail,
 # because on a good night the tests have the result worth reading. The test
 # shards never post; nightly_integ_report posts for all of them, either way. So
-# a run produces exactly one message, from the stage that decided the outcome.
+# a run produces exactly one message, from the stage that decided the outcome:
+# two lines on a pass (three when the commit tested is behind the public
+# develop), at most six on a failure (what failed, why, one line of cause),
+# with one link to the pipeline, its test report or the failed job.
 #
 # ⚠️ WHY THIS IS HERE AND NOT GitLab's OWN SLACK INTEGRATION. That integration
 # fires on `pipeline_events` for a branch and, like the pipeline BADGE, cannot
@@ -640,10 +642,10 @@ ai_mr_review:
     --status "$CI_JOB_STATUS"
     --stage "$NIGHTLY_STAGE"
     --job-url "$CI_JOB_URL"
+    --pipeline-url "$CI_PIPELINE_URL"
     --commit "$CI_COMMIT_SHA"
-    --stack "$LMA_INTEG_STACK"
-    --region "$AWS_DEFAULT_REGION"
-    --template-url "$LMA_TEMPLATE_URL"
+    --branch "$CI_COMMIT_REF_NAME"
+    --started "$CI_PIPELINE_CREATED_AT"
     --cause failure-cause.txt
     --note upstream-note.txt
     --agent-report $NIGHTLY_AGENT_REPORTS > slack-payload.json

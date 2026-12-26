@@ -209,38 +209,36 @@ def test_counts_and_duration_are_read_from_the_report(tmp_path: Path):
 
 def test_failing_tests_are_named_with_their_assertion_in_the_summary(tmp_path: Path):
     report = junit_summary.parse_report(_write(tmp_path, _FAILING_REPORT))
-    summary = junit_summary.build_summary(
-        report, stack="lma-integtest1", region="us-west-2", ok=False
-    )
-    assert "lma-integtest1 (us-west-2)" in summary
-    assert "2 passed, 2 failed" in summary
-    assert "FAILED test_ws_stream_transcribes_to_meeting" in summary
-    assert "no transcript segments were produced" in summary
-    # An <error> is a different element from a <failure> and must not be dropped.
-    assert "ERROR test_vp_registry_lifecycle" in summary
+    summary = junit_summary.build_summary(report, ok=False)
+    assert "• test_ws_stream_transcribes_to_meeting — no transcript segments were produced within 90s" in summary
+    # An <error> is a different element from a <failure> and must not be
+    # dropped; the exception class is cut, the reason kept.
+    assert "• test_vp_registry_lifecycle — AccessDenied" in summary
+    # No traceback reaches the channel.
+    assert "Traceback" not in summary and "line 400" not in summary
 
 
 def test_passing_runs_do_not_list_per_test_detail(tmp_path: Path):
     report = junit_summary.parse_report(_write(tmp_path, _PASSING_REPORT))
-    summary = junit_summary.build_summary(report, stack="lma-integtest1", ok=True)
-    assert "3 passed, 0 failed" in summary
-    assert "FAILED" not in summary
+    summary = junit_summary.build_summary(report, ok=True)
+    assert summary == "Ran: publish, deploy, tests · Skipped: 0 opt-in (0 unexpected)"
 
 
 def test_a_missing_report_is_summarised_rather_than_raising(tmp_path: Path):
     """The job can die in before_script, before pytest writes anything."""
     report = junit_summary.parse_report(tmp_path / "absent.xml")
     assert report.problem is not None
-    summary = junit_summary.build_summary(report, stack="lma-integtest1", ok=False)
-    assert "no results to report" in summary
-    assert "No JUnit report" in summary
+    payload = junit_summary.build_payload(report, status="failed", job_url="", commit="abc")
+    assert "no test results" in payload["status"]
+    assert "no test report" in payload["summary"]
 
 
 def test_an_unparseable_report_is_summarised_rather_than_raising(tmp_path: Path):
     """A job killed by its timeout can leave a half-written report."""
     report = junit_summary.parse_report(_write(tmp_path, "<testsuites><testsuite tests="))
-    assert report.problem is not None
-    assert "Could not parse" in junit_summary.build_summary(report, ok=False)
+    assert report.problem is not None and "Could not parse" in report.problem
+    payload = junit_summary.build_payload(report, status="failed", job_url="", commit="abc")
+    assert "no test results" in payload["status"]
 
 
 def test_a_run_that_collected_no_tests_says_so(tmp_path: Path):
@@ -248,28 +246,32 @@ def test_a_run_that_collected_no_tests_says_so(tmp_path: Path):
     empty = '<testsuites><testsuite name="pytest" tests="0" failures="0" errors="0" '
     empty += 'skipped="0" time="0.1"/></testsuites>'
     report = junit_summary.parse_report(_write(tmp_path, empty))
-    assert "No tests ran" in junit_summary.build_summary(report, ok=True)
+    payload = junit_summary.build_payload(report, status="success", job_url="", commit="abc")
+    assert not payload["status"].startswith("✅")
+    assert "no tests collected" in payload["status"]
+    assert "collected no tests" in payload["summary"]
 
 
-def test_skips_are_listed_when_they_are_all_there_is(tmp_path: Path):
-    """--no-skips should prevent this, so seeing it means that hook regressed."""
+def test_allowed_skips_are_counted_not_listed(tmp_path: Path):
+    """A skip left in the report is one --no-skips allows: a count, not a line each."""
     body = """<testsuites>
-      <testsuite name="pytest" errors="0" failures="0" skipped="1" tests="1" time="1.0">
+      <testsuite name="pytest" errors="0" failures="0" skipped="1" tests="2" time="1.0">
+        <testcase classname="t" name="test_ok"/>
         <testcase classname="t" name="test_ws_stream_transcribes_to_meeting">
-          <skipped message="no Cognito test user configured"/>
+          <skipped message="opt-in: set LMA_TEST_X=1"/>
         </testcase>
       </testsuite>
     </testsuites>"""
     report = junit_summary.parse_report(_write(tmp_path, body))
     summary = junit_summary.build_summary(report, ok=True)
-    assert "SKIPPED test_ws_stream_transcribes_to_meeting" in summary
-    assert "no Cognito test user configured" in summary
+    assert "Skipped: 1 opt-in (0 unexpected)" in summary
+    assert "LMA_TEST_X" not in summary
 
 
 def test_summary_is_capped_so_slack_accepts_the_message(tmp_path: Path):
-    """Slack rejects a message over its limit outright rather than truncating."""
+    """Forty long failures still make a post of six short lines."""
     cases = "".join(
-        f'<testcase classname="t" name="test_{i}"><failure message="{"x" * 500}"/></testcase>'
+        f'<testcase classname="t" name="test_{i}"><failure message="{"x " * 250}"/></testcase>'
         for i in range(40)
     )
     body = (
@@ -277,9 +279,11 @@ def test_summary_is_capped_so_slack_accepts_the_message(tmp_path: Path):
         f'tests="40" time="10.0">{cases}</testsuite></testsuites>'
     )
     report = junit_summary.parse_report(_write(tmp_path, body))
-    summary = junit_summary.build_summary(report, ok=False, max_chars=2000)
-    assert len(summary) <= 2000 + 60  # the cap plus the "truncated" marker
-    assert "truncated" in summary
+    payload = junit_summary.build_payload(report, status="failed", job_url="", commit="abc")
+    lines = [payload["status"], *payload["summary"].splitlines()]
+    assert len(lines) <= 6
+    assert all(len(line) <= 200 for line in lines), lines
+    assert "• +38 more — see the test report" in payload["summary"]
 
 
 def test_payload_keys_match_the_workflow_builder_contract(tmp_path: Path):
@@ -290,36 +294,38 @@ def test_payload_keys_match_the_workflow_builder_contract(tmp_path: Path):
         status="success",
         job_url="https://example.com/jobs/1",
         commit="0123456789abcdef",
-        stack="lma-integtest1",
     )
     assert set(payload) == {"status", "commit", "job_url", "summary"}
     # Flat strings only: a Text variable takes nothing else.
     assert all(isinstance(value, str) for value in payload.values())
-    assert payload["status"] == "✅ PASSED"
+    assert payload["status"].startswith("✅ LMA nightly passed — 01234567")
     assert payload["commit"] == "01234567"
     # Bare URL, not <url|label>: Workflow Builder shows that syntax literally.
     assert payload["job_url"] == "https://example.com/jobs/1"
+    # Nor backticks or asterisks, which it shows literally too.
+    assert not any(mark in payload["status"] + payload["summary"] for mark in ("`", "*", "<http"))
 
 
 @pytest.mark.parametrize(
     ("job_status", "expected"),
-    [("success", "✅ PASSED"), ("failed", "❌ FAILED"), ("canceled", "⚠️ CANCELED")],
+    [
+        ("success", "✅ LMA nightly passed"),
+        ("failed", "❌ LMA nightly failed"),
+        ("canceled", "⚠️ LMA nightly canceled"),
+    ],
 )
 def test_job_status_decides_the_headline(tmp_path: Path, job_status: str, expected: str):
     report = junit_summary.parse_report(_write(tmp_path, _PASSING_REPORT))
-    payload = junit_summary.build_payload(
-        report, status=job_status, job_url="", commit="abc", stack="s"
-    )
-    assert payload["status"] == expected
+    payload = junit_summary.build_payload(report, status=job_status, job_url="", commit="abc")
+    assert payload["status"].startswith(expected)
 
 
 def test_a_green_job_with_failures_in_its_report_is_flagged(tmp_path: Path):
     """The two disagreeing is itself worth saying, rather than posting green."""
     report = junit_summary.parse_report(_write(tmp_path, _FAILING_REPORT))
-    payload = junit_summary.build_payload(
-        report, status="success", job_url="", commit="abc", stack="s"
-    )
-    assert "report lists failures" in payload["status"]
+    payload = junit_summary.build_payload(report, status="success", job_url="", commit="abc")
+    assert payload["status"].startswith("⚠️ LMA nightly passed, but its report does not")
+    assert "2 failed / 2 passed" in payload["status"]
 
 
 def test_the_cli_prints_a_json_payload(tmp_path: Path, capsys):
@@ -332,12 +338,12 @@ def test_the_cli_prints_a_json_payload(tmp_path: Path, capsys):
             "success",
             "--job-url",
             "https://example.com/jobs/1",
+            "--pipeline-url",
+            "https://example.com/pipelines/7",
             "--commit",
             "0123456789abcdef",
-            "--stack",
-            "lma-integtest1",
-            "--region",
-            "us-west-2",
+            "--branch",
+            "develop",
         ]
     )
     assert exit_code == 0
@@ -345,11 +351,12 @@ def test_the_cli_prints_a_json_payload(tmp_path: Path, capsys):
     # stdout is the payload and nothing else: the job pipes it into a file curl
     # posts verbatim, so a stray print there would corrupt the request body.
     payload = json.loads(captured.out)
-    assert payload["status"] == "✅ PASSED"
-    assert "lma-integtest1 (us-west-2)" in payload["summary"]
+    assert payload["status"] == "✅ LMA nightly passed — develop 01234567 · 3 passed · 7 min"
+    # A pass links the pipeline, not the report job's own short log.
+    assert payload["job_url"] == "https://example.com/pipelines/7"
     # The readable form goes to stderr, which is what the job log shows.
-    assert "✅ PASSED" in captured.err
-    assert "lma-integtest1 (us-west-2)" in captured.err
+    assert payload["status"] in captured.err
+    assert "https://example.com/pipelines/7" in captured.err
 
 
 def test_the_cli_succeeds_when_there_is_no_report(tmp_path: Path, capsys):
@@ -357,8 +364,8 @@ def test_the_cli_succeeds_when_there_is_no_report(tmp_path: Path, capsys):
     exit_code = junit_summary.main(["--report", str(tmp_path / "absent.xml"), "--status", "failed"])
     assert exit_code == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["status"] == "❌ FAILED"
-    assert "No JUnit report" in payload["summary"]
+    assert payload["status"].startswith("❌ LMA nightly failed at tests")
+    assert "no test report" in payload["summary"]
 
 
 def test_a_failed_publish_stage_names_the_stage_rather_than_the_missing_report(
@@ -373,68 +380,33 @@ def test_a_failed_publish_stage_names_the_stage_rather_than_the_missing_report(
             "failed",
             "--stage",
             "publish",
-            "--stack",
-            "lma-integtest1",
+            "--commit",
+            "0123456789abcdef",
+            "--branch",
+            "develop",
+            "--job-url",
+            "https://example.com/jobs/1",
+            "--pipeline-url",
+            "https://example.com/pipelines/7",
         ]
     )
     assert exit_code == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["status"] == "❌ FAILED"
-    assert "publish stage failed" in payload["summary"]
-    assert "no tests ran" in payload["summary"]
+    assert payload["status"] == "❌ LMA nightly failed at publish — develop 01234567 · no tests ran"
     # Says the stack is untouched, which is the thing worth knowing at 8pm.
-    assert "unchanged" in payload["summary"]
-    assert "No JUnit report" not in payload["summary"]
+    assert payload["summary"] == "Ran: publish (failed) · Not run: deploy, tests (the stack is unchanged)"
+    # The failed job's log is where the reason is.
+    assert payload["job_url"] == "https://example.com/jobs/1"
 
 
-def test_a_failed_deploy_stage_says_what_the_next_night_will_do(tmp_path: Path, capsys):
-    """A stuck rollback is resumed by the next deploy, and the post says so."""
-    exit_code = junit_summary.main(
-        [
-            "--report",
-            str(tmp_path / "absent.xml"),
-            "--status",
-            "failed",
-            "--stage",
-            "deploy",
-            "--stack",
-            "lma-integtest1",
-        ]
-    )
-    assert exit_code == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert "deploy stage failed" in payload["summary"]
-    assert "is resumed by the next nightly deploy" in payload["summary"]
-
-
-def test_the_tests_stage_is_the_default_and_still_summarises_the_report(tmp_path: Path, capsys):
-    """Passing no --stage must not change what the tests job has always posted."""
-    report = _write(tmp_path, _PASSING_REPORT)
-    exit_code = junit_summary.main(
-        ["--report", str(report), "--status", "success", "--stack", "lma-integtest1"]
-    )
-    assert exit_code == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["status"] == "✅ PASSED"
-    assert "3 passed" in payload["summary"]
-    assert "stage failed" not in payload["summary"]
-
-
-def test_an_unknown_stage_is_refused_rather_than_silently_mislabelled(tmp_path: Path):
-    """A typo in the job definition must fail loudly, not post a wrong label."""
-    with pytest.raises(SystemExit):
-        junit_summary.main(
-            ["--report", str(tmp_path / "absent.xml"), "--status", "failed", "--stage", "deployy"]
-        )
-
-
-def test_a_failed_stage_quotes_its_cause_ahead_of_the_general_guidance(
-    tmp_path: Path, capsys
-):
-    """The reason is the news; the stage's standing advice is the same every night."""
+def test_a_failed_deploy_stage_says_what_state_it_left_the_stack_in(tmp_path: Path, capsys):
+    """A stack whose rollback could not finish needs resuming, so its state is named."""
     cause = tmp_path / "failure-cause.txt"
-    cause.write_text("Stack is UPDATE_ROLLBACK_COMPLETE.\n• CodeBuildRun: build failed\n")
-    junit_summary.main(
+    cause.write_text(
+        "Stack is UPDATE_ROLLBACK_FAILED: its rollback could not finish.\n"
+        "Failed:\n• AISTACK/CodeBuildRun: build did not complete\n    npm ERR! code E404\n"
+    )
+    exit_code = junit_summary.main(
         [
             "--report",
             str(tmp_path / "absent.xml"),
@@ -446,9 +418,72 @@ def test_a_failed_stage_quotes_its_cause_ahead_of_the_general_guidance(
             str(cause),
         ]
     )
+    assert exit_code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["status"].startswith("❌ LMA nightly failed at deploy")
+    lines = payload["summary"].splitlines()
+    assert lines == [
+        "Cause: AISTACK/CodeBuildRun: build did not complete — npm ERR! code E404",
+        "Ran: publish, deploy (failed; stack left UPDATE_ROLLBACK_FAILED) · Not run: tests",
+    ]
+
+
+def test_the_tests_stage_is_the_default_and_still_summarises_the_report(tmp_path: Path, capsys):
+    """Passing no --stage must not change what the tests job posts."""
+    report = _write(tmp_path, _PASSING_REPORT)
+    exit_code = junit_summary.main(["--report", str(report), "--status", "success"])
+    assert exit_code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["status"].startswith("✅ LMA nightly passed")
+    assert "3 passed" in payload["status"]
+    assert "Not run" not in payload["summary"]
+
+
+def test_an_unknown_stage_is_refused_rather_than_silently_mislabelled(tmp_path: Path):
+    """A typo in the job definition must fail loudly, not post a wrong label."""
+    with pytest.raises(SystemExit):
+        junit_summary.main(
+            ["--report", str(tmp_path / "absent.xml"), "--status", "failed", "--stage", "deployy"]
+        )
+
+
+def test_a_failed_stage_quotes_the_last_specific_line_of_its_log_cause(tmp_path: Path, capsys):
+    """One line of why, from what failure_cause.log_cause writes; the artifact has the rest."""
+    log = "\n".join(
+        ["Installing..."]
+        + [f"npm ERR! step {i}" for i in range(20)]
+        + ["ERROR: npm run build exited 2", "make: *** [build] Error 2"]
+    )
+    cause = tmp_path / "failure-cause.txt"
+    cause.write_text(failure_cause.describe("publish", log, None))
+    assert cause.read_text().startswith("… ")  # more decisive lines than it keeps
+    junit_summary.main(
+        [
+            "--report",
+            str(tmp_path / "absent.xml"),
+            "--status",
+            "failed",
+            "--stage",
+            "publish",
+            "--cause",
+            str(cause),
+        ]
+    )
     summary = json.loads(capsys.readouterr().out)["summary"]
-    assert "• CodeBuildRun: build failed" in summary
-    assert summary.index("CodeBuildRun") < summary.index("is resumed by the next")
+    assert summary.splitlines()[0] == "Cause: ERROR: npm run build exited 2"
+
+
+def test_a_rollback_that_needs_a_person_is_the_cause_quoted(tmp_path: Path, capsys):
+    log = "Error: the resumed rollback did not complete.\nERROR: something else\n"
+    cause = tmp_path / "failure-cause.txt"
+    cause.write_text(failure_cause.describe("deploy", log, ["Stack is UPDATE_ROLLBACK_FAILED: stuck."]))
+    junit_summary.main(
+        ["--report", str(tmp_path / "absent.xml"), "--status", "failed", "--stage", "deploy"]
+        + ["--cause", str(cause)]
+    )
+    lines = json.loads(capsys.readouterr().out)["summary"].splitlines()
+    assert lines[0].startswith("Cause: Tonight's deploy already tried to resume that rollback")
+    assert "stack left UPDATE_ROLLBACK_FAILED" in lines[1]
 
 
 def test_an_empty_or_missing_cause_leaves_the_failed_stage_post_unchanged(
@@ -468,7 +503,7 @@ def test_an_empty_or_missing_cause_leaves_the_failed_stage_post_unchanged(
 
 def test_a_long_cause_keeps_the_post_inside_its_budget(tmp_path: Path, capsys):
     cause = tmp_path / "failure-cause.txt"
-    cause.write_text("\n".join(f"line {i} " + "x" * 80 for i in range(100)))
+    cause.write_text("\n".join(f"• line {i} " + "word " * 80 for i in range(100)))
     junit_summary.main(
         [
             "--report",
@@ -482,8 +517,10 @@ def test_a_long_cause_keeps_the_post_inside_its_budget(tmp_path: Path, capsys):
         ]
     )
     summary = json.loads(capsys.readouterr().out)["summary"]
-    assert len(summary) <= junit_summary._DEFAULT_MAX_CHARS + len("\n… (truncated — see the job log)")
-    assert "line 0 " in summary
+    (cause_line,) = [line for line in summary.splitlines() if line.startswith("Cause:")]
+    assert cause_line.startswith("Cause: line 0 word")
+    assert len(cause_line) <= 160
+    assert len(summary.splitlines()) == 2
 
 
 # ── why a publish or deploy failed ──────────────────────────────────────────
@@ -827,6 +864,170 @@ def test_a_stuck_rollback_is_resumed_without_skipping_resources_and_awaited():
     cfn.get_waiter.return_value.wait.assert_called_once()
 
 
+# ── the post's shape: short on a pass, at most six lines on a failure ─────
+
+
+def _shard_reports(tmp_path: Path, failing: int) -> list[Path]:
+    """Three shard reports; shard 2 has ``failing`` LMA failures, the rest pass."""
+    paths = []
+    for shard_index in (1, 2, 3):
+        cases = "".join(f'<testcase classname="t" name="test_ok_{shard_index}_{i}"/>' for i in range(5))
+        cases += '<testcase classname="t" name="test_opt_in"><skipped message="opt-in"/></testcase>'
+        bad = failing if shard_index == 2 else 0
+        cases += "".join(
+            f'<testcase classname="t" name="test_broken_{i}">'
+            f'<failure message="AssertionError: thing {i} broke. Long detail follows">trace</failure>'
+            "</testcase>"
+            for i in range(bad)
+        )
+        folder = tmp_path / f"shard{shard_index}"
+        folder.mkdir()
+        paths.append(
+            _write(
+                folder,
+                f'<testsuites><testsuite name="pytest" tests="{6 + bad}" failures="{bad}" '
+                f'errors="0" skipped="1" time="600">{cases}</testsuite></testsuites>',
+            )
+        )
+    return paths
+
+
+def _post(tmp_path: Path, capsys, args: list[str]) -> tuple[dict, list[str]]:
+    """The payload, and the post's lines as the workflow template renders them."""
+    assert junit_summary.main(args) == 0
+    payload = json.loads(capsys.readouterr().out)
+    return payload, [payload["status"], *payload["summary"].splitlines(), payload["job_url"]]
+
+
+_CI_ARGS = [
+    "--commit",
+    "1134038e5aaaa",
+    "--branch",
+    "develop",
+    "--job-url",
+    "https://example.com/jobs/9",
+    "--pipeline-url",
+    "https://example.com/pipelines/7",
+]
+
+
+def test_a_passing_night_is_three_lines(tmp_path: Path, capsys) -> None:
+    reports = [str(p) for p in _shard_reports(tmp_path, failing=0)]
+    payload, lines = _post(tmp_path, capsys, ["--report", *reports, "--status", "success", *_CI_ARGS])
+    assert lines == [
+        "✅ LMA nightly passed — develop 1134038e · 15 passed · 30 min",
+        "Ran: publish, deploy, tests (3 shards) · Skipped: 3 opt-in (0 unexpected)",
+        "https://example.com/pipelines/7",
+    ]
+
+
+def test_a_night_with_one_failure_names_it_and_why(tmp_path: Path, capsys) -> None:
+    reports = [str(p) for p in _shard_reports(tmp_path, failing=1)]
+    payload, lines = _post(tmp_path, capsys, ["--report", *reports, "--status", "failed", *_CI_ARGS])
+    assert lines == [
+        "❌ LMA nightly failed at tests (shard 2) — develop 1134038e · 1 failed / 15 passed",
+        "• test_broken_0 — thing 0 broke",
+        "Ran: publish, deploy, tests (3 shards) · Skipped: 3 opt-in (0 unexpected)",
+        "https://example.com/pipelines/7/test_report",
+    ]
+
+
+def test_a_night_with_five_failures_lists_two_and_counts_the_rest(tmp_path: Path, capsys) -> None:
+    reports = [str(p) for p in _shard_reports(tmp_path, failing=5)]
+    agents = []
+    for shard_index, text in ((1, ""), (2, "ROOT CAUSE: the speech engine returned no text\nEVIDENCE: x\n")):
+        agent = tmp_path / f"triage-report-{shard_index}.txt"
+        agent.write_text(text)
+        agents.append(str(agent))
+    agents.append(str(tmp_path / "triage-report-3.txt"))  # absent: the agent did not run
+    payload, lines = _post(
+        tmp_path,
+        capsys,
+        ["--report", *reports, "--status", "failed", *_CI_ARGS, "--agent-report", *agents],
+    )
+    assert lines[0] == "❌ LMA nightly failed at tests (shard 2) — develop 1134038e · 5 failed / 15 passed"
+    assert lines[1:4] == [
+        "• test_broken_0 — thing 0 broke",
+        "• test_broken_1 — thing 1 broke",
+        "• +3 more — see the test report",
+    ]
+    assert lines[4] == "Cause (triage agent, shard 2): the speech engine returned no text"
+    assert lines[5].startswith("Ran: publish, deploy, tests (3 shards)")
+    # Six lines of message, and the link the template puts under them.
+    assert len(lines) == 7
+
+
+def test_a_failure_without_triage_has_no_cause_line(tmp_path: Path, capsys) -> None:
+    reports = [str(p) for p in _shard_reports(tmp_path, failing=2)]
+    absent = [str(tmp_path / f"triage-report-{i}.txt") for i in (1, 2, 3)]
+    _, lines = _post(
+        tmp_path, capsys, ["--report", *reports, "--status", "failed", *_CI_ARGS, "--agent-report", *absent]
+    )
+    assert not any(line.startswith("Cause") for line in lines)
+    assert len(lines) == 5  # headline, two failures, what ran, the link
+
+
+def test_a_stage_failure_before_the_tests_is_three_lines_with_its_cause(tmp_path: Path, capsys) -> None:
+    cause = tmp_path / "failure-cause.txt"
+    cause.write_text(
+        "Stack is UPDATE_ROLLBACK_COMPLETE: it rolled back.\nFailed:\n• WEBSOCKET/Service: Task failed\n"
+    )
+    payload, lines = _post(
+        tmp_path,
+        capsys,
+        [
+            "--report",
+            str(tmp_path / "absent.xml"),
+            "--status",
+            "failed",
+            "--stage",
+            "deploy",
+            "--cause",
+            str(cause),
+            *_CI_ARGS,
+        ],
+    )
+    assert lines == [
+        "❌ LMA nightly failed at deploy — develop 1134038e · no tests ran",
+        "Cause: WEBSOCKET/Service: Task failed",
+        "Ran: publish, deploy (failed; stack left UPDATE_ROLLBACK_COMPLETE) · Not run: tests",
+        "https://example.com/jobs/9",
+    ]
+
+
+def test_a_stream_without_segments_names_the_engine_its_record_names(tmp_path: Path) -> None:
+    """The engine the WS stream probe read from the meeting record (#1671) survives the cut."""
+    import ws_stream_probe  # pylint: disable=import-outside-toplevel
+
+    message = ws_stream_probe.no_segments_message(
+        {"call_id": "ws-probe-20261225T024845", "transcription_engine": "TRANSCRIBE"}
+    )
+    body = (
+        '<testsuites><testsuite name="pytest" tests="1" failures="1" errors="0" skipped="0">'
+        '<testcase classname="t" name="test_ws_stream_transcribes_to_meeting">'
+        f'<failure message="AssertionError: {message}">trace</failure></testcase>'
+        "</testsuite></testsuites>"
+    )
+    summary = junit_summary.build_summary(junit_summary.parse_report(_write(tmp_path, body)), ok=False)
+    (bullet,) = [line for line in summary.splitlines() if line.startswith("•")]
+    assert bullet.endswith("(engine: Amazon Transcribe)"), bullet
+    assert "0 transcript segments" in bullet
+
+
+def test_an_unexpected_skip_is_counted_and_its_reason_quoted(tmp_path: Path) -> None:
+    body = (
+        '<testsuites><testsuite name="pytest" tests="2" failures="1" errors="0" skipped="1">'
+        '<testcase classname="t" name="test_layer"><failure message="skipped under --no-skips, '
+        "which this run forbids: ('/b/test_x.py', 99, 'Skipped: no MCP servers layer is attached')\"/>"
+        "</testcase>"
+        '<testcase classname="t" name="test_opt"><skipped message="opt-in"/></testcase>'
+        "</testsuite></testsuites>"
+    )
+    summary = junit_summary.build_summary(junit_summary.parse_report(_write(tmp_path, body)), ok=False)
+    assert "• test_layer — unexpected skip: no MCP servers layer is attached [run setup]" in summary
+    assert "Skipped: 1 opt-in (1 unexpected)" in summary
+
+
 # ── the coverage lines ────────────────────────────────────────────────────
 
 _GROUPED_REPORT = """<?xml version="1.0" encoding="utf-8"?>
@@ -842,19 +1043,18 @@ _GROUPED_REPORT = """<?xml version="1.0" encoding="utf-8"?>
 """
 
 
-def test_passing_modules_are_counted_and_failures_named(tmp_path: Path, capsys):
-    """A green module is one count; only what did not pass gets a name."""
+def test_only_what_failed_is_named(tmp_path: Path, capsys):
+    """A passing test is a count; only what did not pass gets a line."""
     report = _write(tmp_path, _GROUPED_REPORT)
-    junit_summary.main(["--report", str(report), "--status", "failed", "--stack", "s"])
+    junit_summary.main(["--report", str(report), "--status", "failed"])
     summary = json.loads(capsys.readouterr().out)["summary"]
-    assert "FAILED test_ws_stream_transcribes_to_meeting" in summary
-    assert "Modules (1): 0 all passed, 1 with failures" in summary
+    assert "• test_ws_stream_transcribes_to_meeting — no transcript segments" in summary
     assert "stack_status_is_complete" not in summary
     assert "output_present" not in summary
 
 
-def test_skipped_checks_are_counted_by_module(tmp_path: Path, capsys):
-    """What did not run is the coverage detail worth a line of chat."""
+def test_a_pass_gives_the_count_and_the_nights_duration(tmp_path: Path, capsys):
+    """The duration is the pipeline's, from --started, when it is given."""
     cases = "".join(
         f'<testcase classname="integ-tests.test_ci_plumbing" name="test_p{i}" time="0.01"/>'
         for i in range(30)
@@ -864,48 +1064,38 @@ def test_skipped_checks_are_counted_by_module(tmp_path: Path, capsys):
         '<testcase classname="integ-tests.test_asr" name="test_b"><skipped message="off"/></testcase>'
         '<testcase classname="integ-tests.test_asr" name="test_c" time="1.0"/>'
     )
-    report = _write(
+    path = _write(
         tmp_path,
         '<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" '
         f'errors="0" failures="0" skipped="2" tests="33" time="200.0">{cases}</testsuite></testsuites>',
     )
-    junit_summary.main(["--report", str(report), "--status", "success", "--stack", "s"])
-    summary = json.loads(capsys.readouterr().out)["summary"]
-    assert "31 passed, 0 failed, 2 skipped, in 3 min" in summary
-    assert "Modules (2): 1 all passed, 1 with skips" in summary
-    assert "Skipped in: test_asr (2)" in summary
-    assert "p17" not in summary
-
-
-def test_the_deployed_template_is_named_when_given(tmp_path: Path, capsys):
-    report = _write(tmp_path, _PASSING_REPORT)
-    junit_summary.main(
-        [
-            "--report",
-            str(report),
-            "--status",
-            "success",
-            "--template-url",
-            "https://s3.us-west-2.amazonaws.com/bucket/nightly/lma-main.yaml",
-        ]
+    report = junit_summary.parse_report(path)
+    started = "2026-12-25T07:00:00Z"
+    now = datetime(2026, 12, 25, 8, 39, tzinfo=timezone.utc)
+    payload = junit_summary.build_payload(
+        report, status="success", job_url="", commit="abcdef0123", branch="develop", started=started, now=now
     )
-    summary = json.loads(capsys.readouterr().out)["summary"]
-    assert "Deployed: https://s3.us-west-2.amazonaws.com/bucket/nightly/lma-main.yaml" in summary
+    assert payload["status"] == "✅ LMA nightly passed — develop abcdef01 · 31 passed · 99 min"
+    assert payload["summary"] == "Ran: publish, deploy, tests · Skipped: 2 opt-in (0 unexpected)"
+    # Without --started, the reports' own test time.
+    junit_summary.main(["--report", str(path), "--status", "success"])
+    assert json.loads(capsys.readouterr().out)["status"].endswith("· 31 passed · 3 min")
 
 
 # ── the triage agent's report, as the notification sees it ──────────────────
 
 
-def test_the_agent_report_is_appended_under_its_own_heading(tmp_path: Path, capsys):
+def test_the_agent_reports_root_cause_is_the_cause_line(tmp_path: Path, capsys):
     report = _write(tmp_path, _FAILING_REPORT)
     agent = tmp_path / "triage-report.txt"
-    agent.write_text("ROOT CAUSE: the transcriber rejected the upgrade\nEVIDENCE: a log line\n")
-    junit_summary.main(
-        ["--report", str(report), "--status", "failed", "--agent-report", str(agent)]
+    agent.write_text(
+        "ROOT CAUSE: the transcriber rejected the upgrade\n\nEVIDENCE: a log line\n\nNEXT STEP: redeploy\n"
     )
+    junit_summary.main(["--report", str(report), "--status", "failed", "--agent-report", str(agent)])
     summary = json.loads(capsys.readouterr().out)["summary"]
-    assert "🤖 Triage:" in summary
-    assert "ROOT CAUSE: the transcriber rejected the upgrade" in summary
+    assert "Cause (triage agent): the transcriber rejected the upgrade" in summary
+    # The rest of the agent's report stays in the artifacts.
+    assert "EVIDENCE" not in summary and "NEXT STEP" not in summary
     # The deterministic detail is still there: the agent adds to it, never
     # replaces it.
     assert "test_ws_stream_transcribes_to_meeting" in summary
@@ -913,36 +1103,34 @@ def test_the_agent_report_is_appended_under_its_own_heading(tmp_path: Path, caps
 
 def test_an_empty_or_absent_agent_report_changes_nothing(tmp_path: Path, capsys):
     """A green run touches the file; a disabled agent writes nothing to it."""
-    report = _write(tmp_path, _PASSING_REPORT)
+    report = _write(tmp_path, _FAILING_REPORT)
     empty = tmp_path / "triage-report.txt"
     empty.write_text("")
-    junit_summary.main(
-        ["--report", str(report), "--status", "success", "--agent-report", str(empty)]
-    )
-    with_empty = json.loads(capsys.readouterr().out)["summary"]
-
-    junit_summary.main(
-        ["--report", str(report), "--status", "success", "--agent-report", str(tmp_path / "nope")]
-    )
-    with_absent = json.loads(capsys.readouterr().out)["summary"]
-
-    assert "Triage" not in with_empty
-    assert with_empty == with_absent
+    undetermined = tmp_path / "triage-undetermined.txt"
+    undetermined.write_text("ROOT CAUSE: not determined — no log access\n")
+    quoted = tmp_path / "triage-quoted.txt"
+    quoted.write_text('ROOT CAUSE: "not determined"\n')
+    outputs = []
+    for agent in (empty, tmp_path / "nope", undetermined, quoted):
+        junit_summary.main(["--report", str(report), "--status", "failed", "--agent-report", str(agent)])
+        outputs.append(json.loads(capsys.readouterr().out)["summary"])
+    junit_summary.main(["--report", str(report), "--status", "failed"])
+    without = json.loads(capsys.readouterr().out)["summary"]
+    assert "Cause" not in without
+    assert outputs == [without] * 4
 
 
 def test_a_verbose_agent_cannot_crowd_out_the_test_results(tmp_path: Path, capsys):
-    """The facts outrank the interpretation, so both get their own budget."""
+    """The facts outrank the interpretation: the agent gets one capped line."""
     report = _write(tmp_path, _FAILING_REPORT)
     agent = tmp_path / "triage-report.txt"
-    agent.write_text("ROOT CAUSE: x\n" + "padding line\n" * 2000)
-    junit_summary.main(
-        ["--report", str(report), "--status", "failed", "--agent-report", str(agent)]
-    )
+    agent.write_text("ROOT CAUSE: " + "long reasoning " * 200 + "\n" + "padding line\n" * 2000)
+    junit_summary.main(["--report", str(report), "--status", "failed", "--agent-report", str(agent)])
     summary = json.loads(capsys.readouterr().out)["summary"]
     assert "test_ws_stream_transcribes_to_meeting" in summary
-    assert "ROOT CAUSE: x" in summary
-    # Slack rejects the whole post past 4000 characters.
-    assert len(summary) < 4000
+    (cause,) = [line for line in summary.splitlines() if line.startswith("Cause")]
+    assert len(cause) <= 160
+    assert "padding" not in summary
 
 
 def test_the_agent_refuses_to_run_without_read_only_credentials(monkeypatch):
@@ -2409,9 +2597,10 @@ def test_a_missing_shard_report_is_named_and_the_rest_are_counted(tmp_path: Path
     absent = junit_summary.parse_report(tmp_path / "integ-tests-report-2.xml")
     merged = junit_summary.merge_reports([present, absent])
     assert merged.problem is None
-    summary = junit_summary.build_summary(merged, stack="lma-integtest1", ok=False)
-    assert "3 passed, 0 failed" in summary
-    assert "integ-tests-report-2.xml" in summary
+    payload = junit_summary.build_payload(merged, status="failed", job_url="", commit="abc")
+    assert "failed at tests (shard 2)" in payload["status"]
+    assert "0 failed / 3 passed" in payload["status"]
+    assert "• shard 2 — no test report" in payload["summary"]
 
 
 def test_a_green_status_over_a_missing_shard_report_is_flagged(tmp_path: Path) -> None:
@@ -2430,8 +2619,10 @@ def test_shard_reports_are_summed_into_one_run(tmp_path: Path, capsys) -> None:
     b = _write(two, _FAILING_REPORT)
     assert junit_summary.main(["--report", str(a), str(b), "--status", "failed"]) == 0
     payload = json.loads(capsys.readouterr().out)
-    assert "5 passed, 2 failed" in payload["summary"]
-    assert "FAILED test_ws_stream_transcribes_to_meeting" in payload["summary"]
+    assert "failed at tests (shard 2)" in payload["status"]
+    assert "2 failed / 5 passed" in payload["status"]
+    assert "Ran: publish, deploy, tests (2 shards)" in payload["summary"]
+    assert "• test_ws_stream_transcribes_to_meeting" in payload["summary"]
 
 
 def test_every_shard_is_named_by_the_report_job() -> None:
@@ -2572,9 +2763,9 @@ def test_an_unreadable_upstream_writes_an_empty_note(tmp_path: Path) -> None:
 
 def test_the_note_is_shown_under_the_counts(tmp_path: Path) -> None:
     report = junit_summary.parse_report(_write(tmp_path, _PASSING_REPORT))
-    summary = junit_summary.build_summary(report, stack="lma-integtest1", note="⚠️ This run tested old code")
+    summary = junit_summary.build_summary(report, note="⚠️ This run tested old code")
     lines = summary.splitlines()
-    assert lines[0].startswith("Stack lma-integtest1")
+    assert lines[0].startswith("Ran: publish, deploy, tests")
     assert lines[1] == "⚠️ This run tested old code"
 
 
@@ -2610,16 +2801,13 @@ _MIXED_REPORT = """<?xml version="1.0" encoding="utf-8"?>
 
 def test_failures_are_listed_lma_first_then_run_setup_then_platform(tmp_path: Path) -> None:
     report = junit_summary.parse_report(_write(tmp_path, _MIXED_REPORT))
-    summary = junit_summary.build_summary(report, stack="lma-integtest1", ok=False)
-    order = [
-        summary.index("LMA failures (1):"),
-        summary.index("FAILED test_lma"),
-        summary.index("Run setup"),
-        summary.index("ERROR test_env"),
-        summary.index("could not get into the third-party meeting"),
-        summary.index("FAILED test_meet"),
-    ]
-    assert order == sorted(order), summary
+    summary = junit_summary.build_summary(report, ok=False)
+    bullets = [line for line in summary.splitlines() if line.startswith("•")]
+    assert bullets[0].startswith("• test_lma — real")
+    assert bullets[1].startswith("• test_env — ") and bullets[1].endswith("[run setup]")
+    assert bullets[2].startswith("• test_meet — the VP did not join") and bullets[2].endswith(
+        "[meeting platform]"
+    )
 
 
 def test_a_night_with_no_lma_failure_says_so_in_the_headline(tmp_path: Path) -> None:
@@ -2629,19 +2817,19 @@ def test_a_night_with_no_lma_failure_says_so_in_the_headline(tmp_path: Path) -> 
     )
     report = junit_summary.parse_report(_write(tmp_path, body))
     payload = junit_summary.build_payload(report, status="failed", job_url="", commit="abc")
-    assert "only run setup or a meeting join" in payload["status"]
+    assert "(run setup or meeting platform only)" in payload["status"]
 
 
 def test_a_night_with_an_lma_failure_keeps_the_plain_headline(tmp_path: Path) -> None:
     report = junit_summary.parse_report(_write(tmp_path, _MIXED_REPORT))
     payload = junit_summary.build_payload(report, status="failed", job_url="", commit="abc")
-    assert payload["status"] == "❌ FAILED"
+    assert payload["status"] == "❌ LMA nightly failed at tests — abc · 3 failed / 1 passed"
 
 
-def test_a_report_with_only_lma_failures_has_no_group_headings(tmp_path: Path) -> None:
+def test_a_report_with_only_lma_failures_has_no_group_tags(tmp_path: Path) -> None:
     report = junit_summary.parse_report(_write(tmp_path, _FAILING_REPORT))
-    summary = junit_summary.build_summary(report, stack="lma-integtest1", ok=False)
-    assert "LMA failures" not in summary
+    summary = junit_summary.build_summary(report, ok=False)
+    assert "[run setup]" not in summary and "[meeting platform]" not in summary
 
 
 def test_a_rewritten_skip_without_the_property_is_still_run_setup(tmp_path: Path) -> None:
@@ -2698,20 +2886,26 @@ def test_the_conftest_tags_run_setup_and_only_marked_meeting_joins(tmp_path: Pat
     }, proc.stdout + proc.stderr
 
 
-def test_a_group_cut_by_the_cap_is_still_named_with_its_count(tmp_path: Path) -> None:
+def test_failures_past_the_cap_are_counted_lma_first(tmp_path: Path) -> None:
     cases = "".join(
         f'<testcase classname="t" name="test_lma_{i}"><failure message="x"/></testcase>'
-        for i in range(junit_summary._MAX_FAILURES_LISTED + 2)  # pylint: disable=protected-access
+        for i in range(10)
     )
     cases += (
         '<testcase classname="t" name="test_env"><properties>'
         '<property name="lma_failure_kind" value="environment"/></properties>'
         '<error message="skipped under --no-skips"/></testcase>'
     )
-    body = f'<testsuites><testsuite name="p" tests="99" failures="99" errors="1">{cases}</testsuite></testsuites>'
+    body = f'<testsuites><testsuite name="p" tests="11" failures="10" errors="1">{cases}</testsuite></testsuites>'
     report = junit_summary.parse_report(_write(tmp_path, body))
-    summary = junit_summary.build_summary(report, stack="s", ok=False)
-    assert "(not listed) Run setup" in summary and "(1):" in summary, summary
+    summary = junit_summary.build_summary(report, ok=False)
+    bullets = [line for line in summary.splitlines() if line.startswith("•")]
+    assert bullets == [
+        "• test_lma_0 — x",
+        "• test_lma_1 — x",
+        "• +9 more (1 run setup) — see the test report",
+    ]
+    assert "(1 unexpected)" in summary
 
 
 def test_a_meet_vp_failure_is_marked_external_only_when_every_attempt_ended_cleanly() -> None:
