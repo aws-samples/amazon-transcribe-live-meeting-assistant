@@ -652,7 +652,10 @@ it **From a webhook**, and declare four variables on the trigger, all of type
 
 Then add a **Send a message to a channel** step whose template is `{{status}}`,
 `{{summary}}` and `{{job_url}}` on three lines, pick the channel, publish the
-workflow, and copy the webhook URL into `SLACK_WEBHOOK_URL`.
+workflow, and copy the webhook URL into `SLACK_WEBHOOK_URL`. A workflow set up
+before the post was shortened needs its template edited to those three lines:
+`status` now carries the whole headline, commit included, so a template that
+also shows `{{commit}}` shows it twice.
 
 The message is short on purpose. A pass is two lines and the link (three when
 the night tested a commit behind the public `develop`):
