@@ -576,8 +576,9 @@ ai_mr_review:
 # because on a good night the tests have the result worth reading. The test
 # shards never post; nightly_integ_report posts for all of them, either way. So
 # a run produces exactly one message, from the stage that decided the outcome:
-# two lines on a pass, at most six on a failure (what failed, why, one line of
-# cause), with one link to the pipeline, its test report or the failed job.
+# two lines on a pass (three when the commit tested is behind the public
+# develop), at most six on a failure (what failed, why, one line of cause),
+# with one link to the pipeline, its test report or the failed job.
 #
 # ⚠️ WHY THIS IS HERE AND NOT GitLab's OWN SLACK INTEGRATION. That integration
 # fires on `pipeline_events` for a branch and, like the pipeline BADGE, cannot

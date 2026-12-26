@@ -22,7 +22,8 @@ Usage (see .gitlab-ci.yml)::
 
 WHAT IT SAYS. One short message a night, because a long one is noise in the
 channel. A pass is two lines: the headline (branch, commit, tests passed,
-duration) and what ran and was skipped. A failure is at most six: the headline
+duration) and what ran and was skipped, plus a third when upstream_note.py says
+the commit tested is behind the public develop. A failure is at most six: the headline
 (which stage or shards failed, failed and passed counts), up to three lines
 naming a failed test and why in a phrase, one line of cause from
 failure_cause.py or the triage agent when there is one, and what ran. A skip
@@ -408,7 +409,15 @@ def _bullets(report: _Report, limit: int = _MAX_FAILURES_LISTED) -> list[str]:
     ]
     if len(lines) > limit:
         more = len(lines) - (limit - 1)
-        lines = lines[: limit - 1] + [f"• +{more} more — see the test report"]
+        # The kinds the cut hides, so a run-setup failure is never only a count.
+        hidden = shown[max(limit - 1 - len(report.missing_shards), 0) :]
+        tags = [
+            f"{count} {label}"
+            for group, label in (("environment", "run setup"), ("external", "meeting platform"))
+            if (count := sum(1 for failure in hidden if failure.group == group))
+        ]
+        kinds = f" ({', '.join(tags)})" if tags else ""
+        lines = lines[: limit - 1] + [f"• +{more} more{kinds} — see the test report"]
     return lines
 
 
@@ -417,9 +426,11 @@ def _cause_line(cause: str | None, agent_report: str | list[str | None] | None) 
 
     failure_cause.py writes a stack state line, then the failed resources as
     "• Resource: reason" lines, or the decisive lines of the job log; the first
-    failed resource is the cause (with the first line of its build log, when
-    failure_cause quoted one under it), the first log line otherwise. The agent
-    writes "ROOT CAUSE: …"; one that says "not determined" is no cause. Given
+    failed resource is the cause (with the first line failure_cause quoted
+    under it for a failed in-stack build: the failed build phase, or the
+    build's log). Without one, it is a line of the job's log (see
+    ``_log_cause_line``). The agent writes "ROOT CAUSE: …"; one that says "not
+    determined" is no cause. Given
     one agent report per shard, the first with a cause is quoted and its shard
     named, since the post may list failures from several.
     """
@@ -435,20 +446,42 @@ def _cause_line(cause: str | None, agent_report: str | list[str | None] | None) 
                 if index + 1 < len(raw) and raw[index + 1].startswith("    "):
                     resource += f" — {raw[index + 1].strip()}"
                 break
-        other = next(
-            (line for line in lines if not line.startswith("Stack is ") and not line.endswith(":")),
-            None,
-        )
-        picked = resource or other or lines[0]
+        picked = resource or _log_cause_line(lines) or lines[0]
         return _clip(f"Cause: {picked}", _MAX_CAUSE_CHARS)
     reports = agent_report if isinstance(agent_report, list) else [agent_report]
     for shard, text in enumerate(reports, start=1):
         for line in (text or "").splitlines():
             match = re.match(r"\s*ROOT CAUSE:\s*(.*)", line)
-            if match and match.group(1) and not match.group(1).lower().startswith("not determined"):
+            found = (match.group(1) if match else "").strip()
+            if found and not found.strip(" \"'.").lower().startswith("not determined"):
                 source = f"triage agent, shard {shard}" if len(reports) > 1 else "triage agent"
-                return _clip(f"Cause ({source}): {match.group(1)}", _MAX_CAUSE_CHARS)
+                return _clip(f"Cause ({source}): {found}", _MAX_CAUSE_CHARS)
     return None
+
+
+# failure_cause.describe's line for a resumed rollback that failed again: the
+# one thing in a log cause that says waiting for the next night will not help.
+_NEEDS_A_PERSON = "it needs a person"
+
+
+def _log_cause_line(lines: list[str]) -> str | None:
+    """The line of a log-sourced cause to quote.
+
+    failure_cause.log_cause keeps the LAST decisive lines, because a failure's
+    final lines name what finally gave up, and marks any it dropped with
+    "… N earlier lines". So: the needs-a-person line when there is one, else
+    the last decisive line that is not make's own generic "make: ***" echo.
+    """
+    for line in lines:
+        if _NEEDS_A_PERSON in line:
+            return line
+    candidates = [
+        line
+        for line in lines
+        if not line.startswith(("Stack is ", "…")) and not line.endswith(":")
+    ]
+    specific = [line for line in candidates if not line.startswith("make: *** ")]
+    return (specific or candidates or [None])[-1]
 
 
 _STACK_STATE = re.compile(r"Stack is ([A-Z_]+)")
@@ -501,10 +534,11 @@ def build_message(
 ) -> tuple[str, list[str], bool]:
     """The headline, the lines under it, and whether this is a failure post.
 
-    A pass is two lines: the headline, and what ran and was skipped. A failure
-    is at most six: the headline, up to three lines naming what failed and
-    why, a line of cause when there is one, and what ran. A note about a stale
-    commit adds a line to either, because testing old code is worth saying.
+    A pass is two lines: the headline, and what ran and was skipped; a note
+    about a stale commit adds a third, because testing old code is worth
+    saying. A failure is at most six: the headline, up to three lines naming
+    what failed and why (two when the note takes a line), a line of cause when
+    there is one, and what ran.
     """
     normalised = (status or "").strip().lower()
     canceled = normalised in ("canceled", "cancelled")

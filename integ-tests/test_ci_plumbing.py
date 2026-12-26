@@ -447,10 +447,16 @@ def test_an_unknown_stage_is_refused_rather_than_silently_mislabelled(tmp_path: 
         )
 
 
-def test_a_failed_stage_quotes_the_first_line_of_its_cause(tmp_path: Path, capsys):
-    """One line of why; failure-cause.txt in the artifacts has the rest."""
+def test_a_failed_stage_quotes_the_last_specific_line_of_its_log_cause(tmp_path: Path, capsys):
+    """One line of why, from what failure_cause.log_cause writes; the artifact has the rest."""
+    log = "\n".join(
+        ["Installing..."]
+        + [f"npm ERR! step {i}" for i in range(20)]
+        + ["ERROR: npm run build exited 2", "make: *** [build] Error 2"]
+    )
     cause = tmp_path / "failure-cause.txt"
-    cause.write_text("Installing...\nERROR: npm run build exited 2\nmake: *** [build] Error 2\n")
+    cause.write_text(failure_cause.describe("publish", log, None))
+    assert cause.read_text().startswith("… ")  # more decisive lines than it keeps
     junit_summary.main(
         [
             "--report",
@@ -464,7 +470,20 @@ def test_a_failed_stage_quotes_the_first_line_of_its_cause(tmp_path: Path, capsy
         ]
     )
     summary = json.loads(capsys.readouterr().out)["summary"]
-    assert summary.splitlines()[0] == "Cause: Installing..."
+    assert summary.splitlines()[0] == "Cause: ERROR: npm run build exited 2"
+
+
+def test_a_rollback_that_needs_a_person_is_the_cause_quoted(tmp_path: Path, capsys):
+    log = "Error: the resumed rollback did not complete.\nERROR: something else\n"
+    cause = tmp_path / "failure-cause.txt"
+    cause.write_text(failure_cause.describe("deploy", log, ["Stack is UPDATE_ROLLBACK_FAILED: stuck."]))
+    junit_summary.main(
+        ["--report", str(tmp_path / "absent.xml"), "--status", "failed", "--stage", "deploy"]
+        + ["--cause", str(cause)]
+    )
+    lines = json.loads(capsys.readouterr().out)["summary"].splitlines()
+    assert lines[0].startswith("Cause: Tonight's deploy already tried to resume that rollback")
+    assert "stack left UPDATE_ROLLBACK_FAILED" in lines[1]
 
 
 def test_an_empty_or_missing_cause_leaves_the_failed_stage_post_unchanged(
@@ -1089,14 +1108,16 @@ def test_an_empty_or_absent_agent_report_changes_nothing(tmp_path: Path, capsys)
     empty.write_text("")
     undetermined = tmp_path / "triage-undetermined.txt"
     undetermined.write_text("ROOT CAUSE: not determined — no log access\n")
+    quoted = tmp_path / "triage-quoted.txt"
+    quoted.write_text('ROOT CAUSE: "not determined"\n')
     outputs = []
-    for agent in (empty, tmp_path / "nope", undetermined):
+    for agent in (empty, tmp_path / "nope", undetermined, quoted):
         junit_summary.main(["--report", str(report), "--status", "failed", "--agent-report", str(agent)])
         outputs.append(json.loads(capsys.readouterr().out)["summary"])
     junit_summary.main(["--report", str(report), "--status", "failed"])
     without = json.loads(capsys.readouterr().out)["summary"]
     assert "Cause" not in without
-    assert outputs == [without] * 3
+    assert outputs == [without] * 4
 
 
 def test_a_verbose_agent_cannot_crowd_out_the_test_results(tmp_path: Path, capsys):
@@ -2879,7 +2900,11 @@ def test_failures_past_the_cap_are_counted_lma_first(tmp_path: Path) -> None:
     report = junit_summary.parse_report(_write(tmp_path, body))
     summary = junit_summary.build_summary(report, ok=False)
     bullets = [line for line in summary.splitlines() if line.startswith("•")]
-    assert bullets == ["• test_lma_0 — x", "• test_lma_1 — x", "• +9 more — see the test report"]
+    assert bullets == [
+        "• test_lma_0 — x",
+        "• test_lma_1 — x",
+        "• +9 more (1 run setup) — see the test report",
+    ]
     assert "(1 unexpected)" in summary
 
 
