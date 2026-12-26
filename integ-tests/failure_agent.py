@@ -198,9 +198,11 @@ GROUNDING RULES - follow strictly
   already decided and reported.
 
 OUTPUT
-Plain text, no markdown, at most 15 lines, in this shape:
+Plain text, no markdown, at most 15 lines, in this shape. The ROOT CAUSE line
+is quoted alone in the team's chat channel, so keep it to one short sentence and
+put the detail in EVIDENCE:
 
-ROOT CAUSE: <one or two sentences, or "not determined">
+ROOT CAUSE: <one short sentence, at most 120 characters, or "not determined">
 EVIDENCE: <the specific lines/resources you based that on>
 NEXT STEP: <the single most useful thing a human should do>
 """
