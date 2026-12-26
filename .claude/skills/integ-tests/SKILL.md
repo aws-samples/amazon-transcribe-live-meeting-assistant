@@ -126,8 +126,9 @@ variable rather than failing; and the summary must stay free of Slack's
 `<url|label>` syntax, backticks and asterisks, which Workflow Builder renders
 literally. The post is short by request: two lines on a pass, at most six on a
 failure (headline, up to three failed tests with a phrase each, one cause line,
-what ran and was skipped), with detail left in the artifacts behind the one link;
-keep it that way. `junit_summary.py` must never raise — it runs after a job that may
+what ran and was skipped), plus a line on a pass (in place of a failed test's
+line on a failure) when the commit tested is behind the public `develop`, with
+detail left in the artifacts behind the one link; keep it that way. `junit_summary.py` must never raise — it runs after a job that may
 have died anywhere — and its cases are covered in `test_ci_plumbing.py`.
 
 ## Security tests

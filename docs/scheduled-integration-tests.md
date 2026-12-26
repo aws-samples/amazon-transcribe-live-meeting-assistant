@@ -224,15 +224,18 @@ Four independent paths, so a red nightly cannot go unnoticed:
    they fail, the test shards never post, and `nightly_integ_report` posts pass
    or fail for all shards together. The message is short: on a pass, the
    branch, commit, tests passed and the night's duration, then one line of what
-   ran and how many tests were skipped (opt-in, and unexpected); on a failure,
+   ran and how many tests were skipped (opt-in, and unexpected), and a third line
+   only when the night tested a commit behind the public `develop`; on a failure,
    where it failed (the stage, or which test shards), the failed and passed
    counts, up to three failed tests with a phrase each, one line of cause, and
-   the same line of what ran. For a failed publish the cause is the first
-   decisive line of the job's output; for a failed deploy it is the first
-   resource that failed on its own account, read from the stack's events through
-   every nested stack, with the first line of a failed in-stack CodeBuild image
-   build's log, and the line of what ran names the state the deploy left the
-   stack in (`integ-tests/failure_cause.py`, whose full output is the job's
+   the same line of what ran (a stale-commit note takes one failed test's
+   line). For a failed publish the cause is the last decisive line of the job's
+   output, or the line saying a resumed rollback failed again and needs a
+   person; for a failed deploy it is the first resource that failed on its own
+   account, read from the stack's events through every nested stack, with the
+   first line `failure_cause.py` quotes under it for a failed in-stack CodeBuild
+   image build (the failed build phase, or the build log), and the line of what
+   ran names the state the deploy left the stack in (`integ-tests/failure_cause.py`, whose full output is the job's
    `failure-cause.txt` artifact). When the tests failed, the cause is the
    triage agent's root cause, when it determined one. The one link is the
    pipeline on a pass, its test report when tests failed, and the failed job
@@ -702,7 +705,8 @@ Then add a **Send a message to a channel** step whose template is `{{status}}`,
 `{{summary}}` and `{{job_url}}` on three lines, pick the channel, publish the
 workflow, and copy the webhook URL into `SLACK_WEBHOOK_URL`.
 
-The message is short on purpose. A pass is two lines and the link:
+The message is short on purpose. A pass is two lines and the link (three when
+the night tested a commit behind the public `develop`):
 
 ```text
 ✅ LMA nightly passed — develop 26b6b5e2 · 657 passed · 100 min
@@ -805,7 +809,7 @@ To see the notification a report would produce, without posting it anywhere:
 
 ```bash
 python3 integ-tests/junit_summary.py --report integ-tests-report.xml \
-    --status success --stack lma-integtest1 --region us-west-2
+    --status success --branch develop --commit "$(git rev-parse HEAD)"
 ```
 
 The machinery this depends on — credential resolution, the `--no-skips` hook and
