@@ -2736,7 +2736,7 @@ def test_a_green_status_over_a_missing_shard_report_is_flagged(tmp_path: Path) -
     absent = junit_summary.parse_report(tmp_path / "integ-tests-report-2.xml")
     merged = junit_summary.merge_reports([present, absent])
     payload = junit_summary.build_payload(merged, status="success", job_url="", commit="abc")
-    assert payload["status"] != "✅ PASSED"
+    assert payload["status"].startswith("⚠️ LMA nightly passed, but its report does not")
 
 
 def test_shard_reports_are_summed_into_one_run(tmp_path: Path, capsys) -> None:
