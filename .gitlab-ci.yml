@@ -1098,14 +1098,15 @@ nightly_integ_report:
 # and scripted checks of the realtime WebSocket API. See docs/security-testing.md.
 #
 # Not on pushes or merge requests, as in the IDP project: a scan takes about
-# half an hour (the timeout allows more), needs AWS credentials and a deployed stack, and what it reports is
-# about the deployed stack rather than the change. It runs from a pipeline
+# half an hour (the timeout allows more), needs AWS credentials and a deployed
+# stack, and what it reports is about the deployed stack rather than the change. It runs from a pipeline
 # schedule with ZAP_DAST = "true" (weekly; set no NIGHTLY_INTEG on that schedule,
 # so the nightly deploy does not run with it), or as a manual job of a pipeline
 # started from the web UI.
 #
-# PASSIVE only: zap_scan.py without --active, so ZAP sends no attack payloads
-# and no mutation. The ws checks have no mode: they send malformed frames and
+# PASSIVE only: zap_scan.py without --active, so ZAP sends no attack payloads,
+# and as a signed-in caller no mutation; the requests with no credential cover
+# every field of both REST routes and are refused before any runs. The ws checks have no mode: they send malformed frames and
 # altered tokens to the realtime API, open subscriptions on list fields only,
 # and send no mutation. Never pass --active here: lma-integtest1 is shared by the
 # nightly run. WARN-only: findings do not fail the job, and allow_failure keeps a

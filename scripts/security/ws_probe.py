@@ -419,11 +419,7 @@ class Probe:
             reply = await self._send(conn, json.dumps({"action": "ping", "pad": "x" * 40_000}))
         finally:
             await conn.close()
-        again = await self.transport.open(self.tokens["User"]["id"])
-        try:
-            usable = await self._usable(again)
-        finally:
-            await again.close()
+        usable = await self._fresh_connection_usable()
         self.record(
             "a frame over 32 KB is refused or closes the connection, and a new connection works",
             "Low",

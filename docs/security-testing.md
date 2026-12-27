@@ -158,9 +158,9 @@ when passive:
 `TARGETS=web` scans a subset. The `mcp` target is reported as not run on
 a stack with `EnableMCP=false`. The `ws` checks are reported as a target in the
 same shape: each check that does not hold is an alert at the check's risk, and
-the checks are listed in `ws-report.md`. The IAM route (`/iam/op/`) is scanned
-without a signature only, because ZAP cannot sign requests with AWS Signature
-Version 4; the live access tests call it signed.
+the checks are listed in `ws-report.md`. ZAP sends the IAM route (`/iam/op/`)
+unsigned requests only, as it cannot sign with AWS Signature Version 4; the
+live access tests call that route with signed requests.
 
 **Passive by default.** ZAP's safe mode (`-S`) skips the active scan: ZAP sends
 the seeded requests and the spider's, and applies its passive rules to what
@@ -267,7 +267,8 @@ an IAM role the service assumes, limited to its own logs, the run's secrets and 
 run's bucket; and a private bucket holding an archive of the checkout's source, the
 test instructions (`scripts/security/continuum/test-instructions.md`) and the
 context documents: [User-Based Access Control](user-based-access-control.md), the
-role matrix, [Meeting Consent](meeting-consent.md) and the threat model's
+role matrix, [LMA API: REST and Realtime WebSocket](api-and-realtime.md),
+[Meeting Consent](meeting-consent.md) and the threat model's
 architecture, STRIDE analysis and feature files. Without `CONFIRM=1` the run stops
 there.
 
