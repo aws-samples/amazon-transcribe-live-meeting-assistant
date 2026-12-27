@@ -405,8 +405,9 @@ def _stub_agent(strands_stub, monkeypatch, chunks: tuple[str, ...]) -> list[str]
     entry_points: list[str] = []
 
     class StubAgent:
-        def __init__(self, model=None, system_prompt=None, tools=None, hooks=None):
-            pass
+        def __init__(self, model=None, system_prompt=None, tools=None, hooks=None, **kwargs):
+            # The SDK's printing callback stays off: the answer is streamed, never logged.
+            assert "callback_handler" in kwargs and kwargs["callback_handler"] is None, kwargs
 
         async def stream_async(self, _message):
             entry_points.append("stream")
