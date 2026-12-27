@@ -16,8 +16,8 @@ then, with a cursor from before the meeting started:
   does (the transcript deletion function, with a schedule's input) and finds
   no transcript line, partial or final, in the meeting's journal;
 * deletes the meeting the way the meetings list does (``deleteMeetings``) and
-  finds the meeting's journal refused, and nothing of the meeting but its
-  deletion in the user's list journal.
+  finds the meeting's journal refused, and nothing of the meeting in the user's
+  list journal but the identifier-only fields (created, deleted, shared).
 
 Needs the Cognito test user (``cognito_test_user``) and pycognito and
 websockets; about a minute, with 20 seconds of Amazon Transcribe. The meeting
@@ -38,6 +38,9 @@ pytest.importorskip("pycognito")
 pytest.importorskip("websockets")
 
 SEGMENT_FIELDS = ["onAddTranscriptSegment"]
+#: The list fields the journal keeps as published: identifiers and user names.
+IDENTIFIER_FIELDS = {"onCreateCall", "onDeleteCall", "onShareMeetings", "onUnshareCall"}
+IDENTIFIER_KEYS = {"CallId", "Owner", "SharedWith", "Calls", "Result"}
 SEGMENT_TIMEOUT_SECONDS = 90
 CHANGES_TIMEOUT_SECONDS = 30
 
@@ -242,10 +245,11 @@ def test_nothing_of_a_deleted_meeting_is_answered(stack, user, meeting, transcri
     assert status in (401, 403), (status, body)
     status, listed = _changes(stack, user, since=meeting["since"])
     assert status == 200, (status, listed)
-    named = [
-        i
-        for i in listed
-        if call_id in json.dumps(i.get("data") or i.get("stub") or {})
-        and i.get("field") != "onDeleteCall"
-    ]
-    assert named == [], f"the list journal still answers {call_id}: {named[:2]}"
+    named = [i for i in listed if call_id in json.dumps(i.get("data") or i.get("stub") or {})]
+    # Only the identifier-only fields may still name it (docs/api-and-realtime.md,
+    # "What the journal holds"), and with identifiers and user names alone.
+    content = [i for i in named if i.get("field") not in IDENTIFIER_FIELDS]
+    assert content == [], f"the list journal still answers {call_id}: {content[:2]}"
+    for item in named:
+        extra = set(item.get("data") or {}) - IDENTIFIER_KEYS
+        assert not extra, f"{item['field']} carries {sorted(extra)}"
