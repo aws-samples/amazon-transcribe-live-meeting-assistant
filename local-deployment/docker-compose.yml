@@ -1,3 +1,6 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+#
 # The local deployment of LMA (docs/local-deployment.md). Start it with
 # `./lma-local up` (or `make local-up`) from the repository root, which sets the
 # variables below; `docker compose` alone works too, with the defaults shown.

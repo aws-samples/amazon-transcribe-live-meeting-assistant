@@ -519,7 +519,7 @@ class WorkerPool:
 
     ``specs`` maps a function's name (its template logical id) to
     ``{"source", "handler", "paths", "environment", "unset", "timeout"}``;
-    ``services`` maps a call kind (``api``, ``kinesis``, ``secret``) to the
+    ``services`` maps a call kind (``api``, ``kinesis``, ``secret``, ``s3``) to the
     server's handler for it; ``guard`` is ``aws_guard.install``'s arguments
     for each process.
     """

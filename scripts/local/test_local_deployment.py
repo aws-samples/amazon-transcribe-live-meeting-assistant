@@ -270,6 +270,16 @@ def test_refresh_tokens_last_until_sign_out(tmp_path) -> None:
         signin.refresh("never-issued")
 
 
+def test_expired_refresh_tokens_are_forgotten_at_the_next_sign_in(tmp_path) -> None:
+    now = [1000.0]
+    signin = _signin(tmp_path, clock=lambda: now[0])
+    old = signin.sign_in("admin", "correct horse")["refreshToken"]
+    now[0] += local_signin.REFRESH_SECONDS + 1
+    signin.sign_in("admin", "correct horse")
+    assert old not in signin._refresh  # noqa: SLF001
+    assert len(signin._refresh) == 1  # noqa: SLF001
+
+
 def test_the_published_jwks_holds_the_public_key_only(tmp_path) -> None:
     signin = _signin(tmp_path)
     path = signin.publish_jwks(tmp_path / "public")
@@ -482,6 +492,44 @@ def test_templates_resolve_select_and_split() -> None:
     names = {"Stack.Outputs.Arn": "arn:aws:lambda:us-east-1:000000000000:function:Fn"}
     assert templates.resolve(value, names, {}) == "Fn"
     assert templates.resolve(value, {}, {}) is None
+
+
+# ── the launcher ────────────────────────────────────────────────────────────
+
+
+def test_settings_in_config_env_reach_docker_compose(tmp_path) -> None:
+    config = tmp_path / "config.env"
+    config.write_text(
+        "LMA_LOCAL_ASR_BUNDLE=parakeet-tdt-v3-titanet-small\nLMA_LOCAL_AWS_REGION=eu-west-1\n"
+    )
+    environment = {k: v for k, v in os.environ.items() if not k.startswith("LMA_LOCAL_")}
+    environment["LMA_LOCAL_CONFIG"] = str(config)
+    result = subprocess.run(
+        ["sh", str(REPO / "lma-local"), "settings"],
+        capture_output=True,
+        text=True,
+        env=environment,
+        timeout=30,
+        check=True,
+    )
+    # Printed from the environment of the launcher's own process: exported.
+    assert "LMA_LOCAL_ASR_BUNDLE=parakeet-tdt-v3-titanet-small" in result.stdout.splitlines()
+    assert "LMA_LOCAL_AWS_REGION=eu-west-1" in result.stdout.splitlines()
+
+
+def test_the_launcher_does_not_print_the_password(tmp_path) -> None:
+    config = tmp_path / "config.env"
+    config.write_text("LMA_LOCAL_PASSWORD=not-for-printing\n")
+    environment = {k: v for k, v in os.environ.items() if not k.startswith("LMA_LOCAL_")}
+    environment["LMA_LOCAL_CONFIG"] = str(config)
+    result = subprocess.run(
+        ["sh", str(REPO / "lma-local"), "settings"],
+        capture_output=True,
+        text=True,
+        env=environment,
+        check=True,
+    )
+    assert "not-for-printing" not in result.stdout
 
 
 # ── the compose files ───────────────────────────────────────────────────────

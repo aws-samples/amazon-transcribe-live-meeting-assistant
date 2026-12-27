@@ -25,8 +25,10 @@ on your machine against the AWS Emulator, for developing the API and the web UI.
 
 ## What you need
 
-- **Docker** with the Compose plugin: Docker Desktop on macOS (Apple silicon or Intel)
-  or Windows, or Docker Engine with `docker compose` on Linux. Give Docker at least
+- **Docker** with the Compose plugin: Docker Desktop on macOS (Apple silicon or Intel),
+  or Docker Engine with `docker compose` on Linux. On Windows, use Docker Desktop with
+  WSL 2 and run the commands in a WSL shell (`./lma-local` is a POSIX shell script);
+  Windows has not been tested yet. Give Docker at least
   4 GB of memory and 10 GB of disk.
 - **git** and **make** (on macOS both come with the Xcode command line tools, which
   `git` asks to install the first time it runs). `./lma-local` itself needs only a
@@ -50,12 +52,14 @@ take seconds. The images are built on your machine for its own architecture,
 | `make local-password` / `./lma-local password` | Print the sign-in password |
 | `./lma-local status` | The containers and the server's health |
 | `./lma-local logs [service]` | Recent logs (`lma`, `transcriber`, `asr`, `dynamodb`) |
+| `./lma-local settings` | The `LMA_LOCAL_*` settings it starts with, from your shell and `.lma-local/config.env` |
 | `make local-smoke` / `./lma-local smoke` | Stream a test recording through it and check the result (see [Tests](#tests)) |
 
 ## Settings
 
 Set these in your shell before `./lma-local up`, or as `NAME=value` lines in
 `.lma-local/config.env` in the repository (that directory is never committed).
+`./lma-local settings` prints the settings it will start with.
 
 | Variable | Default | Meaning |
 |---|---|---|

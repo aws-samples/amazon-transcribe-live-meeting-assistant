@@ -1,3 +1,6 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+#
 # Amazon Transcribe instead of the local ASR engine (LMA_LOCAL_SPEECH=transcribe),
 # with your AWS credentials (docs/local-deployment.md). Added by ./lma-local with
 # docker-compose.aws.yml.

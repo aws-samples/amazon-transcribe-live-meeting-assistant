@@ -1,3 +1,7 @@
+---
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+#
 # The local deployment (docs/local-deployment.md): builds its images and runs its
 # end-to-end smoke test (./lma-local up, then ./lma-local smoke) on Linux x86_64
 # and on Linux arm64, the architecture of Apple silicon's Docker Desktop. Amazon
@@ -22,7 +26,16 @@ on:
       - "lma-ai-stack/source/ui/**"
       - "lma-ai-stack/source/lambda_functions/**"
       - "lma-ai-stack/source/lambda_layers/**"
-      - "lma-meetingassist-setup-stack/src/**"
+      # The server reads the functions and tables from these templates.
+      - "lma-ai-stack/deployment/**"
+      - "lma-meetingassist-setup-stack/**"
+      - "lma-cognito-stack/deployment/**"
+      - "lma-chat-button-config-stack/deployment/**"
+      - "lma-llm-template-setup-stack/deployment/**"
+      - "lma-nova-sonic-config-stack/deployment/**"
+      - "VERSION"
+      - "Makefile"
+      - "utilities/load-simulator/lma_load/fixtures/stereo-demo-call.wav"
       - ".github/workflows/local-deployment.yml"
   push:
     branches:

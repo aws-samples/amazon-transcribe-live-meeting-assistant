@@ -16,8 +16,9 @@ password, plus a refresh token. Tokens last an hour; the refresh token, held
 in this server's memory, gets new ones for up to a week, until the server
 restarts or the user signs out.
 
-The public half of the key is written to ``jwks.json`` in the state
-directory, where the transcriber reads it to check the access tokens it is
+The public half of the key is written to ``jwks.json`` in the public
+directory (``publish_jwks``; the state directory when none is given), where
+the transcriber reads it to check the access tokens it is
 given.
 """
 
@@ -184,6 +185,9 @@ class LocalSignIn:
         }
 
     def _new_refresh_token(self) -> str:
+        now = self.clock()
+        for expired in [t for t, expiry in self._refresh.items() if expiry < now]:
+            del self._refresh[expired]
         token = secrets.token_urlsafe(32)
         self._refresh[token] = self.clock() + REFRESH_SECONDS
         return token

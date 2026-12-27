@@ -12,6 +12,7 @@
 #   ./lma-local password   print the sign-in password
 #   ./lma-local status     show the containers and the server's health
 #   ./lma-local logs [service]
+#   ./lma-local settings   print the LMA_LOCAL_* settings docker compose will see
 #   ./lma-local smoke      stream a test recording and check the transcript (and, with
 #                          Amazon Bedrock on, an assistant answer and summary) arrive
 #
@@ -23,6 +24,7 @@
 #                               for Amazon Bedrock (the meeting assistant, summaries)
 #   LMA_LOCAL_AWS_REGION        the Region for Amazon Bedrock and Transcribe (us-east-1)
 #   LMA_LOCAL_ASR_BUNDLE        the ASR model bundle (fastconformer-titanet-small)
+#   LMA_LOCAL_ASR_THREADS       CPU threads for the ASR engine (4)
 #   LMA_LOCAL_PASSWORD          a sign-in password of your choice (8+ characters)
 #   AWS_PROFILE, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN
 set -eu
@@ -34,7 +36,13 @@ COMPOSE_DIR="$ROOT/local-deployment"
 say() { printf '%s\n' "$*"; }
 fail() { printf 'lma-local: %s\n' "$*" >&2; exit 1; }
 
-[ -f "$STATE_DIR/config.env" ] && . "$STATE_DIR/config.env"
+# Every setting in the file is exported, so docker compose sees it too.
+LMA_LOCAL_CONFIG=${LMA_LOCAL_CONFIG:-$STATE_DIR/config.env}
+if [ -f "$LMA_LOCAL_CONFIG" ]; then
+    set -a
+    . "$LMA_LOCAL_CONFIG"
+    set +a
+fi
 
 LMA_LOCAL_PORT=${LMA_LOCAL_PORT:-8787}
 LMA_LOCAL_TRANSCRIBER_PORT=${LMA_LOCAL_TRANSCRIBER_PORT:-8081}
@@ -200,12 +208,17 @@ case "$command" in
         LMA_LOCAL_SMOKE_PASSWORD=$(password)
         export LMA_LOCAL_SMOKE_PASSWORD
         compose run --rm --no-deps -T --entrypoint python3 \
+            --user "$LMA_LOCAL_UID:$LMA_LOCAL_GID" \
             -e LMA_LOCAL_SMOKE_PASSWORD \
             -v "$fixture:/smoke/recording.wav:ro" \
             lma /opt/lma/scripts/local/deployment_smoke.py \
             --base-url http://lma:8787 --host-header "127.0.0.1:$LMA_LOCAL_PORT" \
             --transcriber-url ws://transcriber:8080/api/v1/ws \
             --wav /smoke/recording.wav $assistant "$@"
+        ;;
+    settings)
+        # The environment docker compose is started with (secrets left out).
+        env | grep '^LMA_LOCAL_' | grep -v '^LMA_LOCAL_PASSWORD=' | sort
         ;;
     help|-h|--help)
         sed -n '2,/^set -eu/p' "$0" | sed -e 's/^# \{0,1\}//' -e '/^set -eu/d'
