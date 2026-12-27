@@ -33,11 +33,14 @@ const FIELD = /(?:mutation|query) \(\$\w+: \w+!\) \{\s*(\w+)\(/;
 
 /** A fake API answering like the resolver, over one in-memory record. */
 const fakeApi = (
-    options: { missingFor?: number; failing?: string[]; objected?: boolean; owner?: string } = {}
+    options: { missingFor?: number; failing?: string[]; objected?: boolean; owner?: string; attested?: boolean } = {}
 ) => {
     const calls: Call[] = [];
     let missing = options.missingFor ?? 0;
     const record: Record<string, unknown> = { Events: [], Evidence: [], StatusHistory: [] };
+    if (options.attested) {
+        record['Attestation'] = { Method: 'verbal' };
+    }
     const caller: GraphqlCaller = async (query, variables) => {
         const field = FIELD.exec(query)?.[1] ?? '';
         const input = (variables['input'] ?? variables) as Record<string, unknown>;
@@ -367,6 +370,16 @@ test('an Admin\'s step on another user\'s opt-in meeting relays no attestation f
     assert.equal(told?.['captureAllowed'], false);
     assert.match(String(told?.['message']), /only its owner can attest/);
     assert.equal(session.isStopped, true);
+});
+
+test('an Admin\'s connection to another user\'s attested opt-in meeting is captured with no attestation relayed', async () => {
+    const { api, calls } = fakeApi({ owner: 'bo', attested: true });
+    const h = harness(api);
+    const session = new ConsentSession('m', OPT_IN, confirmed('opt_in'), { ...h.deps, callerIsAdmin: true });
+    await session.begin();
+    assert.equal(calls.some((c) => c.field === 'attestMeetingConsent'), false);
+    assert.equal(h.frames.find((f) => f['code'] === 'OWNER_ATTESTATION_REQUIRED'), undefined);
+    assert.equal(session.isStopped, false);
 });
 
 test('the owner\'s step on their own opt-in meeting relays their attestation', async () => {

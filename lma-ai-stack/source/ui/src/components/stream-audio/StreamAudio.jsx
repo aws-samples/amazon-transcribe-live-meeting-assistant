@@ -337,7 +337,8 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
         setStartError(frame.message);
       }
       if (captureStopped(frame) && recordingRef.current) {
-        // The transcriber has ended the meeting: nothing more is sent for it, and a
+        // The transcriber has stopped capturing on this connection (and ended the
+        // meeting, unless the code says only this connection was dropped): nothing more is sent for it, and a
         // reconnect does not send its START again.
         transcriber.abandon();
         skipEndRef.current = true;
