@@ -79,8 +79,15 @@ ZAP_IMAGE = os.environ.get(
 TARGETS = ("web", "mcp", "api", "ws")
 SCAN_MINUTES = 30
 # An active scan of one API caller stops after this long, inside the ID token's
-# hour, so its requests stay signed in to the end.
+# hour, so its requests stay signed in to the end; ZAP's process is given
+# api_scan_minutes() in all, which adds the import and passive scan before it.
 ACTIVE_SCAN_MINUTES = 40
+
+
+def api_scan_minutes(active: bool) -> int:
+    """The time one api caller's ZAP run is allowed (run_zap adds five minutes to stop)."""
+    return ACTIVE_SCAN_MINUTES + 10 if active else SCAN_MINUTES
+
 
 RISKS = {"3": "High", "2": "Medium", "1": "Low", "0": "Informational"}
 TALLY_LABELS = (
@@ -354,8 +361,9 @@ def scan(
     result: ScanResult,
     ignore: set[str],
     out_of_scope: dict[str, list[re.Pattern]] | None = None,
+    minutes: int = SCAN_MINUTES,
 ) -> None:
-    status, output = run_zap(script, args, workdir, runner, SCAN_MINUTES)
+    status, output = run_zap(script, args, workdir, runner, minutes)
     (workdir / f"{target}-zap.log").write_text(output, encoding="utf-8")
     report = workdir / f"{target}-report.json"
     if not report.exists():
@@ -754,6 +762,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one linear proce
                     result,
                     ignore,
                     out_of_scope,
+                    minutes=api_scan_minutes(args.active),
                 )
 
         if "ws" in results:

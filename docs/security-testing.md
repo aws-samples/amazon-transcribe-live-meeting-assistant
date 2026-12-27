@@ -173,7 +173,10 @@ on a throwaway stack only, never on one somebody else uses. Each caller's active
 scan stops after 40 minutes, inside its ID token's hour. The fields in
 `NEVER_SCANNED` (`scripts/security/zap_api.py`) are never sent: those that call
 a model or start other paid work, manage accounts, or change stack-wide
-settings.
+settings. The `ws` checks are the same in both modes: they send the
+handshakes and frames listed above, including the malformed frames and the
+altered tokens, and the only subscriptions they open are on list fields;
+they send no mutation and change no data.
 
 **WARN-only.** A finding does not fail the run. `make stacktest-zap` exits `0`
 when every scan wrote its report, `2` when one wrote none (the image could not

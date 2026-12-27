@@ -389,6 +389,23 @@ def test_an_active_api_scan_is_bounded_inside_the_token_lifetime() -> None:
     assert zap_scan.active_options(False) == {}
     minutes = int(zap_scan.active_options(True)["scanner.maxScanDurationInMins"])
     assert 0 < minutes < 60
+    # ZAP stops the active scan before its process is stopped.
+    assert minutes < zap_scan.api_scan_minutes(active=True)
+    assert zap_scan.api_scan_minutes(active=False) == zap_scan.SCAN_MINUTES
+
+
+def test_the_scan_passes_its_time_allowance_to_zap(monkeypatch, tmp_path) -> None:
+    seen = []
+
+    def fake_run(script, args, workdir, runner, minutes):
+        seen.append(minutes)
+        return 0, ""
+
+    monkeypatch.setattr(zap_scan, "run_zap", fake_run)
+    result = zap_scan.ScanResult("api-admin", "", "active")
+    zap_scan.scan("api-admin", "zap-api-scan.py", [], tmp_path, "docker", result, set(), minutes=50)
+    zap_scan.scan("web", "zap-baseline.py", [], tmp_path, "docker", result, set())
+    assert seen == [50, zap_scan.SCAN_MINUTES]
 
 
 def test_the_ws_checks_are_reported_as_a_target(tmp_path) -> None:
