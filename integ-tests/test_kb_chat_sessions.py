@@ -64,7 +64,7 @@ def test_a_chat_session_is_continued_only_for_the_caller_it_was_started_for(user
     if not token:
         pytest.skip("the knowledge base answered without a session (it may hold no documents yet)")
     session, _, signature = token.rpartition(".")
-    assert session and signature, f"the session id carries a signature: {token!r}"
+    assert session and signature, "the session id carries a signature"
 
     answered = _ask(deployment, second, token)
     assert answered.get("sessionId"), f"the knowledge base did not answer: {answered.get('systemMessage')}"
