@@ -1124,6 +1124,8 @@ zap_dast:
   needs: []
   timeout: 90m
   # The scan creates users in the stack's pool and deletes them in a `finally`.
+  # A run stopped by the job timeout skips it; the live access tests' sweep then
+  # deletes those integ-rbac- accounts once they are two hours old.
   interruptible: false
   # Not while the nightly deploy updates the same stack.
   resource_group: integ-stack-$LMA_INTEG_STACK

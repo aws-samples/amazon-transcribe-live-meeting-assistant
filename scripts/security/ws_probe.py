@@ -49,6 +49,10 @@ CLOSED = "closed"
 LEAK = re.compile(r"Traceback|File \"|botocore|boto3|Exception\b|arn:aws|\b\d{12}\b", re.IGNORECASE)
 
 
+class Unreachable(RuntimeError):
+    """A handshake got no HTTP answer (DNS, TLS, timeout, no client library): nothing was checked."""
+
+
 @dataclass
 class Check:
     name: str
@@ -157,10 +161,16 @@ class Probe:
             )
 
     async def _handshake(self, protocols: list[str], query: str = "") -> tuple[int, str | None]:
-        try:
-            return await self.transport.handshake(protocols, query)
-        except Exception as error:  # noqa: BLE001 - recorded as the observation
-            return 0, type(error).__name__
+        """The HTTP answer to a handshake; a handshake that got none is tried once more,
+        then raises ``Unreachable``, so no check is judged on a server it never reached."""
+        for attempt in (1, 2):
+            try:
+                return await self.transport.handshake(protocols, query)
+            except Exception as error:  # retried, then raised as Unreachable
+                if attempt == 2:
+                    raise Unreachable(type(error).__name__) from error
+                await asyncio.sleep(2)
+        raise AssertionError("unreachable")  # pragma: no cover
 
     async def _reply(self, conn: Connection, predicate=None) -> dict | str | None:
         """The next frame (or CLOSED) that ``predicate`` accepts, ignoring data frames."""
@@ -335,7 +345,7 @@ class Probe:
             self.record(
                 "a User may not use a Participant-only field",
                 "High",
-                self._refused(reply),
+                self._refused(reply, "Unauthorized"),
                 self._kind(reply),
             )
             for n, call_id in enumerate(
@@ -436,9 +446,11 @@ class Probe:
                     ),
                 ):
                     reply = await self._send(
-                        conn, {"action": "subscribe", "id": "p1", "field": sub}
+                        conn, {"action": "subscribe", "id": f"p-{sub}", "field": sub}
                     )
-                    self.record(name, "High", self._refused(reply), self._kind(reply))
+                    self.record(
+                        name, "High", self._refused(reply, "Unauthorized"), self._kind(reply)
+                    )
                 reply = await self._send(
                     conn,
                     {
@@ -451,7 +463,7 @@ class Probe:
                 self.record(
                     "a Participant subscription to a meeting not shared with them is refused",
                     "High",
-                    self._refused(reply),
+                    self._refused(reply, "Unauthorized"),
                     self._kind(reply),
                 )
             finally:

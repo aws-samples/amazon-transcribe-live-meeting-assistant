@@ -221,3 +221,52 @@ def test_the_alerts_name_the_failed_checks_in_risk_order() -> None:
     ]
     assert [a["name"] for a in ws_probe.alerts_of(checks)] == ["a", "b"]
     assert ws_probe.tally_of(checks) == {"FAIL-NEW": 0, "WARN-NEW": 2, "PASS": 1}
+
+
+def test_a_server_that_cannot_be_reached_raises_rather_than_reporting_alerts(monkeypatch) -> None:
+    import pytest
+
+    monkeypatch.setattr(ws_probe.asyncio, "sleep", _no_sleep)
+
+    class Unreachable(FakeServer):
+        async def handshake(self, protocols, query=""):
+            raise OSError("name does not resolve")
+
+    probe = ws_probe.Probe(Unreachable(), TOKENS, wait=0.05)
+    with pytest.raises(ws_probe.Unreachable):
+        asyncio.run(probe.run())
+    assert probe.checks == []
+
+
+def test_a_handshake_that_fails_once_is_tried_again(monkeypatch) -> None:
+    monkeypatch.setattr(ws_probe.asyncio, "sleep", _no_sleep)
+
+    class Flaky(FakeServer):
+        failed = False
+
+        async def handshake(self, protocols, query=""):
+            if not Flaky.failed:
+                Flaky.failed = True
+                raise TimeoutError
+            return await super().handshake(protocols, query)
+
+    checks = _run(Flaky())
+    assert all(c.passed for c in checks)
+
+
+def test_a_role_refusal_must_be_unauthorized_not_any_error(monkeypatch) -> None:
+    monkeypatch.setattr(ws_probe.asyncio, "sleep", _no_sleep)
+
+    class WrongError(FakeServer):
+        def answer(self, conn, text):
+            reply = super().answer(conn, text)
+            if (
+                isinstance(reply, dict)
+                and reply.get("errors", [{}])[0].get("errorType") == "Unauthorized"
+            ):
+                return self.error(reply.get("id"), "BadRequest")
+            return reply
+
+    failed = {c.name for c in _run(WrongError()) if not c.passed}
+    assert "a Participant may not subscribe to the meeting list" in failed
+    assert "a User may not use a Participant-only field" in failed

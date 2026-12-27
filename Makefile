@@ -929,7 +929,7 @@ stacktest-zap: ## OWASP ZAP scan of the web UI, MCP endpoint, REST API and realt
 ifeq ($(SECTEST_STACK),)
 	$(error Set STACK to the deployed stack to scan. Usage: make stacktest-zap STACK=<name> [REGION=<region>] [ZAP_ACTIVE=1])
 endif
-	@if ! $(PYTHON) -c "import boto3, pycognito, graphql" 2>/dev/null; then \
+	@if ! $(PYTHON) -c "import boto3, pycognito, graphql, websockets" 2>/dev/null; then \
 		echo -e "$(RED)ERROR: dependencies missing. Run '$(PIP) install -r scripts/security/requirements-zap-job.txt'.$(NC)"; \
 		exit 1; \
 	fi
