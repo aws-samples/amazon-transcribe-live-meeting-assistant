@@ -478,9 +478,10 @@ async def _stream(open_socket: Callable[[], Any], start: dict, chunks: list[byte
 def stream_meeting(stack: Stack, tokens: dict, username: str, *, label: str, consent: dict | None,
                    seconds: float = 20.0, evidence: dict | None = None, objection: dict | None = None,
                    objection_after_seconds: float | None = None, linger_seconds: float = 15.0,
-                   wav_path: Path | None = None) -> Session:
-    """Stream one meeting with the given consent step. See the module docstring."""
-    call_id = new_call_id(label)
+                   wav_path: Path | None = None, call_id: str | None = None) -> Session:
+    """Stream one meeting with the given consent step (into ``call_id`` when given, else a
+    new meeting). See the module docstring."""
+    call_id = call_id or new_call_id(label)
     rate, chunks = _pcm_chunks(Path(wav_path or _DEFAULT_WAV), seconds)
     # No `channels` field: see ws_stream_probe._stream_wav.
     start = {
