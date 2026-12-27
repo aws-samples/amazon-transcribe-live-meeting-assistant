@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 SRC = Path(__file__).resolve().parents[1] / "src"
-SOURCES = sorted(SRC.glob("*.py"))
+SOURCES = sorted(SRC.rglob("*.py"))
 
 
 def _agent_calls(path: Path) -> list[ast.Call]:
