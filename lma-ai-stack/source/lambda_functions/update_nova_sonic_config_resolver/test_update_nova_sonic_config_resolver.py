@@ -589,3 +589,9 @@ def test_a_comment_on_the_save_is_passed_to_the_revision_it_records(
     )
 
     assert seen["comment"] == "why"
+
+
+def test_reading_an_unknown_config_id_is_a_bad_request() -> None:
+    """The REST API answers BadRequestError (by its class name) with 400; the message is unchanged."""
+    with pytest.raises(index.BadRequestError, match="^Failed to read .*Unknown"):
+        read("integ-unknown-id")

@@ -371,6 +371,14 @@ def test_other_twelve_digit_numbers_are_kept() -> None:
         ("Timeout", 504),
         ("SomethingElse", 500),
         ("InvalidPaginationTokenError", 400),
+        # An AWS service's own Invalid* error escaping a resolver is the API's fault.
+        ("InvalidParameterValueException", 500),
+        # The classes the resolvers raise for the caller's request, by name.
+        ("BadRequestError", 400),
+        ("ConflictError", 409),
+        ("NotFoundError", 404),
+        ("Refused", 403),
+        ("UnauthorizedError", 403),
         (None, 400),
     ],
 )

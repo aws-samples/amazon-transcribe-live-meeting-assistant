@@ -51,6 +51,8 @@ BAD_REQUEST_TYPES = frozenset(
         "ValidationError",
         "ValueError",
         "InvalidInput",
+        # A nextToken list_calls_gsi_resolver did not issue.
+        "InvalidPaginationTokenError",
         "MissingArgument",
     }
 )
@@ -88,7 +90,7 @@ def status_for(error_type: str | None, message: str | None = None) -> int:
         return 403
     if (
         error_type in BAD_REQUEST_TYPES
-        or error_type.startswith(("BadRequest", "Invalid"))
+        or error_type.startswith("BadRequest")
         or (error_type == "DynamoDB:ValidationException" and _CALLER_INPUT.search(message or ""))
     ):
         return 400

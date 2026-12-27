@@ -228,9 +228,9 @@ def _write(input_data: Dict[str, Any], caller: Dict[str, Any]) -> Dict[str, Any]
     return {"ChatButtonConfigId": config_id, "Success": True, "Version": version}
 
 
-class RequestError(ValueError):
-    """A request this resolver cannot serve as asked: the REST API answers it with
-    400, because it reads the status from the class name (``ValueError``'s family).
+class BadRequestError(ValueError):
+    """A request this resolver cannot serve as asked. The REST API reads an error's
+    HTTP status from its class name alone, and answers ``BadRequestError`` with 400.
     The message is unchanged."""
 
 
@@ -258,7 +258,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             return _read(event["arguments"]["ChatButtonConfigId"])
         except ValueError as error:
             print(f"Error reading chat button config: {error}")
-            raise RequestError(f"Failed to read chat button config: {error}") from error
+            raise BadRequestError(f"Failed to read chat button config: {error}") from error
         except Exception as error:
             print(f"Error reading chat button config: {error}")
             raise Exception(f"Failed to read chat button config: {error}") from error
@@ -281,7 +281,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         raise ConflictError(f"Conflict: {error}") from error
     except ValueError as error:
         print(f"Error updating chat button config: {error}")
-        raise RequestError(f"Failed to update chat button config: {error}") from error
+        raise BadRequestError(f"Failed to update chat button config: {error}") from error
     except Exception as error:
         print(f"Error updating chat button config: {error}")
         raise Exception(f"Failed to update chat button config: {error}") from error

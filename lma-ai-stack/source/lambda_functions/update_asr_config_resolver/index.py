@@ -236,9 +236,9 @@ def _write(input_data: Dict[str, Any], caller: Dict[str, Any]) -> Dict[str, Any]
     return {"AsrConfigId": config_id, "Success": True, "Version": version}
 
 
-class RequestError(ValueError):
-    """A request this resolver cannot serve as asked: the REST API answers it with
-    400, because it reads the status from the class name (``ValueError``'s family).
+class BadRequestError(ValueError):
+    """A request this resolver cannot serve as asked. The REST API reads an error's
+    HTTP status from its class name alone, and answers ``BadRequestError`` with 400.
     The message is unchanged."""
 
 
@@ -263,7 +263,7 @@ def lambda_handler(event: dict, context: Any) -> dict:
             return _read(event["arguments"]["AsrConfigId"])
         except ValueError as exc:
             print(f"Error reading ASR config: {exc}")
-            raise RequestError(f"Failed to read ASR config: {exc}") from exc
+            raise BadRequestError(f"Failed to read ASR config: {exc}") from exc
         except Exception as exc:
             print(f"Error reading ASR config: {exc}")
             raise Exception(f"Failed to read ASR config: {exc}") from exc
@@ -286,7 +286,7 @@ def lambda_handler(event: dict, context: Any) -> dict:
         raise ConflictError(f"Conflict: {exc}") from exc
     except ValueError as exc:
         print(f"Error updating ASR config: {exc}")
-        raise RequestError(f"Failed to update ASR config: {exc}") from exc
+        raise BadRequestError(f"Failed to update ASR config: {exc}") from exc
     except Exception as exc:
         print(f"Error updating ASR config: {exc}")
         raise Exception(f"Failed to update ASR config: {exc}") from exc

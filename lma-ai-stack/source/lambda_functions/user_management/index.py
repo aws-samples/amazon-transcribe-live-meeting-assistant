@@ -1878,11 +1878,9 @@ def handler(event, _context):
         # The client sees an "Unauthorized: ..." message, answered with 403.
         raise UnauthorizedError(f"Unauthorized: {exc}") from exc
 
+    # A ValidationError reaches the caller as itself, answered with 400.
     try:
         return op(event, event.get("arguments") or {})
     except ForbiddenError as exc:
         # An operation's own check (a meeting the caller does not own).
         raise UnauthorizedError(f"Unauthorized: {exc}") from exc
-    except ValidationError:
-        # Raised as itself: its message is the caller's, and it is answered with 400.
-        raise
