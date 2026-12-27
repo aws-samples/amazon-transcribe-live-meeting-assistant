@@ -347,7 +347,7 @@ def test_archive_is_prepared_for_the_callers_get_call_answers(fakes, identity):
 def test_stranger_and_missing_meeting_get_the_same_refusal(fakes, meeting):
     _dynamo, _s3, lam = fakes(meeting=meeting_item() if meeting is None else meeting)
     identity = STRANGER if meeting is None else OWNER
-    with pytest.raises(RuntimeError, match="do not have access to this meeting"):
+    with pytest.raises(index.ForbiddenError, match="do not have access to this meeting"):
         prepare(identity)
     assert lam.invocations == []
 
@@ -358,18 +358,18 @@ def test_an_archive_is_read_back_only_by_the_caller_who_asked_for_it_or_an_admin
     run_build(lam)
     assert get(FRIEND, answer["ArchiveId"])["Status"] == "READY"
     assert get(ADMIN, answer["ArchiveId"])["Status"] == "READY"
-    with pytest.raises(RuntimeError, match="no such archive"):
+    with pytest.raises(index.ForbiddenError, match="no such archive"):
         get(OWNER, answer["ArchiveId"])
-    with pytest.raises(RuntimeError, match="do not have access"):
+    with pytest.raises(index.ForbiddenError, match="do not have access"):
         get(STRANGER, answer["ArchiveId"])
-    with pytest.raises(RuntimeError, match="required"):
+    with pytest.raises(index.BadRequestError, match="required"):
         get(FRIEND, "../other")
 
 
 def test_build_leg_runs_only_without_an_identity(fakes):
     _dynamo, s3, lam = fakes()
     answer = prepare(OWNER)
-    with pytest.raises(RuntimeError, match="unknown field"):
+    with pytest.raises(index.BadRequestError, match="unknown field"):
         index.handler(
             {
                 "Trigger": "build",
@@ -672,7 +672,7 @@ def test_archives_are_written_under_the_archive_prefix_in_the_meetings_folder(fa
 
 def test_unknown_contents_is_refused(fakes):
     fakes()
-    with pytest.raises(RuntimeError, match="required"):
+    with pytest.raises(index.BadRequestError, match="required"):
         prepare(OWNER, contents="ALL_FILES")
 
 
@@ -714,7 +714,7 @@ def test_a_missing_status_reads_as_no_archive_whatever_s3_answers(fakes, monkeyp
         raise index.ClientError({"Error": {"Code": "AccessDenied"}}, "GetObject")
 
     monkeypatch.setattr(s3, "get_object", lambda Bucket, Key: denied())
-    with pytest.raises(RuntimeError, match="no such archive"):
+    with pytest.raises(index.ForbiddenError, match="no such archive"):
         get(OWNER, "b" * 32)
 
 
@@ -762,7 +762,7 @@ def test_an_archive_answers_only_for_the_meeting_it_was_written_for(fakes):
         "identity": OWNER,
         "info": {"fieldName": "getMeetingArchive"},
     }
-    with pytest.raises(RuntimeError, match="no such archive"):
+    with pytest.raises(index.ForbiddenError, match="no such archive"):
         index.handler(event, Context())
     prepare_other = {
         "arguments": {"CallId": other, "Contents": "EVERYTHING"},

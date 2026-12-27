@@ -143,12 +143,12 @@ def test_a_restore_needs_the_version_the_caller_read(store) -> None:
 
 
 def test_a_restore_against_a_superseded_profile_is_reported_as_a_conflict(store) -> None:
-    with pytest.raises(Exception, match="^Conflict: "):
+    with pytest.raises(index.ConflictError, match="^Conflict: "):
         call("restoreConfigurationRevision", input={"Revision": 1, "ExpectedVersion": 1})
 
 
 def test_a_revision_that_is_not_retained_is_reported_as_not_found(store) -> None:
-    with pytest.raises(Exception, match="^Not found: "):
+    with pytest.raises(index.NotFoundError, match="^Not found: "):
         call("getConfigurationRevision", Revision=40)
 
 
@@ -156,7 +156,7 @@ def test_a_label_is_stored_and_an_unknown_revision_is_not_found(store) -> None:
     assert call("labelConfigurationRevision", input={"Revision": 1, "Label": "baseline"})["Success"]
     assert store.get_revision("custom", 1).entry.label == "baseline"
 
-    with pytest.raises(Exception, match="^Not found: "):
+    with pytest.raises(index.NotFoundError, match="^Not found: "):
         call("labelConfigurationRevision", input={"Revision": 40, "Label": "x"})
 
 
@@ -260,7 +260,7 @@ def test_an_editor_save_that_changes_nothing_records_nothing(store) -> None:
 
 
 def test_an_editor_save_that_does_not_match_the_schema_is_refused_as_invalid(store) -> None:
-    with pytest.raises(Exception, match="^Invalid: ") as raised:
+    with pytest.raises(index.ValidationError, match="^Invalid: ") as raised:
         call(
             "updateConfiguration",
             input={
@@ -275,12 +275,12 @@ def test_an_editor_save_that_does_not_match_the_schema_is_refused_as_invalid(sto
 
 
 def test_an_editor_save_naming_an_unknown_section_is_refused_as_invalid(store) -> None:
-    with pytest.raises(Exception, match="^Invalid: "):
+    with pytest.raises(index.ValidationError, match="^Invalid: "):
         call("updateConfiguration", input={"Sections": {"bogus": {}}, "ExpectedVersion": 2})
 
 
 def test_an_editor_save_against_a_superseded_profile_is_a_conflict(store) -> None:
-    with pytest.raises(Exception, match="^Conflict: "):
+    with pytest.raises(index.ConflictError, match="^Conflict: "):
         call("updateConfiguration", input={"Sections": {SECTION: {}}, "ExpectedVersion": 1})
 
 
@@ -375,7 +375,7 @@ def test_an_import_is_laid_over_the_baseline(profiles) -> None:
 
 
 def test_an_import_naming_an_unknown_section_is_invalid(profiles) -> None:
-    with pytest.raises(Exception, match="^Invalid: "):
+    with pytest.raises(index.ValidationError, match="^Invalid: "):
         call(
             "createConfigurationProfile",
             input={"Name": "imported", "Body": json.dumps({"no_such_section": {}})},
@@ -383,12 +383,12 @@ def test_an_import_naming_an_unknown_section_is_invalid(profiles) -> None:
 
 
 def test_a_name_in_use_is_refused(profiles) -> None:
-    with pytest.raises(Exception, match="^Refused: "):
+    with pytest.raises(index.ConflictError, match="^Refused: "):
         call("createConfigurationProfile", input={"Name": "custom"})
 
 
 def test_the_active_profile_is_refused_deletion(profiles) -> None:
-    with pytest.raises(Exception, match="^Refused: "):
+    with pytest.raises(index.ConflictError, match="^Refused: "):
         call("deleteConfigurationProfile", input={"Name": "custom"})
 
 
@@ -443,7 +443,7 @@ def test_a_managed_profile_is_refused_a_save(profiles) -> None:
     profiles.seed_profile("healthcare", {SECTION: {"voiceId": "tiffany"}})
     item = profiles._client.items["Config#healthcare"]  # pylint: disable=protected-access
     item["Managed"] = {"BOOL": True}
-    with pytest.raises(Exception, match="^Refused: "):
+    with pytest.raises(index.Refused, match="^Refused: "):
         call(
             "updateConfiguration",
             input={
@@ -455,5 +455,5 @@ def test_a_managed_profile_is_refused_a_save(profiles) -> None:
 
 
 def test_activating_a_profile_that_is_not_there_is_not_found(profiles) -> None:
-    with pytest.raises(Exception, match="^Not found: "):
+    with pytest.raises(index.NotFoundError, match="^Not found: "):
         call("activateConfigurationProfile", input={"Name": "missing"})

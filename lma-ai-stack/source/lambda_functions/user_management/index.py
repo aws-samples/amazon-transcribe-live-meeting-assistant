@@ -106,6 +106,11 @@ EMAIL_PATTERN = re.compile(r"^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$"
 # ---------------------------------------------------------------------------
 
 
+class UnauthorizedError(Exception):
+    """A refusal returned to the caller: the REST API answers it with 403 (its status
+    follows the class name); the message keeps its ``Unauthorized:`` prefix."""
+
+
 class ForbiddenError(Exception):
     """Raised when the caller is not authorized."""
 
@@ -1870,14 +1875,12 @@ def handler(event, _context):
     try:
         _require_role(caller, roles)
     except ForbiddenError as exc:
-        # Return as an AppSync error so the client sees a 401-style message
-        raise Exception(f"Unauthorized: {exc}") from exc
+        # The client sees an "Unauthorized: ..." message, answered with 403.
+        raise UnauthorizedError(f"Unauthorized: {exc}") from exc
 
+    # A ValidationError reaches the caller as itself, answered with 400.
     try:
         return op(event, event.get("arguments") or {})
     except ForbiddenError as exc:
         # An operation's own check (a meeting the caller does not own).
-        raise Exception(f"Unauthorized: {exc}") from exc
-    except ValidationError as exc:
-        # Surface a clean error message to the caller
-        raise Exception(str(exc)) from exc
+        raise UnauthorizedError(f"Unauthorized: {exc}") from exc

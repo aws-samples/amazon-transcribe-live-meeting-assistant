@@ -152,12 +152,12 @@ Some errors carry a `data` member as well. Clients should decide what to do from
 
 | Status | When | Typical `errorType` |
 |---|---|---|
-| 400 | Invalid arguments, a malformed body, or a condition the request did not meet | `BadRequest`, `ValidationError`, or none (`null`) |
+| 400 | Invalid arguments (including a `nextToken` the API did not issue, or an unknown configuration id), a malformed body, or a condition the request did not meet | `BadRequest`, `ValidationError`, `Lambda:Unhandled`, or none (`null`) |
 | 401 | No ID token, or one that is not valid for this API (expired, from another app client, altered) | `UnauthorizedException` |
-| 403 | The token is valid but the caller's role may not call the field, or the item is not shared with them | `Unauthorized` (message `Not Authorized to access <field> on type <Type>`) |
+| 403 | The token is valid but the caller's role may not call the field, the item is not shared with them, or the change is to a configuration profile the deployment manages | `Unauthorized` (message `Not Authorized to access <field> on type <Type>`), `Lambda:Unhandled` |
 | 403 | An `/iam/op/` request that is not SigV4-signed, or a path or method the API does not have | `MissingAuthenticationTokenException` |
-| 404 | A field the API does not serve, or one whose feature the stack does not deploy | `FieldUndefined`, `NotFound` |
-| 409 | A conflicting change, such as a sharing list that changed since it was read | `Conflict`, `SharingListChanged` |
+| 404 | A field the API does not serve, one whose feature the stack does not deploy, or a configuration revision or profile that does not exist or is not retained | `FieldUndefined`, `NotFound`, `Lambda:Unhandled` |
+| 409 | A conflicting change, such as a sharing list that changed since it was read, a save against a superseded configuration record, or a configuration profile name already taken | `Conflict`, `SharingListChanged`, `Lambda:Unhandled` |
 | 429 | Throttled by API Gateway | `THROTTLED` (API Gateway's response type) |
 | 500 | The operation failed | `InternalError`, `Lambda:Unhandled` |
 | 504 | The operation did not finish in time | `Timeout` |

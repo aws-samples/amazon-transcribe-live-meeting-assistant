@@ -1081,3 +1081,10 @@ def test_only_web_links_survive_from_the_answer():
 
 def test_recorded_meeting_owner_is_the_one_researched_for():
     assert RECORDED["meeting"]["Owner"] == OWNER
+
+
+def test_the_status_of_a_meeting_that_does_not_exist_is_refused_by_name(monkeypatch) -> None:
+    """The REST API answers Refused (by its class name) with 403; the message is unchanged."""
+    monkeypatch.setattr(index, "read_meeting", lambda _call_id: None)
+    with pytest.raises(index.Refused, match="^No such meeting, or you may not read"):
+        index.guidance_status("no-such-meeting", {"username": "someone@example.com"})

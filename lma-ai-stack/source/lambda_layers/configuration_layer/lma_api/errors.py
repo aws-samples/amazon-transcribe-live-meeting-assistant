@@ -51,6 +51,8 @@ BAD_REQUEST_TYPES = frozenset(
         "ValidationError",
         "ValueError",
         "InvalidInput",
+        # A nextToken list_calls_gsi_resolver did not issue.
+        "InvalidPaginationTokenError",
         "MissingArgument",
     }
 )
@@ -69,7 +71,15 @@ def redact(message: object) -> str:
     return _ACCOUNT.sub(lambda match: match.group(1) + "<account>", text)
 
 
-def status_for(error_type: str | None) -> int:
+#: DynamoDB ValidationException messages that come from what the caller sent (a
+#: nextToken this API did not issue, an argument too long for a key), answered
+#: with 400; any other ValidationException is the API's own fault and stays 500.
+_CALLER_INPUT = re.compile(
+    r"^Invalid nextToken$|exceeded the maximum size limit|Size of (?:hash|range)key", re.I
+)
+
+
+def status_for(error_type: str | None, message: str | None = None) -> int:
     # An error without a type is one a resolver's template raised itself
     # ($util.error(message)), such as a condition the request did not meet:
     # AppSync answered it as a field error, not as a server failure, so it is
@@ -78,7 +88,11 @@ def status_for(error_type: str | None) -> int:
         return 400
     if error_type in FORBIDDEN_TYPES or error_type.startswith("Unauthorized"):
         return 403
-    if error_type in BAD_REQUEST_TYPES or error_type.startswith("BadRequest"):
+    if (
+        error_type in BAD_REQUEST_TYPES
+        or error_type.startswith("BadRequest")
+        or (error_type == "DynamoDB:ValidationException" and _CALLER_INPUT.search(message or ""))
+    ):
         return 400
     if error_type in NOT_FOUND_TYPES:
         return 404
