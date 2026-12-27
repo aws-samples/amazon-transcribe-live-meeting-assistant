@@ -287,6 +287,7 @@ the complete answer are.
 | Connection lifetime | 2 hours (API Gateway) | Open a new connection before then (the web UI does so at 1 h 50 m, or 2 minutes before the ID token expires), subscribe and catch up on it, then close the old one. |
 | Client frame | 16 KB | Larger frames are refused with an `error` frame. |
 | Subscriptions | 50 per connection | A further subscribe is refused with `LimitExceeded`. |
+| Subscription argument | 512 bytes (UTF-8) per string argument | A longer argument is refused with `ValidationError`. |
 | Server message | Frames are kept under 120 KB; larger single items arrive as `stub` | Read the item with its query. |
 | Throttling | 1,000 messages a second with a burst of 500, per stage | Back off and reconnect. |
 
