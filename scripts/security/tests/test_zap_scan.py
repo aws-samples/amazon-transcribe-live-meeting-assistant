@@ -90,7 +90,10 @@ def test_an_out_of_scope_rule_drops_the_alert_on_its_host_only() -> None:
     rules = zap_scan.out_of_scope_rules(f"10035\tOUTOFSCOPE\t{OTHER}/\n")
     counts, alerts = zap_scan.parse_report(_header_report(OTHER, WEB_UI, MCP), set(), rules)
     assert counts["Low"] == 2
-    assert sorted(a["sampleUrls"][0] for a in alerts) == [f"{MCP}/path", f"{WEB_UI}/path"]
+    assert sorted(a["sampleUrls"][0] for a in alerts) == [
+        f"{MCP}/path",
+        f"{WEB_UI}/path",
+    ]
     assert all(a["instances"] == 2 for a in alerts)
     # Another plugin on that host is still reported.
     counts, _ = zap_scan.parse_report(_header_report(OTHER, plugin="10021"), set(), rules)
@@ -111,7 +114,10 @@ def test_out_of_scope_lines_are_read_by_plugin_and_for_every_plugin() -> None:
     assert set(rules) == {"2", "3", "*"}
     report = {
         "site": [
-            {"@name": "https://b", "alerts": [{"pluginid": "2", "riskcode": "1", "instances": []}]},
+            {
+                "@name": "https://b",
+                "alerts": [{"pluginid": "2", "riskcode": "1", "instances": []}],
+            },
             {
                 "@name": "https://c",
                 "alerts": [
@@ -284,7 +290,10 @@ def test_the_targets_are_plain_strings_read_before_any_credential() -> None:
 def test_the_seed_writers_take_only_the_endpoint(tmp_path) -> None:
     import inspect
 
-    assert list(inspect.signature(zap_scan.write_mcp_seed).parameters) == ["workdir", "endpoint"]
+    assert list(inspect.signature(zap_scan.write_mcp_seed).parameters) == [
+        "workdir",
+        "endpoint",
+    ]
     assert list(inspect.signature(zap_scan.announce).parameters) == ["target", "mode"]
     zap_scan.write_mcp_seed(tmp_path, "https://abc.example.invalid/prod/mcp")
     assert json.loads((tmp_path / "mcp-openapi.json").read_text())["paths"].keys() == {"/prod/mcp"}
@@ -334,3 +343,113 @@ def test_a_failed_sign_in_deletes_the_scan_user() -> None:
     with pytest.raises(RuntimeError):
         zap_scan.ScanCredentials(Rbac, object(), "stamp")
     assert deleted == ["zap-user"]
+
+
+# ── the REST API and realtime API targets ──────────────────────────────────
+
+
+def test_the_api_target_has_one_row_per_caller() -> None:
+    assert zap_scan.result_rows(["web", "api", "ws"]) == [
+        "web",
+        "api-admin",
+        "api-user",
+        "api-participant",
+        "api-anonymous",
+        "ws",
+    ]
+
+
+def test_the_other_roles_are_made_only_for_the_api_and_ws_targets() -> None:
+    assert zap_scan.roles_needed(["web", "mcp"]) == ("Admin",)
+    assert zap_scan.roles_needed(["ws"]) == ("Admin", "User", "Participant")
+    assert zap_scan.roles_needed(["api"]) == ("Admin", "User", "Participant")
+
+
+def test_the_api_and_realtime_urls_are_read_from_the_outputs() -> None:
+    endpoints = zap_scan.endpoints_of(
+        {
+            "ApiBaseUrl": "https://r.example.invalid/prod/",
+            "RealtimeUrl": "wss://w.example.invalid/live",
+        }
+    )
+    assert endpoints.api == "https://r.example.invalid/prod"
+    assert endpoints.realtime == "wss://w.example.invalid/live"
+    assert zap_scan.endpoints_of({}).api == ""
+
+
+def test_the_api_seed_of_a_caller_is_written_by_name(tmp_path) -> None:
+    name = zap_scan.write_api_seed(tmp_path, "https://r.example.invalid/prod", "user", False)
+    assert name == "api-user-openapi.json"
+    document = json.loads((tmp_path / name).read_text())
+    assert document["servers"] == [{"url": "https://r.example.invalid/prod"}]
+    assert "/op/getCall" in document["paths"]
+
+
+def test_an_active_api_scan_is_bounded_inside_the_token_lifetime() -> None:
+    assert zap_scan.active_options(False) == {}
+    minutes = int(zap_scan.active_options(True)["scanner.maxScanDurationInMins"])
+    assert 0 < minutes < 60
+    # ZAP stops the active scan before its process is stopped.
+    assert minutes < zap_scan.api_scan_minutes(active=True)
+    assert zap_scan.api_scan_minutes(active=False) == zap_scan.SCAN_MINUTES
+
+
+def test_the_scan_passes_its_time_allowance_to_zap(monkeypatch, tmp_path) -> None:
+    seen = []
+
+    def fake_run(script, args, workdir, runner, minutes):
+        seen.append(minutes)
+        return 0, ""
+
+    monkeypatch.setattr(zap_scan, "run_zap", fake_run)
+    result = zap_scan.ScanResult("api-admin", "", "active")
+    zap_scan.scan("api-admin", "zap-api-scan.py", [], tmp_path, "docker", result, set(), minutes=50)
+    zap_scan.scan("web", "zap-baseline.py", [], tmp_path, "docker", result, set())
+    assert seen == [50, zap_scan.SCAN_MINUTES]
+
+
+def test_the_ws_checks_are_reported_as_a_target(tmp_path) -> None:
+    import ws_probe
+
+    result = zap_scan.ScanResult("ws", "w.example.invalid", "probe")
+    checks = [
+        ws_probe.Check("held", "High", True, "status 401"),
+        ws_probe.Check("not held", "Medium", False, "ack"),
+    ]
+    zap_scan.ws_result(result, checks, tmp_path)
+    assert result.ran and result.counts["Medium"] == 1 and result.counts["High"] == 0
+    assert result.tally == {"FAIL-NEW": 0, "WARN-NEW": 1, "PASS": 1}
+    assert sorted(Path(p).name for p in result.reports) == [
+        "ws-report.json",
+        "ws-report.md",
+    ]
+    data = zap_scan.summary_json("LMA-x", "now", "passive", [result], counts_only=True)
+    assert "not held" not in json.dumps(data)
+
+
+def test_the_scan_accounts_are_made_for_the_asked_roles_and_signed_in_again_on_demand() -> None:
+    signed: list[str] = []
+
+    class User:
+        def __init__(self, role, name):
+            self.role, self.username, self.tokens = role, name, {}
+
+    class Rbac:
+        @staticmethod
+        def create_role_users(deployment, stamp, accounts):
+            return [User(role, label) for label, role in accounts]
+
+        @staticmethod
+        def sign_in(deployment, user):
+            signed.append(user.role)
+            user.tokens = {"id": f"{user.role}-{len(signed)}"}
+
+        @staticmethod
+        def delete_role_users(deployment, users):
+            return []
+
+    creds = zap_scan.ScanCredentials(Rbac, object(), "s", ("Admin", "User", "Participant"))
+    assert creds.roles == ("Admin", "User", "Participant")
+    assert creds.id_token == "Admin-1"
+    assert creds.fresh_tokens("User")["id"] == "User-4"
+    assert creds.close() == []

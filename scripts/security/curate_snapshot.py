@@ -334,6 +334,13 @@ def _zap_forbidden(summary: Path, data: dict, forbidden: set[str]) -> None:
                 for key in ("alert", "name"):
                     if alert.get(key):
                         forbidden.add(str(alert[key]))
+        # The realtime API checks' report (ws_probe.py): as for the live tests, the
+        # name of each check, and what a check that did not hold observed; a value
+        # shorter than SUBJECT_MIN is a generic word.
+        for check in raw.get("checks") or []:
+            for key in ("name", "observed") if not check.get("passed") else ("name",):
+                if len(str(check.get(key) or "")) >= SUBJECT_MIN:
+                    forbidden.add(str(check[key]))
 
 
 def read_zap(summary: Path, forbidden: set[str]) -> dict:
