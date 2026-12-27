@@ -361,8 +361,12 @@ test('an Admin\'s step on another user\'s opt-in meeting relays no attestation f
     await session.begin();
     assert.ok(calls.some((c) => c.field === 'startMeetingConsent'), 'the consent record is started');
     assert.equal(calls.some((c) => c.field === 'attestMeetingConsent'), false, 'no attestation is relayed');
-    // The record stays pending until its owner attests, so capture is not opened.
-    assert.equal(h.gates.some((g) => g.open), false);
+    // Only this connection's capture is dropped: the owner's meeting is not ended.
+    assert.deepEqual(h.gates, [{ open: false, reason: 'the meeting owner has not attested', discard: true }]);
+    const told = h.frames.find((f) => f['code'] === 'OWNER_ATTESTATION_REQUIRED');
+    assert.equal(told?.['captureAllowed'], false);
+    assert.match(String(told?.['message']), /only its owner can attest/);
+    assert.equal(session.isStopped, true);
 });
 
 test('the owner\'s step on their own opt-in meeting relays their attestation', async () => {

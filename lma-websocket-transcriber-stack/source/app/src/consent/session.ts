@@ -31,6 +31,7 @@ import {
     MAX_NAME_LENGTH,
     MAX_TEXT_LENGTH,
     MEETING_NOT_OWNED_MESSAGE,
+    OWNER_ATTESTATION_REQUIRED_MESSAGE,
     MODE_OPT_IN,
     MODE_NOTIFY,
     decodeEvidenceImage,
@@ -310,13 +311,23 @@ export class ConsentSession {
             noticeFailed = noticed === undefined;
             view = noticed ?? view;
         }
-        if (this.mode === MODE_OPT_IN && consent.method && !view.attested && !this.callerOwns) {
-            // The attestation is the owner's own statement (meeting_consent_resolver:
-            // a backend role relays only the owner's), so an Admin streaming into
-            // another user's opt-in meeting does not make it; the record stays
-            // pending until the owner attests.
-            this.deps.log.info(`[CONSENT]: [${this.callId}] - the caller is not the meeting's owner; not relaying an attestation`);
-        } else if (this.mode === MODE_OPT_IN && consent.method && !view.attested) {
+        if (this.mode === MODE_OPT_IN && consent.method && !view.attested) {
+            if (!this.callerOwns) {
+                // The attestation is the owner's own statement (meeting_consent_resolver:
+                // a backend role relays only the owner's), so an Admin streaming into
+                // another user's opt-in meeting does not make it. Only this connection's
+                // capture is dropped: the owner's meeting goes on, and stays pending
+                // until the owner attests.
+                this.deps.log.info(`[CONSENT]: [${this.callId}] - the caller is not the meeting's owner; not relaying an attestation`);
+                this.deps.send(this.frame({
+                    status: view.status,
+                    captureAllowed: false,
+                    code: 'OWNER_ATTESTATION_REQUIRED',
+                    message: OWNER_ATTESTATION_REQUIRED_MESSAGE,
+                }));
+                this.stop('the meeting owner has not attested', true);
+                return;
+            }
             const attested = await this.write('attest', {
                 CallId: this.callId,
                 Method: consent.method,

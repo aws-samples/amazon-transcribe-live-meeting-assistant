@@ -371,6 +371,11 @@ export const MEETING_NOT_OWNED_MESSAGE =
     'This meeting was not recorded or transcribed because a meeting with this name belongs to another user. ' +
     'Start it again with a different meeting name.';
 
+/** What a client is told when it streams into another user's opt-in meeting that its owner has not attested. */
+export const OWNER_ATTESTATION_REQUIRED_MESSAGE =
+    'This connection was not recorded or transcribed because the meeting is opt-in and only its owner can attest ' +
+    'that everyone agreed. The owner can attest from the meeting\'s page; the meeting itself goes on.';
+
 /** The notice channel a confirmation method implies. */
 export const noticeChannelFor = (method: AttestationMethod | undefined): 'voice' | 'chat' | 'invite' => {
     if (method === 'verbal') {

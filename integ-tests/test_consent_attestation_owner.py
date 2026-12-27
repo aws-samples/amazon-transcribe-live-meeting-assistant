@@ -8,7 +8,8 @@ which a backend role may relay for the owner only. A temporary Admin streams
 audio, as Stream Audio does, into an opt-in meeting a temporary User owns, with
 the consent step confirmed and an attestation method. The transcriber starts
 the meeting's consent record but makes no attestation, so the record stays
-without one and capture is not allowed.
+without one; the Admin's connection captures nothing and is told
+``OWNER_ATTESTATION_REQUIRED``, and the owner's meeting is not ended.
 
 Opt-in, as test_meeting_consent.py is (``LMA_TEST_CONSENT=1``): it sets the
 deployment's Meeting Consent section to opt-in for its length and puts it back
@@ -83,11 +84,17 @@ def streamed(stack_name, region):
 
 def test_an_admin_streaming_into_another_users_opt_in_meeting_makes_no_attestation(streamed) -> None:
     consent = streamed["meeting"].get("Consent") or {}
-    assert consent, "the consent record was started"
+    assert consent, "no consent record was started"
     assert not consent.get("Attestation"), consent.get("Attestation")
 
 
-def test_capture_is_not_allowed_until_the_owner_attests(streamed) -> None:
-    states = streamed["session"].consent_states()
-    assert states, streamed["session"].summary()
+def test_the_admins_connection_captures_nothing_and_is_told_why(streamed) -> None:
+    session = streamed["session"]
+    states = session.consent_states()
+    assert states, session.summary()
     assert not any(s.get("captureAllowed") for s in states), states
+    assert "OWNER_ATTESTATION_REQUIRED" in session.codes(), session.summary()
+
+
+def test_the_owners_meeting_is_not_ended(streamed) -> None:
+    assert streamed["meeting"].get("Status") != "ENDED", streamed["meeting"].get("Status")
