@@ -231,6 +231,9 @@ class Connections:
             return {"type": "error", "id": subscription_id, **error.body()}
         except ValueError as error:  # the id is already open on this connection
             return _error(subscription_id, str(error), "BadRequest")
+        except Exception:  # noqa: BLE001 - answered, so the client is not left waiting
+            LOGGER.exception("realtime subscribe failed: field %s", field)
+            return _error(subscription_id, "The subscription could not be opened", "InternalError")
         return {"type": "ack", "id": subscription_id, "cursor": self.cursor(identity, call_id)}
 
     def unsubscribe(self, connection: str, frame: Mapping) -> dict:
