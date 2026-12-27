@@ -334,6 +334,11 @@ def _zap_forbidden(summary: Path, data: dict, forbidden: set[str]) -> None:
                 for key in ("alert", "name"):
                     if alert.get(key):
                         forbidden.add(str(alert[key]))
+        # The realtime API checks' report (ws_probe.py) names each check and what it observed.
+        for check in raw.get("checks") or []:
+            for key in ("name", "observed"):
+                if check.get(key):
+                    forbidden.add(str(check[key]))
 
 
 def read_zap(summary: Path, forbidden: set[str]) -> dict:

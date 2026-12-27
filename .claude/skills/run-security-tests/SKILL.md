@@ -15,7 +15,7 @@ and its schedule is `docs/security-testing.md`; read it before changing a test.
 | Live access tests on a stack | `AWS_PROFILE=default make stacktest-rbac STACK=<name> REGION=<region>` |
 | ...on a stack others are testing at the same time | add `SHARED=1`: the web UI app client is not changed (the expiry check is not run) |
 | ZAP scan, passive | `AWS_PROFILE=default make stacktest-zap STACK=<name> REGION=<region>` |
-| ZAP scan, one target | `... make stacktest-zap STACK=<name> TARGETS=graphql` (`graphql`, `web`, `mcp`) |
+| ZAP scan, one target | `... make stacktest-zap STACK=<name> TARGETS=api` (`web`, `mcp`, `api`, `ws`) |
 | ZAP scan, active | `... make stacktest-zap STACK=<name> ZAP_ACTIVE=1`: **only on a throwaway stack the user names for it** |
 | Everything, offline | `make security-results` (SRT + the static role checks) |
 | Everything, with a stack | `AWS_PROFILE=default make security-results STACK=<name> REGION=<region>` |
@@ -133,7 +133,7 @@ CLAUDE.md, *Security Disclosure Hygiene*, applies to every result:
   and the restore checked.
 - A new GraphQL operation needs nothing here: `test_role_access.py` and the
   no-credential sweep read the role matrix and the schema. A new mutation that
-  starts paid work goes into `NEVER_SCANNED` in `scripts/security/zap_scan.py`
+  starts paid work goes into `NEVER_SCANNED` in `scripts/security/zap_api.py`
   (a test fails if a name there leaves the schema).
 - A new entry point (an API, a function URL, a CloudFront path) gets a check in
   the *Other entry points* suite, a row in `docs/security-testing.md`, and an

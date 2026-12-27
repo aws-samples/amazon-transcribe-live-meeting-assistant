@@ -925,7 +925,7 @@ endif
 
 # OWASP ZAP in Docker. Passive unless ZAP_ACTIVE=1, which sends attack payloads:
 # for a throwaway stack only. WARN-only: findings do not fail it.
-stacktest-zap: ## OWASP ZAP scan of the web UI and MCP endpoint (Usage: make stacktest-zap STACK=<name> [REGION=<region>] [ZAP_ACTIVE=1] [TARGETS=web,mcp])
+stacktest-zap: ## OWASP ZAP scan of the web UI, MCP endpoint, REST API and realtime API (Usage: make stacktest-zap STACK=<name> [REGION=<region>] [ZAP_ACTIVE=1] [TARGETS=web,mcp,api,ws])
 ifeq ($(SECTEST_STACK),)
 	$(error Set STACK to the deployed stack to scan. Usage: make stacktest-zap STACK=<name> [REGION=<region>] [ZAP_ACTIVE=1])
 endif

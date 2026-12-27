@@ -1093,8 +1093,9 @@ nightly_integ_report:
 
 
 # ── zap_dast: an OWASP ZAP scan of the integration stack, weekly or by hand ──
-# scripts/security/zap_scan.py against lma-integtest1: the CloudFront web UI
-# and the MCP API key endpoint. See docs/security-testing.md.
+# scripts/security/zap_scan.py against lma-integtest1: the CloudFront web UI,
+# the MCP API key endpoint, the REST API (once per role and with no credential)
+# and scripted checks of the realtime WebSocket API. See docs/security-testing.md.
 #
 # Not on pushes or merge requests, as in the IDP project: a scan takes up to half
 # an hour, needs AWS credentials and a deployed stack, and what it reports is
@@ -1119,8 +1120,8 @@ zap_dast:
   # Pinned with zap_scan.py's ZAP_IMAGE; change both together.
   image: ghcr.io/zaproxy/zaproxy:2.17.0@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af
   needs: []
-  timeout: 50m
-  # The scan creates a user in the stack's pool and deletes it in a `finally`.
+  timeout: 90m
+  # The scan creates users in the stack's pool and deletes them in a `finally`.
   interruptible: false
   # Not while the nightly deploy updates the same stack.
   resource_group: integ-stack-$LMA_INTEG_STACK
