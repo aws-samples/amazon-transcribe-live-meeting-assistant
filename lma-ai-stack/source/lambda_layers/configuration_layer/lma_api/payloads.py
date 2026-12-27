@@ -154,7 +154,8 @@ def _status_body(result: Any, error: dict | None, default_message: str) -> Any:
         raise AppSyncError(
             str(body_map.get("error") or default_message),
             body_map.get("errorType") or "InternalError",
-            # The backend's own 4xx is the answer's status; anything else is 500.
+            # The backend's own 4xx is the answer's status (each one also names an
+            # errorType today); anything else is 500.
             status=code if isinstance(code, int) and 400 <= code < 500 else None,
         )
     return body

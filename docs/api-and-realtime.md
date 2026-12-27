@@ -156,7 +156,7 @@ Some errors carry a `data` member as well. Clients should decide what to do from
 | 401 | No ID token, or one that is not valid for this API (expired, from another app client, altered) | `UnauthorizedException` |
 | 403 | The token is valid but the caller's role may not call the field, the item is not shared with them, the change is to a configuration profile the deployment manages, or the Virtual Participant is not one the caller may view | `Unauthorized` (message `Not Authorized to access <field> on type <Type>`), `Lambda:Unhandled` |
 | 403 | An `/iam/op/` request that is not SigV4-signed, or a path or method the API does not have | `MissingAuthenticationTokenException` |
-| 404 | A field the API does not serve, one whose feature the stack does not deploy, or a meeting, Virtual Participant (for an Admin), MCP API key, or configuration revision or profile that does not exist or is not retained | `FieldUndefined`, `NotFound`, `MeetingNotFound`, `Lambda:Unhandled`, `InternalError` |
+| 404 | A field the API does not serve, one whose feature the stack does not deploy, or a meeting, Virtual Participant (for an Admin), MCP API key, or configuration revision or profile that does not exist or is not retained | `FieldUndefined`, `NotFound`, `MeetingNotFound`, `Lambda:Unhandled` |
 | 409 | A conflicting change, such as a sharing list that changed since it was read, a save against a superseded configuration record, a configuration profile name already taken, or a second MCP API key | `Conflict`, `SharingListChanged`, `Lambda:Unhandled` |
 | 429 | Throttled by API Gateway | `THROTTLED` (API Gateway's response type) |
 | 500 | The operation failed | `InternalError`, `Lambda:Unhandled` |

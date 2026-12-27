@@ -163,5 +163,6 @@ class NotFoundError(Exception):
 
 
 def error(msg, kind=Exception):
-    """Raise ``msg``; ``kind`` decides the REST status (ValueError 400, NotFoundError 404)."""
+    """Raise ``msg``; ``kind`` decides the REST status (ValueError 400, NotFoundError 404,
+    ConflictError 409; Exception 500)."""
     raise kind(msg)

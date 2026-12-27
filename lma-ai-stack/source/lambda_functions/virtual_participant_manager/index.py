@@ -47,13 +47,22 @@ class VirtualParticipantManager:
         """Get current timestamp in ISO format"""
         return datetime.now(timezone.utc).isoformat()
 
-    def get_virtual_participant(self, vp_id: str) -> Optional[Dict[str, Any]]:
-        """Get Virtual Participant by ID"""
+    def get_virtual_participant(
+        self, vp_id: str, raise_errors: bool = False
+    ) -> Optional[Dict[str, Any]]:
+        """Get Virtual Participant by ID; None when it does not exist.
+
+        A read that fails is logged and answered None too, unless ``raise_errors``,
+        when it raises, so a caller that answers "not found" is told only of a
+        Virtual Participant that does not exist.
+        """
         try:
             response = self.table.get_item(Key={"id": vp_id})
             return response.get("Item")
         except Exception as e:
             logger.error(f"Error getting VP {vp_id}: {str(e)}")
+            if raise_errors:
+                raise
             return None
 
     def end_virtual_participant(
@@ -77,7 +86,7 @@ class VirtualParticipantManager:
 
         # Get VP details
         if vp is None:
-            vp = self.get_virtual_participant(vp_id)
+            vp = self.get_virtual_participant(vp_id, raise_errors=True)
         if identity is not None and not caller_may_change(identity, vp):
             # Told the same way whether or not the row exists.
             raise NotAuthorizedError(

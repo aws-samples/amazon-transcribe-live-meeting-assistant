@@ -169,3 +169,9 @@ def test_ending_a_virtual_participant_that_does_not_exist_is_answered_404_to_an_
     assert answer["statusCode"] == 404
     assert answer["body"]["errorType"] == "NotFound"
     assert _end(OTHER, "vp-missing")["statusCode"] == 403
+
+
+def test_a_failed_read_while_ending_is_a_server_error_not_a_missing_vp(table) -> None:
+    table.get_item.side_effect = RuntimeError("throttled")
+    answer = _end(ADMIN, "vp-any")
+    assert answer["statusCode"] == 500

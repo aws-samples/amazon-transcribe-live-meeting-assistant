@@ -100,3 +100,10 @@ def test_mcp_api_key_requests_it_cannot_serve_are_client_errors(admin) -> None:
     assert status == 400
     status, _ = _call(admin, "revokeMCPApiKey", {"keyPrefix": "lma_notakey0"})
     assert status == 404
+    status, body = _call(admin, "generateMCPApiKey", {"scope": "read"})
+    assert status == 200, body
+    try:
+        status, _ = _call(admin, "generateMCPApiKey", {"scope": "read"})
+        assert status == 409
+    finally:
+        _call(admin, "revokeMCPApiKey", {"keyPrefix": body.get("keyPrefix")})
