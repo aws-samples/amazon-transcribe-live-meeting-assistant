@@ -593,3 +593,9 @@ def test_the_page_shows_the_active_profiles_buttons(table: FakeConfigurationTabl
     table.items[ACTIVE_POINTER_KEY]["ActiveProfile"] = {"S": "default"}
     answer = read("CustomChatButtonConfig")
     assert answer == read("DefaultChatButtonConfig")
+
+
+def test_reading_an_unknown_config_id_is_a_bad_request() -> None:
+    """The REST API answers BadRequestError (by its class name) with 400; the message is unchanged."""
+    with pytest.raises(index.BadRequestError, match="^Failed to read .*Unknown"):
+        read_raw("integ-unknown-id")

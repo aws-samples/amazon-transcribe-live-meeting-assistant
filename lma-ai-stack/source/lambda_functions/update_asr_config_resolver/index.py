@@ -42,6 +42,7 @@ from lma_config import (  # from the configuration layer
     ASR_ENGINE,
     ConcurrentModification,
     ConfigurationStore,
+    InvalidConfiguration,
     deep_merge,
 )
 
@@ -144,7 +145,7 @@ def _field_name(event: Dict[str, Any]) -> str:
     """
     field = ((event.get("info") or {}).get("fieldName") or "").strip()
     if field not in (QUERY_FIELD, MUTATION_FIELD):
-        raise ValueError(
+        raise BadRequestError(
             f"this resolver serves {QUERY_FIELD} and {MUTATION_FIELD}; the request "
             f"named {field or '(nothing)'}"
         )
@@ -178,7 +179,7 @@ def _read(config_id: str) -> Dict[str, Any]:
     # One identifier, and nothing else: an unrecognised one is refused rather
     # than answered with plausible-looking switches.
     if config_id != CONFIG_ID:
-        raise ValueError(f"Unknown AsrConfigId {config_id!r}; expected {CONFIG_ID}")
+        raise BadRequestError(f"Unknown AsrConfigId {config_id!r}; expected {CONFIG_ID}")
     baseline = CONFIG_STORE.read_profile("default", consistent_read=True)
     profile = CONFIG_STORE.read_profile(_reading_profile(), consistent_read=True)
     effective = deep_merge(_section(baseline.body), _section(profile.body))
@@ -195,14 +196,14 @@ def _write(input_data: Dict[str, Any], caller: Dict[str, Any]) -> Dict[str, Any]
     """Serve the write: store the valid switches as the profile's ASR section."""
     config_id = input_data["AsrConfigId"]
     if config_id != CONFIG_ID:
-        raise ValueError(f"Only {CONFIG_ID} can be updated")
+        raise BadRequestError(f"Only {CONFIG_ID} can be updated")
 
     try:
         config_object = json.loads(input_data["ConfigData"])
     except json.JSONDecodeError as exc:
-        raise ValueError(f"Invalid JSON in ConfigData: {exc}") from exc
+        raise BadRequestError(f"Invalid JSON in ConfigData: {exc}") from exc
     if not isinstance(config_object, dict):
-        raise ValueError("ConfigData must be a JSON object")
+        raise BadRequestError("ConfigData must be a JSON object")
 
     switches: Dict[str, bool] = {}
     for key, value in config_object.items():
@@ -236,6 +237,17 @@ def _write(input_data: Dict[str, Any], caller: Dict[str, Any]) -> Dict[str, Any]
     return {"AsrConfigId": config_id, "Success": True, "Version": version}
 
 
+class BadRequestError(ValueError):
+    """A request this resolver cannot serve as asked (an unknown id, an invalid
+    value), raised where the input is checked. The REST API reads an error's HTTP
+    status from its class name alone and answers it with 400; any other failure,
+    such as a stored record that does not decode, stays 500."""
+
+
+class ConflictError(Exception):
+    """A save against a superseded record: the REST API answers it with 409."""
+
+
 def lambda_handler(event: dict, context: Any) -> dict:
     """AppSync resolver entry point for both the read and the write.
 
@@ -251,6 +263,9 @@ def lambda_handler(event: dict, context: Any) -> dict:
         # directives are the authorization.
         try:
             return _read(event["arguments"]["AsrConfigId"])
+        except BadRequestError as exc:
+            print(f"Error reading ASR config: {exc}")
+            raise BadRequestError(f"Failed to read ASR config: {exc}") from exc
         except Exception as exc:
             print(f"Error reading ASR config: {exc}")
             raise Exception(f"Failed to read ASR config: {exc}") from exc
@@ -270,7 +285,10 @@ def lambda_handler(event: dict, context: Any) -> dict:
         # which belongs in the error returned to the admin and on the
         # record's UpdatedBy, not in CloudWatch.
         print("Refused a save against a superseded record")
-        raise Exception(f"Conflict: {exc}") from exc
+        raise ConflictError(f"Conflict: {exc}") from exc
+    except (BadRequestError, InvalidConfiguration) as exc:
+        print(f"Error updating ASR config: {exc}")
+        raise BadRequestError(f"Failed to update ASR config: {exc}") from exc
     except Exception as exc:
         print(f"Error updating ASR config: {exc}")
         raise Exception(f"Failed to update ASR config: {exc}") from exc

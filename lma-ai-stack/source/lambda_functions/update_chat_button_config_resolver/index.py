@@ -33,6 +33,7 @@ from lma_config import (  # from the configuration layer
     CHAT_BUTTONS,
     ConcurrentModification,
     ConfigurationStore,
+    InvalidConfiguration,
 )
 
 # pylint: enable=import-error
@@ -140,7 +141,7 @@ def _field_name(event: Dict[str, Any]) -> str:
     """
     field = ((event.get("info") or {}).get("fieldName") or "").strip()
     if field not in (QUERY_FIELD, MUTATION_FIELD):
-        raise ValueError(
+        raise BadRequestError(
             f"this resolver serves {QUERY_FIELD} and {MUTATION_FIELD}; the request "
             f"named {field or '(nothing)'}"
         )
@@ -171,7 +172,7 @@ def _read(config_id: str) -> Dict[str, Any]:
     elif config_id == DEFAULT_CONFIG_ID:
         profile = "default"
     else:
-        raise ValueError(
+        raise BadRequestError(
             f"Unknown ChatButtonConfigId {config_id!r}; expected {DEFAULT_CONFIG_ID} or {CONFIG_ID}"
         )
     record = CONFIG_STORE.read_profile(profile, consistent_read=True)
@@ -193,14 +194,14 @@ def _write(input_data: Dict[str, Any], caller: Dict[str, Any]) -> Dict[str, Any]
     # Only the operator's profile is editable; the shipped buttons are written by
     # the stack's configuration seeder and are what a reset falls back to.
     if config_id != CONFIG_ID:
-        raise ValueError(f"Only {CONFIG_ID} can be updated")
+        raise BadRequestError(f"Only {CONFIG_ID} can be updated")
 
     try:
         config_object = json.loads(button_config_str)
     except json.JSONDecodeError as error:
-        raise ValueError(f"Invalid JSON in ButtonConfig: {error}") from error
+        raise BadRequestError(f"Invalid JSON in ButtonConfig: {error}") from error
     if not isinstance(config_object, dict):
-        raise ValueError("ButtonConfig must be a JSON object")
+        raise BadRequestError("ButtonConfig must be a JSON object")
 
     buttons: Dict[str, Any] = {}
     for key, value in config_object.items():
@@ -228,6 +229,17 @@ def _write(input_data: Dict[str, Any], caller: Dict[str, Any]) -> Dict[str, Any]
     return {"ChatButtonConfigId": config_id, "Success": True, "Version": version}
 
 
+class BadRequestError(ValueError):
+    """A request this resolver cannot serve as asked (an unknown id, an invalid
+    value), raised where the input is checked. The REST API reads an error's HTTP
+    status from its class name alone and answers it with 400; any other failure,
+    such as a stored record that does not decode, stays 500."""
+
+
+class ConflictError(Exception):
+    """A save against a superseded record: the REST API answers it with 409."""
+
+
 def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     """AppSync resolver entry point for both the read and the write.
 
@@ -246,6 +258,9 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         # field's directives are the authorization (see the module docstring).
         try:
             return _read(event["arguments"]["ChatButtonConfigId"])
+        except BadRequestError as error:
+            print(f"Error reading chat button config: {error}")
+            raise BadRequestError(f"Failed to read chat button config: {error}") from error
         except Exception as error:
             print(f"Error reading chat button config: {error}")
             raise Exception(f"Failed to read chat button config: {error}") from error
@@ -265,7 +280,10 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         # which belongs in the error returned to the admin and on the
         # record's UpdatedBy, not in CloudWatch.
         print("Refused a save against a superseded record")
-        raise Exception(f"Conflict: {error}") from error
+        raise ConflictError(f"Conflict: {error}") from error
+    except (BadRequestError, InvalidConfiguration) as error:
+        print(f"Error updating chat button config: {error}")
+        raise BadRequestError(f"Failed to update chat button config: {error}") from error
     except Exception as error:
         print(f"Error updating chat button config: {error}")
         raise Exception(f"Failed to update chat button config: {error}") from error

@@ -6,5 +6,5 @@
 # cleanly if they're absent, which --no-skips turns into a failure. Install with:
 #   .venv/bin/pip install -r integ-tests/requirements.txt
 pycognito>=2024.5.1   # Cognito SRP auth to mint a real user token
-websockets>=13.0      # WebSocket client for the live stream probe
+websockets>=14.0      # WebSocket client for the live stream probe and the realtime checks (InvalidStatus)
 cryptography>=42.0   # signs the self-made tokens test_security_access.py presents (jwt_tampering.py)

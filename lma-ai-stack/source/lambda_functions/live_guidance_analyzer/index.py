@@ -1978,6 +1978,11 @@ class StatusError(Exception):
     """The status of a meeting that does not exist or that the caller may not read."""
 
 
+class Refused(StatusError):
+    """A meeting that does not exist or that the caller may not read: the REST API
+    answers it with 403 (its status follows the class name)."""
+
+
 def _iso(epoch: Any) -> Optional[str]:
     try:
         return datetime.fromtimestamp(float(epoch), tz=timezone.utc).isoformat()
@@ -1998,7 +2003,7 @@ def guidance_status(call_id: str, identity: Optional[Mapping[str, Any]] = None) 
     caller = caller_of(identity)
     meeting = read_meeting(call_id)
     if meeting is None or not caller_may_edit(meeting, caller):
-        raise StatusError("No such meeting, or you may not read its live guidance.")
+        raise Refused("No such meeting, or you may not read its live guidance.")
     settings = meeting_settings(meeting)
     state = read_state(call_id)
     try:

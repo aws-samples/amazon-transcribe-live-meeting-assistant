@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # Copyright (c) 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: MIT-0
-"""OWASP ZAP scans of a deployed LMA stack: the web UI and the MCP API key endpoint.
+"""OWASP ZAP scans of a deployed LMA stack: the web UI, the MCP API key endpoint, the REST API and the realtime API.
 
-Two targets, each its own ZAP run (official ``ghcr.io/zaproxy/zaproxy`` image):
+Four targets; each of the first three is its own ZAP run (official
+``ghcr.io/zaproxy/zaproxy`` image):
 
 ``web``
     ``zap-baseline.py`` against the CloudFront web UI: spider plus the passive
@@ -13,12 +14,23 @@ Two targets, each its own ZAP run (official ``ghcr.io/zaproxy/zaproxy`` image):
     seeded with a one-operation OpenAPI document (a JSON-RPC ``tools/list``),
     with a read key a throwaway Admin generates and revokes afterwards.
     Skipped when the stack has no MCP server.
+``api``
+    ``zap-api-scan.py -f openapi`` against the REST API (``ApiBaseUrl``), once
+    per caller: a throwaway Admin, User and Participant, each with its ID token,
+    and no credential (rows ``api-admin``, ``api-user``, ``api-participant``,
+    ``api-anonymous``). Seeded with an OpenAPI document made from the API's
+    specifications (``zap_api.py``): every ``/op/<field>`` the caller may call,
+    and for the caller with no credential every field of both routes.
+``ws``
+    The realtime WebSocket API (``RealtimeUrl``). ZAP's scans send HTTP only,
+    so ``ws_probe.py`` runs scripted handshake and frame checks and reports them
+    in the same shape: a check that does not hold is an alert at its risk.
 
-The LMA REST and realtime APIs are not a target of this script; their access
-checks are covered by the live access tests (``make stacktest-rbac``).
-
-**Passive by default.** ZAP's ``-S`` (safe mode) skips the active scan.
-``--active`` sends attack payloads, so it is for a throwaway stack only.
+**Passive by default.** ZAP's ``-S`` (safe mode) skips the active scan, and the
+``api`` seeds of the signed-in callers hold the queries only. ``--active`` sends
+attack payloads, and the mutations too, so it is for a throwaway stack only: it
+can change and delete that stack's data. ``zap_api.NEVER_SCANNED`` fields (paid
+work, accounts, stack-wide settings) are never sent.
 
 **WARN-only.** A finding does not fail the run: the exit status is 0 when every
 scan wrote its report, 2 when a scan produced none (the image could not be
@@ -51,6 +63,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ws_probe  # noqa: E402  pylint: disable=wrong-import-position
+import zap_api  # noqa: E402  pylint: disable=wrong-import-position
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 INTEG_TESTS = REPO_ROOT / "integ-tests"
 RULES_PATH = Path(__file__).resolve().parent / "zap-rules.conf"
@@ -60,11 +76,29 @@ ZAP_IMAGE = os.environ.get(
     "ZAP_DOCKER_IMAGE",
     "ghcr.io/zaproxy/zaproxy:2.17.0@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af",
 )
-TARGETS = ("web", "mcp")
+TARGETS = ("web", "mcp", "api", "ws")
 SCAN_MINUTES = 30
+# An active scan of one API caller stops after this long, inside the ID token's
+# hour, so its requests stay signed in to the end; ZAP's process is given
+# api_scan_minutes() in all, which adds the import and passive scan before it.
+ACTIVE_SCAN_MINUTES = 40
+
+
+def api_scan_minutes(active: bool) -> int:
+    """The time one api caller's ZAP run is allowed (run_zap adds five minutes to stop)."""
+    return ACTIVE_SCAN_MINUTES + 10 if active else SCAN_MINUTES
+
 
 RISKS = {"3": "High", "2": "Medium", "1": "Low", "0": "Informational"}
-TALLY_LABELS = ("FAIL-NEW", "FAIL-INPROG", "WARN-NEW", "WARN-INPROG", "INFO", "IGNORE", "PASS")
+TALLY_LABELS = (
+    "FAIL-NEW",
+    "FAIL-INPROG",
+    "WARN-NEW",
+    "WARN-INPROG",
+    "INFO",
+    "IGNORE",
+    "PASS",
+)
 
 
 # ── the MCP seed ───────────────────────────────────────────────────────────
@@ -75,7 +109,10 @@ def mcp_openapi(endpoint: str) -> dict:
     parts = urlsplit(endpoint)
     return {
         "openapi": "3.0.0",
-        "info": {"title": "LMA MCP server, API key endpoint (ZAP seed)", "version": "1.0"},
+        "info": {
+            "title": "LMA MCP server, API key endpoint (ZAP seed)",
+            "version": "1.0",
+        },
         "servers": [{"url": f"{parts.scheme}://{parts.netloc}"}],
         "paths": {
             parts.path or "/": {
@@ -86,7 +123,11 @@ def mcp_openapi(endpoint: str) -> dict:
                         "content": {
                             "application/json": {
                                 "schema": {"type": "object"},
-                                "example": {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                                "example": {
+                                    "jsonrpc": "2.0",
+                                    "id": 1,
+                                    "method": "tools/list",
+                                },
                             }
                         },
                     },
@@ -227,6 +268,11 @@ class ScanResult:
     error: str = ""
 
 
+def report_name(target: str) -> str:
+    """The report a summary row points to: ZAP's HTML report, or the ws checks' Markdown."""
+    return "ws-report.md" if target == "ws" else f"{target}-report.html"
+
+
 def summary_markdown(
     stack: str, results: list[ScanResult], when: str, show_alerts: bool = True
 ) -> str:
@@ -247,7 +293,7 @@ def summary_markdown(
         c = r.counts
         lines.append(
             f"| {r.target} | {r.mode} | {c.get('High', 0)} | {c.get('Medium', 0)} | {c.get('Low', 0)} "
-            f"| {c.get('Informational', 0)} | {r.tally.get('PASS', '-')} | {r.target}-report.html |"
+            f"| {c.get('Informational', 0)} | {r.tally.get('PASS', '-')} | {report_name(r.target)} |"
         )
     if show_alerts:
         for r in results:
@@ -320,8 +366,9 @@ def scan(
     result: ScanResult,
     ignore: set[str],
     out_of_scope: dict[str, list[re.Pattern]] | None = None,
+    minutes: int = SCAN_MINUTES,
 ) -> None:
-    status, output = run_zap(script, args, workdir, runner, SCAN_MINUTES)
+    status, output = run_zap(script, args, workdir, runner, minutes)
     (workdir / f"{target}-zap.log").write_text(output, encoding="utf-8")
     report = workdir / f"{target}-report.json"
     if not report.exists():
@@ -385,13 +432,56 @@ class Endpoints:
 
     web: str
     mcp: str  # "" when the stack has no MCP server
+    api: str = ""  # the REST API's base URL, with its stage
+    realtime: str = ""  # the realtime WebSocket API's URL
 
 
 def endpoints_of(outputs: dict) -> Endpoints:
     return Endpoints(
         web=str(outputs.get("ApplicationCloudfrontEndpoint") or ""),
         mcp=str(outputs.get("MCPServerApiKeyEndpoint") or ""),
+        api=str(outputs.get("ApiBaseUrl") or "").rstrip("/"),
+        realtime=str(outputs.get("RealtimeUrl") or "").rstrip("/"),
     )
+
+
+def result_rows(targets: list[str]) -> list[str]:
+    """The summary's rows: the ``api`` target has one per caller."""
+    rows: list[str] = []
+    for target in targets:
+        rows += [f"api-{p}" for p in zap_api.PERSONAS] if target == "api" else [target]
+    return rows
+
+
+def roles_needed(targets: list[str]) -> tuple[str, ...]:
+    """The throwaway accounts a run makes: an Admin always (the MCP key), the other roles for api and ws."""
+    if "api" in targets or "ws" in targets:
+        return ("Admin", "User", "Participant")
+    return ("Admin",)
+
+
+def write_api_seed(workdir: Path, base_url: str, persona: str, active: bool) -> str:
+    name = f"api-{persona}-openapi.json"
+    document = zap_api.openapi(base_url, persona, include_mutations=active)
+    (workdir / name).write_text(json.dumps(document), encoding="utf-8")
+    return name
+
+
+def active_options(active: bool) -> dict[str, str]:
+    return {"scanner.maxScanDurationInMins": str(ACTIVE_SCAN_MINUTES)} if active else {}
+
+
+def ws_result(result: "ScanResult", checks: list, workdir: Path) -> None:
+    """The ws probe's checks as a target's result, and its reports beside ZAP's."""
+    (workdir / "ws-report.json").write_text(
+        json.dumps(ws_probe.report_json(checks), indent=2) + "\n", encoding="utf-8"
+    )
+    (workdir / "ws-report.md").write_text(ws_probe.report_markdown(checks), encoding="utf-8")
+    result.ran = True
+    result.counts = ws_probe.counts_of(checks)
+    result.tally = ws_probe.tally_of(checks)
+    result.alerts = ws_probe.alerts_of(checks)
+    result.reports = sorted(str(p) for p in workdir.glob("ws-report.*"))
 
 
 def host_of(url: str) -> str:
@@ -399,35 +489,54 @@ def host_of(url: str) -> str:
 
 
 class ScanCredentials:
-    """The throwaway Admin, its ID token and its MCP API key, for one run.
+    """The throwaway accounts (an Admin, and the other roles when asked), their tokens and the Admin's MCP key.
 
     Kept apart from everything the run writes or prints: only
-    ``write_secret_options`` receives a value from it, and ``close`` revokes the
-    key and deletes the user.
+    ``write_secret_options`` and the ws probe receive a value from it, and
+    ``close`` revokes the key and deletes the users.
     """
 
-    def __init__(self, rbac, deployment, stamp: str):
+    def __init__(self, rbac, deployment, stamp: str, roles: tuple[str, ...] = ("Admin",)):
         self._rbac = rbac
         self._deployment = deployment
-        self._users = rbac.create_role_users(deployment, stamp, (("zap", "Admin"),))
+        accounts = tuple(
+            (f"zap{role.lower()}" if role != "Admin" else "zap", role) for role in roles
+        )
+        self._users = rbac.create_role_users(deployment, stamp, accounts)
         self._key_prefix = ""
         try:
-            rbac.sign_in(deployment, self._users[0])
+            for user in self._users:
+                rbac.sign_in(deployment, user)
         except Exception:
-            # The caller holds no object to close yet, so the user is deleted here.
+            # The caller holds no object to close yet, so the users are deleted here.
             rbac.delete_role_users(deployment, self._users)
             raise
 
+    def _user(self, role: str):
+        return next(u for u in self._users if u.role == role)
+
     @property
     def id_token(self) -> str:
-        return self._users[0].tokens["id"]
+        return self._user("Admin").tokens["id"]
+
+    def fresh_tokens(self, role: str) -> dict:
+        """The role's tokens from a new sign-in, so a long run's later scans are signed in for their hour."""
+        user = self._user(role)
+        self._rbac.sign_in(self._deployment, user)
+        return user.tokens
+
+    @property
+    def roles(self) -> tuple[str, ...]:
+        return tuple(u.role for u in self._users)
 
     def mcp_key(self) -> str:
         """A read-scope MCP API key of the Admin's (revoked by ``close``); "" when none was issued."""
         sys.path.insert(0, str(INTEG_TESTS))
         import security_access_probe as sap  # pylint: disable=import-outside-toplevel
 
-        _, body = sap.as_user(self._deployment, self._users[0], sap.GENERATE_KEY, {"s": "read"})
+        _, body = sap.as_user(
+            self._deployment, self._user("Admin"), sap.GENERATE_KEY, {"s": "read"}
+        )
         generated = (body.get("data") or {}).get("generateMCPApiKey") or {}
         self._key_prefix = generated.get("keyPrefix") or ""
         return generated.get("keyValue") or ""
@@ -438,7 +547,12 @@ class ScanCredentials:
             sys.path.insert(0, str(INTEG_TESTS))
             import security_access_probe as sap  # pylint: disable=import-outside-toplevel
 
-            sap.as_user(self._deployment, self._users[0], sap.REVOKE_KEY, {"p": self._key_prefix})
+            sap.as_user(
+                self._deployment,
+                self._user("Admin"),
+                sap.REVOKE_KEY,
+                {"p": self._key_prefix},
+            )
         return self._rbac.delete_role_users(self._deployment, self._users)
 
 
@@ -481,16 +595,22 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one linear proce
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
     parser.add_argument("--stack-name", required=True)
     parser.add_argument(
-        "--region", default=os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
+        "--region",
+        default=os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION"),
     )
-    parser.add_argument("--targets", default=",".join(TARGETS), help="comma-separated: web, mcp")
+    parser.add_argument(
+        "--targets",
+        default=",".join(TARGETS),
+        help="comma-separated: web, mcp, api, ws",
+    )
     parser.add_argument(
         "--active",
         action="store_true",
         help="run ZAP's active scan: for a throwaway stack only, it sends attack payloads",
     )
     parser.add_argument(
-        "--report-dir", default=os.environ.get("LMA_ZAP_REPORT_DIR") or str(DEFAULT_REPORT_DIR)
+        "--report-dir",
+        default=os.environ.get("LMA_ZAP_REPORT_DIR") or str(DEFAULT_REPORT_DIR),
     )
     parser.add_argument("--runner", choices=("auto", "docker", "local"), default="auto")
     parser.add_argument(
@@ -522,7 +642,10 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one linear proce
         rbac, deployment = _deployment(args.stack_name, args.region)
         endpoints = endpoints_of(deployment.outputs)
     except Exception as error:  # noqa: BLE001 - reported, exit 1
-        print(f"could not read stack {args.stack_name}: {type(error).__name__}", file=sys.stderr)
+        print(
+            f"could not read stack {args.stack_name}: {type(error).__name__}",
+            file=sys.stderr,
+        )
         return 1
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dt%H%M%S")
@@ -536,11 +659,11 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one linear proce
     ignore = ignored_plugins(rules_text)
     out_of_scope = out_of_scope_rules(rules_text)
 
-    results = {t: ScanResult(t, "", mode) for t in targets}
+    results = {t: ScanResult(t, "", mode) for t in result_rows(targets)}
     secrets_written: list[Path] = []
     credentials: ScanCredentials | None = None
     try:
-        credentials = ScanCredentials(rbac, deployment, stamp)
+        credentials = ScanCredentials(rbac, deployment, stamp, roles_needed(targets))
 
         if "web" in results:
             result = results["web"]
@@ -598,6 +721,68 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one linear proce
                         ignore,
                         out_of_scope,
                     )
+
+        if "api" in targets:
+            for persona, role in zap_api.PERSONAS.items():
+                row = f"api-{persona}"
+                result = results[row]
+                if not endpoints.api:
+                    result.skipped = "the stack has no REST API (no ApiBaseUrl output)"
+                    continue
+                result.url = host_of(endpoints.api)
+                seed = write_api_seed(workdir, endpoints.api, persona, args.active)
+                config = None
+                if role:
+                    token = credentials.fresh_tokens(role)["id"]
+                    config = f"{row}-options.prop"
+                    secrets_written.append(
+                        write_secret_options(
+                            workdir / config,
+                            "Authorization",
+                            token,
+                            active_options(args.active),
+                        )
+                    )
+                elif args.active:
+                    config = f"{row}-options.prop"
+                    (workdir / config).write_text(
+                        "\n".join(f"{k}={v}" for k, v in active_options(True).items()) + "\n",
+                        encoding="utf-8",
+                    )
+                announce(row, mode)
+                options = zap_options(runner, row, config)
+                scan(
+                    row,
+                    "zap-api-scan.py",
+                    [
+                        "-t",
+                        f"/zap/wrk/{seed}",
+                        "-f",
+                        "openapi",
+                        *(["-z", options] if options else []),
+                        *common_args(row, args.active),
+                    ],
+                    workdir,
+                    runner,
+                    result,
+                    ignore,
+                    out_of_scope,
+                    minutes=api_scan_minutes(args.active),
+                )
+
+        if "ws" in results:
+            result = results["ws"]
+            if not endpoints.realtime:
+                result.skipped = "the stack has no realtime API (no RealtimeUrl output)"
+            else:
+                result.url = host_of(endpoints.realtime)
+                result.mode = "probe"
+                announce("ws", "scripted checks")
+                tokens = {role: credentials.fresh_tokens(role) for role in credentials.roles}
+                try:
+                    ws_result(result, ws_probe.run(endpoints.realtime, tokens), workdir)
+                except Exception as error:  # noqa: BLE001 - reported as no report, exit 2
+                    result.error = f"the realtime checks did not run ({type(error).__name__})"
     finally:
         for path in secrets_written:
             path.unlink(missing_ok=True)
@@ -608,7 +793,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one linear proce
             print(f"could not delete {len(left)} temporary user(s)", file=sys.stderr)
 
     when = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    ordered = [results[t] for t in targets]
+    ordered = list(results.values())
     summary = summary_json(args.stack_name, when, mode, ordered, args.counts_only)
     (workdir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     markdown = summary_markdown(args.stack_name, ordered, when, show_alerts=not args.counts_only)

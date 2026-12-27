@@ -33,6 +33,14 @@ from .filters import SEPARATORS
 
 TYPE = "Subscription"
 
+#: The longest string argument (UTF-8 bytes) a subscription takes; the bound
+#: applies to string arguments, the only kind subscriptions have. Meeting ids
+#: are far shorter. The binding limit is DynamoDB's 1,024-byte sort key: the
+#: meeting row (``c#<CallId>``) and the subscription's back-reference
+#: (``s#<field>#<subscription id>#m#<CallId>``) put the CallId in one, and the
+#: bound leaves room for the longest field name and a 64-character id.
+MAX_ARGUMENT_BYTES = 512
+
 
 def plan(field: str) -> dict:
     found = specs.subscription_map()["subscriptions"].get(field)
@@ -53,6 +61,13 @@ def check(
     if role not in entry["roles"]:
         raise errors.unauthorized(field, TYPE, "api-group-floor")
     args = validate_arguments(field, dict(arguments or {}))
+    for name, value in args.items():
+        if isinstance(value, str) and len(value.encode("utf-8")) > MAX_ARGUMENT_BYTES:
+            raise errors.ApiError(
+                f"Subscription argument {name} is longer than {MAX_ARGUMENT_BYTES} bytes",
+                "ValidationError",
+                status=400,
+            )
     missing = [name for name in entry.get("required", []) if not args.get(name)]
     if missing:
         raise errors.ApiError(

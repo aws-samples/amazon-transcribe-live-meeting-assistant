@@ -1093,18 +1093,22 @@ nightly_integ_report:
 
 
 # ── zap_dast: an OWASP ZAP scan of the integration stack, weekly or by hand ──
-# scripts/security/zap_scan.py against lma-integtest1: the CloudFront web UI
-# and the MCP API key endpoint. See docs/security-testing.md.
+# scripts/security/zap_scan.py against lma-integtest1: the CloudFront web UI,
+# the MCP API key endpoint, the REST API (once per role and with no credential)
+# and scripted checks of the realtime WebSocket API. See docs/security-testing.md.
 #
-# Not on pushes or merge requests, as in the IDP project: a scan takes up to half
-# an hour, needs AWS credentials and a deployed stack, and what it reports is
-# about the deployed stack rather than the change. It runs from a pipeline
+# Not on pushes or merge requests, as in the IDP project: a scan takes about
+# half an hour (the timeout allows more), needs AWS credentials and a deployed
+# stack, and what it reports is about the deployed stack rather than the change. It runs from a pipeline
 # schedule with ZAP_DAST = "true" (weekly; set no NIGHTLY_INTEG on that schedule,
 # so the nightly deploy does not run with it), or as a manual job of a pipeline
 # started from the web UI.
 #
-# PASSIVE only: zap_scan.py without --active, so ZAP sends no attack payloads
-# and no mutation. Never pass --active here: lma-integtest1 is shared by the
+# PASSIVE only: zap_scan.py without --active, so ZAP sends no attack payloads,
+# and as a signed-in caller no mutation; the requests with no credential cover
+# every field of both REST routes and are refused before any runs. The ws checks have no mode: they send malformed frames and
+# altered tokens to the realtime API, open subscriptions on list fields only,
+# and send no mutation. Never pass --active here: lma-integtest1 is shared by the
 # nightly run. WARN-only: findings do not fail the job, and allow_failure keeps a
 # scan that could not run from failing the pipeline. Job logs and artifacts are
 # treated as public: with --counts-only the log and the summary files carry
@@ -1119,8 +1123,10 @@ zap_dast:
   # Pinned with zap_scan.py's ZAP_IMAGE; change both together.
   image: ghcr.io/zaproxy/zaproxy:2.17.0@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af
   needs: []
-  timeout: 50m
-  # The scan creates a user in the stack's pool and deletes it in a `finally`.
+  timeout: 90m
+  # The scan creates users in the stack's pool and deletes them in a `finally`.
+  # A run stopped by the job timeout skips it; the live access tests' sweep then
+  # deletes those integ-rbac- accounts once they are two hours old.
   interruptible: false
   # Not while the nightly deploy updates the same stack.
   resource_group: integ-stack-$LMA_INTEG_STACK

@@ -323,3 +323,94 @@ def test_the_participant_transcript_subscription_needs_a_listed_participant() ->
         )
     assert sender.frames("p")[0]["type"] == "ack"
     assert sender.frames("u")[0]["type"] == "error"
+
+
+@pytest.mark.parametrize("field", ["onUpdateCall", "onSendChatMessage"])
+def test_a_subscription_argument_over_the_key_bound_is_refused_before_any_read(field) -> None:
+    reads = []
+
+    def read(call_id):
+        reads.append(call_id)
+        return None
+
+    store, sender = MemoryStore(), RecordingSender()
+    handler = Connections(store, sender, read, clock=Clock())
+    connected(handler)
+    handler.handle(
+        frame_event(
+            {"action": "subscribe", "id": "s1", "field": field, "args": {"CallId": "x" * 600}}
+        )
+    )
+    frame = sender.frames("k1")[0]
+    assert frame["type"] == "error" and frame["id"] == "s1"
+    assert frame["errors"][0]["errorType"] == "ValidationError"
+    assert reads == [] and store.subscriptions_of("k1") == []
+
+
+def test_a_subscription_argument_at_the_bound_is_accepted() -> None:
+    from lma_realtime.subscribe import MAX_ARGUMENT_BYTES
+
+    handler, _, sender, _ = setup()
+    connected(handler)
+    call_id = "x" * MAX_ARGUMENT_BYTES
+    handler.handle(
+        frame_event(
+            {
+                "action": "subscribe",
+                "id": "s1",
+                "field": "onUpdateCall",
+                "args": {"CallId": call_id},
+            }
+        )
+    )
+    assert sender.frames("k1")[0]["type"] == "ack"
+
+
+def test_a_failure_while_subscribing_is_answered_with_an_error_frame() -> None:
+    def read(_call_id):
+        raise RuntimeError("table unavailable")
+
+    store, sender = MemoryStore(), RecordingSender()
+    handler = Connections(store, sender, read, clock=Clock())
+    connected(handler)
+    handler.handle(
+        frame_event(
+            {
+                "action": "subscribe",
+                "id": "s1",
+                "field": "onSendChatMessage",
+                "args": {"CallId": "m1"},
+            }
+        )
+    )
+    frame = sender.frames("k1")[0]
+    assert frame == {
+        "type": "error",
+        "id": "s1",
+        "errors": [
+            {"message": "The subscription could not be opened", "errorType": "InternalError"}
+        ],
+    }
+    assert store.subscriptions_of("k1") == []
+
+
+def test_every_key_built_from_an_argument_at_the_bound_fits_dynamodb() -> None:
+    """DynamoDB caps a partition key at 2,048 bytes and a sort key at 1,024."""
+    from lma_api import specs
+
+    from lma_realtime.subscribe import MAX_ARGUMENT_BYTES
+
+    call_id = "é" * (MAX_ARGUMENT_BYTES // 2)  # two bytes each
+    assert len(call_id.encode("utf-8")) == MAX_ARGUMENT_BYTES
+    subscription_id = "i" * 64
+    connection_id = "c" * 128
+    longest = max(specs.subscription_map()["subscriptions"], key=len)
+    built = [
+        {"PK": f"c#{call_id}", "SK": f"c#{call_id}"},  # the meeting row
+        keys.subscription(longest, call_id, connection_id, subscription_id),
+        keys.back_reference(connection_id, longest, call_id, subscription_id),
+        {"PK": keys.meeting_journal(call_id), "SK": "0" * 40},
+    ]
+    for key in built:
+        assert len(key["PK"].encode("utf-8")) <= 2048, key["PK"][:40]
+        assert len(key["SK"].encode("utf-8")) <= 1024, key["SK"][:40]

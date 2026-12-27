@@ -186,7 +186,12 @@ class Store:
         return found
 
     def put_journal(
-        self, partition: str, seq: str, attributes: dict, now: float | None = None
+        self,
+        partition: str,
+        seq: str,
+        attributes: dict,
+        now: float | None = None,
+        ttl_seconds: int = keys.JOURNAL_TTL_SECONDS,
     ) -> None:
         now = time.time() if now is None else now
         self.put(
@@ -194,7 +199,7 @@ class Store:
                 "PK": partition,
                 "SK": seq,
                 **attributes,
-                "ExpiresAt": int(now) + keys.JOURNAL_TTL_SECONDS,
+                "ExpiresAt": int(now) + ttl_seconds,
             }
         )
 

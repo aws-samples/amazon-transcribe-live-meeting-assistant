@@ -30,7 +30,11 @@ There are three roles, held as Cognito groups: **Admin** (the `Admin` group),
 **Participant** (the `Participant` group) and **User** (an account in neither group).
 The intended rules are in the attached `user-based-access-control.md`, and the role
 matrix that every API operation and other entry point is held to is the attached
-`role-matrix.json`. The attached threat model (`system-overview.md`, `data-flows.md`,
+`role-matrix.json`. The REST and realtime API protocols (routes, request bodies, error
+shapes, WebSocket frames and limits) are in the attached `api-and-realtime.md`.
+The REST API's `/prod/iam/op/<field>` route, for backends signing with AWS
+credentials, is under the same path and in scope. The attached threat model
+(`system-overview.md`, `data-flows.md`,
 `stride-analysis.md` and the feature threat files) describes the components and the
 trust boundaries.
 
