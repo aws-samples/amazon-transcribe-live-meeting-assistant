@@ -160,3 +160,12 @@ def test_cancelling_a_schedule_logs_no_environment(table, caplog, monkeypatch) -
     with caplog.at_level(logging.INFO):
         _end(OWNER)
     assert "value-that-stays-out-of-logs" not in caplog.text
+
+
+def test_ending_a_virtual_participant_that_does_not_exist_is_answered_404_to_an_admin(
+    table,
+) -> None:
+    answer = _end(ADMIN, "vp-missing")
+    assert answer["statusCode"] == 404
+    assert answer["body"]["errorType"] == "NotFound"
+    assert _end(OTHER, "vp-missing")["statusCode"] == 403

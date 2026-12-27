@@ -82,7 +82,9 @@ def generate_key(username, is_admin, scope=READ, sub=""):
     ).get("Items", [])
 
     if existing:
-        return error("You already have an API key. Revoke it first to generate a new one.")
+        return error(
+            "You already have an API key. Revoke it first to generate a new one.", ConflictError
+        )
 
     # Generate key
     raw_key = f"lma_{uuid.uuid4()}"
@@ -149,6 +151,10 @@ def list_keys(username):
         }
         for i in items
     ]
+
+
+class ConflictError(Exception):
+    """A key the caller already holds: the REST API answers it with 409."""
 
 
 class NotFoundError(Exception):

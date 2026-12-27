@@ -85,7 +85,7 @@ class TestGenerateKey(unittest.TestCase):
         mock_dynamo.Table.return_value = mock_table
 
         event = make_event("generateMCPApiKey", username="alice")
-        with self.assertRaises(Exception) as ctx:
+        with self.assertRaises(index.ConflictError) as ctx:
             index.handler(event, None)
         self.assertIn("already have an API key", str(ctx.exception))
 

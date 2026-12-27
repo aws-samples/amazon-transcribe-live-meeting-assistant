@@ -32,6 +32,10 @@ dynamodb = boto3.resource("dynamodb")
 scheduler = boto3.client("scheduler")
 
 
+class VirtualParticipantNotFound(ValueError):
+    """A Virtual Participant that does not exist, answered with 404."""
+
+
 class VirtualParticipantManager:
     def __init__(self, table_name: str):
         self.table = dynamodb.Table(table_name)
@@ -81,7 +85,7 @@ class VirtualParticipantManager:
                 f"Virtual Participant {vp_id}"
             )
         if not vp:
-            raise ValueError(f"Virtual Participant {vp_id} not found")
+            raise VirtualParticipantNotFound(f"Virtual Participant {vp_id} not found")
 
         call_id = vp.get("CallId")
         is_scheduled = vp.get("isScheduled", False)
@@ -488,6 +492,12 @@ def lambda_handler(event, context):
     except NotAuthorizedError as e:
         logger.warning(str(e))
         return {"statusCode": 403, "body": {"error": str(e), "errorType": "AuthorizationError"}}
+
+    except VirtualParticipantNotFound as e:
+        # Only a caller who may change any VP (an Admin, a backend) gets here;
+        # anyone else was refused above the same way for a missing one.
+        logger.warning(str(e))
+        return {"statusCode": 404, "body": {"error": str(e), "errorType": "NotFound"}}
 
     except (RejoinRefused, JoinAgainRefused, StartRefused) as e:
         logger.warning(str(e))
