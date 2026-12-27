@@ -268,6 +268,11 @@ class ScanResult:
     error: str = ""
 
 
+def report_name(target: str) -> str:
+    """The report a summary row points to: ZAP's HTML report, or the ws checks' Markdown."""
+    return "ws-report.md" if target == "ws" else f"{target}-report.html"
+
+
 def summary_markdown(
     stack: str, results: list[ScanResult], when: str, show_alerts: bool = True
 ) -> str:
@@ -288,7 +293,7 @@ def summary_markdown(
         c = r.counts
         lines.append(
             f"| {r.target} | {r.mode} | {c.get('High', 0)} | {c.get('Medium', 0)} | {c.get('Low', 0)} "
-            f"| {c.get('Informational', 0)} | {r.tally.get('PASS', '-')} | {r.target}-report.html |"
+            f"| {c.get('Informational', 0)} | {r.tally.get('PASS', '-')} | {report_name(r.target)} |"
         )
     if show_alerts:
         for r in results:
