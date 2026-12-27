@@ -1668,7 +1668,12 @@ streams, through the meeting consent API:
    the capture session starts;
 3. in opt-in, relays the attestation, which the record attributes to the
    meeting's owner (the signed-in user who streams), with the method and the
-   note, or a sentence saying how everyone agreed when there is no note;
+   note, or a sentence saying how everyone agreed when there is no note. When
+   an Admin streams into another user's opt-in meeting that the owner has not
+   attested, steps 1 and 2 run and this step does not: the attestation is the
+   owner's own. The Admin's connection is answered with
+   `OWNER_ATTESTATION_REQUIRED` and captures nothing, and the owner's meeting
+   goes on, pending until the owner attests from the meeting's page;
 4. stores any evidence image under the meeting's evidence folder, adds it to
    the record, and asks for it to be checked with the vision model
    (`verifyMeetingConsentEvidence`). The check is supporting evidence and does
@@ -1707,6 +1712,10 @@ exists and only a backend role may add evidence.
   What was captured before the objection is kept: an objection stops capture,
   it does not delete what was captured while capture was allowed. A meeting
   whose record answers that it may not be captured is ended the same way.
+- **An Admin's connection to another user's opt-in meeting** is captured only
+  once the owner has attested; until then it is answered with
+  `OWNER_ATTESTATION_REQUIRED` and its capture is dropped, without ending the
+  meeting.
 - **A refused meeting** (opt-in without the confirmation, or a deployment the
   page cannot satisfy) is not created at all: the transcriber answers with the
   reason and closes the connection.
