@@ -33,11 +33,13 @@ from .filters import SEPARATORS
 
 TYPE = "Subscription"
 
-#: The longest string argument (UTF-8 bytes) a subscription takes. Meeting ids
-#: are far shorter; the bound keeps every key built from an argument (the
-#: meeting row, the subscription and journal partitions) within DynamoDB's
-#: 2048-byte partition key.
-MAX_ARGUMENT_BYTES = 1024
+#: The longest string argument (UTF-8 bytes) a subscription takes; the bound
+#: applies to string arguments, the only kind subscriptions have. Meeting ids
+#: are far shorter. The binding limit is DynamoDB's 1,024-byte sort key: the
+#: meeting row (``c#<CallId>``) and the subscription's back-reference
+#: (``s#<field>#<subscription id>#m#<CallId>``) put the CallId in one, and the
+#: bound leaves room for the longest field name and a 64-character id.
+MAX_ARGUMENT_BYTES = 512
 
 
 def plan(field: str) -> dict:
