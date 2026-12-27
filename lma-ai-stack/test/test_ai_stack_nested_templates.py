@@ -62,6 +62,8 @@ STATEFUL_TYPES = {
 CREATED_IN_NESTED_TEMPLATE = {
     ("RealtimeStack", "RealtimeTable"),
     ("ApiStack", "ApiPageTokenSecret"),
+    # Signs short-lived knowledge base chat session ids; a new key only starts new chats.
+    ("LambdaResolversStack", "KnowledgeBaseSessionSecret"),
     ("AwsContextStack", "AwsContextPublishedTable"),
     ("AwsContextStack", "AwsContextPublishFailuresQueue"),
 }

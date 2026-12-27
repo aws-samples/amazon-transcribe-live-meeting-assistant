@@ -41,6 +41,12 @@ def _load_module():
 index = _load_module()
 
 
+@pytest.fixture(autouse=True)
+def session_key(monkeypatch):
+    """The signing key, without Secrets Manager."""
+    monkeypatch.setattr(index, "_SESSION_KEY", b"test-signing-key")
+
+
 class _Store:
     def __init__(self, values):
         self.values = values
@@ -179,9 +185,11 @@ def test_a_session_that_is_not_continued_starts_a_new_one(store, monkeypatch) ->
 
     for error in (_client_error("ValidationException"), ParamValidationError(report="short")):
         kb = _FailingKB(error, refuse_sessions_only=True)
-        answer = _answer(monkeypatch, store, kb, session_id="ended-session")
+        answer = _answer(
+            monkeypatch, store, kb, session_id=index.signed_session("user-1", "ended-session")
+        )
         assert answer["markdown"] == "ok"
-        assert answer["sessionId"] == "new-session"
+        assert answer["sessionId"] == index.signed_session("user-1", "new-session")
         assert "ResponseMetadata" not in answer
         assert [r.get("sessionId") for r in kb.requests] == ["ended-session", None]
 
@@ -189,7 +197,9 @@ def test_a_session_that_is_not_continued_starts_a_new_one(store, monkeypatch) ->
 def test_a_failure_other_than_the_session_is_not_retried_without_it(store, monkeypatch) -> None:
     for error in (_client_error("ThrottlingException"), RuntimeError("other")):
         kb = _FailingKB(error, refuse_sessions_only=True)
-        answer = _answer(monkeypatch, store, kb, session_id="live-session")
+        answer = _answer(
+            monkeypatch, store, kb, session_id=index.signed_session("user-1", "live-session")
+        )
         assert answer["systemMessage"].startswith(index.FAILED_MESSAGE)
         assert [r.get("sessionId") for r in kb.requests] == ["live-session"]
 
@@ -198,4 +208,68 @@ def test_an_empty_question_is_not_sent(store, monkeypatch) -> None:
     kb = _FailingKB(RuntimeError("not sent"))
     answer = _answer(monkeypatch, store, kb, query="   ")
     assert answer["systemMessage"] == index.EMPTY_QUESTION_MESSAGE
+    assert kb.requests == []
+
+
+class _AnsweringKB:
+    def __init__(self):
+        self.requests = []
+
+    def retrieve_and_generate(self, **kwargs):
+        self.requests.append(kwargs)
+        return {
+            "output": {"text": "ok"},
+            "citations": [],
+            "sessionId": kwargs.get("sessionId") or "s-new",
+        }
+
+
+def test_the_session_id_returned_is_signed_for_the_caller(store, monkeypatch) -> None:
+    kb = _AnsweringKB()
+    answer = _answer(monkeypatch, store, kb)
+    assert answer["sessionId"] == index.signed_session("user-1", "s-new")
+    assert index.caller_session("user-1", answer["sessionId"]) == "s-new"
+    assert index.caller_session("user-2", answer["sessionId"]) is None
+
+
+def test_a_session_is_continued_only_with_the_callers_own_signed_id(store, monkeypatch) -> None:
+    kb = _AnsweringKB()
+    _answer(monkeypatch, store, kb, session_id=index.signed_session("user-1", "s-1"))
+    assert kb.requests[-1].get("sessionId") == "s-1"
+    for token in (
+        index.signed_session("user-2", "s-1"),  # issued to someone else
+        "s-1",  # the service's id alone
+        "s-1.not-a-signature",
+        "",
+        None,
+    ):
+        _answer(monkeypatch, store, kb, session_id=token)
+        assert "sessionId" not in kb.requests[-1], token
+
+
+def test_the_signature_covers_the_caller_and_the_session() -> None:
+    assert index.signed_session("a", "s") != index.signed_session("b", "s")
+    assert index.signed_session("a", "s") != index.signed_session("a", "t")
+    assert index.signed_session("a", None) is None
+
+
+def test_the_key_is_read_once_and_a_missing_key_costs_no_model_call(store, monkeypatch) -> None:
+    reads = []
+
+    class _Secrets:
+        def get_secret_value(self, SecretId):
+            reads.append(SecretId)
+            return {"SecretString": "k"}
+
+    monkeypatch.setattr(index, "_SESSION_KEY", None)
+    monkeypatch.setattr(index, "SESSION_SECRET_ARN", "arn:secret")
+    monkeypatch.setattr(index.boto3, "client", lambda name, **_: _Secrets())
+    assert index._session_key() == b"k" and index._session_key() == b"k"
+    assert reads == ["arn:secret"]
+
+    monkeypatch.setattr(index, "_SESSION_KEY", None)
+    monkeypatch.setattr(index, "SESSION_SECRET_ARN", None)
+    kb = _AnsweringKB()
+    answer = _answer(monkeypatch, store, kb)
+    assert answer["systemMessage"].startswith(index.FAILED_MESSAGE)
     assert kb.requests == []
