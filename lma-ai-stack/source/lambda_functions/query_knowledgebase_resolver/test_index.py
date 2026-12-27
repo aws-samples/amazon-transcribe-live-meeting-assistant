@@ -251,3 +251,25 @@ def test_the_signature_covers_the_caller_and_the_session() -> None:
     assert index.signed_session("a", "s") != index.signed_session("b", "s")
     assert index.signed_session("a", "s") != index.signed_session("a", "t")
     assert index.signed_session("a", None) is None
+
+
+def test_the_key_is_read_once_and_a_missing_key_costs_no_model_call(store, monkeypatch) -> None:
+    reads = []
+
+    class _Secrets:
+        def get_secret_value(self, SecretId):
+            reads.append(SecretId)
+            return {"SecretString": "k"}
+
+    monkeypatch.setattr(index, "_SESSION_KEY", None)
+    monkeypatch.setattr(index, "SESSION_SECRET_ARN", "arn:secret")
+    monkeypatch.setattr(index.boto3, "client", lambda name, **_: _Secrets())
+    assert index._session_key() == b"k" and index._session_key() == b"k"
+    assert reads == ["arn:secret"]
+
+    monkeypatch.setattr(index, "_SESSION_KEY", None)
+    monkeypatch.setattr(index, "SESSION_SECRET_ARN", None)
+    kb = _AnsweringKB()
+    answer = _answer(monkeypatch, store, kb)
+    assert answer["systemMessage"].startswith(index.FAILED_MESSAGE)
+    assert kb.requests == []

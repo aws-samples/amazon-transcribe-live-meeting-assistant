@@ -215,6 +215,14 @@ def handler(event, context):
     groups = event["identity"].get("groups")
     if groups:
         isAdminUser = "Admin" in groups
+    try:
+        # Read before any model call, so a key that cannot be read costs none and is
+        # answered as every other failure is.
+        _session_key()
+    except Exception as e:  # pylint: disable=broad-except
+        kb_response = failed_response(e)
+        kb_response["markdown"] = markdown_response(kb_response)
+        return json.dumps(kb_response)
     kb_response = get_kb_response(query, userId, isAdminUser, caller_session(userId, sessionId))
     if kb_response.get("sessionId"):
         kb_response["sessionId"] = signed_session(userId, kb_response["sessionId"])
