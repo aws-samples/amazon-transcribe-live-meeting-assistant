@@ -260,7 +260,9 @@ def assistant_attachments(input_data, role):
 
     A question that names its conversation and no files (a later question of a
     conversation that had files) gives the conversation with an empty list, so
-    that its answer is kept for the asker as well.
+    that its answer is kept for the asker as well. The chat panel names the
+    conversation only once files were used in it; the server does not check
+    that, which affects only the asker's own answers.
 
     PermissionError for a Participant who names any, ValueError for a malformed list.
     """
