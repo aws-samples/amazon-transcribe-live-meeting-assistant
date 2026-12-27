@@ -8,7 +8,7 @@ by sending back the ``sessionId`` of the previous answer. That id is signed for
 the signed-in caller, so a conversation is continued only for that caller; any
 other value starts a new one.
 
-Two temporary Users each ask one question (two model calls in all). The second
+Two temporary Users each ask one question, and the first asks a second in their session (three model calls in all). The second
 User sends the first User's session id and is answered in a new session of
 their own. Skipped (as an optional feature) on a stack without the transcript
 knowledge base. The users are deleted in teardown.
@@ -70,3 +70,8 @@ def test_a_chat_session_is_continued_only_for_the_caller_it_was_started_for(user
     assert answered.get("sessionId"), f"the knowledge base did not answer: {answered.get('systemMessage')}"
     other = answered["sessionId"].rpartition(".")[0]
     assert other != session, "the second caller was answered in the first caller's session"
+
+    # And the first caller's own id does continue their conversation.
+    continued = _ask(deployment, first, token)
+    assert continued.get("sessionId"), f"the knowledge base did not answer: {continued.get('systemMessage')}"
+    assert continued["sessionId"].rpartition(".")[0] == session, "the caller's own session was not continued"
