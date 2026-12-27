@@ -236,6 +236,16 @@ def _write(input_data: Dict[str, Any], caller: Dict[str, Any]) -> Dict[str, Any]
     return {"AsrConfigId": config_id, "Success": True, "Version": version}
 
 
+class RequestError(ValueError):
+    """A request this resolver cannot serve as asked: the REST API answers it with
+    400, because it reads the status from the class name (``ValueError``'s family).
+    The message is unchanged."""
+
+
+class ConflictError(Exception):
+    """A save against a superseded record: the REST API answers it with 409."""
+
+
 def lambda_handler(event: dict, context: Any) -> dict:
     """AppSync resolver entry point for both the read and the write.
 
@@ -251,6 +261,9 @@ def lambda_handler(event: dict, context: Any) -> dict:
         # directives are the authorization.
         try:
             return _read(event["arguments"]["AsrConfigId"])
+        except ValueError as exc:
+            print(f"Error reading ASR config: {exc}")
+            raise RequestError(f"Failed to read ASR config: {exc}") from exc
         except Exception as exc:
             print(f"Error reading ASR config: {exc}")
             raise Exception(f"Failed to read ASR config: {exc}") from exc
@@ -270,7 +283,10 @@ def lambda_handler(event: dict, context: Any) -> dict:
         # which belongs in the error returned to the admin and on the
         # record's UpdatedBy, not in CloudWatch.
         print("Refused a save against a superseded record")
-        raise Exception(f"Conflict: {exc}") from exc
+        raise ConflictError(f"Conflict: {exc}") from exc
+    except ValueError as exc:
+        print(f"Error updating ASR config: {exc}")
+        raise RequestError(f"Failed to update ASR config: {exc}") from exc
     except Exception as exc:
         print(f"Error updating ASR config: {exc}")
         raise Exception(f"Failed to update ASR config: {exc}") from exc

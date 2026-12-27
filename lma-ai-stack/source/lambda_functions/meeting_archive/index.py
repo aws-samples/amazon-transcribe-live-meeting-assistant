@@ -1700,7 +1700,7 @@ def handler(event: Mapping[str, Any], context: Any) -> Any:
         try:
             return export_for_mcp(event)
         except (ForbiddenError, BadRequestError) as error:
-            raise RuntimeError(str(error)) from None
+            raise RuntimeError(str(error)) from None  # the MCP server reads the message
     field = ((event.get("info") or {}).get("fieldName")) or ""
     try:
         if field == "prepareMeetingArchive":
@@ -1708,6 +1708,7 @@ def handler(event: Mapping[str, Any], context: Any) -> Any:
         if field == "getMeetingArchive":
             return get_archive(event)
         raise BadRequestError(f"unknown field {field}")
-    except (ForbiddenError, BadRequestError) as error:
-        # AppSync shows a raised error's message to the caller.
-        raise RuntimeError(str(error)) from None
+    except (ForbiddenError, BadRequestError):
+        # Raised as themselves: the caller sees the message, and the REST API
+        # answers 403 or 400 from the class name.
+        raise

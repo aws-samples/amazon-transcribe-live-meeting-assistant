@@ -370,11 +370,31 @@ def test_other_twelve_digit_numbers_are_kept() -> None:
         ("DynamoDB:ConditionalCheckFailedException", 409),
         ("Timeout", 504),
         ("SomethingElse", 500),
+        ("InvalidPaginationTokenError", 400),
         (None, 400),
     ],
 )
 def test_the_status_follows_the_error_type(error_type, status) -> None:
     assert errors.status_for(error_type) == status
+
+
+@pytest.mark.parametrize(
+    "message, status",
+    [
+        ("Invalid nextToken", 400),
+        (
+            "One or more parameter values were invalid: Size of hashkey has exceeded the "
+            "maximum size limit of2048 bytes",
+            400,
+        ),
+        ('Invalid UpdateExpression: Syntax error; token: "x"', 500),
+        (None, 500),
+    ],
+)
+def test_a_dynamodb_validation_error_from_the_callers_input_is_a_bad_request(
+    message, status
+) -> None:
+    assert errors.status_for("DynamoDB:ValidationException", message) == status
 
 
 # ── payloads and shapes ─────────────────────────────────────────────────────

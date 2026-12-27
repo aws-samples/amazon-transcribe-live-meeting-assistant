@@ -248,6 +248,16 @@ def _write(input_data: Dict[str, Any], caller: Dict[str, Any]) -> Dict[str, Any]
     return {"LLMPromptTemplateId": config_id, "Success": True, "Version": version}
 
 
+class RequestError(ValueError):
+    """A request this resolver cannot serve as asked: the REST API answers it with
+    400, because it reads the status from the class name (``ValueError``'s family).
+    The message is unchanged."""
+
+
+class ConflictError(Exception):
+    """A save against a superseded record: the REST API answers it with 409."""
+
+
 def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     """AppSync resolver entry point for both the read and the write.
 
@@ -269,6 +279,9 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     if field == QUERY_FIELD:
         try:
             return _read(event["arguments"]["LLMPromptTemplateId"])
+        except ValueError as error:
+            print(f"Error reading LLM prompt template: {error}")
+            raise RequestError(f"Failed to read LLM prompt template: {error}") from error
         except Exception as error:
             print(f"Error reading LLM prompt template: {error}")
             raise Exception(f"Failed to read LLM prompt template: {error}") from error
@@ -282,7 +295,10 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         # which belongs in the error returned to the admin and on the
         # record's UpdatedBy, not in CloudWatch.
         print("Refused a save against a superseded record")
-        raise Exception(f"Conflict: {error}") from error
+        raise ConflictError(f"Conflict: {error}") from error
+    except ValueError as error:
+        print(f"Error updating LLM prompt template: {error}")
+        raise RequestError(f"Failed to update LLM prompt template: {error}") from error
     except Exception as error:
         print(f"Error updating LLM prompt template: {error}")
         raise Exception(f"Failed to update LLM prompt template: {error}") from error

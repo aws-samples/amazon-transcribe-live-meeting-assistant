@@ -204,7 +204,12 @@ class Dispatcher:
             if error.error_type == "Unauthorized" and error.message == "Unauthorized":
                 # $util.unauthorized(): AppSync words it for the field.
                 raise errors.unauthorized(field, route["type"], "resolver") from None
-            raise errors.ApiError(error.message, error.error_type, data=error.data) from None
+            raise errors.ApiError(
+                error.message,
+                error.error_type,
+                status=errors.status_for(error.error_type, error.message),
+                data=error.data,
+            ) from None
         projected = projection.project_field(
             value, field, auth_mode=request.auth_mode, role=request.role
         )

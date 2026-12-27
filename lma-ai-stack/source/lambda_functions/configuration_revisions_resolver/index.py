@@ -134,6 +134,26 @@ FIELDS = (
 CONFIG_STORE = ConfigurationStore()
 
 
+class ConflictError(Exception):
+    """A save against a superseded profile, or a name or profile in use: 409.
+
+    The REST API reads an error's HTTP status from its class name; the messages
+    keep the prefixes the configuration pages match on.
+    """
+
+
+class ValidationError(ValueError):
+    """A value the schema refuses: 400."""
+
+
+class NotFoundError(Exception):
+    """A revision or profile that does not exist or is not retained: 404."""
+
+
+class Refused(Exception):
+    """A change to a profile the deployment manages: 403."""
+
+
 class ForbiddenError(Exception):
     """The caller is not a member of the group these fields require."""
 
@@ -513,17 +533,19 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         # reload. The message names whoever saved the profile, which belongs in
         # the answer to the admin, not in CloudWatch.
         LOGGER.info("refused a %s against a superseded profile", field)
-        raise Exception(f"Conflict: {error}") from error  # pylint: disable=broad-exception-raised
+        raise ConflictError(f"Conflict: {error}") from error
     except InvalidConfiguration as error:
         # The prefix the web UI's Configuration page matches on, to show a value's
         # problems beside the save rather than as a failure to try again. Only
         # schema refusals carry it, a section name that has no schema included.
         # (A registered section that ships no schema is a packaging fault, not
         # caught here, and reaches the client as itself.)
-        raise Exception(f"Invalid: {error}") from error  # pylint: disable=broad-exception-raised
+        raise ValidationError(f"Invalid: {error}") from error
     except (RevisionNotFound, ProfileNotFound) as error:
-        raise Exception(f"Not found: {error}") from error  # pylint: disable=broad-exception-raised
-    except (ProfileExists, ProfileInUse, ProfileReadOnly) as error:
-        # Refusals the page shows as they are: a name taken, the active profile,
-        # or a profile the deployment manages.
-        raise Exception(f"Refused: {error}") from error  # pylint: disable=broad-exception-raised
+        raise NotFoundError(f"Not found: {error}") from error
+    except (ProfileExists, ProfileInUse) as error:
+        # Refusals the page shows as they are: a name taken, the active profile.
+        raise ConflictError(f"Refused: {error}") from error
+    except ProfileReadOnly as error:
+        # A profile the deployment manages, shown as it is.
+        raise Refused(f"Refused: {error}") from error
