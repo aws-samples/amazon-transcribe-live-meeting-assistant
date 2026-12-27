@@ -134,6 +134,8 @@ export class ConsentSession {
 
     /** Set once the meeting turned out not to be the caller's: nothing more is written. */
     private notOwned = false;
+    /** Whether the caller owns the meeting; read before anything is written. */
+    private callerOwns = false;
 
     private chain: Promise<void> = Promise.resolve();
 
@@ -308,7 +310,13 @@ export class ConsentSession {
             noticeFailed = noticed === undefined;
             view = noticed ?? view;
         }
-        if (this.mode === MODE_OPT_IN && consent.method && !view.attested) {
+        if (this.mode === MODE_OPT_IN && consent.method && !view.attested && !this.callerOwns) {
+            // The attestation is the owner's own statement (meeting_consent_resolver:
+            // a backend role relays only the owner's), so an Admin streaming into
+            // another user's opt-in meeting does not make it; the record stays
+            // pending until the owner attests.
+            this.deps.log.info(`[CONSENT]: [${this.callId}] - the caller is not the meeting's owner; not relaying an attestation`);
+        } else if (this.mode === MODE_OPT_IN && consent.method && !view.attested) {
             const attested = await this.write('attest', {
                 CallId: this.callId,
                 Method: consent.method,
@@ -376,6 +384,7 @@ export class ConsentSession {
             return undefined;
         }
         const callerOwns = Boolean(this.deps.callerUsername) && owner === this.deps.callerUsername;
+        this.callerOwns = callerOwns;
         if (!callerOwns && !this.deps.callerIsAdmin) {
             this.notOwned = true;
             this.deps.log.warn(`[CONSENT]: [${this.callId}] - the meeting is not owned by the caller; not recording consent`);

@@ -354,6 +354,25 @@ test('an Admin records the step on another user\'s meeting', async () => {
     assert.equal(h.frames.find((f) => f['code'] === 'MEETING_NOT_OWNED'), undefined);
 });
 
+test('an Admin\'s step on another user\'s opt-in meeting relays no attestation for the owner', async () => {
+    const { api, calls } = fakeApi({ owner: 'bo' });
+    const h = harness(api);
+    const session = new ConsentSession('m', OPT_IN, confirmed('opt_in'), { ...h.deps, callerIsAdmin: true });
+    await session.begin();
+    assert.ok(calls.some((c) => c.field === 'startMeetingConsent'), 'the consent record is started');
+    assert.equal(calls.some((c) => c.field === 'attestMeetingConsent'), false, 'no attestation is relayed');
+    // The record stays pending until its owner attests, so capture is not opened.
+    assert.equal(h.gates.some((g) => g.open), false);
+});
+
+test('the owner\'s step on their own opt-in meeting relays their attestation', async () => {
+    const { api, calls } = fakeApi({ owner: 'ana' });
+    const h = harness(api);
+    const session = new ConsentSession('m', OPT_IN, confirmed('opt_in'), { ...h.deps, callerIsAdmin: true, callerUsername: 'ana' });
+    await session.begin();
+    assert.ok(calls.some((c) => c.field === 'attestMeetingConsent'));
+});
+
 test('a caller without a username records nothing', async () => {
     const { api, calls } = fakeApi();
     const h = harness(api);
