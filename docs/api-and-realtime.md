@@ -312,6 +312,13 @@ A meeting that has been deleted is refused (`Unauthorized`), as subscribing to
 it is. An entry is removed by DynamoDB's TTL some time after its expiry; it is
 never answered after that expiry, whether or not it has been removed.
 
+An item larger than 64 KB is answered as a `stub`, and an answer stops before
+it would pass 4 MB, with `more: true`, so the next page continues from there.
+
+Entries written by an earlier version held the message itself. After an update
+they stay in the table until they expire, at most 24 hours later, and
+`changesSince` reads only their keys, as it reads a new entry's.
+
 ### Connection limits
 
 | Limit | Value | What a client does |

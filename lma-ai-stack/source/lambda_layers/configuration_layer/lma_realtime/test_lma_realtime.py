@@ -672,7 +672,13 @@ def _texts(items: list) -> list:
 def test_every_journaled_field_has_a_reference_rule() -> None:
     for name, plan in PLANS.items():
         if plan.get("journal"):
-            assert references.kind(name), f"{name} is journaled but has no reference rule"
+            assert references.kind(name) in (references.ROW, references.STUB, references.INLINE), (
+                name
+            )
+    assert references.kind("onUpdateCall") == "row"
+    assert references.kind("onMeetingWhiteboard") == "stub"
+    assert references.kind("onAddChatToken") == "inline"
+    assert references.kind("onSendChatMessage") is None
 
 
 def test_the_journal_holds_no_transcript_text_or_meeting_content() -> None:
@@ -900,6 +906,80 @@ def test_a_whiteboard_is_a_stub_and_its_deletion_a_marker_without_content() -> N
         "Owner": OWNER,
     }
     assert SECRET not in json.dumps(items)
+
+
+def test_an_item_too_large_for_the_answer_is_named_as_a_stub() -> None:
+    meeting = Meeting()
+    meeting.record["CallSummaryText"] = "x" * (journal.MAX_ITEM_BYTES + 10)
+    meeting.pub.publish("updateCallSummaryText", dict(meeting.record))
+    (item,) = meeting.read(fields=["onUpdateCall"])
+    assert "data" not in item and item["stub"] == {"CallId": "c1"}
+
+
+def test_an_answer_over_its_size_stops_at_an_entry_and_the_next_page_continues(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(journal, "PAGE_BYTES", 10_000)
+    meeting = Meeting()
+    texts = [f"{i:02d}" + "y" * 3_000 for i in range(12)]
+    for i, text in enumerate(texts):
+        meeting.pub.publish("addTranscriptSegment", meeting.source.put(_segment(f"s{i}", text)))
+    seen, cursor, pages = [], meeting.since, 0
+    while True:
+        page = journal.changes_since(
+            meeting.store,
+            identity(OWNER, "User"),
+            "User",
+            call_id="c1",
+            since=cursor,
+            read_meeting=_reader(MEETING),
+            read_items=meeting.source.read,
+            clock=meeting.clock,
+        )
+        assert len(json.dumps(page["items"])) <= 10_000 + 4_000
+        seen += _texts(page["items"])
+        cursor, pages = page["cursor"], pages + 1
+        assert pages < 20
+        if not page["more"]:
+            break
+    assert seen == texts and pages > 1
+
+
+def test_a_stub_named_by_several_entries_is_answered_once() -> None:
+    meeting = Meeting()
+    board = {"CallId": "c1", "WhiteboardId": "w1", "Owner": OWNER}
+    for version in range(3):
+        meeting.pub.publish("updateMeetingWhiteboard", {**board, "Version": version})
+    items = meeting.read(fields=["onMeetingWhiteboard"])
+    assert [i["stub"] for i in items] == [{"CallId": "c1", "WhiteboardId": "w1"}]
+
+
+def test_a_listed_notification_follows_its_meetings_sharing_now() -> None:
+    meeting = Meeting()
+    created = "2027-01-15T08:00:00.000Z"
+    row = meeting.source.put(
+        {
+            "PK": "nt#c1",
+            "SK": f"n#{created}#n1",
+            "CallId": "c1",
+            "NotificationId": "n1",
+            "Category": "system",
+            "CreatedAt": created,
+            "Revision": 1,
+        }
+    )
+    published = {k: v for k, v in row.items() if k not in ("PK", "SK")}
+    meeting.pub.publish(
+        "publishMeetingNotification", {**published, "Owner": OWNER, "SharedWith": f"[{LISTED}]"}
+    )
+    assert [i["field"] for i in meeting.read(user=LISTED, scope="list")] == [
+        "onMeetingNotification"
+    ]
+    meeting.record["SharedWith"] = ""
+    assert meeting.read(user=LISTED, scope="list") == []
+    assert meeting.read(user=OWNER, scope="list")
+    meeting.source.delete_partition("c#c1")
+    assert meeting.read(user=OWNER, scope="list") == []
 
 
 def test_a_slow_connection_does_not_hold_the_write_past_its_budget() -> None:

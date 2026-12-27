@@ -138,20 +138,29 @@ def meeting(stack, user):
     from meeting_consent_probe import segments, stream_meeting, wait_for
 
     since = f"{int((time.time() - 5) * 1000):013d}-"
-    session = stream_meeting(stack, user["tokens"], user["username"], label="jref", consent=None,
-                             seconds=20)
+    session = stream_meeting(
+        stack, user["tokens"], user["username"], label="jref", consent=None, seconds=20
+    )
     call_id = session.call_id
     meeting_cleanup.track(call_id)
     try:
         finals = wait_for(
-            lambda: [s for s in segments(stack, call_id) if not s.get("IsPartial") and s.get("Transcript")],
+            lambda: [
+                s
+                for s in segments(stack, call_id)
+                if not s.get("IsPartial") and s.get("Transcript")
+            ],
             SEGMENT_TIMEOUT_SECONDS,
             3,
         )
-        assert finals, f"{call_id}: no final transcript segment {SEGMENT_TIMEOUT_SECONDS}s after streaming"
+        assert finals, (
+            f"{call_id}: no final transcript segment {SEGMENT_TIMEOUT_SECONDS}s after streaming"
+        )
         yield {"call_id": call_id, "since": since, "finals": finals}
     finally:
-        meeting_cleanup.delete_meeting(stack.name, call_id, region=stack.region, session=stack.session)
+        meeting_cleanup.delete_meeting(
+            stack.name, call_id, region=stack.region, session=stack.session
+        )
 
 
 @pytest.fixture(scope="module")
@@ -160,13 +169,16 @@ def before(stack, user, meeting):
     from meeting_consent_probe import wait_for
 
     def lines():
-        status, items = _changes(stack, user, since=meeting["since"], call_id=meeting["call_id"],
-                                 fields=SEGMENT_FIELDS)
+        status, items = _changes(
+            stack, user, since=meeting["since"], call_id=meeting["call_id"], fields=SEGMENT_FIELDS
+        )
         assert status == 200, (status, items)
         return _lines(items, meeting["call_id"]) or None
 
     found = wait_for(lines, CHANGES_TIMEOUT_SECONDS, 3)
-    assert found, f"{meeting['call_id']}: changesSince answered no transcript line before the deletion"
+    assert found, (
+        f"{meeting['call_id']}: changesSince answered no transcript line before the deletion"
+    )
     return found
 
 
@@ -195,7 +207,11 @@ def test_changes_since_answers_the_streamed_transcript(before, meeting) -> None:
 def test_the_journal_table_holds_no_transcript_text(stack, meeting, before) -> None:
     stored = json.dumps(_journal_items(stack, meeting["call_id"]))
     assert stored != "[]", "the meeting has no journal entries"
-    held = [s["Transcript"] for s in meeting["finals"] if len(s["Transcript"]) > 12 and s["Transcript"] in stored]
+    held = [
+        s["Transcript"]
+        for s in meeting["finals"]
+        if len(s["Transcript"]) > 12 and s["Transcript"] in stored
+    ]
     assert held == [], f"journal entries hold transcript text: {held[:2]}"
 
 
@@ -207,7 +223,9 @@ def test_no_transcript_is_answered_after_the_transcript_is_deleted(
     assert _lines(items, meeting["call_id"]) == []
     spoken = [s["Transcript"] for s in meeting["finals"] if len(s["Transcript"]) > 12]
     answered = json.dumps(items)
-    assert not [line for line in spoken if line in answered], "a deleted transcript line was answered"
+    assert not [line for line in spoken if line in answered], (
+        "a deleted transcript line was answered"
+    )
 
 
 def test_nothing_of_a_deleted_meeting_is_answered(stack, user, meeting, transcript_deleted) -> None:

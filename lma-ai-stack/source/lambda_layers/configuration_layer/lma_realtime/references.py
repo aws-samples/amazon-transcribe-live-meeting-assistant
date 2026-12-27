@@ -14,12 +14,12 @@ records one of:
     projected, so an item that has since been deleted -- with the meeting, by
     the transcript deletion, by a retention period -- is not answered at all.
 ``stub``
-    The item's keys only (``STUBS``), answered as a ``stub`` that the client
+    The item's keys only (``STUB_FIELDS``), answered as a ``stub`` that the client
     reads again with the field's query, through the API's own access checks:
     whiteboards and the consent record, whose reads are served by their
     resolver functions.
 ``inline``
-    The message itself (``INLINE``), for the fields whose messages are only
+    The message itself (``INLINE_FIELDS``), for the fields whose messages are only
     identifiers and user names (a meeting created, deleted, shared or
     unshared), a whiteboard's deletion marker (reduced to its keys), and an
     assistant answer's completion marker, which carries the whole answer and
@@ -81,9 +81,15 @@ def _keyframe_key(message: Mapping[str, Any]) -> dict | None:
 
 
 def _notification_key(message: Mapping[str, Any]) -> dict | None:
-    """``nt#<CallId>`` / ``n#<created>#<NotificationId>``: the write's sort key is
-    made from the time the notification was first written, which is also its
-    ``CreatedAt`` (notificationPublishWrite keeps the first one)."""
+    """``nt#<CallId>`` / ``n#<created>#<NotificationId>``.
+
+    The write's sort key is made from the time the notification was first
+    written (``notificationSK``), and its ``CreatedAt`` is set to that same time
+    and kept (``if_not_exists``); a dedup update writes to the sort key its
+    dedup row recorded, which was made the same way. Were the two ever to
+    differ (a notification row removed and written again under an older dedup
+    row), the key named here finds no item and the notification is left out of
+    the answer, never answered from another item."""
     call_id = _text(message.get("CallId"))
     notification_id = _text(message.get("NotificationId"))
     created = _text(message.get("CreatedAt"))
@@ -107,8 +113,8 @@ ROWS: dict[str, tuple[str, Callable[[Mapping[str, Any]], dict | None]]] = {
     "onCreateVirtualParticipant": (VIRTUAL_PARTICIPANTS, _vp_key),
     "onUpdateVirtualParticipant": (VIRTUAL_PARTICIPANTS, _vp_key),
 }
-STUBS = frozenset({"onMeetingWhiteboard", "onUpdateMeetingConsent"})
-INLINE = frozenset(
+STUB_FIELDS = frozenset({"onMeetingWhiteboard", "onUpdateMeetingConsent"})
+INLINE_FIELDS = frozenset(
     {"onCreateCall", "onDeleteCall", "onShareMeetings", "onUnshareCall", "onAddChatToken"}
 )
 #: Fields whose inline entries are kept for less than the journal's 24 hours.
@@ -120,9 +126,9 @@ WHITEBOARD_MARKER = ("CallId", "WhiteboardId", "Deleted", "Owner", "SharedWith")
 def kind(field: str) -> str | None:
     if field in ROWS:
         return ROW
-    if field in STUBS:
+    if field in STUB_FIELDS:
         return STUB
-    if field in INLINE:
+    if field in INLINE_FIELDS:
         return INLINE
     return None
 
@@ -163,6 +169,15 @@ def ttl_seconds(fields) -> int:
     return max(found) if found else keys.JOURNAL_TTL_SECONDS
 
 
+def meeting_of(field: str, key: Mapping[str, Any]) -> dict | None:
+    """The key of the meeting record a notification (``nt#<CallId>``) takes its
+    owner and sharing from; None for every other field."""
+    pk = key.get("PK") if isinstance(key, Mapping) else None
+    if field != "onMeetingNotification" or not (isinstance(pk, str) and pk.startswith("nt#")):
+        return None
+    return _meeting_key({"CallId": pk[len("nt#") :]})
+
+
 def key_id(table: str, key: Mapping[str, Any]) -> tuple:
     return (table, *sorted((str(k), str(v)) for k, v in key.items()))
 
@@ -174,17 +189,16 @@ def expired(item: Mapping[str, Any], now: float) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and value <= now
 
 
-def prepare(field: str, row: Mapping[str, Any], entry: Mapping[str, Any]) -> dict:
+def prepare(field: str, row: Mapping[str, Any], meeting: Mapping[str, Any] | None = None) -> dict:
     """A stored item as the mutation that published it answered it, ready for
     projection: SharedWith in its published form, and what each field's
     response left out or added. A notification holds no owner or sharing of
-    its own (its write takes them from the meeting), so it is given the ones
-    the entry recorded; every other item is answered with its own, as they are
-    now."""
+    its own (its write takes them from the meeting), so it is given its
+    meeting's, as they are now; every other item is answered with its own."""
     item = dict(row)
     if field == "onMeetingNotification":
-        item["Owner"] = entry.get("Owner")
-        item["SharedWith"] = entry.get("SharedWith")
+        item["Owner"] = (meeting or {}).get("Owner")
+        item["SharedWith"] = (meeting or {}).get("SharedWith")
         item["Created"] = item.get("Revision") == 1
     if shared_with_entries(item.get("SharedWith")):
         item["SharedWith"] = published_shared_with(item.get("SharedWith"))

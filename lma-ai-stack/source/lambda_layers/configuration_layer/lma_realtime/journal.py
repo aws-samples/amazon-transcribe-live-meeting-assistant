@@ -54,7 +54,35 @@ LOGGER = logging.getLogger(__name__)
 
 OVERLAP_MILLIS = 5_000
 PAGE_LIMIT = 500
+#: The largest item answered as data; a larger one is answered as a stub (the
+#: journal's earlier limit on what it kept).
+MAX_ITEM_BYTES = 64_000
+#: The most an answer holds: well under Lambda's 6 MB response.
+PAGE_BYTES = 4_000_000
 CONTINUE_PREFIX = "after:"
+
+
+def _dumps(value: Any) -> bytes:
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False, default=str).encode("utf-8")
+
+
+def _page_cut(items: list, entries: list) -> tuple | None:
+    """Where an answer over PAGE_BYTES stops: (how many items are kept, the
+    index of the last entry the page covers), or None when it fits.
+
+    Items are in the order of the entries that gave them, so the cut is made
+    at an entry boundary and the next page, which reads after that entry,
+    answers the rest. The first entry's items are always kept."""
+    position = {entry["SK"]: index for index, entry in enumerate(entries)}
+    total = 0
+    for item in items:
+        total += len(_dumps(item))
+        if total <= PAGE_BYTES:
+            continue
+        stop = max(position.get(item["seq"], 0), 1)
+        kept = sum(1 for each in items if position.get(each["seq"], 0) < stop)
+        return (kept, stop - 1) if kept < len(items) else None
+    return None
 
 
 def _past(value: Any, now: float) -> bool:
@@ -202,6 +230,10 @@ def changes_since(
     # items to read.
     recorded = []
     wanted_rows: dict = {}
+
+    def want(table: str, key: dict) -> None:
+        wanted_rows.setdefault(table, {})[references.key_id(table, key)] = key
+
     for entry in entries:
         if _past(entry.get("ExpiresAt"), now):
             # Past its retention; DynamoDB removes it some time later.
@@ -217,9 +249,10 @@ def changes_since(
                 continue
             row = ref.get("row") if isinstance(ref, dict) else None
             if isinstance(row, dict) and isinstance(row.get("key"), dict):
-                wanted_rows.setdefault(row.get("table"), {})[
-                    references.key_id(row["table"], row["key"])
-                ] = row["key"]
+                want(row.get("table"), row["key"])
+                meeting_key = references.meeting_of(name, row["key"])
+                if meeting_key and not call_id:
+                    want(references.EVENT_SOURCING, meeting_key)
             recorded.append((entry, name, ref))
     found = _read_rows(read_items, wanted_rows)
     # Second pass: each reference answered as a live message would have been.
@@ -237,27 +270,42 @@ def changes_since(
                 continue  # deleted, or past its retention
             if plan.get("journal_finals_only") and item.get("IsPartial"):
                 continue
-            prepared = references.prepare(name, item, entry)
+            owner_meeting = None
+            meeting_key = references.meeting_of(name, row["key"])
+            if meeting_key:
+                owner_meeting = (
+                    meeting
+                    if call_id
+                    else found.get(references.key_id(references.EVENT_SOURCING, meeting_key))
+                )
+                if owner_meeting is None:
+                    continue  # the meeting is gone
+            prepared = references.prepare(name, item, owner_meeting)
             message = references.project(name, plan, prepared)
             if not isinstance(message, dict):
                 continue
             view = {**prepared, **({"CallId": call_id} if call_id else {}), **message}
             if not matches(plan, subscriber, view):
                 continue
+            answer: dict = {"field": name, "seq": entry["SK"], "data": message}
+            if len(_dumps(message)) > MAX_ITEM_BYTES:
+                # Too large for one item of the answer: named, for the client
+                # to read it with the field's query.
+                answer = {"field": name, "seq": entry["SK"], "stub": references.stub_ref(message)}
             # The item as it is now, once: at the last entry that named it.
             latest[(name, identity_of)] = len(items)
-            items.append(
-                ((name, identity_of), {"field": name, "seq": entry["SK"], "data": message})
-            )
-        elif isinstance(ref, dict) and "stub" in ref:
+            items.append(((name, identity_of), answer))
+        elif isinstance(ref, dict) and isinstance(ref.get("stub"), dict):
             # Read again by the client, with the field's query.
             summary = {
                 "Owner": entry.get("Owner"),
                 "SharedWith": entry.get("SharedWith"),
-                **(ref["stub"] or {}),
+                **ref["stub"],
             }
             if matches(plan, subscriber, summary):
-                items.append((None, {"field": name, "seq": entry["SK"], "stub": ref["stub"]}))
+                once = (name, references.key_id("stub", ref["stub"]))
+                latest[once] = len(items)
+                items.append((once, {"field": name, "seq": entry["SK"], "stub": ref["stub"]}))
         elif isinstance(ref, dict) and isinstance(ref.get("inline"), dict):
             message = ref["inline"]
             view = {
@@ -270,6 +318,12 @@ def changes_since(
             if matches(plan, subscriber, view):
                 items.append((None, {"field": name, "seq": entry["SK"], "data": message}))
     items = [item for index, (key, item) in enumerate(items) if key is None or latest[key] == index]
+    # An answer of at most PAGE_BYTES: one that would be larger stops before the
+    # entry that takes it over, and the next page continues from there.
+    cut = _page_cut(items, entries)
+    if cut is not None:
+        index, last_kept = cut
+        items, more, entries = items[:index], True, entries[: last_kept + 1]
     if more:
         cursor = CONTINUE_PREFIX + entries[-1]["SK"]
     else:
