@@ -278,3 +278,26 @@ def test_an_answer_from_an_attached_file_is_not_added_to_the_meetings_transcript
         assert not any(CODEWORD in (r.get("Transcript") or "") for r in found), "the answer is in the transcript"
         assert not any(r.get("Channel") == "CHAT_ASSISTANT" for r in found), "an assistant answer is in the transcript"
         time.sleep(5)
+
+
+def test_an_answer_is_not_written_to_the_meeting_assistants_log(deployment, accounts, meeting, attached) -> None:
+    """At LogLevel INFO the assistant's log records identifiers, sizes and outcomes, not its answers."""
+    parameters = deployment.session.client("cloudformation").describe_stacks(StackName=deployment.stack_name)[
+        "Stacks"
+    ][0].get("Parameters", [])
+    level = next((p["ParameterValue"] for p in parameters if p["ParameterKey"] == "LogLevel"), "INFO")
+    if level.upper() == "DEBUG":
+        pytest.skip("the stack logs at DEBUG, which records meeting content by design")
+    started = int(time.time() * 1000)
+    answer = _ask(deployment, meeting, accounts["files-owner"], attached)
+    assert CODEWORD in answer, "the answer did not come from the file, so the log check proves nothing"
+    logs = deployment.session.client("logs")
+    groups = [
+        g["logGroupName"]
+        for g in logs.describe_log_groups(logGroupNamePattern="StrandsMeetingAssistFunction")["logGroups"]
+        if g["logGroupName"].startswith(f"/{deployment.stack_name}-")
+    ]
+    assert groups, "the meeting assistant's log group was not found"
+    time.sleep(20)  # log delivery
+    found = logs.filter_log_events(logGroupName=groups[0], startTime=started, filterPattern=f'"{CODEWORD}"')
+    assert not found.get("events"), f"{len(found['events'])} log lines hold the answer's text"
