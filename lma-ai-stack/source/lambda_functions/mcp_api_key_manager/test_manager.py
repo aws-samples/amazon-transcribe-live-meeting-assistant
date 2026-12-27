@@ -145,7 +145,7 @@ class TestRevokeKey(unittest.TestCase):
         event = make_event(
             "revokeMCPApiKey", username="alice", arguments={"keyPrefix": "lma_wrongpfx"}
         )
-        with self.assertRaises(Exception) as ctx:
+        with self.assertRaises(index.NotFoundError) as ctx:
             index.handler(event, None)
         self.assertIn("Key not found", str(ctx.exception))
 
@@ -159,7 +159,7 @@ class TestRevokeKey(unittest.TestCase):
         event = make_event(
             "revokeMCPApiKey", username="alice", arguments={"keyPrefix": "lma_anything"}
         )
-        with self.assertRaises(Exception) as ctx:
+        with self.assertRaises(index.NotFoundError) as ctx:
             index.handler(event, None)
         self.assertIn("Key not found", str(ctx.exception))
 
@@ -243,7 +243,7 @@ class TestKeyScope(unittest.TestCase):
     @patch.object(index, "dynamodb")
     def test_an_unknown_scope_is_refused_and_nothing_is_stored(self, mock_dynamo):
         for scope in ("admin", "write", "READ-WRITE"):
-            with self.assertRaises(Exception) as ctx:
+            with self.assertRaises(ValueError) as ctx:
                 self._generate(mock_dynamo, {"scope": scope})
             self.assertIn("scope must be one of", str(ctx.exception))
         mock_dynamo.Table.return_value.put_item.assert_not_called()
