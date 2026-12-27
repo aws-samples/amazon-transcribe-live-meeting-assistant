@@ -313,14 +313,14 @@ def test_a_caller_outside_the_admin_group_is_refused(
     """
     event = {"info": {"fieldName": "listUsers"}, "identity": identity, "arguments": {}}
 
-    with pytest.raises(Exception, match="Unauthorized"):
+    with pytest.raises(index.UnauthorizedError, match="Unauthorized"):
         index.handler(event, None)
 
     assert cognito.names_called() == []
 
 
 def test_an_event_with_no_identity_block_at_all_is_refused(cognito: FakeCognito) -> None:
-    with pytest.raises(Exception, match="Unauthorized"):
+    with pytest.raises(index.UnauthorizedError, match="Unauthorized"):
         index.handler({"info": {"fieldName": "listUsers"}, "arguments": {}}, None)
 
     assert cognito.names_called() == []
@@ -352,7 +352,7 @@ def test_each_operation_requires_admin_membership(cognito: FakeCognito) -> None:
             "identity": {"claims": {"cognito:username": "plain@example.com"}},
             "arguments": arguments,
         }
-        with pytest.raises(Exception, match="Unauthorized"):
+        with pytest.raises(index.UnauthorizedError, match="Unauthorized"):
             index.handler(event, None)
 
     assert cognito.names_called() == []
@@ -1035,7 +1035,7 @@ def test_a_participant_caller_is_refused_every_operation(cognito: FakeCognito) -
             },
             "arguments": {},
         }
-        with pytest.raises(Exception, match="Unauthorized"):
+        with pytest.raises(index.UnauthorizedError, match="Unauthorized"):
             index.handler(event, None)
 
     assert cognito.names_called() == []
