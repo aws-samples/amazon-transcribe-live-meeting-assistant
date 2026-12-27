@@ -453,3 +453,10 @@ def test_the_scan_accounts_are_made_for_the_asked_roles_and_signed_in_again_on_d
     assert creds.id_token == "Admin-1"
     assert creds.fresh_tokens("User")["id"] == "User-4"
     assert creds.close() == []
+
+
+def test_each_summary_row_names_the_report_its_target_writes() -> None:
+    assert zap_scan.report_name("api-user") == "api-user-report.html"
+    assert zap_scan.report_name("ws") == "ws-report.md"
+    ran = zap_scan.ScanResult("ws", "", "probe", ran=True, counts={}, tally={"PASS": 3})
+    assert "| ws-report.md |" in zap_scan.summary_markdown("LMA-x", [ran], "now")
