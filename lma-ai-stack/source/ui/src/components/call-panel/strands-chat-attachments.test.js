@@ -177,6 +177,20 @@ describe('a question with files attached', () => {
     frame.dom.window.close();
   });
 
+  it('names the conversation in its later questions once its files are gone', async () => {
+    const frame = offered();
+    const first = await attach(frame, 'plan.pdf');
+    frame.window.askQuestion('What does the plan say?');
+    frame.window.document.querySelector('[aria-label="Remove plan.pdf"]').click();
+    frame.window.askQuestion('And the timeline?');
+    const later = frame.sent('STRANDS_CHAT_REQUEST')[1];
+    expect(later.conversationId).toBe(first.conversationId);
+    expect(later.attachments).toBeUndefined();
+    const saved = JSON.parse(frame.window.sessionStorage.getItem(frame.window.sessionStorage.key(0)));
+    expect(saved.usedFiles).toBe(true);
+    frame.dom.window.close();
+  });
+
   it('leaves out a file once it has been removed', async () => {
     const frame = offered();
     await attach(frame, 'plan.pdf');
