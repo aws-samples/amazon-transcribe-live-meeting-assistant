@@ -100,6 +100,13 @@ that user's connection and that the tokens they held are refused afterwards
 (it is part of `make stacktest-rbac`). It creates throwaway users and a meeting
 and delete them afterwards.
 
+`test_realtime_journal_references.py` streams one short meeting, reads its
+transcript back through `changesSince` from a cursor taken before it started,
+then deletes the transcript (the transcript deletion function, with a
+scheduled deletion's input) and the meeting (`deleteMeetings`), and checks that
+`changesSince` answers no transcript line and nothing of the meeting after
+each, and that the journal table itself holds no transcript text.
+
 The browser probes open pages through `ui_browser.py`, which names each request
 a page makes by its API field and records the page's WebSockets.
 `LMA_REALTIME_MODE=poll` makes the web UI read `changesSince` every few seconds

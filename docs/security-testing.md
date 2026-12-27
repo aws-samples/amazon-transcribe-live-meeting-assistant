@@ -19,7 +19,7 @@ AWS's managed penetration testing service test a disposable stack.
 | **SRT** (static analysis, dependencies, infrastructure as code) | the repository | `make srt-scan` | GitLab merge requests; see [Security Scanning (SRT)](security-scanning.md) |
 | **Static role checks** | the role matrix, `schema.graphql`, the Cognito template, the docs | `make test-ai-stack`, `make test-integ-plumbing` | every pull request that touches them |
 | **Live access tests** | a deployed stack, as throwaway users | `make stacktest-rbac STACK=<name>` | every night, in the [scheduled integration run](scheduled-integration-tests.md) |
-| **ZAP DAST** (OWASP ZAP, dynamic scan) | a deployed stack's web UI and MCP endpoint | `make stacktest-zap STACK=<name>` | weekly, or by hand, in GitLab |
+| **ZAP DAST** (OWASP ZAP, dynamic scan) | a deployed stack's web UI, MCP endpoint, REST API and realtime WebSocket API | `make stacktest-zap STACK=<name>` | weekly, or by hand, in GitLab |
 | **AWS Continuum penetration test** (AWS Security Agent) | a disposable stack it deploys: the web UI, the REST and realtime WebSocket APIs, the transcriber and the MCP endpoints, as an Admin, a User and a Participant | `make stacktest-continuum MAX_TASK_HOURS=20 FROM_CODE=1 CONFIRM=1` | by hand, once per release; it is billed |
 
 `make security-results` runs them as a set and writes one summary; see
@@ -144,24 +144,39 @@ AWS_PROFILE=default make stacktest-zap STACK=<stack name> REGION=<region>
 ```
 
 Needs Docker (the official ZAP image, pinned to a release in
-`scripts/security/zap_scan.py`; set `ZAP_DOCKER_IMAGE` to use another). `scripts/security/zap_scan.py` runs two
-ZAP scans, about ten to twenty minutes in all:
+`scripts/security/zap_scan.py`; set `ZAP_DOCKER_IMAGE` to use another). `scripts/security/zap_scan.py` runs
+six ZAP scans and one set of scripted WebSocket checks, about half an hour in all
+when passive:
 
 | Target | ZAP script | Seeded with | Signed in as |
 |---|---|---|---|
 | `web`, the CloudFront web UI | `zap-baseline.py` | the spider | nobody (the static site) |
 | `mcp`, the MCP server's API key endpoint | `zap-api-scan.py -f openapi` | a one-operation OpenAPI document (a JSON-RPC `tools/list`) | a read key the Admin generates and revokes |
+| `api`, the REST API (`ApiBaseUrl`), reported as `api-admin`, `api-user`, `api-participant` and `api-anonymous` | `zap-api-scan.py -f openapi`, once per caller | an OpenAPI document made from the API specifications in `lma_api/specs` (`scripts/security/zap_api.py`): one `POST /op/<field>` per field the caller's role may call, with a placeholder value for every argument; for the caller with no credential, every field of `/op/` and `/iam/op/` | a throwaway Admin, User and Participant, each with its own ID token; and nobody |
+| `ws`, the realtime WebSocket API (`RealtimeUrl`) | none: `scripts/security/ws_probe.py`, since ZAP's scans send HTTP only | handshakes without a subprotocol, without a token, with altered, unsigned, access and query-string tokens, and with each role's ID token; `ping`, `subscribe` and `unsubscribe` frames; malformed, binary and oversized frames; fields outside the caller's role, meetings that do not exist, and the subscription cap | the same three accounts |
 
 `TARGETS=web` scans a subset. The `mcp` target is reported as not run on
-a stack with `EnableMCP=false`.
+a stack with `EnableMCP=false`. The `ws` checks are reported as a target in the
+same shape: each check that does not hold is an alert at the check's risk, and
+the checks are listed in `ws-report.md`. ZAP sends the IAM route (`/iam/op/`)
+unsigned requests only, as it cannot sign with AWS Signature Version 4; the
+live access tests call that route with signed requests.
 
 **Passive by default.** ZAP's safe mode (`-S`) skips the active scan: ZAP sends
 the seeded requests and the spider's, and applies its passive rules to what
 comes back (security headers, Content-Security-Policy, cookies, caching,
-information in responses). `ZAP_ACTIVE=1` runs the active scan and includes the
-mutations: ZAP then sends attack payloads to every operation **as an Admin**, so
-it can change and delete that stack's data. Use it on a throwaway stack only,
-never on one somebody else uses.
+information in responses). The `api` scans of the signed-in callers then send
+the queries only. `ZAP_ACTIVE=1` runs the active scan and includes the
+mutations: ZAP then sends attack payloads to every operation each role may call,
+**including as an Admin**, so it can change and delete that stack's data. Use it
+on a throwaway stack only, never on one somebody else uses. Each caller's active
+scan stops after 40 minutes, inside its ID token's hour. The fields in
+`NEVER_SCANNED` (`scripts/security/zap_api.py`) are never sent: those that call
+a model or start other paid work, manage accounts, or change stack-wide
+settings. The `ws` checks are the same in both modes: they send the
+handshakes and frames listed above, including the malformed frames and the
+altered tokens, and the only subscriptions they open are on list fields;
+they send no mutation and change no data.
 
 **WARN-only.** A finding does not fail the run. `make stacktest-zap` exits `0`
 when every scan wrote its report, `2` when one wrote none (the image could not
@@ -252,7 +267,8 @@ an IAM role the service assumes, limited to its own logs, the run's secrets and 
 run's bucket; and a private bucket holding an archive of the checkout's source, the
 test instructions (`scripts/security/continuum/test-instructions.md`) and the
 context documents: [User-Based Access Control](user-based-access-control.md), the
-role matrix, [Meeting Consent](meeting-consent.md) and the threat model's
+role matrix, [LMA API: REST and Realtime WebSocket](api-and-realtime.md),
+[Meeting Consent](meeting-consent.md) and the threat model's
 architecture, STRIDE analysis and feature files. Without `CONFIRM=1` the run stops
 there.
 
@@ -335,7 +351,7 @@ snapshot holds **counts only**:
 | SRT | findings by priority (Critical, High, Medium, Low, Info) and status (Open, Reopened, Suppressed, Resolved); how many suppressed findings have a recorded decision in `.srt/suppressions.json`, and how many have none |
 | Static role checks | tests passed, failed, errored and skipped |
 | Live access tests | checks passed, failed and not run in each suite of [What is checked](#what-is-checked), and the reason given for each check not run |
-| ZAP DAST | the scan mode, and per target (`web`, `mcp`) ZAP's rule outcomes (PASS, WARN, FAIL, IGNORE, INFO) and the alert counts by risk after the triage in `zap-rules.conf` |
+| ZAP DAST | the scan mode, and per target (`web`, `mcp`, `api-<caller>`, `ws`) ZAP's rule outcomes (PASS, WARN, FAIL, IGNORE, INFO) and the alert counts by risk after the triage in `zap-rules.conf` |
 | Not run in this snapshot | every test that did not run, with the reason, and the active ZAP scan when the scan was passive |
 | What these tests do not exercise | the scope limits in [What these tests do not exercise](#what-these-tests-do-not-exercise) |
 | AWS Continuum penetration test (`continuum.md` beside the summary, and a row of the summary's results) | the run date, the job status, the task hours used and the cap, whether the cap ended the job, findings reported and marked false positive, the rest by risk level and by validation status, and how many were fixed and how many accepted; nothing per finding (not its kind, the pull request that addressed it or a reason); `not run` when no triaged export was given |
@@ -428,9 +444,9 @@ So that a green run is not read as more than it is:
   entry points tested here; their own code is covered by their unit tests.
 - **Token revocation after sign-out**, **TLS protocol versions** and **rate
   limits** are not tested.
-- **ZAP sends HTTP requests only.** It scans the web UI and the
-  MCP endpoint, not the REST API, the realtime WebSocket API or the WebSocket transcriber, which the live access tests call
-  instead.
+- **ZAP sends HTTP requests only.** The realtime WebSocket API is covered by
+  scripted checks (`ws_probe.py`) rather than by ZAP's rules, and the WebSocket
+  transcriber is not scanned; the live access tests call both.
 
 ## Reporting a result
 

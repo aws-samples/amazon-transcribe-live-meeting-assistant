@@ -152,12 +152,12 @@ Some errors carry a `data` member as well. Clients should decide what to do from
 
 | Status | When | Typical `errorType` |
 |---|---|---|
-| 400 | Invalid arguments, a malformed body, or a condition the request did not meet | `BadRequest`, `ValidationError`, or none (`null`) |
+| 400 | Invalid arguments (including a `nextToken` the API did not issue, or an unknown configuration id), a malformed body, or a condition the request did not meet | `BadRequest`, `ValidationError`, `Lambda:Unhandled`, or none (`null`) |
 | 401 | No ID token, or one that is not valid for this API (expired, from another app client, altered) | `UnauthorizedException` |
-| 403 | The token is valid but the caller's role may not call the field, or the item is not shared with them | `Unauthorized` (message `Not Authorized to access <field> on type <Type>`) |
+| 403 | The token is valid but the caller's role may not call the field, the item is not shared with them, or the change is to a configuration profile the deployment manages | `Unauthorized` (message `Not Authorized to access <field> on type <Type>`), `Lambda:Unhandled` |
 | 403 | An `/iam/op/` request that is not SigV4-signed, or a path or method the API does not have | `MissingAuthenticationTokenException` |
-| 404 | A field the API does not serve, or one whose feature the stack does not deploy | `FieldUndefined`, `NotFound` |
-| 409 | A conflicting change, such as a sharing list that changed since it was read | `Conflict`, `SharingListChanged` |
+| 404 | A field the API does not serve, one whose feature the stack does not deploy, or a configuration revision or profile that does not exist or is not retained | `FieldUndefined`, `NotFound`, `Lambda:Unhandled` |
+| 409 | A conflicting change, such as a sharing list that changed since it was read, a save against a superseded configuration record, or a configuration profile name already taken | `Conflict`, `SharingListChanged`, `Lambda:Unhandled` |
 | 429 | Throttled by API Gateway | `THROTTLED` (API Gateway's response type) |
 | 500 | The operation failed | `InternalError`, `Lambda:Unhandled` |
 | 504 | The operation did not finish in time | `Timeout` |
@@ -227,7 +227,7 @@ Every client frame is a JSON text frame of at most 16 KB:
 | `{"type": "ack", "id", "cursor"}` | The subscription is open. `cursor` marks the current end of its journal (see [Catching up](#catching-up-after-a-reconnect)). |
 | `{"type": "data", "id", "seq", "data"}` | One message for subscription `id`. `data` is the item, with the fields of the subscription's return type. |
 | `{"type": "data", "id", "batch": [{"seq", "data"}, …]}` | Several messages for one subscription, in order. Deliver them one by one. |
-| `{"type": "stub", "id", "seq", "ref"}` | A message too large to send. `ref` holds the item's keys (for example `CallId`, `WhiteboardId`). Read the item again with the matching query: `onUpdateCall` → `getCall`, `onMeetingWhiteboard` → `getMeetingWhiteboard`, `onUpdateMeetingConsent` → `getMeetingConsent`. |
+| `{"type": "stub", "id", "seq", "ref"}` | A message too large to send. `ref` holds the item's keys (for example `CallId`, `WhiteboardId`). Read the item again with the matching query: `onUpdateCall` → `getCall`, `onMeetingWhiteboard` → `getMeetingWhiteboard`, `onUpdateMeetingConsent` → `getMeetingConsent`. `changesSince` answers whiteboard and consent changes this way too (see [Catching up](#catching-up-after-a-reconnect)). |
 | `{"type": "error", "id"?, "errors": [{"message", "errorType"}]}` | A subscribe or frame was refused. `id` is present when the error is about one subscription. |
 | `{"type": "complete", "id", "reason"}` | The subscription has ended. `reason` is `unsubscribed` (the client asked), `revoked` (the meeting is no longer shared with the caller) or `deleted` (the meeting was deleted). |
 | `{"type": "pong"}` | The answer to `ping`. |
@@ -253,8 +253,8 @@ A meeting shared with a user after they subscribed arrives through
 
 ### Catching up after a reconnect
 
-The API keeps a 24-hour journal of the messages it published to each meeting
-and to each user's lists. The `changesSince` query reads it:
+The API keeps a 24-hour journal of what it published to each meeting and to
+each user's lists. The `changesSince` query reads it:
 
 ```
 POST <ApiBaseUrl>/op/changesSince
@@ -279,6 +279,42 @@ Transcript partials (`IsPartial: true`) and the tokens of an assistant answer
 that is still streaming are sent live but not journaled. The final segment and
 the complete answer are.
 
+#### What the journal holds
+
+The journal stores references and reads current data, so deleted transcripts
+are never returned. Each entry records which item changed (for example the
+meeting's `CallId`, a segment's `CallId` and `SegmentId`, a Virtual
+Participant's `id`), the owner and sharing it was published with, and the
+entry's sequence number; it does not hold the message. When `changesSince`
+answers, it reads each item from its table at that moment and shapes it as the
+live message was shaped:
+
+- **Meeting updates, transcript segments, key frames, notifications and
+  Virtual Participants** are read from their tables. An item that has been
+  deleted since (with its meeting, by the transcript deletion, by
+  `deleteTranscriptSegment`, by the Virtual Participant's removal) is left
+  out, and so is one whose own retention period has passed even if DynamoDB
+  has not removed it yet. A meeting in a list is answered only to the users it
+  is shared with now. An item that changed several times in one page is
+  answered once, as it is now, at the last of its entries.
+- **Whiteboards and the consent record** are answered as a `stub`; read them
+  with `getMeetingWhiteboard` and `getMeetingConsent`, which apply their own
+  access checks. A whiteboard's deletion is answered as a message holding only
+  its keys and `Deleted: true`.
+- **Meetings created, deleted, shared and unshared** are kept as they were
+  published: they hold identifiers and user names only.
+- **An assistant answer's completion marker** carries the whole answer, which
+  the page uses to show an answer whose last chunks were not delivered. It is
+  kept for 15 minutes, and is not answered once the
+  meeting's transcript has been deleted.
+
+A meeting that has been deleted is refused (`Unauthorized`), as subscribing to
+it is. An entry is removed by DynamoDB's TTL some time after its expiry; it is
+never answered after that expiry, whether or not it has been removed.
+
+An item larger than 64 KB is answered as a `stub`, and an answer stops before
+it would pass 4 MB, with `more: true`, so the next page continues from there.
+
 ### Connection limits
 
 | Limit | Value | What a client does |
@@ -287,6 +323,7 @@ the complete answer are.
 | Connection lifetime | 2 hours (API Gateway) | Open a new connection before then (the web UI does so at 1 h 50 m, or 2 minutes before the ID token expires), subscribe and catch up on it, then close the old one. |
 | Client frame | 16 KB | Larger frames are refused with an `error` frame. |
 | Subscriptions | 50 per connection | A further subscribe is refused with `LimitExceeded`. |
+| Subscription argument | 512 bytes (UTF-8) per string argument | A longer argument is refused with `ValidationError`. |
 | Server message | Frames are kept under 120 KB; larger single items arrive as `stub` | Read the item with its query. |
 | Throttling | 1,000 messages a second with a burst of 500, per stage | Back off and reconnect. |
 
@@ -306,7 +343,8 @@ Where a WebSocket cannot be used, the same subscriptions are served by polling
 It polls every 2 seconds for each open meeting and every 10 seconds for the
 lists, and pauses while the tab is hidden. Because polling reads the journal,
 transcripts show final segments only (no partial lines), and an assistant's
-answer appears when it is complete rather than token by token.
+answer appears when it is complete rather than token by token. A whiteboard or
+consent change costs the page one more read, of the item itself.
 
 ## Private endpoints and AWS WAF
 

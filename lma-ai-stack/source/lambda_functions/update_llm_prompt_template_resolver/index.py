@@ -31,6 +31,7 @@ from lma_config import (  # from the configuration layer
     SUMMARY_PROMPT_TEMPLATES,
     ConcurrentModification,
     ConfigurationStore,
+    InvalidConfiguration,
 )
 
 # pylint: enable=import-error
@@ -136,7 +137,7 @@ def _field_name(event: Dict[str, Any]) -> str:
     """
     field = ((event.get("info") or {}).get("fieldName") or "").strip()
     if field not in (QUERY_FIELD, MUTATION_FIELD):
-        raise ValueError(
+        raise BadRequestError(
             f"this resolver serves {QUERY_FIELD} and {MUTATION_FIELD}; the request "
             f"named {field or '(nothing)'}"
         )
@@ -176,7 +177,7 @@ def _read(config_id: str) -> Dict[str, Any]:
     elif config_id == DEFAULT_CONFIG_ID:
         profile = "default"
     else:
-        raise ValueError(
+        raise BadRequestError(
             f"Unknown LLMPromptTemplateId {config_id!r}; expected "
             f"{DEFAULT_CONFIG_ID} or {CUSTOM_CONFIG_ID}"
         )
@@ -203,14 +204,14 @@ def _write(input_data: Dict[str, Any], caller: Dict[str, Any]) -> Dict[str, Any]
     # Only the operator's profile is editable; the baseline is written by the
     # stack's configuration seeder and is what a reset falls back to.
     if config_id != CUSTOM_CONFIG_ID:
-        raise ValueError(f"Only {CUSTOM_CONFIG_ID} can be updated")
+        raise BadRequestError(f"Only {CUSTOM_CONFIG_ID} can be updated")
 
     try:
         config_object = json.loads(template_config_str)
     except json.JSONDecodeError as error:
-        raise ValueError(f"Invalid JSON in TemplateConfig: {error}") from error
+        raise BadRequestError(f"Invalid JSON in TemplateConfig: {error}") from error
     if not isinstance(config_object, dict):
-        raise ValueError("TemplateConfig must be a JSON object")
+        raise BadRequestError("TemplateConfig must be a JSON object")
 
     prompts = {}
     for key, value in config_object.items():
@@ -222,7 +223,9 @@ def _write(input_data: Dict[str, Any], caller: Dict[str, Any]) -> Dict[str, Any]
         # would make a save that was accepted turn into a section missing from
         # every later summary, with the error nowhere near the save.
         if not isinstance(value, str):
-            raise ValueError(f"the prompt under {key!r} must be text; got {type(value).__name__}")
+            raise BadRequestError(
+                f"the prompt under {key!r} must be text; got {type(value).__name__}"
+            )
         prompts[key] = value
 
     expected_version = input_data.get("ExpectedVersion")
@@ -248,6 +251,17 @@ def _write(input_data: Dict[str, Any], caller: Dict[str, Any]) -> Dict[str, Any]
     return {"LLMPromptTemplateId": config_id, "Success": True, "Version": version}
 
 
+class BadRequestError(ValueError):
+    """A request this resolver cannot serve as asked (an unknown id, an invalid
+    value), raised where the input is checked. The REST API reads an error's HTTP
+    status from its class name alone and answers it with 400; any other failure,
+    such as a stored record that does not decode, stays 500."""
+
+
+class ConflictError(Exception):
+    """A save against a superseded record: the REST API answers it with 409."""
+
+
 def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     """AppSync resolver entry point for both the read and the write.
 
@@ -269,6 +283,9 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
     if field == QUERY_FIELD:
         try:
             return _read(event["arguments"]["LLMPromptTemplateId"])
+        except BadRequestError as error:
+            print(f"Error reading LLM prompt template: {error}")
+            raise BadRequestError(f"Failed to read LLM prompt template: {error}") from error
         except Exception as error:
             print(f"Error reading LLM prompt template: {error}")
             raise Exception(f"Failed to read LLM prompt template: {error}") from error
@@ -282,7 +299,10 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         # which belongs in the error returned to the admin and on the
         # record's UpdatedBy, not in CloudWatch.
         print("Refused a save against a superseded record")
-        raise Exception(f"Conflict: {error}") from error
+        raise ConflictError(f"Conflict: {error}") from error
+    except (BadRequestError, InvalidConfiguration) as error:
+        print(f"Error updating LLM prompt template: {error}")
+        raise BadRequestError(f"Failed to update LLM prompt template: {error}") from error
     except Exception as error:
         print(f"Error updating LLM prompt template: {error}")
         raise Exception(f"Failed to update LLM prompt template: {error}") from error

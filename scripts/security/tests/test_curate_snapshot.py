@@ -530,3 +530,41 @@ def test_the_stack_version_is_read_from_the_template_description() -> None:
 def test_the_static_role_step_writes_a_junit_file_for_the_snapshot(tmp_path: Path) -> None:
     static = security_results.plan(None, None, "python3", tmp_path)[1]
     assert f"--junitxml={tmp_path / 'static-roles.xml'}" in static.command
+
+
+def test_the_realtime_checks_report_forbids_check_names_and_failed_observations(
+    tmp_path: Path,
+) -> None:
+    """Every check name, and what a check that did not hold observed, unless it is a generic word."""
+    zap_dir = tmp_path / "zap"
+    zap_dir.mkdir()
+    summary = zap_dir / "summary.json"
+    summary.write_text(json.dumps({"stack": "Secret-Stack-Name", "results": []}))
+    (zap_dir / "ws-report.json").write_text(
+        json.dumps(
+            {
+                "checks": [
+                    {
+                        "name": "a long enough check name",
+                        "passed": True,
+                        "observed": "observed but passed",
+                    },
+                    {
+                        "name": "another check name here",
+                        "passed": False,
+                        "observed": "what it saw on failing",
+                    },
+                    {"name": "third check name here", "passed": False, "observed": "closed"},
+                ]
+            }
+        )
+    )
+    forbidden: set[str] = set()
+    cs.read_zap(summary, forbidden)
+    assert {
+        "a long enough check name",
+        "another check name here",
+        "third check name here",
+        "what it saw on failing",
+    } <= forbidden
+    assert "observed but passed" not in forbidden and "closed" not in forbidden
