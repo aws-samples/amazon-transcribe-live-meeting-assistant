@@ -14,7 +14,10 @@ results of one mutation, as the call event processor writes them):
    and the Admins' (``j#a#all``), so a list-level message costs two writes plus
    one per SharedWith entry (list-level fields are the low-rate ones: meetings
    and Virtual Participants created, shared, deleted); transcript partials and
-   the chat tokens before an answer's completion marker are not recorded;
+   the chat tokens before an answer's completion marker are not recorded. An
+   entry holds a reference to the item each message was made from, not the
+   message (``references``), so what changesSince answers is read from the
+   item as it is then, and nothing deleted is answered;
 4. reads the subscriptions naming the meeting and those naming none, keeps the
    ones the message reaches (``filters.matches``), and sends each one frame:
    ``{"type": "data", "id", "seq", "data"}``, or ``"batch"`` when several
@@ -49,9 +52,9 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable
 
 from lma_access import published_shared_with, shared_with_entries
-from lma_api import projection, specs
+from lma_api import specs
 
-from . import keys
+from . import keys, references
 from .filters import matches
 from .sender import ConnectionGone, Sender
 from .store import Store
@@ -64,7 +67,6 @@ MAX_JOURNAL_PAYLOAD_BYTES = 64_000
 TOKEN_GRACE_SECONDS = 300
 #: The metric each failure is counted in (metrics_utils.catalogue holds the same name).
 FAILURE_METRIC = "RealtimePublishFailures"
-STUB_KEYS = ("CallId", "SegmentId", "WhiteboardId", "MessageId", "NotificationId", "id")
 
 
 @dataclass
@@ -93,9 +95,7 @@ def _dumps(value: Any) -> bytes:
 
 
 def _stub_ref(message: dict) -> dict:
-    return {
-        name: message[name] for name in STUB_KEYS if isinstance(message, dict) and name in message
-    }
+    return references.stub_ref(message)
 
 
 def _twice(work):
@@ -150,13 +150,12 @@ class Publisher:
 
     @staticmethod
     def message(field_name: str, plan: dict, result: Any) -> Any:
-        if plan.get("fields"):
-            return projection.project_fields(
-                result, specs.named_type(plan["returns"]), plan["fields"]
-            ).value
-        return projection.project(result, plan["returns"], apply_type_auth=False).value
+        return references.project(field_name, plan, result)
 
     def _journal(self, mutation: str, seq: str, result: dict, messages: dict, plans: dict) -> int:
+        """Record the result in its journals: a reference to each field's item
+        (``references``), not the message, except for the fields whose
+        messages are only identifiers and an answer's completion marker."""
         if not self.journal_enabled or mutation in specs.subscription_map().get(
             "not_journaled", []
         ):
@@ -168,34 +167,50 @@ class Publisher:
                 continue
             if plan.get("journal_complete_only") and not result.get("IsComplete"):
                 continue
+            if not plan.get("journal"):
+                continue
+            recorded = references.reference(field_name, result, message)
+            if recorded is None:
+                LOGGER.warning("realtime: %s has nothing to journal for %s", mutation, field_name)
+                continue
             for scope in plan.get("journal", []):
                 if scope == "meeting" and result.get("CallId"):
                     partitions.setdefault(keys.meeting_journal(result["CallId"]), {})[
                         field_name
-                    ] = message
+                    ] = recorded
                 elif scope == "list":
-                    partitions.setdefault(keys.ADMIN_JOURNAL, {})[field_name] = message
+                    partitions.setdefault(keys.ADMIN_JOURNAL, {})[field_name] = recorded
                     readers = set(shared_with_entries(result.get("SharedWith")))
                     if isinstance(result.get("Owner"), str) and result["Owner"]:
                         readers.add(result["Owner"])
                     for user in readers:
-                        partitions.setdefault(keys.list_journal(user), {})[field_name] = message
+                        partitions.setdefault(keys.list_journal(user), {})[field_name] = recorded
         written = 0
         now = self.clock()
-        for partition, payload in partitions.items():
-            body = _dumps(payload)
+        for partition, recorded in partitions.items():
+            body = _dumps(recorded)
+            if len(body) > MAX_JOURNAL_PAYLOAD_BYTES:
+                # An inline message too large to keep: its keys only.
+                recorded = {
+                    name: ({"stub": references.stub_ref(ref["inline"])} if "inline" in ref else ref)
+                    for name, ref in recorded.items()
+                }
+                body = _dumps(recorded)
             attributes: dict = {
-                "Fields": sorted(payload),
+                "Fields": sorted(recorded),
                 "Owner": result.get("Owner"),
                 "SharedWith": published_shared_with(result.get("SharedWith")),
                 "Channel": result.get("Channel"),
                 "Mutation": mutation,
+                "Refs": body.decode("utf-8"),
             }
-            if len(body) <= MAX_JOURNAL_PAYLOAD_BYTES:
-                attributes["Payload"] = body.decode("utf-8")
-            else:
-                attributes["Stub"] = {name: _stub_ref(m) for name, m in payload.items()}
-            self.store.put_journal(partition, seq, attributes, now=now)
+            self.store.put_journal(
+                partition,
+                seq,
+                attributes,
+                now=now,
+                ttl_seconds=references.ttl_seconds(recorded),
+            )
             written += 1
         return written
 

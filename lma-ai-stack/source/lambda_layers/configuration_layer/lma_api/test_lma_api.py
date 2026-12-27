@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import io
 import json
+import time
 from decimal import Decimal
 
 import boto3
@@ -776,13 +777,24 @@ def _journal_dispatcher(meeting: dict | None):
     dispatcher = _dispatcher()
     dispatcher.publisher = RealtimePublisher(store, RecordingSender())
     dispatcher._meeting = lambda call_id: meeting if call_id == "c1" else None
+    rows: dict = {}
+    dispatcher._read_items = lambda table, item_keys: [
+        rows[(table, k["PK"], k["SK"])] for k in item_keys if (table, k["PK"], k["SK"]) in rows
+    ]
+    store.rows = rows  # the source tables, (table, PK, SK) -> item
     return dispatcher, store
+
+
+def _written(store, item: dict) -> dict:
+    """``item`` stored in the EventSourcingTable the journal's references name."""
+    store.rows[("EventSourcingTable", item["PK"], item["SK"])] = item
+    return item
 
 
 def _segment(**extra) -> dict:
     return {
         "PK": "trs#c1",
-        "SK": "s1",
+        "SK": "s#s1",
         "CallId": "c1",
         "SegmentId": "s1",
         "Channel": "CALLER",
@@ -803,13 +815,13 @@ def test_changes_since_is_routed_natively_and_has_no_appsync_resolver() -> None:
 
 def test_changes_since_answers_the_head_then_what_was_published_after_it() -> None:
     meeting = {"CallId": "c1", "Owner": OWNER, "SharedWith": [LISTED]}
-    dispatcher, _ = _journal_dispatcher(meeting)
+    dispatcher, store = _journal_dispatcher(meeting)
     head = dispatcher.handle(rest_event("changesSince", {"CallId": "c1"}, username=LISTED))
     assert head["statusCode"] == 200, head
     first = json.loads(head["body"])
     assert first["items"] == [] and first["more"] is False and first["cursor"]
 
-    dispatcher.publisher.publish("addTranscriptSegment", _segment())
+    dispatcher.publisher.publish("addTranscriptSegment", _written(store, _segment()))
     answer = dispatcher.handle(
         rest_event(
             "changesSince",
@@ -838,13 +850,13 @@ def test_changes_since_refuses_a_meeting_the_caller_may_not_read() -> None:
 
 def test_changes_since_gives_a_participant_only_their_own_view() -> None:
     meeting = {"CallId": "c1", "Owner": OWNER, "SharedWith": [LISTED]}
-    dispatcher, _ = _journal_dispatcher(meeting)
+    dispatcher, store = _journal_dispatcher(meeting)
     head = json.loads(
         dispatcher.handle(
             rest_event("changesSince", {"CallId": "c1"}, username=LISTED, role="Participant")
         )["body"]
     )["cursor"]
-    dispatcher.publisher.publish("addTranscriptSegment", _segment())
+    dispatcher.publisher.publish("addTranscriptSegment", _written(store, _segment()))
     page = json.loads(
         dispatcher.handle(
             rest_event(
@@ -881,3 +893,59 @@ def test_an_untyped_template_error_is_a_refused_request_not_a_server_failure() -
     assert errors.ApiError("The meeting has already ended").status == 400
     assert errors.status_for(None) == 400
     assert errors.internal().status == 500
+
+
+def test_changes_since_answers_nothing_of_a_segment_deleted_since() -> None:
+    meeting = {"CallId": "c1", "Owner": OWNER, "SharedWith": [LISTED]}
+    dispatcher, store = _journal_dispatcher(meeting)
+    since = f"{int(time.time() * 1000) - 1000:013d}-"
+    dispatcher.publisher.publish("addTranscriptSegment", _written(store, _segment()))
+    store.rows.clear()  # the transcript deleted (deleteTranscriptSegment, transcript deletion)
+    page = json.loads(
+        dispatcher.handle(
+            rest_event("changesSince", {"CallId": "c1", "Since": since}, username=LISTED)
+        )["body"]
+    )
+    assert page["items"] == [] and page["cursor"] > since
+    assert "hello" not in json.dumps(list(store.items.values()))
+
+
+def test_the_referenced_items_are_read_consistently_in_batches_and_unprocessed_keys_again() -> None:
+    client, stub = _dynamodb()
+    dispatcher = _dispatcher(client)
+    keys = [{"PK": "trs#c1", "SK": f"s#{i}"} for i in range(150)]
+    wire = [{"PK": {"S": k["PK"]}, "SK": {"S": k["SK"]}} for k in keys]
+    found = {"PK": {"S": "trs#c1"}, "SK": {"S": "s#0"}, "Transcript": {"S": "hi"}}
+    stub.add_response(
+        "batch_get_item",
+        {"Responses": {"events": [found]}, "UnprocessedKeys": {"events": {"Keys": wire[1:2]}}},
+        {"RequestItems": {"events": {"Keys": wire[:100], "ConsistentRead": True}}},
+    )
+    stub.add_response(
+        "batch_get_item",
+        {"Responses": {"events": []}},
+        {"RequestItems": {"events": {"Keys": wire[1:2]}}},
+    )
+    stub.add_response(
+        "batch_get_item",
+        {"Responses": {"events": []}},
+        {"RequestItems": {"events": {"Keys": wire[100:], "ConsistentRead": True}}},
+    )
+    with stub:
+        items = dispatcher._read_items("EventSourcingTable", keys)
+    assert items == [{"PK": "trs#c1", "SK": "s#0", "Transcript": "hi"}]
+
+
+def test_items_still_unread_after_every_attempt_fail_the_read(monkeypatch) -> None:
+    client, stub = _dynamodb()
+    dispatcher = _dispatcher(client)
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    wire = [{"PK": {"S": "trs#c1"}, "SK": {"S": "s#0"}}]
+    for _ in range(Dispatcher.BATCH_ATTEMPTS):
+        stub.add_response(
+            "batch_get_item",
+            {"Responses": {"events": []}, "UnprocessedKeys": {"events": {"Keys": wire}}},
+        )
+    with stub, pytest.raises(errors.ApiError) as raised:
+        dispatcher._read_items("EventSourcingTable", [{"PK": "trs#c1", "SK": "s#0"}])
+    assert raised.value.status == 503

@@ -269,6 +269,7 @@ class Dispatcher:
             since=arguments.get("Since") or None,
             fields=[f for f in fields if isinstance(f, str)] if isinstance(fields, list) else None,
             read_meeting=self._meeting,
+            read_items=self._read_items,
         )
 
     def _port(self, route: dict, field: str, arguments: dict, request: Request) -> Any:
@@ -312,6 +313,48 @@ class Dispatcher:
         except Exception:  # noqa: BLE001 - never fail the write that preceded
             LOGGER.exception("realtime work after %s failed", field)
             self.publisher.count_failures(1)
+
+    #: BatchGetItem's most keys per request.
+    BATCH_KEYS = 100
+    #: Attempts at reading the keys a batch left unprocessed (throttling).
+    BATCH_ATTEMPTS = 5
+
+    def _read_items(self, table_ref: str, item_keys: list) -> list:
+        """The items of ``table_ref`` (a template Ref name) with these keys, read
+        consistently, so an item written just before its journal entry is
+        found. A key with no item is left out; keys DynamoDB leaves unprocessed
+        are asked for again, and if some still are, the read fails, so the
+        client asks again rather than move its cursor past them."""
+        from .dynamodb import item as plain_item  # noqa: PLC0415
+
+        table = self.runtime.table(table_ref)
+        client = self.runtime.dynamodb
+        found: list = []
+        for start in range(0, len(item_keys), self.BATCH_KEYS):
+            pending = {
+                table: {
+                    "Keys": [
+                        {name: {"S": str(value)} for name, value in key.items()}
+                        for key in item_keys[start : start + self.BATCH_KEYS]
+                    ],
+                    "ConsistentRead": True,
+                }
+            }
+            for attempt in range(self.BATCH_ATTEMPTS):
+                answer = client.batch_get_item(RequestItems=pending)
+                found += [plain_item(raw) for raw in answer.get("Responses", {}).get(table, [])]
+                pending = answer.get("UnprocessedKeys") or {}
+                if not pending:
+                    break
+                time.sleep(min(0.05 * 2**attempt, 0.5) + random.random() * 0.05)
+            if pending:
+                LOGGER.error(
+                    "changesSince: items left unread after %d attempts", self.BATCH_ATTEMPTS
+                )
+                raise errors.ApiError(
+                    "The changes could not be read; try again", "ServiceUnavailable", status=503
+                )
+        return found
 
     def _meeting(self, call_id: str) -> dict | None:
         from .dynamodb import execute  # noqa: PLC0415

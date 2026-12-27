@@ -17,7 +17,7 @@ import pytest
 from botocore.stub import Stubber
 from lma_api import errors, specs
 
-from lma_realtime import filters, journal, keys, subscribe
+from lma_realtime import filters, journal, keys, references, subscribe
 from lma_realtime.publisher import MAX_FRAME_BYTES, Publisher, coalesce
 from lma_realtime.sender import RecordingSender
 from lma_realtime.store import DynamoStore, MemoryStore
@@ -55,6 +55,37 @@ def subscriber(store, connection, sub_id, field, username, role, args=None, toke
         {"Username": username, "Role": role, "Args": args or {}, "TokenExp": token_exp},
         now=NOW,
     )
+
+
+class Source:
+    """The tables changesSince reads referenced items from: (table, key) -> item."""
+
+    def __init__(self) -> None:
+        self.items: dict = {}
+        self.reads: list = []
+
+    @staticmethod
+    def _key(table: str, item: dict) -> dict:
+        if table == references.VIRTUAL_PARTICIPANTS:
+            return {"id": item["id"]}
+        return {"PK": item["PK"], "SK": item["SK"]}
+
+    def put(self, item: dict, table: str = references.EVENT_SOURCING) -> dict:
+        # The item itself, so a test changes it in place as a write would.
+        self.items[references.key_id(table, self._key(table, item))] = item
+        return item
+
+    def delete(self, item: dict, table: str = references.EVENT_SOURCING) -> None:
+        self.items.pop(references.key_id(table, self._key(table, item)), None)
+
+    def delete_partition(self, pk: str) -> None:
+        for found in [k for k, v in self.items.items() if v.get("PK") == pk]:
+            del self.items[found]
+
+    def read(self, table: str, item_keys: list) -> list:
+        self.reads.append((table, len(item_keys)))
+        found = [self.items.get(references.key_id(table, key)) for key in item_keys]
+        return [dict(item) for item in found if item]
 
 
 def publisher(store, sender=None, clock=None) -> Publisher:
@@ -280,9 +311,9 @@ def test_partials_are_coalesced_and_not_journaled() -> None:
     (frame,) = sender.frames("k1")
     assert [item["data"]["Transcript"] for item in frame["batch"]] == ["done", "hello"]
     journaled = store.query(keys.meeting_journal("c1"))
-    assert [
-        json.loads(e["Payload"])["onAddTranscriptSegment"]["Transcript"] for e in journaled
-    ] == ["done"]
+    assert [json.loads(e["Refs"])["onAddTranscriptSegment"] for e in journaled] == [
+        {"row": {"table": "EventSourcingTable", "key": {"PK": "trs#c1", "SK": "s#b"}}}
+    ]
 
 
 def test_chat_tokens_are_not_journaled_until_the_completion_marker() -> None:
@@ -472,8 +503,26 @@ def test_a_publish_never_raises() -> None:
 # ── changesSince ────────────────────────────────────────────────────────────
 
 
+def _segment(segment_id: str, text: str, **extra) -> dict:
+    return {
+        "PK": "trs#c1",
+        "SK": f"s#{segment_id}",
+        "CallId": "c1",
+        "SegmentId": segment_id,
+        "StartTime": 0,
+        "EndTime": 1,
+        "Transcript": text,
+        "IsPartial": False,
+        "Channel": "CALLER",
+        "Owner": OWNER,
+        "SharedWith": [LISTED],
+        "CreatedAt": "x",
+        **extra,
+    }
+
+
 def test_changes_since_answers_what_reached_the_caller_after_the_cursor() -> None:
-    store, clock = MemoryStore(), Clock()
+    store, clock, source = MemoryStore(), Clock(), Source()
     pub = publisher(store, clock=clock)
     start = journal.changes_since(
         store,
@@ -488,7 +537,7 @@ def test_changes_since_answers_what_reached_the_caller_after_the_cursor() -> Non
     clock.now += 10
     pub.publish(
         "updateCallStatus",
-        {"CallId": "c1", "Owner": OWNER, "SharedWith": f"[{LISTED}]", "Status": "ENDED"},
+        source.put({**MEETING, "SharedWith": f"[{LISTED}]", "Status": "ENDED"}),
     )
     page = journal.changes_since(
         store,
@@ -498,6 +547,7 @@ def test_changes_since_answers_what_reached_the_caller_after_the_cursor() -> Non
         since=start["cursor"],
         fields=["onUpdateCall"],
         read_meeting=_reader(MEETING),
+        read_items=source.read,
         clock=clock,
     )
     assert [(i["field"], i["data"]["Status"]) for i in page["items"]] == [("onUpdateCall", "ENDED")]
@@ -535,7 +585,7 @@ def test_changes_since_reads_the_callers_own_list() -> None:
 def test_changes_since_pages_through_more_than_a_page_within_the_overlap() -> None:
     """Many entries within five seconds: each page continues after the last one
     read, so the client reaches the end and sees every entry once."""
-    store, clock = MemoryStore(), Clock()
+    store, clock, source = MemoryStore(), Clock(), Source()
     pub = publisher(store, clock=clock)
     start = journal.changes_since(
         store,
@@ -547,7 +597,7 @@ def test_changes_since_pages_through_more_than_a_page_within_the_overlap() -> No
         clock=clock,
     )
     for i in range(23):
-        pub.publish("updateCallStatus", {"CallId": "c1", "Owner": OWNER, "Status": f"S{i}"})
+        pub.publish("addTranscriptSegment", source.put(_segment(f"s{i}", f"S{i}")))
     seen, cursor, pages = [], start["cursor"], 0
     while True:
         page = journal.changes_since(
@@ -556,17 +606,300 @@ def test_changes_since_pages_through_more_than_a_page_within_the_overlap() -> No
             "User",
             call_id="c1",
             since=cursor,
-            fields=["onUpdateCall"],
+            fields=["onAddTranscriptSegment"],
             read_meeting=_reader(MEETING),
+            read_items=source.read,
             limit=5,
             clock=clock,
         )
-        seen += [item["data"]["Status"] for item in page["items"]]
+        seen += [item["data"]["Transcript"] for item in page["items"]]
         cursor, pages = page["cursor"], pages + 1
         assert pages < 10, "paging did not advance"
         if not page["more"]:
             break
     assert seen == [f"S{i}" for i in range(23)]
+
+
+# ── the journal holds references (references.py) ────────────────────────────
+
+SECRET = "words spoken in the meeting"
+
+
+class Meeting:
+    """One meeting's items in a Source, its journal, and changesSince over it."""
+
+    def __init__(self) -> None:
+        self.store, self.clock, self.source = MemoryStore(), Clock(), Source()
+        self.pub = publisher(self.store, clock=self.clock)
+        self.record = self.source.put(
+            {**MEETING, "SharedWith": f"[{LISTED}]", "Status": "STARTED", "MeetingContext": SECRET}
+        )
+        self.since = keys.seq_floor(int(NOW * 1000) - 1000)
+
+    def read(self, user=OWNER, role="User", fields=None, scope=None) -> list:
+        groups = ("Admin",) if role == "Admin" else (role,)
+        page = journal.changes_since(
+            self.store,
+            identity(user, *groups),
+            role,
+            call_id=None if scope else "c1",
+            scope=scope,
+            since=self.since,
+            fields=fields,
+            read_meeting=lambda call_id: self.source.items.get(
+                references.key_id(
+                    references.EVENT_SOURCING, {"PK": f"c#{call_id}", "SK": f"c#{call_id}"}
+                )
+            ),
+            read_items=self.source.read,
+            clock=self.clock,
+        )
+        return page["items"]
+
+    def journal_text(self) -> str:
+        return json.dumps([v for k, v in self.store.items.items() if k[0].startswith("j#")])
+
+    def stream(self, *texts: str) -> list:
+        segments = [self.source.put(_segment(f"s{i}", text)) for i, text in enumerate(texts)]
+        self.pub.publish_batch("addTranscriptSegment", segments)
+        return segments
+
+
+def _texts(items: list) -> list:
+    return [i["data"].get("Transcript") for i in items if "data" in i]
+
+
+def test_every_journaled_field_has_a_reference_rule() -> None:
+    for name, plan in PLANS.items():
+        if plan.get("journal"):
+            assert references.kind(name), f"{name} is journaled but has no reference rule"
+
+
+def test_the_journal_holds_no_transcript_text_or_meeting_content() -> None:
+    meeting = Meeting()
+    meeting.stream(SECRET)
+    meeting.pub.publish("updateCallSummaryText", {**meeting.record, "CallSummaryText": SECRET})
+    meeting.pub.publish(
+        "addVideoKeyframe",
+        meeting.source.put(
+            {"PK": "kf#c1", "SK": "f#f1", "CallId": "c1", "FrameId": "f1", "SlideText": SECRET}
+        ),
+    )
+    meeting.pub.publish(
+        "updateMeetingWhiteboard",
+        {"CallId": "c1", "WhiteboardId": "w1", "Owner": OWNER, "Panels": [{"Content": SECRET}]},
+    )
+    meeting.pub.publish(
+        "updateVirtualParticipant",
+        {"id": "vp1", "Owner": OWNER, "meetingName": SECRET, "CallId": "c1"},
+    )
+    assert meeting.store.query(keys.meeting_journal("c1"))
+    assert SECRET not in meeting.journal_text()
+    # Read back from the items, as they are.
+    assert _texts(meeting.read(fields=["onAddTranscriptSegment"])) == [SECRET]
+
+
+def test_a_segment_deleted_by_the_transcript_deletion_is_not_answered() -> None:
+    """transcript_deletion removes every item under ``trs#<CallId>`` and stamps
+    the meeting; changesSince with a cursor from before answers none of it."""
+    meeting = Meeting()
+    meeting.stream("first line", "second line")
+    assert _texts(meeting.read()) == ["first line", "second line"]
+    meeting.source.delete_partition("trs#c1")
+    meeting.record["TranscriptDeletedAt"] = "2027-01-15T08:00:00Z"
+    assert _texts(meeting.read()) == []
+    assert _texts(meeting.read(user=LISTED)) == []
+    assert _texts(meeting.read(user=LISTED, role="Participant")) == []
+
+
+def test_a_segment_deleted_on_its_own_is_not_answered() -> None:
+    """deleteTranscriptSegment removes one row: that line alone is left out."""
+    meeting = Meeting()
+    first, _ = meeting.stream("kept", "removed")
+    meeting.source.delete(_segment("s1", ""))
+    assert _texts(meeting.read()) == [first["Transcript"]]
+
+
+def test_a_deleted_meeting_is_refused_and_leaves_nothing_in_the_lists() -> None:
+    """deleteCall and deleteMeetings remove the meeting's record and partitions:
+    its journal is refused, and the lists' entries for it answer no content."""
+    meeting = Meeting()
+    meeting.stream(SECRET)
+    meeting.pub.publish("updateCallStatus", {**meeting.record, "Status": "ENDED"})
+    listed = [i for i in meeting.read(user=LISTED, scope="list") if i["field"] == "onUpdateCall"]
+    assert listed and listed[0]["data"]["MeetingContext"] == SECRET
+    for pk in ("c#c1", "trs#c1"):
+        meeting.source.delete_partition(pk)
+    meeting.pub.publish("deleteCall", {"CallId": "c1", "Owner": OWNER, "SharedWith": f"[{LISTED}]"})
+    with pytest.raises(errors.ApiError):
+        meeting.read()
+    for user, role in ((OWNER, "User"), (LISTED, "User"), ("admin@example.com", "Admin")):
+        items = meeting.read(user=user, role=role, scope="list")
+        assert [i["field"] for i in items] == ["onDeleteCall"], (user, items)
+        assert SECRET not in json.dumps(items)
+
+
+def test_an_item_past_its_retention_is_not_answered_before_dynamodb_removes_it() -> None:
+    meeting = Meeting()
+    meeting.stream("expired line", "current line")
+    meeting.source.items[
+        references.key_id(references.EVENT_SOURCING, {"PK": "trs#c1", "SK": "s#s0"})
+    ]["ExpiresAfter"] = int(NOW) - 1
+    assert _texts(meeting.read()) == ["current line"]
+
+
+def test_an_entry_past_its_own_expiry_is_not_answered() -> None:
+    meeting = Meeting()
+    meeting.stream("a line")
+    for key, item in list(meeting.store.items.items()):
+        if key[0].startswith("j#"):
+            meeting.store.items[key] = {**item, "ExpiresAt": int(NOW) - 1}
+    assert meeting.read() == []
+
+
+def test_the_answer_marker_is_kept_briefly_and_not_after_the_transcript_is_deleted() -> None:
+    meeting = Meeting()
+    marker = {
+        "CallId": "c1",
+        "MessageId": "m1",
+        "Token": SECRET,
+        "IsComplete": True,
+        "Sequence": 3,
+        "Requester": OWNER,
+    }
+    meeting.pub.publish("addChatToken", marker)
+    (entry,) = meeting.store.query(keys.meeting_journal("c1"))
+    assert entry["ExpiresAt"] == int(NOW) + keys.CHAT_ANSWER_TTL_SECONDS
+    assert [i["data"]["Token"] for i in meeting.read(fields=["onAddChatToken"])] == [SECRET]
+    # Past its fifteen minutes, whether or not DynamoDB has removed it.
+    meeting.clock.now += keys.CHAT_ANSWER_TTL_SECONDS
+    assert meeting.read(fields=["onAddChatToken"]) == []
+    meeting.clock.now = NOW + 60
+    assert meeting.read(fields=["onAddChatToken"])
+    # The transcript deleted after the answer: not answered.
+    meeting.record["TranscriptDeletionLastRunAt"] = "2027-01-15T08:01:00.000Z"
+    assert meeting.read(fields=["onAddChatToken"]) == []
+
+
+def test_an_item_named_by_several_entries_is_answered_once_as_it_is_now() -> None:
+    meeting = Meeting()
+    for status in ("STARTED", "TRANSCRIBING", "ENDED"):
+        meeting.record["Status"] = status
+        meeting.pub.publish("updateCallStatus", dict(meeting.record))
+    items = meeting.read(fields=["onUpdateCall"])
+    assert [i["data"]["Status"] for i in items] == ["ENDED"]
+    assert items[0]["seq"] == meeting.store.last(keys.meeting_journal("c1"))["SK"]
+    assert meeting.source.reads == [("EventSourcingTable", 1)]
+
+
+def test_a_list_answers_meetings_as_they_are_shared_now() -> None:
+    meeting = Meeting()
+    meeting.pub.publish("updateCallStatus", dict(meeting.record))
+    assert meeting.read(user=LISTED, scope="list")
+    meeting.record["SharedWith"] = ""
+    assert meeting.read(user=LISTED, scope="list") == []
+    assert meeting.read(user=OWNER, scope="list")
+
+
+def test_without_its_tables_changes_since_answers_no_referenced_item() -> None:
+    meeting = Meeting()
+    meeting.stream("a line")
+    page = journal.changes_since(
+        meeting.store,
+        identity(OWNER, "User"),
+        "User",
+        call_id="c1",
+        since=meeting.since,
+        read_meeting=_reader(MEETING),
+        clock=meeting.clock,
+    )
+    assert page["items"] == [] and page["cursor"] > meeting.since
+
+
+def test_an_entry_written_before_references_is_read_from_its_item() -> None:
+    """An entry of the earlier format carries the message: its keys are used and
+    its content is not, so a deleted item is not answered from it either."""
+    meeting = Meeting()
+    seq = f"{int(NOW * 1000):013d}-old000-000001"
+    meeting.store.put_journal(
+        keys.meeting_journal("c1"),
+        seq,
+        {
+            "Fields": ["onAddTranscriptSegment"],
+            "Owner": OWNER,
+            "SharedWith": f"[{LISTED}]",
+            "Payload": json.dumps(
+                {
+                    "onAddTranscriptSegment": {
+                        "CallId": "c1",
+                        "SegmentId": "s0",
+                        "Transcript": SECRET,
+                    }
+                }
+            ),
+        },
+        now=NOW,
+    )
+    assert _texts(meeting.read()) == []
+    meeting.source.put(_segment("s0", "as stored"))
+    assert _texts(meeting.read()) == ["as stored"]
+
+
+def test_a_virtual_participant_is_answered_without_its_meeting_password() -> None:
+    meeting = Meeting()
+    vp = {"id": "vp1", "Owner": OWNER, "status": "JOINING", "meetingPassword": "pw"}
+    meeting.source.put(vp, references.VIRTUAL_PARTICIPANTS)
+    meeting.pub.publish(
+        "updateVirtualParticipant", {k: v for k, v in vp.items() if k != "meetingPassword"}
+    )
+    (item,) = meeting.read(scope="list")
+    assert item["field"] == "onUpdateVirtualParticipant"
+    assert item["data"]["status"] == "JOINING" and "meetingPassword" not in item["data"]
+    assert item["data"]["hasMeetingPassword"] is True
+    meeting.source.delete(vp, references.VIRTUAL_PARTICIPANTS)
+    assert meeting.read(scope="list") == []
+
+
+def test_a_notification_is_read_by_the_key_its_write_used() -> None:
+    meeting = Meeting()
+    created = "2027-01-15T08:00:00.000Z"
+    row = meeting.source.put(
+        {
+            "PK": "nt#c1",
+            "SK": f"n#{created}#n1",
+            "CallId": "c1",
+            "NotificationId": "n1",
+            "Category": "guidance",
+            "Title": SECRET,
+            "CreatedAt": created,
+            "Revision": 1,
+        }
+    )
+    published = {k: v for k, v in row.items() if k not in ("PK", "SK")}
+    meeting.pub.publish("publishMeetingNotification", {**published, "Owner": OWNER})
+    (item,) = meeting.read(fields=["onMeetingNotification"])
+    assert item["data"]["Title"] == SECRET and item["data"]["Created"] is True
+    assert item["data"]["Owner"] == OWNER
+    # The transcript deletion removes the transcript-bound categories.
+    meeting.source.delete(row)
+    assert meeting.read(fields=["onMeetingNotification"]) == []
+
+
+def test_a_whiteboard_is_a_stub_and_its_deletion_a_marker_without_content() -> None:
+    meeting = Meeting()
+    board = {"CallId": "c1", "WhiteboardId": "w1", "Owner": OWNER, "Panels": [{"Content": SECRET}]}
+    meeting.pub.publish("updateMeetingWhiteboard", board)
+    meeting.pub.publish("deleteMeetingWhiteboard", {**board, "Deleted": True})
+    items = meeting.read(fields=["onMeetingWhiteboard"])
+    assert [("stub" in i, "data" in i) for i in items] == [(True, False), (False, True)]
+    assert items[0]["stub"] == {"CallId": "c1", "WhiteboardId": "w1"}
+    assert items[1]["data"] == {
+        "CallId": "c1",
+        "WhiteboardId": "w1",
+        "Deleted": True,
+        "Owner": OWNER,
+    }
+    assert SECRET not in json.dumps(items)
 
 
 def test_a_slow_connection_does_not_hold_the_write_past_its_budget() -> None:

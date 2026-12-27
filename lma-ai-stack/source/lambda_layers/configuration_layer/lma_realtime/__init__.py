@@ -8,9 +8,11 @@ the subscription fields it feeds (``lma_api/specs/subscription_map.json``),
 right after the write (``publisher``). Each message is filtered as AppSync's
 subscription resolvers filtered it (``filters``): on the meeting's owner and
 SharedWith entries, on the arguments the subscriber gave, and for chat on the
-person who asked. Messages are also kept for 24 hours in a journal per meeting
-and per user (``journal``), so a client that reconnects, or one that polls
-instead of holding a WebSocket, asks for what it missed with ``changesSince``.
+person who asked. A journal per meeting and per user records for 24 hours
+which items each message was made from (``references``), so a client that
+reconnects, or one that polls instead of holding a WebSocket, asks for what it
+missed with ``changesSince`` (``journal``), which reads those items as they are
+then: an item deleted since is not answered.
 
 ``subscribe`` holds the checks made when a subscription is opened,
 ``connections`` the WebSocket API's routes, ``store`` the table layout

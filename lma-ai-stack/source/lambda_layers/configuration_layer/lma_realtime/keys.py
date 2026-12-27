@@ -44,6 +44,11 @@ ADMIN_JOURNAL = "j#a#all"
 
 CONNECTION_TTL_SECONDS = 2 * 3600 + 15 * 60
 JOURNAL_TTL_SECONDS = 24 * 3600
+#: An assistant answer's completion marker, the one journal entry that holds
+#: content (references.SHORT_LIVED): long enough for the page to recover an
+#: answer whose last chunks were not delivered (ANSWER_QUIET_MS times
+#: ANSWER_CATCH_UPS in use-strands-chat-bridge.js is two minutes).
+CHAT_ANSWER_TTL_SECONDS = 15 * 60
 REVOCATION_TTL_SECONDS = 2 * 3600
 VP_COMMAND_TTL_SECONDS = 10 * 60
 
