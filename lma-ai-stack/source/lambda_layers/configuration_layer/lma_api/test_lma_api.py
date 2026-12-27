@@ -939,7 +939,8 @@ def test_the_referenced_items_are_read_consistently_in_batches_and_unprocessed_k
 def test_items_still_unread_after_every_attempt_fail_the_read(monkeypatch) -> None:
     client, stub = _dynamodb()
     dispatcher = _dispatcher(client)
-    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    slept: list = []
+    monkeypatch.setattr(time, "sleep", slept.append)
     wire = [{"PK": {"S": "trs#c1"}, "SK": {"S": "s#0"}}]
     for _ in range(Dispatcher.BATCH_ATTEMPTS):
         stub.add_response(
@@ -949,3 +950,4 @@ def test_items_still_unread_after_every_attempt_fail_the_read(monkeypatch) -> No
     with stub, pytest.raises(errors.ApiError) as raised:
         dispatcher._read_items("EventSourcingTable", [{"PK": "trs#c1", "SK": "s#0"}])
     assert raised.value.status == 503
+    assert len(slept) == Dispatcher.BATCH_ATTEMPTS - 1  # none after the last attempt

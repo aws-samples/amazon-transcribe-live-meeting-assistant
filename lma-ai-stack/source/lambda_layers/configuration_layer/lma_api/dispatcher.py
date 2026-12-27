@@ -347,7 +347,7 @@ class Dispatcher:
                     name: {**spec, "ConsistentRead": True}
                     for name, spec in (answer.get("UnprocessedKeys") or {}).items()
                 }
-                if not pending:
+                if not pending or attempt == self.BATCH_ATTEMPTS - 1:
                     break
                 time.sleep(min(0.05 * 2**attempt, 0.5) + random.random() * 0.05)
             if pending:
