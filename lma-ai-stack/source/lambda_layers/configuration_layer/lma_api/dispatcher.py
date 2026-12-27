@@ -343,7 +343,10 @@ class Dispatcher:
             for attempt in range(self.BATCH_ATTEMPTS):
                 answer = client.batch_get_item(RequestItems=pending)
                 found += [plain_item(raw) for raw in answer.get("Responses", {}).get(table, [])]
-                pending = answer.get("UnprocessedKeys") or {}
+                pending = {
+                    name: {**spec, "ConsistentRead": True}
+                    for name, spec in (answer.get("UnprocessedKeys") or {}).items()
+                }
                 if not pending:
                     break
                 time.sleep(min(0.05 * 2**attempt, 0.5) + random.random() * 0.05)

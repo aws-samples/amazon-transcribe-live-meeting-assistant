@@ -924,7 +924,7 @@ def test_the_referenced_items_are_read_consistently_in_batches_and_unprocessed_k
     stub.add_response(
         "batch_get_item",
         {"Responses": {"events": []}},
-        {"RequestItems": {"events": {"Keys": wire[1:2]}}},
+        {"RequestItems": {"events": {"Keys": wire[1:2], "ConsistentRead": True}}},
     )
     stub.add_response(
         "batch_get_item",

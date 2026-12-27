@@ -54,8 +54,8 @@ LOGGER = logging.getLogger(__name__)
 
 OVERLAP_MILLIS = 5_000
 PAGE_LIMIT = 500
-#: The largest item answered as data; a larger one is answered as a stub (the
-#: journal's earlier limit on what it kept).
+#: The largest item answered as data; a larger one is answered as a stub
+#: (the same limit as publisher.MAX_JOURNAL_PAYLOAD_BYTES on an inline message).
 MAX_ITEM_BYTES = 64_000
 #: The most an answer holds: well under Lambda's 6 MB response.
 PAGE_BYTES = 4_000_000
@@ -117,9 +117,12 @@ def _transcript_deleted_millis(meeting: Mapping[str, Any] | None) -> int | None:
 def _references(entry: Mapping[str, Any]) -> dict:
     """field -> what the entry recorded for it (``references.reference``).
 
-    An entry written before the journal held references carries the messages
-    (``Payload``) or their keys (``Stub``): only their keys are used, except
-    for the inline fields, so it is answered as a new entry is."""
+    An entry in the format of pre-release builds of the realtime API (on
+    development and staging stacks only; no release wrote it) carries the
+    messages (``Payload``) or their keys (``Stub``): only their keys are used,
+    except for the inline fields, so it is answered as a new entry is. Such
+    entries expire within 24 hours of the update, after which this branch can
+    be removed."""
     if entry.get("Refs"):
         try:
             refs = json.loads(entry["Refs"])

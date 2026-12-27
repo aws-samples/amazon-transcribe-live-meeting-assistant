@@ -305,7 +305,7 @@ live message was shaped:
   published: they hold identifiers and user names only.
 - **An assistant answer's completion marker** carries the whole answer, which
   the page uses to show an answer whose last chunks were not delivered. It is
-  kept for 15 minutes rather than 24 hours, and is not answered once the
+  kept for 15 minutes, and is not answered once the
   meeting's transcript has been deleted.
 
 A meeting that has been deleted is refused (`Unauthorized`), as subscribing to
@@ -314,10 +314,6 @@ never answered after that expiry, whether or not it has been removed.
 
 An item larger than 64 KB is answered as a `stub`, and an answer stops before
 it would pass 4 MB, with `more: true`, so the next page continues from there.
-
-Entries written by an earlier version held the message itself. After an update
-they stay in the table until they expire, at most 24 hours later, and
-`changesSince` reads only their keys, as it reads a new entry's.
 
 ### Connection limits
 
