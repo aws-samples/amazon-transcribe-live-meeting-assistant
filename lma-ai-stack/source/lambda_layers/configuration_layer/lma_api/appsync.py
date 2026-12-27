@@ -33,13 +33,21 @@ class AppSyncError(Exception):
     """``$util.error(message, type, data, info)``: the field fails with this error."""
 
     def __init__(
-        self, message: str, error_type: str | None = None, data: Any = None, info: Any = None
+        self,
+        message: str,
+        error_type: str | None = None,
+        data: Any = None,
+        info: Any = None,
+        status: int | None = None,
     ):
         super().__init__(message)
         self.message = message
         self.error_type = error_type
         self.data = data
         self.info = info
+        #: The REST status, when the error's source states it (a backend's
+        #: ``statusCode``); otherwise the dispatcher reads it from ``error_type``.
+        self.status = status
 
 
 class EarlyReturn(Exception):

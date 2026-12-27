@@ -21,6 +21,17 @@ from __future__ import annotations
 
 #: The one refusal a caller who may not view a VP gets, whether or not it exists.
 NOT_AUTHORIZED_MESSAGE = "Not authorized for this Virtual Participant"
+
+
+class Refused(Exception):
+    """A Virtual Participant the caller may not view: the REST API answers it with
+    403 (its status follows the class name)."""
+
+
+class NotFoundError(Exception):
+    """A Virtual Participant that does not exist, told to an Admin: 404."""
+
+
 #: What an Admin, who may view every VP, is told when the id names none.
 VP_NOT_FOUND_MESSAGE = "Virtual Participant not found"
 
@@ -116,11 +127,11 @@ def authorize_vp_access(dynamodb, table_name: str, vp_id: str, identity: dict, l
     vp = dynamodb.get_item(TableName=table_name, Key={"id": {"S": vp_id}}).get("Item")
     if not vp:
         if is_admin:
-            raise Exception(VP_NOT_FOUND_MESSAGE)
+            raise NotFoundError(VP_NOT_FOUND_MESSAGE)
         # Any other caller gets the same answer for a VP that does not exist as
         # for one they may not view; the log says which it was.
         logger.warning("Caller %s asked for VP %s, which does not exist", caller, vp_id)
-        raise Exception(NOT_AUTHORIZED_MESSAGE)
+        raise Refused(NOT_AUTHORIZED_MESSAGE)
 
     # Field names and semantics match the canonical subscription filter in
     # lma_realtime's subscription filter: Owner (capital O) equals identity.username,
@@ -146,7 +157,7 @@ def authorize_vp_access(dynamodb, table_name: str, vp_id: str, identity: dict, l
             owner,
             sorted(shared),
         )
-        raise Exception(NOT_AUTHORIZED_MESSAGE)
+        raise Refused(NOT_AUTHORIZED_MESSAGE)
 
     return vp
 

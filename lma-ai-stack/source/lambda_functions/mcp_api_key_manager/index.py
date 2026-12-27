@@ -61,7 +61,7 @@ def handler(event, context):
         if scope in (None, ""):
             scope = READ
         if scope not in SCOPES:
-            return error(f"scope must be one of: {', '.join(SCOPES)}")
+            return error(f"scope must be one of: {', '.join(SCOPES)}", ValueError)
         return generate_key(username, is_admin, scope, identity.get("sub") or "")
     elif field == "revokeMCPApiKey":
         prefix = event.get("arguments", {}).get("keyPrefix", "")
@@ -82,7 +82,9 @@ def generate_key(username, is_admin, scope=READ, sub=""):
     ).get("Items", [])
 
     if existing:
-        return error("You already have an API key. Revoke it first to generate a new one.")
+        return error(
+            "You already have an API key. Revoke it first to generate a new one.", ConflictError
+        )
 
     # Generate key
     raw_key = f"lma_{uuid.uuid4()}"
@@ -125,7 +127,7 @@ def revoke_key(username, prefix):
 
     target = next((i for i in items if i.get("KeyPrefix") == prefix), None)
     if not target:
-        return error("Key not found")
+        return error("Key not found", NotFoundError)
 
     table.delete_item(Key={"KeyHash": target["KeyHash"]})
     logger.info(f"Revoked API key for {username}, prefix={prefix}")
@@ -151,5 +153,16 @@ def list_keys(username):
     ]
 
 
-def error(msg):
-    raise Exception(msg)
+class ConflictError(Exception):
+    """A key the caller already holds: the REST API answers it with 409."""
+
+
+class NotFoundError(Exception):
+    """A key the caller does not hold: the REST API answers it with 404 (its status
+    follows the class name)."""
+
+
+def error(msg, kind=Exception):
+    """Raise ``msg``; ``kind`` decides the REST status (ValueError 400, NotFoundError 404,
+    ConflictError 409; Exception 500)."""
+    raise kind(msg)
