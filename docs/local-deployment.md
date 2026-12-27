@@ -25,7 +25,7 @@ on your machine against the AWS Emulator, for developing the API and the web UI.
 
 ## What you need
 
-- **Docker** with the Compose plugin: Docker Desktop on macOS (Apple silicon or Intel),
+- **Docker** with the Compose plugin, version 2.24 or later: Docker Desktop on macOS (Apple silicon or Intel),
   or Docker Engine with `docker compose` on Linux. On Windows, use Docker Desktop with
   WSL 2 and run the commands in a WSL shell (`./lma-local` is a POSIX shell script);
   Windows has not been tested yet. Give Docker at least
@@ -132,8 +132,8 @@ are set in your shell. For an IAM Identity Center profile, run `aws sso login` f
 The server sends only Amazon Bedrock requests to AWS, and the credential lookups they
 need (AWS STS and IAM Identity Center). Every other AWS call the functions make is
 answered by the server or refused with `NotAvailableLocally` before it is signed, so a
-local deployment never reads or changes resources in your account. The tables always
-use fixed local credentials, never yours.
+local deployment never reads or changes resources in your account. The server's own calls to the
+tables use fixed local credentials, never yours.
 
 What uses Amazon Bedrock, and is billed to your account at its prices:
 
@@ -145,7 +145,10 @@ on the **Configuration** page. Your account needs access to them in
 `LMA_LOCAL_AWS_REGION`.
 
 With `LMA_LOCAL_SPEECH=transcribe`, the transcriber also gets your credentials and
-streams meeting audio to Amazon Transcribe instead of the local engine.
+streams meeting audio to Amazon Transcribe instead of the local engine. In that mode the
+transcriber uses them for every call it makes, including its calls to the local tables
+and to the server's stream endpoint; those stay on your machine, but they are signed
+with your credentials.
 
 Without credentials everything except the assistant and summaries works: the
 transcript, the meeting list and pages, configuration, and sharing settings.

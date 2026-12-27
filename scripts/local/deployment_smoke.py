@@ -267,7 +267,8 @@ async def run(args: argparse.Namespace) -> dict:
                 except ValueError:
                     state = {}
                 # "idle": a summary was produced (call_event_processor's
-                # _summary_outcome_state); anything else but "running" is final.
+                # _summary_outcome_state); any status but "running" or
+                # "pending" is final.
                 if state.get("status") and state.get("status") not in ("running", "pending"):
                     break
                 await asyncio.sleep(3)

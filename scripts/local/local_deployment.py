@@ -231,7 +231,10 @@ def worker_specs(names: dict, region: str, environ=os.environ) -> dict:
 
 
 def token_secret_name(prefix: str) -> str:
-    return f"{prefix}/api-token-secret"
+    """The pagination secret's name, as the API's handlers are given it."""
+    import bootstrap_tables  # noqa: PLC0415
+
+    return bootstrap_tables.token_secret_name(prefix)
 
 
 def load_or_create_secret(state: Path, name: str) -> str:

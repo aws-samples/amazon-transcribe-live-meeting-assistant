@@ -59,6 +59,17 @@ docker_compose_ok() {
     command -v docker >/dev/null 2>&1 || fail "Docker is not installed. Install Docker Desktop (macOS, Windows) or Docker Engine with the compose plugin (Linux)."
     docker info >/dev/null 2>&1 || fail "Docker is not running. Start Docker Desktop (or the Docker service) and try again."
     docker compose version >/dev/null 2>&1 || fail "'docker compose' is not available. Install the Docker Compose plugin (Docker Desktop includes it)."
+    # Optional env files (env_file: required: false) need Compose 2.24 or later.
+    version=$(docker compose version --short 2>/dev/null | sed 's/^v//')
+    major=${version%%.*}
+    rest=${version#*.}
+    minor=${rest%%.*}
+    case "$major$minor" in
+        ''|*[!0-9]*) ;;
+        *) if [ "$major" -lt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -lt 24 ]; }; then
+               fail "Docker Compose $version is too old: 2.24 or later is needed (update Docker Desktop or the compose plugin)."
+           fi ;;
+    esac
 }
 
 have_aws_credentials() {
@@ -217,8 +228,11 @@ case "$command" in
             --wav /smoke/recording.wav $assistant "$@"
         ;;
     settings)
-        # The environment docker compose is started with (secrets left out).
-        env | grep '^LMA_LOCAL_' | grep -v '^LMA_LOCAL_PASSWORD=' | sort
+        # The settings docker compose is started with, defaults and the resolved
+        # LMA_LOCAL_AWS included (the password left out).
+        if aws_on; then LMA_LOCAL_AWS=on; else LMA_LOCAL_AWS=off; fi
+        export LMA_LOCAL_PORT LMA_LOCAL_TRANSCRIBER_PORT LMA_LOCAL_SPEECH LMA_LOCAL_AWS
+        env | grep '^LMA_LOCAL_' | grep -v '^LMA_LOCAL_PASSWORD=' | grep -v '^LMA_LOCAL_CONFIG=' | sort
         ;;
     help|-h|--help)
         sed -n '2,/^set -eu/p' "$0" | sed -e 's/^# \{0,1\}//' -e '/^set -eu/d'
