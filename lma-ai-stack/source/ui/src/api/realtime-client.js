@@ -20,7 +20,9 @@
  *   `error {id, errors}`, `complete {id, reason}`, `pong`, `reauth`.
  *
  * Gaps and duplicates. Each `ack` carries a cursor into the meeting's (or the
- * user's) journal of messages, which the API keeps for 24 hours. When the
+ * user's) journal, which the API keeps for 24 hours; it records which items
+ * changed, and `changesSince` answers them as they are when it is asked
+ * (docs/api-and-realtime.md, "What the journal holds"). When the
  * connection drops and is opened again, each subscription is made again and,
  * once acknowledged, asks `changesSince` for what was published after the last
  * message it received, so nothing is missed; messages are told apart by their
