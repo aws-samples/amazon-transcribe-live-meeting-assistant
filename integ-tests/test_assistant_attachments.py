@@ -21,6 +21,9 @@ open one throwaway meeting -- its owner and a User it is shared with -- and then
     codeword the file holds; the shared User asks the same question naming the same
     conversation and file, and the answer does not. Skips where the deployment has
     no meeting assistant.
+``test_an_answer_from_an_attached_file_is_not_added_to_the_meetings_transcript``
+    After the owner's question about the file, the meeting's transcript, as the
+    shared User reads it, holds no chat assistant answer and not the codeword.
 
 The users, the meeting and the uploaded file are deleted afterwards, also when a
 test fails. Needs ``pycognito`` and ``websockets``.
@@ -246,3 +249,20 @@ def test_the_assistant_answers_from_the_file_for_its_uploader_only(deployment, a
     assert CODEWORD in owner_answer, f"the uploader's answer did not come from the file: {owner_answer[:400]}"
     shared_answer = _ask(deployment, meeting, accounts["files-shared"], attached)
     assert CODEWORD not in shared_answer, "the file was read for someone other than its uploader"
+
+
+TRANSCRIPT = (
+    "query ($id: ID!) { getTranscriptSegments(callId: $id) "
+    "{ TranscriptSegments { SegmentId Channel Transcript } } }"
+)
+
+
+def test_an_answer_from_an_attached_file_is_not_added_to_the_meetings_transcript(
+    deployment, accounts, meeting, attached
+) -> None:
+    """The answer is streamed to the uploader only; the meeting's other readers do not see it."""
+    _ask(deployment, meeting, accounts["files-owner"], attached)
+    _, body = probe.as_user(deployment, accounts["files-shared"], TRANSCRIPT, {"id": meeting.call_id})
+    rows = ((body.get("data") or {}).get("getTranscriptSegments") or {}).get("TranscriptSegments") or []
+    assert not any(CODEWORD in (r.get("Transcript") or "") for r in rows), "the answer is in the transcript"
+    assert not any(r.get("Channel") == "CHAT_ASSISTANT" for r in rows), "an assistant answer is in the transcript"

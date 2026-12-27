@@ -258,9 +258,15 @@ def publish_lambda_agent_assist_transcript_segment(
     participant = is_participant_question(message)
     if participant:
         lambda_agent_assist_input["participant_for_owner"] = message.get("MeetingOwner", "")
+    # An answer to a question asked with attached files is the asker's too: the
+    # files are read for that person only, and the answer may quote them.
+    private_answer = participant or (
+        channel == CHAT_ASSISTANT_CHANNEL
+        and has_attached_files(message.get("AssistantAttachments"))
+    )
 
     # write initial message to indicate that wake word was detected and request submitted.
-    if not participant:
+    if not private_answer:
         checking_segment = {
             **transcript_segment_args,
             "Transcript": "Checking...",
@@ -299,7 +305,7 @@ def publish_lambda_agent_assist_transcript_segment(
         request_channel=channel,
     )
 
-    if not participant:
+    if not private_answer:
         # No answer: the placeholder is closed rather than left in place.
         write_agent_assist_to_kds(
             transcript_segment or {**transcript_segment_args, "Transcript": NO_ANSWER_TEXT}
@@ -307,6 +313,11 @@ def publish_lambda_agent_assist_transcript_segment(
 
     # The answer, for the handler's result
     return transcript_segment
+
+
+def has_attached_files(attachments: Any) -> bool:
+    """Whether a chat question's AssistantAttachments name at least one file."""
+    return isinstance(attachments, dict) and bool(attachments.get("Attachments"))
 
 
 def get_lambda_agent_assist_transcript(

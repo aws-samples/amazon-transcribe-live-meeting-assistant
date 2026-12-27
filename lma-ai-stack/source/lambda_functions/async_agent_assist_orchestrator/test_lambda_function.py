@@ -276,7 +276,7 @@ ATTACHED = {
 
 
 def test_the_files_attached_to_a_chat_question_reach_the_meeting_assistant_only(written):
-    segments = written(
+    written(
         {**CHAT_QUESTION, "Requester": "sam@example.com", "AssistantAttachments": ATTACHED},
         _meeting(0),
     )
@@ -284,7 +284,24 @@ def test_the_files_attached_to_a_chat_question_reach_the_meeting_assistant_only(
     assert request["assistant_attachments"] == ATTACHED
     # Never in what is written to the meeting's transcript.
     assert "AssistantAttachments" not in request["transcript_segment_args"]
-    assert segments and not any("plan.pdf" in json.dumps(s) for s in segments)
+
+
+def test_the_answer_to_a_question_asked_with_files_is_not_added_to_the_transcript(written):
+    """It is streamed to the asker only, as a Participant's is: it may quote their files."""
+    assert (
+        written(
+            {**CHAT_QUESTION, "Requester": "sam@example.com", "AssistantAttachments": ATTACHED},
+            _meeting(0),
+        )
+        == []
+    )
+    # A question with no files, or an empty list of them, is added as before.
+    empty = {**ATTACHED, "Attachments": []}
+    for extra in ({}, {"AssistantAttachments": empty}):
+        assert (
+            len(written({**CHAT_QUESTION, "Requester": "sam@example.com", **extra}, _meeting(0)))
+            == 2
+        )
 
 
 def test_files_named_by_a_participants_question_are_not_passed_on(written):
