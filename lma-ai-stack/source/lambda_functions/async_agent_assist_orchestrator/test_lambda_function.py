@@ -295,13 +295,17 @@ def test_the_answer_to_a_question_asked_with_files_is_not_added_to_the_transcrip
         )
         == []
     )
-    # A question with no files, or an empty list of them, is added as before.
-    empty = {**ATTACHED, "Attachments": []}
-    for extra in ({}, {"AssistantAttachments": empty}):
-        assert (
-            len(written({**CHAT_QUESTION, "Requester": "sam@example.com", **extra}, _meeting(0)))
-            == 2
+    # A later question of that conversation, which names it and no files, is kept too.
+    follow_up = {"ConversationId": ATTACHED["ConversationId"], "Attachments": []}
+    assert (
+        written(
+            {**CHAT_QUESTION, "Requester": "sam@example.com", "AssistantAttachments": follow_up},
+            _meeting(0),
         )
+        == []
+    )
+    # A question of a conversation that never had files is added as before.
+    assert len(written({**CHAT_QUESTION, "Requester": "sam@example.com"}, _meeting(0))) == 2
 
 
 def test_files_named_by_a_participants_question_are_not_passed_on(written):

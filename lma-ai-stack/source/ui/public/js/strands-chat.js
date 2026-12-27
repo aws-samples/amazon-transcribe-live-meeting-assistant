@@ -45,6 +45,7 @@ function saveConversation() {
         // The files attached to the conversation, by id and name only (never
         // their content), with the conversation they were attached to.
         if (conversationId) record.conversationId = conversationId;
+        if (conversationUsedFiles) record.usedFiles = true;
         const kept = attachedFiles.filter((file) => file.state === 'attached');
         if (kept.length) {
             record.attachments = kept.map(({ attachmentId, fileName, attachedAt }) => ({
@@ -105,6 +106,10 @@ let conversationId = null;
 // 'uploading', 'attached' or 'failed'.
 let attachedFiles = [];
 let nextLocalId = 1;
+// Whether a question of this conversation was sent with files. Its later
+// questions then name the conversation, so their answers, which may draw on
+// what earlier answers quoted from a file, are kept for this user too.
+let conversationUsedFiles = false;
 
 const attachButton = document.getElementById('attachButton');
 const attachInput = document.getElementById('attachInput');
@@ -270,6 +275,7 @@ attachInput?.addEventListener('change', () => {
 
 /** The attached files kept with the conversation, read back once on a reload. */
 function restoreAttachments(saved) {
+    if (saved.usedFiles === true) conversationUsedFiles = true;
     if (attachedFiles.length) return;
     if (typeof saved.conversationId === 'string' && CONVERSATION_ID_PATTERN.test(saved.conversationId)) {
         conversationId = saved.conversationId;
@@ -1050,6 +1056,10 @@ async function askQuestion(question, context) {
     // The files attached to the conversation, sent with every question of it.
     const attachments = liveAttachments().map(({ attachmentId, fileName }) => ({ attachmentId, fileName }));
     const fileNames = attachments.map((file) => file.fileName);
+    if (attachments.length && !conversationUsedFiles) {
+        conversationUsedFiles = true;
+        saveConversation();
+    }
 
     if (context) {
         addContextQuestion(question, context, message, fileNames);
@@ -1112,8 +1122,10 @@ async function callSendChatMessageAPI(message, callId, attachments = []) {
                 message,
                 conversationHistory: conversationHistory
             };
-            if (attachments.length) {
+            if (attachments.length || conversationUsedFiles) {
                 request.conversationId = currentConversationId();
+            }
+            if (attachments.length) {
                 request.attachments = attachments;
             }
             window.parent.postMessage(request, PARENT_ORIGIN);

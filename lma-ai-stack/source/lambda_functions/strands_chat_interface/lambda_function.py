@@ -258,10 +258,21 @@ def checked_history(message, history):
 def assistant_attachments(input_data, role):
     """The conversation and files a question names, checked for shape; None when it names none.
 
+    A question that names its conversation and no files (a later question of a
+    conversation that had files) gives the conversation with an empty list, so
+    that its answer is kept for the asker as well.
+
     PermissionError for a Participant who names any, ValueError for a malformed list.
     """
     refs = input_data.get("Attachments") or []
     if not refs:
+        conversation_id = input_data.get("ConversationId")
+        if (
+            role != PARTICIPANT
+            and isinstance(conversation_id, str)
+            and CONVERSATION_ID.match(conversation_id)
+        ):
+            return {"ConversationId": conversation_id, "Attachments": []}
         return None
     if role == PARTICIPANT:
         raise PermissionError("Unauthorized: Participants cannot attach files")
@@ -365,7 +376,8 @@ def lambda_handler(event, context):
             orchestrator_payload["MeetingOwner"] = meeting.get("Owner", "")
         if attachments:
             # For the meeting assistant only: the orchestrator never puts it in
-            # the transcript segments it writes.
+            # the transcript segments it writes, and keeps the answer out of the
+            # transcript.
             orchestrator_payload["AssistantAttachments"] = attachments
         credentials = context_credentials(id_token, identity, role)
         if credentials:

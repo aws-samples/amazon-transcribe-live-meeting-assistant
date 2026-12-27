@@ -186,11 +186,21 @@ describe('attaching a file to the conversation', () => {
 });
 
 describe('chatMessageInput', () => {
-  it('sends no conversation or attachments for a question without files', () => {
+  it('sends no conversation or attachments for a question of a conversation without files', () => {
+    expect(chatMessageInput({ callId: 'c', message: 'hi', attachments: [] })).toEqual({
+      CallId: 'c',
+      Message: 'hi',
+      ConversationHistory: [],
+    });
+  });
+
+  it('names the conversation, without files, when the chat panel names it', () => {
+    // A later question of a conversation that had files: its answer is kept for the asker.
     expect(chatMessageInput({ callId: 'c', message: 'hi', conversationId: 'conv-1234', attachments: [] })).toEqual({
       CallId: 'c',
       Message: 'hi',
       ConversationHistory: [],
+      ConversationId: 'conv-1234',
     });
   });
 

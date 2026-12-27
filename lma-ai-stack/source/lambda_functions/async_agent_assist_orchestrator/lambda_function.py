@@ -252,17 +252,17 @@ def publish_lambda_agent_assist_transcript_segment(
         transcript_segment_args=transcript_segment_args,
     )
 
-    # A Participant's question and its answer are theirs: streamed to their page
-    # (addChatToken, by the meeting assistant) and not added to the meeting's
-    # transcript, which its owner and everyone it is shared with read.
     participant = is_participant_question(message)
     if participant:
         lambda_agent_assist_input["participant_for_owner"] = message.get("MeetingOwner", "")
-    # An answer to a question asked with attached files is the asker's too: the
-    # files are read for that person only, and the answer may quote them.
+    # Kept out of the transcript, which the meeting's owner and everyone it is
+    # shared with read, and streamed to the asker only: a Participant's question
+    # and its answer, and the answer to a question of a conversation that has
+    # had files attached (the files are read for that person only, and its
+    # answers may quote them).
     private_answer = participant or (
         channel == CHAT_ASSISTANT_CHANNEL
-        and has_attached_files(message.get("AssistantAttachments"))
+        and conversation_used_files(message.get("AssistantAttachments"))
     )
 
     # write initial message to indicate that wake word was detected and request submitted.
@@ -315,9 +315,15 @@ def publish_lambda_agent_assist_transcript_segment(
     return transcript_segment
 
 
-def has_attached_files(attachments: Any) -> bool:
-    """Whether a chat question's AssistantAttachments name at least one file."""
-    return isinstance(attachments, dict) and bool(attachments.get("Attachments"))
+def conversation_used_files(attachments: Any) -> bool:
+    """Whether a chat question's AssistantAttachments name files, or the conversation that had them.
+
+    strands_chat_interface passes the conversation with an empty list for a
+    later question of a conversation that had files attached.
+    """
+    return isinstance(attachments, dict) and bool(
+        attachments.get("Attachments") or attachments.get("ConversationId")
+    )
 
 
 def get_lambda_agent_assist_transcript(

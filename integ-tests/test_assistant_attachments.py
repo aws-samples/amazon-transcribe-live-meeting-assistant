@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import time
 import uuid
 from datetime import datetime, timezone
 
@@ -262,7 +263,18 @@ def test_an_answer_from_an_attached_file_is_not_added_to_the_meetings_transcript
 ) -> None:
     """The answer is streamed to the uploader only; the meeting's other readers do not see it."""
     _ask(deployment, meeting, accounts["files-owner"], attached)
-    _, body = probe.as_user(deployment, accounts["files-shared"], TRANSCRIPT, {"id": meeting.call_id})
-    rows = ((body.get("data") or {}).get("getTranscriptSegments") or {}).get("TranscriptSegments") or []
-    assert not any(CODEWORD in (r.get("Transcript") or "") for r in rows), "the answer is in the transcript"
-    assert not any(r.get("Channel") == "CHAT_ASSISTANT" for r in rows), "an assistant answer is in the transcript"
+
+    def rows() -> list:
+        status, body = probe.as_user(deployment, accounts["files-shared"], TRANSCRIPT, {"id": meeting.call_id})
+        assert status == 200 and not body.get("errors"), (status, (body.get("errors") or [])[:1])
+        found = (body.get("data") or {}).get("getTranscriptSegments")
+        assert found is not None, "the transcript could not be read"
+        return found.get("TranscriptSegments") or []
+
+    # The answer would reach the transcript a few seconds after it streamed.
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        found = rows()
+        assert not any(CODEWORD in (r.get("Transcript") or "") for r in found), "the answer is in the transcript"
+        assert not any(r.get("Channel") == "CHAT_ASSISTANT" for r in found), "an assistant answer is in the transcript"
+        time.sleep(5)

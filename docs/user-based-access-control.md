@@ -358,8 +358,8 @@ streamed answer are delivered to the person who asked only. The question is
 recorded with the signed-in user who asked it, and the `onSendChatMessage` and
 `onAddChatToken` subscriptions deliver its messages to that user alone, not to
 the meeting's owner, the users it is shared with or Admins. Each panel shows
-its own user's conversation. An answer to a question asked with attached files is not added to the
-meeting's transcript either (see
+its own user's conversation. The answers of a conversation that has had files attached are not added to
+the meeting's transcript either (see
 [Attaching files](meeting-assistant.md#attaching-files)).
 
 ## Authorized Account Email Domain
