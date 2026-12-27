@@ -380,6 +380,7 @@ test('an Admin\'s connection to another user\'s attested opt-in meeting is captu
     assert.equal(calls.some((c) => c.field === 'attestMeetingConsent'), false);
     assert.equal(h.frames.find((f) => f['code'] === 'OWNER_ATTESTATION_REQUIRED'), undefined);
     assert.equal(session.isStopped, false);
+    assert.ok(h.gates.some((g) => g.open), 'capture is opened');
 });
 
 test('the owner\'s step on their own opt-in meeting relays their attestation', async () => {

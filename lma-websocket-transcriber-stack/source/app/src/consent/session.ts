@@ -69,8 +69,8 @@ export interface ConsentSessionDeps {
     /**
      * Capture may start (open) or must stop (closed). Called once to open and at
      * most once to close. A close ends the meeting, except when `discard` is set:
-     * the meeting is not the caller's, so only this connection's capture of it is
-     * dropped and nothing is written to it.
+     * only this connection's capture is dropped and the meeting is not ended (the
+     * meeting is not the caller's, or it awaits its owner's attestation).
      */
     readonly onGate: (open: boolean, reason: string, discard?: boolean) => void;
     readonly log: ConsentLog;
