@@ -7,7 +7,7 @@
  * callback. With Amplify v6 we use `useAuthenticator` from @aws-amplify/ui-react.
  * This shim is kept so existing callers (if any remain) continue to work.
  */
-import { useAuthenticator } from '@aws-amplify/ui-react';
+import { useAuthenticator } from '../auth';
 
 const useUserAuthState = () => {
   const { authStatus, user } = useAuthenticator((context) => [context.authStatus, context.user]);

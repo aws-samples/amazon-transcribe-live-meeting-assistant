@@ -5,13 +5,14 @@
  */
 import React, { useState } from 'react';
 import { HashRouter } from 'react-router-dom';
-import { Authenticator, ThemeProvider, useAuthenticator } from '@aws-amplify/ui-react';
+import { Authenticator, ThemeProvider } from '@aws-amplify/ui-react';
 import { ConsoleLogger } from 'aws-amplify/utils';
 // eslint-disable-next-line import/no-unresolved
 import '@aws-amplify/ui-react/styles.css';
 
 import { AppContext } from './contexts/app';
 
+import { isLocalMode, useAuthenticator } from './auth';
 import useAwsConfig from './hooks/use-aws-config';
 import useCurrentSessionCreds from './hooks/use-current-session-creds';
 import useThemeMode from './hooks/use-theme-mode';
@@ -59,11 +60,16 @@ const AppContent = () => {
   );
 };
 
+// A local deployment signs its one user in without Amplify (src/auth).
+// eslint-disable-next-line react/prop-types
+const LocalProvider = ({ children }) => children;
+const AuthProvider = isLocalMode() ? LocalProvider : Authenticator.Provider;
+
 const App = () => (
   <ThemeProvider>
-    <Authenticator.Provider>
+    <AuthProvider>
       <AppContent />
-    </Authenticator.Provider>
+    </AuthProvider>
   </ThemeProvider>
 );
 

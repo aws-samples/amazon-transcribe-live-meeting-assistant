@@ -1589,6 +1589,12 @@ const clientWarning = clientConfigurationWarning(process.env['USERPOOL_CLIENT_ID
 if (clientWarning) {
     server.log.warn(`[WS SERVER STARTUP]: ${clientWarning}`);
 }
+if (process.env['LMA_LOCAL_ISSUER']) {
+    server.log.warn(
+        '[WS SERVER STARTUP]: Local deployment: access tokens are checked against the local sign-in key ' +
+            `(${process.env['LMA_LOCAL_ISSUER']}), not an Amazon Cognito user pool.`
+    );
+}
 
 // Start the websocket server on default port 3000 if no port supplied in environment variables
 server.listen(

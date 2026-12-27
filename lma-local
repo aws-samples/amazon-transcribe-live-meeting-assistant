@@ -1,0 +1,216 @@
+#!/bin/sh
+# Copyright (c) 2025 Amazon.com
+# This file is licensed under the MIT-0 License.
+# See the LICENSE file in the project root for full license information.
+#
+# The local deployment of LMA: everything on this machine, in Docker, for one
+# user. See docs/local-deployment.md.
+#
+#   ./lma-local up         build (first time) and start it; prints the URL and password
+#   ./lma-local down       stop it; meetings and settings are kept
+#   ./lma-local reset      stop it and delete its data (meetings, settings, password)
+#   ./lma-local password   print the sign-in password
+#   ./lma-local status     show the containers and the server's health
+#   ./lma-local logs [service]
+#   ./lma-local smoke      stream a test recording and check the transcript (and, with
+#                          Amazon Bedrock on, an assistant answer and summary) arrive
+#
+# Settings (environment variables, or lines in .lma-local/config.env):
+#   LMA_LOCAL_PORT              the web UI's port on 127.0.0.1 (8787)
+#   LMA_LOCAL_TRANSCRIBER_PORT  the transcriber's port on 127.0.0.1 (8081)
+#   LMA_LOCAL_SPEECH            asr (the local ASR engine, default) or transcribe
+#   LMA_LOCAL_AWS               on, off or auto (default): use your AWS credentials
+#                               for Amazon Bedrock (the meeting assistant, summaries)
+#   LMA_LOCAL_AWS_REGION        the Region for Amazon Bedrock and Transcribe (us-east-1)
+#   LMA_LOCAL_ASR_BUNDLE        the ASR model bundle (fastconformer-titanet-small)
+#   LMA_LOCAL_PASSWORD          a sign-in password of your choice (8+ characters)
+#   AWS_PROFILE, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+STATE_DIR="$ROOT/.lma-local"
+COMPOSE_DIR="$ROOT/local-deployment"
+
+say() { printf '%s\n' "$*"; }
+fail() { printf 'lma-local: %s\n' "$*" >&2; exit 1; }
+
+[ -f "$STATE_DIR/config.env" ] && . "$STATE_DIR/config.env"
+
+LMA_LOCAL_PORT=${LMA_LOCAL_PORT:-8787}
+LMA_LOCAL_TRANSCRIBER_PORT=${LMA_LOCAL_TRANSCRIBER_PORT:-8081}
+LMA_LOCAL_SPEECH=${LMA_LOCAL_SPEECH:-asr}
+LMA_LOCAL_AWS=${LMA_LOCAL_AWS:-auto}
+LMA_LOCAL_AWS_DIR=${LMA_LOCAL_AWS_DIR:-${HOME:-}/.aws}
+
+case "$LMA_LOCAL_SPEECH" in
+    asr|transcribe) ;;
+    *) fail "LMA_LOCAL_SPEECH must be asr or transcribe, not '$LMA_LOCAL_SPEECH'" ;;
+esac
+
+docker_compose_ok() {
+    command -v docker >/dev/null 2>&1 || fail "Docker is not installed. Install Docker Desktop (macOS, Windows) or Docker Engine with the compose plugin (Linux)."
+    docker info >/dev/null 2>&1 || fail "Docker is not running. Start Docker Desktop (or the Docker service) and try again."
+    docker compose version >/dev/null 2>&1 || fail "'docker compose' is not available. Install the Docker Compose plugin (Docker Desktop includes it)."
+}
+
+have_aws_credentials() {
+    [ -n "${AWS_ACCESS_KEY_ID:-}" ] && return 0
+    [ -n "${AWS_PROFILE:-}" ] && return 0
+    [ -f "$LMA_LOCAL_AWS_DIR/credentials" ] && return 0
+    [ -f "$LMA_LOCAL_AWS_DIR/config" ] && return 0
+    return 1
+}
+
+aws_on() {
+    case "$LMA_LOCAL_AWS" in
+        on|true|1|yes) return 0 ;;
+        off|false|0|no) return 1 ;;
+        auto) have_aws_credentials ;;
+        *) fail "LMA_LOCAL_AWS must be on, off or auto, not '$LMA_LOCAL_AWS'" ;;
+    esac
+}
+
+# The host user, so the containers can read a mounted ~/.aws; never root.
+host_id() {
+    value=$(id "$1" 2>/dev/null || echo 1000)
+    [ "$value" = "0" ] && value=1000
+    printf '%s' "$value"
+}
+
+prepare() {
+    mkdir -p "$STATE_DIR"
+    chmod 700 "$STATE_DIR"
+    FILES="-f $COMPOSE_DIR/docker-compose.yml"
+    : > "$STATE_DIR/aws.env"
+    chmod 600 "$STATE_DIR/aws.env"
+    if aws_on; then
+        AWS_STATE=on
+        # Only the variables that are set: an empty AWS_PROFILE is not "no profile".
+        for name in AWS_PROFILE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN; do
+            eval "value=\${$name:-}"
+            [ -n "$value" ] && printf '%s=%s\n' "$name" "$value" >> "$STATE_DIR/aws.env"
+        done
+        if [ ! -d "$LMA_LOCAL_AWS_DIR" ]; then
+            mkdir -p "$STATE_DIR/no-aws-dir"
+            LMA_LOCAL_AWS_DIR="$STATE_DIR/no-aws-dir"
+        fi
+        FILES="$FILES -f $COMPOSE_DIR/docker-compose.aws.yml"
+        [ "$LMA_LOCAL_SPEECH" = "transcribe" ] && FILES="$FILES -f $COMPOSE_DIR/docker-compose.transcribe.yml"
+    else
+        AWS_STATE=off
+        [ "$LMA_LOCAL_SPEECH" = "transcribe" ] && fail "LMA_LOCAL_SPEECH=transcribe needs your AWS credentials (LMA_LOCAL_AWS=on)."
+    fi
+    if [ "$LMA_LOCAL_SPEECH" = "asr" ]; then
+        COMPOSE_PROFILES=asr
+    else
+        COMPOSE_PROFILES=
+    fi
+    LMA_LOCAL_UID=$(host_id -u)
+    LMA_LOCAL_GID=$(host_id -g)
+    LMA_LOCAL_AWS=$AWS_STATE
+    export COMPOSE_PROFILES LMA_LOCAL_UID LMA_LOCAL_GID LMA_LOCAL_AWS LMA_LOCAL_AWS_DIR \
+        LMA_LOCAL_PORT LMA_LOCAL_TRANSCRIBER_PORT LMA_LOCAL_SPEECH
+}
+
+compose() {
+    # shellcheck disable=SC2086
+    docker compose --project-directory "$COMPOSE_DIR" $FILES "$@"
+}
+
+health() {
+    # Asked inside the container: the host may have no HTTP client.
+    docker compose --project-directory "$COMPOSE_DIR" $FILES exec -T lma python3 -c \
+        "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8787/local/health', timeout=3).read().decode())" 2>/dev/null
+}
+
+wait_healthy() {
+    say "Waiting for the server to start..."
+    i=0
+    while [ $i -lt 180 ]; do
+        if health >/dev/null; then
+            return 0
+        fi
+        i=$((i + 1))
+        sleep 2
+    done
+    compose logs --tail 50 lma >&2 || true
+    fail "the server did not become healthy; the log is above (./lma-local logs lma)"
+}
+
+password() {
+    compose exec -T --user "$LMA_LOCAL_UID:$LMA_LOCAL_GID" lma \
+        python3 /opt/lma/scripts/local/local_deployment.py password
+}
+
+command=${1:-help}
+[ $# -gt 0 ] && shift
+
+case "$command" in
+    up)
+        docker_compose_ok
+        prepare
+        say "Building and starting the local deployment (the first build takes several minutes)..."
+        compose up -d --build --remove-orphans "$@"
+        wait_healthy
+        say ""
+        say "LMA is running on this machine only."
+        say "  Open:      http://127.0.0.1:$LMA_LOCAL_PORT"
+        say "  Username:  admin"
+        say "  Password:  $(password)"
+        say "  Speech:    $LMA_LOCAL_SPEECH    Amazon Bedrock: $AWS_STATE"
+        say "Stop it with ./lma-local down (data is kept) or ./lma-local reset (data is deleted)."
+        ;;
+    down)
+        docker_compose_ok
+        prepare
+        compose down --remove-orphans
+        ;;
+    reset)
+        docker_compose_ok
+        prepare
+        compose --profile asr down --volumes --remove-orphans
+        say "Deleted the local deployment's meetings, settings, password and signing key."
+        ;;
+    password)
+        docker_compose_ok
+        prepare
+        password
+        ;;
+    status)
+        docker_compose_ok
+        prepare
+        compose ps
+        health || say "The server is not answering."
+        ;;
+    logs)
+        docker_compose_ok
+        prepare
+        compose logs --tail 200 "$@"
+        ;;
+    smoke)
+        docker_compose_ok
+        prepare
+        # On the deployment's own network, in a one-off container of the server's
+        # image, so this machine needs nothing but Docker. The server is named
+        # as the browser names it.
+        fixture="$ROOT/utilities/load-simulator/lma_load/fixtures/stereo-demo-call.wav"
+        [ -f "$fixture" ] || fail "the test recording $fixture is missing"
+        assistant=""
+        [ "$AWS_STATE" = "on" ] && assistant="--assistant"
+        LMA_LOCAL_SMOKE_PASSWORD=$(password)
+        export LMA_LOCAL_SMOKE_PASSWORD
+        compose run --rm --no-deps -T --entrypoint python3 \
+            -e LMA_LOCAL_SMOKE_PASSWORD \
+            -v "$fixture:/smoke/recording.wav:ro" \
+            lma /opt/lma/scripts/local/deployment_smoke.py \
+            --base-url http://lma:8787 --host-header "127.0.0.1:$LMA_LOCAL_PORT" \
+            --transcriber-url ws://transcriber:8080/api/v1/ws \
+            --wav /smoke/recording.wav $assistant "$@"
+        ;;
+    help|-h|--help)
+        sed -n '2,/^set -eu/p' "$0" | sed -e 's/^# \{0,1\}//' -e '/^set -eu/d'
+        ;;
+    *)
+        fail "unknown command '$command' (up, down, reset, password, status, logs, smoke)"
+        ;;
+esac

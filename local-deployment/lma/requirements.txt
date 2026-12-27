@@ -1,0 +1,16 @@
+# The packages the local deployment's server and the functions it runs need
+# (docs/local-deployment.md). The union of the requirements.txt files of those
+# functions and their layers, at the versions the stack deploys, plus the
+# server's own (scripts/local/requirements.txt).
+boto3==1.45.1
+aiohttp==3.14.5
+pyjwt[crypto]==2.15.1
+PyYAML==6.0.5
+aws-lambda-powertools~=3.35.0
+gql[botocore,aiohttp,requests]~=3.5.3
+phonenumbers~=9.0.39
+requests>=2.34.2
+urllib3<3
+websockets>=15.0.1
+# The meeting assistant (lma-meetingassist-setup-stack/strands_layer).
+strands-agents==1.70.0

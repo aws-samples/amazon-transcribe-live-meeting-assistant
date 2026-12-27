@@ -154,12 +154,20 @@ def _parameters() -> dict:
     return defaults
 
 
-def functions() -> dict:
+#: Templates with backend functions a local deployment runs that are not
+#: routes of the API (``functions(extra=...)``).
+BACKEND_TEMPLATES = ("lma-meetingassist-setup-stack/template.yaml",)
+
+
+def functions(extra=()) -> dict:
     """``{logical id: {"source", "handler", "layers", "environment"}}`` for each
-    function the route map names and a function template declares."""
-    wanted = set(routes()["functions"])
+    function the route map names (and each of ``extra``) that a function
+    template declares. ``layers`` are the configuration layer directories the
+    function is built with."""
+    wanted = set(routes()["functions"]) | set(extra)
     found: dict = {}
-    for relative in FUNCTION_TEMPLATES:
+    searched = FUNCTION_TEMPLATES + (BACKEND_TEMPLATES if extra else ())
+    for relative in searched:
         template_dir = (REPO / relative).parent
         for logical_id, resource in (load(relative).get("Resources") or {}).items():
             if logical_id not in wanted or "Function" not in str(resource.get("Type")):
@@ -168,7 +176,13 @@ def functions() -> dict:
             metadata = resource.get("Metadata") or {}
             image = metadata.get("LmaImage") or {}
             zipped = metadata.get("LmaZip") or {}
-            source = image.get("Source") or properties.get("CodeUri") or zipped.get("Source")
+            code = properties.get("Code")
+            source = (
+                image.get("Source")
+                or properties.get("CodeUri")
+                or zipped.get("Source")
+                or (code if isinstance(code, str) else None)
+            )
             if not isinstance(source, str):
                 continue
             command = (properties.get("ImageConfig") or {}).get("Command") or []
@@ -178,6 +192,7 @@ def functions() -> dict:
                 "handler": handler,
                 "layers": list(image.get("Layers") or zipped.get("Layers") or []),
                 "environment": dict(((properties.get("Environment") or {}).get("Variables") or {})),
+                "timeout": properties.get("Timeout"),
             }
     return found
 
@@ -230,6 +245,15 @@ def resolve(value: Any, names: dict, defaults: dict | None = None) -> str | None
     if kind == "Fn::GetAtt":
         joined = ".".join(argument) if isinstance(argument, list) else str(argument)
         return names.get(joined)
+    if kind == "Fn::Split" and isinstance(argument, list) and len(argument) == 2:
+        joined = resolve(argument[1], names, defaults)
+        return None if joined is None else json.dumps(joined.split(str(argument[0])))
+    if kind == "Fn::Select" and isinstance(argument, list) and len(argument) == 2:
+        listed = resolve(argument[1], names, defaults)
+        try:
+            return str(json.loads(listed)[int(argument[0])]) if listed is not None else None
+        except (ValueError, IndexError, TypeError):
+            return None
     if kind == "Fn::If":
         # A condition local mode cannot evaluate: the "true" branch, as the
         # default deployment has every optional feature its defaults turn on.

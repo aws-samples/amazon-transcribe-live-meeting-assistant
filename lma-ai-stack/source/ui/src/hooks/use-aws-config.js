@@ -6,11 +6,13 @@
 import { useState, useEffect } from 'react';
 import { Amplify } from 'aws-amplify';
 import awsExports from '../aws-exports';
+import { isLocalMode } from '../auth/local-mode';
 
 const useAwsConfig = () => {
   const [awsConfig, setAwsConfig] = useState();
   useEffect(() => {
-    Amplify.configure(awsExports);
+    // A local deployment has no user pool or identity pool to configure.
+    if (!isLocalMode()) Amplify.configure(awsExports);
     setAwsConfig(awsExports);
   }, []);
   return awsConfig;

@@ -4,10 +4,10 @@
  * See the LICENSE file in the project root for full license information.
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
-import { signOut, fetchUserAttributes } from 'aws-amplify/auth';
 import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Box, Button, Modal, SpaceBetween, TopNavigation } from '@cloudscape-design/components';
+import { signOut, fetchUserAttributes, isLocalMode } from '../../auth';
 import useAppContext from '../../contexts/app';
 import useNotificationCount from '../../hooks/use-notification-count';
 import useNotificationPreferences from '../../hooks/use-notification-preferences';
@@ -108,7 +108,7 @@ const CallAnalyticsTopNavigation = () => {
       <SkipLink />
       <div id="top-navigation" style={{ position: 'sticky', top: 0, zIndex: 1002 }}>
         <TopNavigation
-          identity={{ href: '#', title: 'Live Meeting Assistant' }}
+          identity={{ href: '#', title: isLocalMode() ? 'Live Meeting Assistant (local)' : 'Live Meeting Assistant' }}
           i18nStrings={{ overflowMenuTriggerText: 'More' }}
           utilities={[
             ...(isParticipant

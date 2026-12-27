@@ -114,3 +114,6 @@ ai-reviews/
 /failure-cause.txt
 /slack-payload.json
 /upstream-note.txt
+
+# The local deployment (./lma-local): generated settings, never committed.
+.lma-local/

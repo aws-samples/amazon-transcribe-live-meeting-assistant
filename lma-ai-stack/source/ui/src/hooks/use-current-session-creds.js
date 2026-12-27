@@ -4,9 +4,8 @@
  * See the LICENSE file in the project root for full license information.
  */
 import { useState, useEffect } from 'react';
-import { fetchAuthSession } from 'aws-amplify/auth';
 import { ConsoleLogger } from 'aws-amplify/utils';
-import { useAuthenticator } from '@aws-amplify/ui-react';
+import { fetchAuthSession, useAuthenticator } from '../auth';
 
 import { groupsNameARole } from '../components/common/roles';
 

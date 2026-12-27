@@ -324,6 +324,10 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
     ("scripts/security/**", "security_tests"),
     # --- demo recorder and tooling -------------------------------------------
     ("scripts/local/**", "local_mode"),
+    # The local deployment (docs/local-deployment.md): its compose files and
+    # images are read by scripts/local/test_local_deployment.py.
+    ("local-deployment/**", "local_mode"),
+    ("lma-local", "local_mode"),
     ("scripts/ux_recorder*.py", "demo_recorder"),
     ("scripts/ux_test_session.py", "demo_recorder"),
     ("scripts/demo_storyboards.yaml", "demo_recorder"),
@@ -558,6 +562,9 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     (f"{FUNCTIONS}/api_dispatcher/**", "local_mode"),
     (f"{FUNCTIONS}/realtime_handler/**", "local_mode"),
     (f"{FUNCTIONS}/meeting_reopen_resolver/**", "local_mode"),
+    # The local deployment's tests read the functions it runs from the templates
+    # (scripts/local/test_local_deployment.py), the meeting assistant's included.
+    ("lma-meetingassist-setup-stack/template.yaml", "local_mode"),
     ("lma-cognito-stack/deployment/lma-cognito-stack.yaml", "local_mode"),
     (f"{LAYERS}/configuration_layer/lma_channels/__init__.py", "demo_recorder"),
     (f"{TRANSCRIBER}/source/app/src/calleventdata/eventtypes.ts", "demo_recorder"),

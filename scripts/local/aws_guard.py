@@ -1,0 +1,178 @@
+# Copyright (c) 2025 Amazon.com
+# This file is licensed under the MIT-0 License.
+# See the LICENSE file in the project root for full license information.
+"""Where the AWS SDK calls of a local deployment go.
+
+The local deployment (``docs/local-deployment.md``) runs the stack's Python
+functions on this machine. Their boto3 calls are routed here, once per
+process, by ``install()``:
+
+* **Local data services** (``local_endpoints``, DynamoDB): the client is
+  pointed at the local endpoint and signs with fixed local credentials, so
+  the tables never depend on, or receive, the user's AWS credentials.
+* **Served in process** (``handlers``, keyed by ``(service, operation)``): for
+  example ``lambda.Invoke`` runs the named function locally and
+  ``kinesis.PutRecord`` queues the record for the call event processor. The
+  handler's return value is the operation's response.
+* **AWS AI services** (``real_services``, Amazon Bedrock): sent to AWS with the
+  credentials the process finds, only when the user turned that on. The
+  credential services (STS, IAM Identity Center) are allowed with them,
+  because resolving a profile's credentials calls them.
+* **Everything else** is refused with a ``ClientError`` whose code is
+  ``NotAvailableLocally``, before anything is signed or sent. A local
+  deployment therefore cannot read or change resources in an AWS account,
+  whatever credentials it has.
+"""
+
+from __future__ import annotations
+
+import inspect
+import threading
+from typing import Any, Callable, Mapping
+from urllib.parse import urlparse
+
+#: Fixed credentials for the local data services. DynamoDB Local accepts any
+#: key; these name the purpose instead of looking like a real one.
+LOCAL_ACCESS_KEY = "lmalocal"
+LOCAL_SECRET_KEY = "lmalocal"
+NOT_AVAILABLE = "NotAvailableLocally"
+#: Services a profile's credentials are resolved through.
+CREDENTIAL_SERVICES = frozenset({"sts", "sso", "sso-oidc"})
+#: The AI services a local deployment may call in AWS, when allowed.
+AI_SERVICES = frozenset({"bedrock-runtime"})
+
+_LOCK = threading.Lock()
+_STATE: dict = {}
+
+
+def is_local_endpoint(url: str) -> bool:
+    """Loopback, or a single-label host name (a container on the deployment's
+    own network, such as ``dynamodb``): never an AWS endpoint, which always
+    has a dotted name."""
+    parsed = urlparse(url or "")
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme not in ("http", "https") or not host:
+        return False
+    if host in ("localhost", "::1") or host.startswith("127."):
+        return True
+    return "." not in host and ":" not in host
+
+
+def not_available(service: str, operation: str) -> Exception:
+    from botocore.exceptions import ClientError  # noqa: PLC0415
+
+    return ClientError(
+        {
+            "Error": {
+                "Code": NOT_AVAILABLE,
+                "Message": f"{service} {operation} is not available in the local deployment",
+            },
+            "ResponseMetadata": {"HTTPStatusCode": 501},
+        },
+        operation,
+    )
+
+
+def decide(
+    service: str,
+    operation: str,
+    *,
+    local_endpoints: Mapping[str, str],
+    handlers: Mapping[tuple, Callable],
+    real_services: frozenset,
+) -> str:
+    """``handler``, ``local``, ``aws`` or ``refuse`` for one call."""
+    if (service, operation) in handlers:
+        return "handler"
+    if service in local_endpoints:
+        return "local"
+    if service in real_services:
+        return "aws"
+    return "refuse"
+
+
+def install(
+    *,
+    local_endpoints: Mapping[str, str],
+    handlers: Mapping[tuple, Callable[[dict], Any]],
+    real_services: frozenset = frozenset(),
+    region: str = "us-east-1",
+) -> None:
+    """Route this process's boto3 calls as the module docstring describes.
+
+    ``real_services`` names the AWS services allowed to reach AWS (a subset of
+    ``AI_SERVICES``); the credential services come with any of them.
+    """
+    import botocore.client  # noqa: PLC0415
+    import botocore.session  # noqa: PLC0415
+
+    for name, url in local_endpoints.items():
+        if not is_local_endpoint(url):
+            raise ValueError(f"{name} endpoint {url!r} is not a local endpoint")
+    unknown = set(real_services) - AI_SERVICES
+    if unknown:
+        raise ValueError(f"not AI services a local deployment may call: {sorted(unknown)}")
+    allowed = frozenset(real_services) | (CREDENTIAL_SERVICES if real_services else frozenset())
+
+    with _LOCK:
+        _STATE.update(
+            local_endpoints=dict(local_endpoints),
+            handlers=dict(handlers),
+            real_services=allowed,
+            region=region,
+        )
+        if _STATE.get("installed"):
+            return
+        original_create = botocore.session.Session.create_client
+        original_call = botocore.client.BaseClient._make_api_call  # noqa: SLF001
+        signature = inspect.signature(original_create)
+
+        def create_client(self, *args, **kwargs):
+            bound = signature.bind(self, *args, **kwargs)
+            arguments = dict(bound.arguments)
+            service = arguments.get("service_name")
+            endpoint = _STATE["local_endpoints"].get(service)
+            if endpoint:
+                arguments.update(
+                    endpoint_url=endpoint,
+                    aws_access_key_id=LOCAL_ACCESS_KEY,
+                    aws_secret_access_key=LOCAL_SECRET_KEY,
+                    aws_session_token=None,
+                )
+                arguments["region_name"] = arguments.get("region_name") or _STATE["region"]
+            arguments.pop("self", None)
+            return original_create(self, **arguments)
+
+        def make_api_call(self, operation_name, api_params):
+            service = self.meta.service_model.service_name
+            route = decide(
+                service,
+                operation_name,
+                local_endpoints=_STATE["local_endpoints"],
+                handlers=_STATE["handlers"],
+                real_services=_STATE["real_services"],
+            )
+            if route == "handler":
+                return _STATE["handlers"][(service, operation_name)](dict(api_params))
+            if route == "local" and not is_local_endpoint(self.meta.endpoint_url):
+                # A client made before install(), or given its own endpoint.
+                raise not_available(service, operation_name)
+            if route == "refuse":
+                raise not_available(service, operation_name)
+            return original_call(self, operation_name, api_params)
+
+        botocore.session.Session.create_client = create_client
+        botocore.client.BaseClient._make_api_call = make_api_call  # noqa: SLF001
+        _STATE["installed"] = True
+
+
+__all__ = [
+    "AI_SERVICES",
+    "CREDENTIAL_SERVICES",
+    "LOCAL_ACCESS_KEY",
+    "NOT_AVAILABLE",
+    "decide",
+    "install",
+    "is_local_endpoint",
+    "not_available",
+]

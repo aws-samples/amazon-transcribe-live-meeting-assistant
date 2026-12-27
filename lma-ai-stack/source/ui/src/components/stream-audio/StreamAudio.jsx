@@ -27,7 +27,7 @@ import {
   Toggle,
 } from '@cloudscape-design/components';
 import '@cloudscape-design/global-styles/index.css';
-import { fetchAuthSession, fetchUserAttributes } from 'aws-amplify/auth';
+import { fetchAuthSession, fetchUserAttributes } from '../../auth';
 import { generateClient } from '../../api/client-shim';
 
 import { DEFAULT_OTHER_SPEAKER_NAME, DEFAULT_LOCAL_SPEAKER_NAME, SYSTEM } from '../common/constants';

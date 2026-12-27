@@ -19,6 +19,7 @@ import {
 } from '@aws-sdk/client-transcribe-streaming';
 
 import { KinesisClient, PutRecordCommand } from '@aws-sdk/client-kinesis';
+import { NodeHttpHandler } from '@smithy/node-http-handler';
 
 import {
     CallStartEvent,
@@ -106,7 +107,13 @@ const diarizationMaxSegmentSeconds = parseFloat(
 );
 const DEBUG = (process.env['DEBUG'] || 'false') === 'true';
 
-const kinesisClient = new KinesisClient({ region: AWS_REGION });
+// The Kinesis client sends HTTP/2 by default. A local deployment's stand-in for
+// the stream (AWS_ENDPOINT_URL_KINESIS, docs/local-deployment.md) speaks
+// HTTP/1.1, which PutRecord works over as well.
+const kinesisClient = new KinesisClient({
+    region: AWS_REGION,
+    ...(process.env['AWS_ENDPOINT_URL_KINESIS'] ? { requestHandler: new NodeHttpHandler() } : {}),
+});
 const transcribeClient = new TranscribeStreamingClient({ region: AWS_REGION });
 
 /**
