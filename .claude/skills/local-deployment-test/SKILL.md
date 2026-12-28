@@ -29,8 +29,8 @@ with Apple silicon and Docker Desktop. It has five parts, run in order:
 What CI already covers, so you know what this adds: the GitHub workflow **Local
 deployment** runs `make local-compose-check`, `./lma-local up`, `make local-smoke`,
 `./lma-local vp-smoke --platform TEAMS` and `./lma-local vp-consent-check` on Linux
-x86_64 and arm64 with `LMA_LOCAL_AWS=off` (no AI features), on pull requests and
-nightly. The GitLab job `local_deployment_nightly` runs the same steps with Amazon
+x86_64 and arm64 with `LMA_LOCAL_AWS=off` (no AI features), on pull requests (and
+nightly once its scheduled start is on the default branch). The GitLab job `local_deployment_nightly` runs the same steps with Amazon
 Bedrock on, on Linux x86_64 in AWS CodeBuild, nightly. Neither runs macOS, Docker
 Desktop, Windows, a browser, a real meeting or an MCP client other than the smoke
 test's own; those are what this skill is for.
@@ -239,12 +239,13 @@ claude -p "Use the lma-local MCP server. 1) Call list_meetings and give the Call
   --allowedTools "mcp__lma-local" --output-format text
 ```
 
-Record each tool as its own check (M-T1 `list_meetings` ... M-T9
-`ask_meeting_assistant`): pass when it answered without an error and its answer fits
-the meeting, and note anything that looks wrong even when the call succeeded (an empty
-whiteboard, a flag that contradicts another tool's answer) (the transcript has the segments, the summary text exists, the whiteboard
-has panels, the agenda has items, the cost lists Amazon Bedrock use, the assistant
-answers about the launch date). If `claude -p` is not available, call the same tools
+Record each tool as its own check, M-T1 `list_meetings` to M-T9
+`ask_meeting_assistant`. A tool passes when it answers without an error and its answer
+fits the meeting: the transcript has the segments, the summary text exists, the
+whiteboard has panels, the agenda has items, the cost lists Amazon Bedrock use, and the
+assistant answers about the launch date. Note anything that looks wrong even when the
+call succeeded, such as an empty whiteboard or a flag that contradicts another tool's
+answer. If `claude -p` is not available, call the same tools
 with curl (`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_meetings","arguments":{}}}`).
 
 Then add the server for the user's own sessions, if they want it (ask first), with the

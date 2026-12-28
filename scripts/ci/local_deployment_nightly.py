@@ -57,6 +57,7 @@ import json
 import os
 import platform
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -386,7 +387,9 @@ def run_command(run: Run, name: str, command: list[str], timeout: float) -> tupl
     """Run ``command`` in the repository; its output, redacted, is streamed and returned.
 
     Streamed line by line, so a CI log shows a long build as it happens. A command
-    that outlasts ``timeout`` is killed and answers 124.
+    that outlasts ``timeout`` is killed with its whole process group (``./lma-local``
+    runs ``docker compose``, ``make`` runs pytest; either would keep the output
+    open) and answers 124.
     """
     _log(run, name, f"$ {' '.join(command)}")
     process = subprocess.Popen(  # noqa: S603 - the steps' own fixed commands
@@ -397,8 +400,16 @@ def run_command(run: Run, name: str, command: list[str], timeout: float) -> tupl
         stderr=subprocess.STDOUT,
         text=True,
         errors="replace",
+        start_new_session=True,
     )
-    timer = threading.Timer(timeout, process.kill)
+
+    def kill_group() -> None:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+    timer = threading.Timer(timeout, kill_group)
     timer.start()
     lines: list[str] = []
     try:
@@ -564,6 +575,7 @@ def main(argv: list[str] | None = None, resolve: Callable[[], dict[str, str]] | 
                 Result(BUILDER_STEP, "failed", time.monotonic() - started, message=str(error))
             )
 
+    args.report.parent.mkdir(parents=True, exist_ok=True)
     for step in steps(run.env, args.platform):
         result = run_step(run, step, resolve)
         run.results.append(result)
@@ -573,13 +585,15 @@ def main(argv: list[str] | None = None, resolve: Callable[[], dict[str, str]] | 
             f"----- {step.name}: {result.status} ({result.seconds:.0f} s)"
             + (f": {result.message}" if result.message else ""),
         )
+        # After every step, so a run ended from outside (the build's own time
+        # limit) still leaves the steps it finished in the report.
+        args.report.write_bytes(junit(run.results))
 
     if any(r.status == "failed" for r in run.results):
         run_command(run, "deployment logs", ["./lma-local", "logs"], 300)
     if not args.keep:
         run_command(run, "reset", ["./lma-local", "reset"], 600)
 
-    args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_bytes(junit(run.results))
     print("\n===== summary")
     for result in run.results:

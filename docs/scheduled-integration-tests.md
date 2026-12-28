@@ -830,7 +830,7 @@ nightly in two places, neither of which needs a stack:
 
 | Where | What | Amazon Bedrock | Trigger |
 |---|---|---|---|
-| GitHub, workflow **Local deployment** | `make local-compose-check`, `./lma-local up`, `make local-smoke`, `./lma-local vp-smoke --platform TEAMS`, `./lma-local vp-consent-check`, on Linux x86_64 and Linux arm64 | Off (`LMA_LOCAL_AWS=off`): no AI features | Pull requests, pushes to `staging_local_dep`, and nightly (below) |
+| GitHub, workflow **Local deployment** | `make local-compose-check`, `./lma-local up`, `make local-smoke`, `./lma-local vp-smoke --platform TEAMS`, `./lma-local vp-consent-check`, on Linux x86_64 and Linux arm64 | Off (`LMA_LOCAL_AWS=off`): no AI features | Pull requests, pushes to `staging_local_dep`, and nightly once a scheduled start is in place ([below](#the-github-nightly)) |
 | GitLab, job `local_deployment_nightly` | The same steps, plus `make test-local-mode`, on Linux x86_64 in AWS CodeBuild | On: the AWS check, the meeting assistant, the summary, the wake phrase, live guidance, whiteboards, the agenda, speaker naming, the MCP server, the Virtual Participant to Teams' join page and the consent record | A pipeline schedule on `staging_local_dep` |
 
 ### The GitLab job
@@ -875,7 +875,7 @@ Setup, after the [one-time setup](#one-time-setup) above (it uses the same
 
 To run it once by hand, on any branch that is also on the public repository: **Build
 > Pipelines > Run pipeline** with `LOCAL_DEP_NIGHTLY` = `true`, or
-`glab api -X POST "projects/:id/pipeline" -f ref=<branch> -f "variables[][key]=LOCAL_DEP_NIGHTLY" -f "variables[][value]=true"`,
+`echo '{"ref":"<branch>","variables":[{"key":"LOCAL_DEP_NIGHTLY","value":"true"}]}' | glab api -X POST "projects/:id/pipeline" --input - -H "Content-Type: application/json"`,
 or `glab api -X POST "projects/:id/pipeline_schedules/<id>/play"` for the schedule's
 own branch. A run started by hand does not post to Slack.
 
@@ -899,10 +899,12 @@ GitHub starts a scheduled workflow only from the default branch's copy of it, an
 `local-deployment.yml` is only on `staging_local_dep` until that branch is merged
 into `develop`. Its `schedule:` trigger therefore starts nothing yet; the nightly run
 is a `workflow_dispatch` of the workflow on `staging_local_dep`, which GitHub accepts
-from the API for a workflow file on any branch. A small workflow on `develop`
-(`.github/workflows/scheduled-dispatch.yml`) sends it nightly with the repository's
-own `GITHUB_TOKEN`; once `local-deployment.yml` is on `develop`, its own schedule
-runs it and the dispatcher's entry can be removed. To dispatch it by hand:
+from the API for a workflow file on any branch. Something on the default branch has to
+send it: the small workflow `.github/workflows/scheduled-dispatch.yml`, proposed for
+`develop` in #1711, sends it nightly with the repository's own `GITHUB_TOKEN`. Until
+that is merged there is no GitHub nightly, only the runs on pull requests and pushes;
+once `local-deployment.yml` is on `develop`, its own schedule runs it and the
+dispatcher's entry can be removed. To dispatch it by hand:
 
 ```bash
 gh workflow run local-deployment.yml --ref staging_local_dep

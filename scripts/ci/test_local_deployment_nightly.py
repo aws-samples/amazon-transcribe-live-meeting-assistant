@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -205,6 +206,7 @@ def test_main_writes_the_report_and_resets_even_after_a_failure(
     code = nightly.main(["--report", str(report)], resolve=lambda: {"AWS_ACCESS_KEY_ID": "A"})
     assert code == 1
     assert commands[-2:] == [["./lma-local", "logs"], ["./lma-local", "reset"]]
+    assert report.exists()
     statuses = {c.get("name"): c for c in ET.parse(report).getroot().iter("testcase")}
     assert statuses[nightly.UP_STEP].find("failure") is not None
     assert all(
@@ -265,9 +267,14 @@ def test_the_nightly_script_is_valid_python_when_run_as_a_script() -> None:
 
 
 def test_a_command_that_outlasts_its_timeout_is_stopped(tmp_path: Path) -> None:
-    code, out = nightly.run_command(_run(tmp_path), "slow", ["sh", "-c", "echo start; sleep 20"], 1)
+    # The shell stays the parent of sleep, as ./lma-local stays docker compose's.
+    started = time.monotonic()
+    code, out = nightly.run_command(
+        _run(tmp_path), "slow", ["sh", "-c", "echo start; sleep 20; echo done"], 1
+    )
     assert code == 124
-    assert "start" in out and "timed out after 1 s" in out
+    assert "start" in out and "timed out after 1 s" in out and "done" not in out
+    assert time.monotonic() - started < 10
 
 
 def test_a_commands_output_is_streamed_redacted(tmp_path: Path) -> None:
@@ -289,3 +296,19 @@ def test_colour_codes_in_a_steps_output_leave_the_report_readable(tmp_path: Path
     report = junit_summary.parse_report(path)
     assert not report.problem and report.total == 1
     assert "Local mode tests passed!" in ET.parse(path).getroot().find(".//failure").text
+
+
+def test_a_missing_report_is_named_as_the_runs_not_a_shards(tmp_path: Path) -> None:
+    sys.path.insert(0, str(REPO_ROOT / "integ-tests"))
+    import junit_summary  # noqa: PLC0415
+
+    payload = junit_summary.build_payload(
+        junit_summary.parse_report(tmp_path / "absent.xml"),
+        status="failed",
+        job_url="",
+        commit="abc",
+        title="LMA local deployment nightly",
+        ran="build, smoke",
+    )
+    assert "no report from the run" in payload["summary"]
+    assert "shard" not in payload["summary"]

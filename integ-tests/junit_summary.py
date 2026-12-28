@@ -603,7 +603,11 @@ def build_message(
         headline = f"❌ {title} failed at {_failed_where(report, stage)} — {where} · {counts}"
 
     if report.problem:
-        bullets = ["• no test report from any shard (the jobs ended before pytest wrote one)"]
+        bullets = [
+            "• no report from the run (it ended before writing one)"
+            if ran
+            else "• no test report from any shard (the jobs ended before pytest wrote one)"
+        ]
     elif report.total == 0:
         bullets = ["• the suite collected no tests: check the pytest invocation and the stack name"]
     else:
