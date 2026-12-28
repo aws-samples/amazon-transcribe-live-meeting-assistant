@@ -119,7 +119,7 @@ the tools that read it), on the REST API's own URL.
 |---|---|---|
 | Web UI on a CloudFront distribution, with an optional custom domain | Web UI served from its S3 bucket by the REST API's `prod` stage (`https://<api-id>.execute-api.us-gov-west-1.amazonaws.com/prod/`), with the same Content-Security-Policy and response headers on every response | CloudFront is not offered |
 | WebSocket transcriber behind a CloudFront distribution | The transcriber's load balancer serves HTTPS on `TranscriberDomainName` with `TranscriberCertificateArn`, from `PublicIngressCidr` | CloudFront is not offered |
-| Virtual Participant live view through CloudFront, with Lambda@Edge checking each viewer's token | The live view's load balancer serves HTTPS on `VncDomainName` with `VncCertificateArn`, from `PublicIngressCidr`; the Virtual Participant's own task checks each viewer's token (the same short-lived, participant-scoped token) before connecting it | CloudFront and Lambda@Edge are not offered |
+| Virtual Participant live view through CloudFront, with Lambda@Edge checking each viewer's token | The live view's load balancer serves HTTPS on `VncDomainName` with `VncCertificateArn`, from `PublicIngressCidr`; the Virtual Participant's own task checks each viewer's token (the same short-lived, participant-scoped token) before connecting it, with a key derived for that one participant from the deployment's signing secret: the stack's `VncViewerKeyFunction` derives it at launch and the launch passes it to the task, and the live view tokens are signed with it | CloudFront and Lambda@Edge are not offered |
 | ASR MicroVM engine (and voice enrollment), selectable per meeting source | Amazon Transcribe for every meeting; `EnableMicrovmAsr` and `EnableVoiceEnrollment` are fixed to `false` | Lambda MicroVMs are not offered |
 | Virtual Participant launch types `MICROVM` (default), `EC2`, `FARGATE` | `EC2` (default) or `FARGATE` | Lambda MicroVMs are not offered |
 | Knowledge bases on S3 Vectors | Knowledge bases on an Amazon OpenSearch Serverless vector collection, one per knowledge base | S3 Vectors is not offered for Amazon Bedrock Knowledge Bases |
@@ -131,6 +131,17 @@ the tools that read it), on the REST API's own URL.
 Removed parameters: `CloudFrontPriceClass`, `CloudFrontAllowedGeos`,
 `WebAppCustomDomainName` and `WebAppCustomDomainCertificateArn`. Removed outputs:
 `WebAppCloudFrontDomainName`.
+
+The live view key of a Virtual Participant is passed to its task in the launch
+parameters: the RunTask container override, the state machine's execution data
+(which its log group records, as it records the rest of each launch's input) and,
+for a meeting scheduled ahead, the EventBridge Scheduler schedule's target input,
+which is deleted when the schedule fires. `VncViewerKeyFunction` is the only part
+of the Virtual Participant stack that reads the signing secret. The task role has
+no read access to the signing secret, the RunTask overrides, the schedules or the
+state machine's log group. A key admits viewers to that one participant's live
+view only, and only with a viewer token that `createVncEdgeToken` issues after its
+access check.
 
 The default models that `ValidateParameters` checks at deployment are
 `us-gov.anthropic.claude-sonnet-5-5`, `us-gov.anthropic.claude-haiku-5-5`,
