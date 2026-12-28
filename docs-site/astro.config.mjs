@@ -216,6 +216,10 @@ export default defineConfig({
               slug: "stack-updates-and-upgrades",
             },
             {
+              label: "Deploying in AWS GovCloud (US)",
+              slug: "govcloud-deployment",
+            },
+            {
               label: "Well-Architected Assessment",
               slug: "well-architected",
             },

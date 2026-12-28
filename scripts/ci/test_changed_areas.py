@@ -1046,3 +1046,13 @@ def test_the_remote_runner_is_linted_and_does_not_run_everything(path: str) -> N
 
 def test_the_remote_runner_template_runs_the_ai_stack_template_checks() -> None:
     assert "ai_stack" in ran(["scripts/ci/cfn/remote-runner.yml"])
+
+
+def test_govcloud_templates_run_for_templates_and_the_transform_but_not_for_docs() -> None:
+    assert "govcloud_templates" in ran(["lma-main.yaml"])
+    assert "govcloud_templates" in ran(["lma-ai-stack/deployment/lma-ai-api.yaml"])
+    assert "govcloud_templates" in ran(
+        ["lma-llm-template-setup-stack/deployment/llm-template-setup.yaml"]
+    )
+    assert "govcloud_templates" in ran(["lib/lma_sdk/lma_sdk/_core/govcloud/rules.py"])
+    assert "govcloud_templates" not in ran(["docs/govcloud-deployment.md"])

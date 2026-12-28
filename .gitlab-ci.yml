@@ -9,6 +9,9 @@
 #                            without a deploy.
 #   security_review        — SRT (Sample Security Review Tool). See
 #                            docs/security-scanning.md.
+#   govcloud               — a manual deploy test in an AWS GovCloud (US)
+#                            account (docs/govcloud-deployment.md). Not created
+#                            until GOVCLOUD_CI_ENABLED is true.
 #   scheduled_integration  — the end-to-end suite against a live stack. Runs
 #                            ONLY from a pipeline schedule, never on a push or
 #                            an MR, because it needs AWS credentials and a
@@ -32,6 +35,7 @@ stages:
   - fast_checks
   - security_review
   - scheduled_integration
+  - govcloud
 
 # Avoid duplicate (branch + MR) pipelines: prefer the MR pipeline when an MR is
 # open for the branch.
@@ -133,6 +137,10 @@ code_checks:
     # ARNs, console links and Cognito principals that name one AWS partition, in
     # the templates and in non-test code (scripts/ci/check_arn_partitions.py).
     - if ci_run ARN_PARTITIONS; then make check-arn-partitions; fi
+    # The AWS GovCloud (US) transform `lma publish --govcloud` runs, over the
+    # source templates, then cfn-lint for us-gov-west-1
+    # (scripts/ci/check_govcloud_templates.py).
+    - if ci_run GOVCLOUD_TEMPLATES; then make check-govcloud-templates; fi
     # ruff check + format check over the Lambda functions, the Lambda layers,
     # scripts/pr_review, scripts/ci and the demo recorder (read-only; `make
     # lint-python` is the fixing form).
@@ -1198,3 +1206,160 @@ sync_develop:
     # of the job's credentials. The token is masked in the log.
     - PUSH_URL=$(echo "$CI_REPOSITORY_URL" | sed -E "s#//[^@]*@#//oauth2:${DEVELOP_SYNC_TOKEN}@#")
     - python3 scripts/ci/sync_develop.py --push-url "$PUSH_URL"
+
+# ── govcloud: the --govcloud deploy test, in an AWS GovCloud (US) account ──
+#
+# Modelled on the IDP accelerator's govcloud_deploy / govcloud_test /
+# govcloud_teardown. Four jobs, not one, because a GovCloud runner vends its
+# credentials before the clone and they last ONE hour, with no refresh; a publish
+# and a deploy together take longer than that. Each phase gets its own hour:
+#
+#   govcloud_publish  (manual button)  lma publish --govcloud --image-builder remote
+#   govcloud_deploy   (after publish)  lma deploy of lma-main-govcloud.yaml, --wait
+#   govcloud_test     (after deploy)   scripts/ci/govcloud_smoke.py
+#   govcloud_teardown (after test)     deletes the stack the state file names
+#
+# The GovCloud runner is unprivileged and has no Docker, so the publish builds
+# the container images with AWS CodeBuild in the GovCloud account
+# (--image-builder remote: an x86_64 LINUX_CONTAINER project with BuildKit,
+# which cross-builds the arm64 Lambda images without emulation). The state file,
+# govcloud-state.json, carries the template URL and the stack name between the
+# jobs. scripts/ci/govcloud_ci.py runs every phase; teardown deletes only a
+# stack of this test's own lma-gov-<pipeline> name.
+#
+# Requirements, all outside this file (docs/govcloud-deployment.md#testing-in-gitlab
+# lists the owner's steps):
+#   - GOVCLOUD_CI_ENABLED=true, an unscoped project variable: without it no job is
+#     created (rules: are evaluated before an environment's scoped variables).
+#   - GOVCLOUD_CI_ROLE_ARN, scoped to the govcloud environment, holding an
+#     arn:aws-us-gov: role ARN (not committed: it names an account).
+#   - govcloud a protected environment with a required approval;
+#     govcloud_publish, the first job to use the role, is a deployment to it
+#     (action start), so it waits for that approval.
+#   - That role's trust policy allows the GovCloud runner fleet's jump role for
+#     this project (GitLab:Group and GitLab:Project principal tags), with
+#     sts:AssumeRole and sts:TagSession.
+#   - GOVCLOUD_ADMIN_EMAIL, GOVCLOUD_TRANSCRIBER_DOMAIN,
+#     GOVCLOUD_TRANSCRIBER_CERTIFICATE_ARN, GOVCLOUD_VNC_DOMAIN and
+#     GOVCLOUD_VNC_CERTIFICATE_ARN (ACM certificates in us-gov-west-1).
+#   - The person who clicks the button is on the GovCloud access list.
+#
+# Not a gate (allow_failure), and never scheduled: a schedule must be owned by
+# someone on the access list.
+.govcloud_rules_manual: &govcloud_rules_manual
+  - if: $GOVCLOUD_CI_ENABLED != "true"
+    when: never
+  - if: $CI_PIPELINE_SOURCE == "schedule"
+    when: never
+  - if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "staging" || $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "develop"
+    when: manual
+    allow_failure: true
+  - if: $CI_COMMIT_BRANCH == "staging" || $CI_COMMIT_BRANCH == "develop"
+    when: manual
+    allow_failure: true
+  - when: never
+
+.govcloud_followup_rules: &govcloud_followup_rules
+  - if: $GOVCLOUD_CI_ENABLED != "true"
+    when: never
+  - if: $CI_PIPELINE_SOURCE == "schedule"
+    when: never
+  - if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "staging" || $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "develop"
+  - if: $CI_COMMIT_BRANCH == "staging" || $CI_COMMIT_BRANCH == "develop"
+  - when: never
+
+.govcloud_job: &govcloud_job
+  stage: govcloud
+  image: public.ecr.aws/docker/library/python:3.13-bookworm
+  environment:
+    name: govcloud
+    action: access
+  tags: ["gov:amd64"]
+  # A cancelled deploy or teardown leaves a stack behind; never auto-cancel.
+  interruptible: false
+  # Bounded by the one-hour credentials whatever this says; it stops a hung job.
+  timeout: 58m
+  # One GovCloud test at a time in the account.
+  resource_group: govcloud_test_account
+  variables:
+    AWS_DEFAULT_REGION: us-gov-west-1
+    AWS_REGION: us-gov-west-1
+    AWS_CREDS_TARGET_ROLE: $GOVCLOUD_CI_ROLE_ARN
+    GOVCLOUD_STATE_FILE: govcloud-state.json
+  before_script:
+    - export AWS_DEFAULT_REGION=us-gov-west-1 AWS_REGION=us-gov-west-1
+    - apt-get update -y && apt-get install -y make git curl xz-utils zip
+    # Node for the web UI build (the version in .nvmrc, checksum verified).
+    - |
+      NODE_VERSION=$(tr -d ' \nv' < .nvmrc)
+      node_tar="node-v$NODE_VERSION-linux-x64.tar.xz"
+      curl -fsSL --retry 3 -o "/tmp/$node_tar" "https://nodejs.org/dist/v$NODE_VERSION/$node_tar"
+      curl -fsSL --retry 3 "https://nodejs.org/dist/v$NODE_VERSION/SHASUMS256.txt" | grep " $node_tar\$" > /tmp/node.sha256
+      (cd /tmp && sha256sum -c node.sha256)
+      tar -xJf "/tmp/$node_tar" -C /usr/local --strip-components=1
+    # The SAM and AWS CLIs, at the versions the remote runner pins.
+    - python3 -m pip install --quiet "aws-sam-cli==1.172.1" "awscli==1.46.3"
+    - make setup-python setup-cli
+    - export PATH="$CI_PROJECT_DIR/.venv/bin:$PATH"
+    # Refuse to start with credentials other than the configured role's.
+    - python3 scripts/ci/govcloud_ci.py check-role
+
+govcloud_publish:
+  <<: *govcloud_job
+  # A deployment to the protected environment, so its required approval
+  # applies before the first use of the GovCloud role.
+  environment:
+    name: govcloud
+  needs: []
+  rules: *govcloud_rules_manual
+  script:
+    - python3 scripts/ci/govcloud_ci.py publish
+  artifacts:
+    when: always
+    paths:
+      - govcloud-state.json
+    expire_in: 1 week
+
+govcloud_deploy:
+  <<: *govcloud_job
+  needs: [govcloud_publish]
+  rules: *govcloud_followup_rules
+  script:
+    - python3 scripts/ci/govcloud_ci.py deploy
+  artifacts:
+    when: always
+    paths:
+      - govcloud-state.json
+    expire_in: 1 week
+
+govcloud_test:
+  <<: *govcloud_job
+  needs: [govcloud_deploy]
+  # A failed check is reported and still reaches teardown.
+  allow_failure: true
+  rules: *govcloud_followup_rules
+  script:
+    - python3 scripts/ci/govcloud_ci.py test
+
+govcloud_teardown:
+  <<: *govcloud_job
+  needs:
+    - job: govcloud_deploy
+      artifacts: true
+    - job: govcloud_test
+      artifacts: false
+  # Runs after a failed deploy or test too, to remove a half-made stack.
+  rules:
+    - if: $GOVCLOUD_CI_ENABLED != "true"
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "staging" || $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "develop"
+      when: always
+    - if: $CI_COMMIT_BRANCH == "staging" || $CI_COMMIT_BRANCH == "develop"
+      when: always
+    - when: never
+  allow_failure: true
+  script:
+    - python3 scripts/ci/govcloud_ci.py teardown
+

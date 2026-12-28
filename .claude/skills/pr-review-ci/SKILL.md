@@ -205,6 +205,7 @@ them on the one thing the reader can get for free:
 |---|---|
 | `make lint-cfn` | cfn-lint over every CloudFormation template |
 | `make check-arn-partitions` | `arn:aws:` literals (including `AllowedPattern`s), commercial console links and Cognito identity pool roles without both GovCloud principals, in every template and in non-test Python, TypeScript and JavaScript (`scripts/ci/check_arn_partitions.py`) |
+| `make check-govcloud-templates` | The AWS GovCloud (US) transform of every deployed template (`lib/lma_sdk/lma_sdk/_core/govcloud`): rules naming a logical id the template lacks, resource types GovCloud does not offer (including the Lambda MicroVM types), references to anything undeclared, empty policies and nested-stack parameter and output mismatches, then `cfn-lint --region us-gov-west-1` failing on any error; for a change to a template, a configuration stack or the SDK (`scripts/ci/check_govcloud_templates.py`) |
 | `make lint-python-check` | ruff check + ruff format --check over the Lambda functions, the Lambda layers, `scripts/pr_review`, `scripts/ci`, the demo recorder (`scripts/ux_recorder*.py`, `scripts/ux_test_session.py`), `scripts/tests`, `scripts/solution_profile`, local mode (`scripts/local`) and the browser extension's e2e tests (`lma-browser-extension-stack/e2e`); `PYTHON_LINT_PATHS` in the Makefile is the full list |
 | `make lint-ui-force` | ESLint (airbnb-base) + Prettier over the React UI |
 | `make lint-typescript` | `tsc` + eslint for the transcriber and VP stacks and `utilities/websocket-client` |

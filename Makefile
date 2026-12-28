@@ -358,6 +358,12 @@ lint-cfn: ## Validate CloudFormation templates with cfn-lint
 check-arn-partitions: ## Check templates and code for ARNs that name one AWS partition
 	@$(PYTHON) scripts/ci/check_arn_partitions.py
 
+# The AWS GovCloud (US) transform that `lma publish --govcloud` runs, applied to the
+# source templates, then cfn-lint for us-gov-west-1 (failing on any error). No AWS.
+# SUMMARY=1 prints what it removes and adds in each template; OUT=<dir> keeps them.
+check-govcloud-templates: ## Transform the templates for AWS GovCloud (US) and lint them for us-gov-west-1
+	@PATH="$(dir $(CFN_LINT)):$$PATH" $(PYTHON) scripts/ci/check_govcloud_templates.py $(if $(SUMMARY),--summary) $(if $(OUT),--output "$(OUT)")
+
 # Runs from AI_STACK_DIR so that lma-ai-stack/pyproject.toml supplies the ruff
 # configuration. lint-python rewrites files in place; lint-python-check is the
 # read-only form that CI runs, and covers exactly the same paths.
@@ -1165,8 +1171,8 @@ srt-migrate-dsr: ## Migrate suppressions from .dsr/issues.json → .srt/issues.j
 
 ##@ Publishing & Deployment
 
-# Usage: make publish BUCKET=<bucket-basename> PREFIX=<prefix> REGION=<region> [PUBLIC=true]
-publish: ## Run publish.sh to build and upload all artifacts to S3
+# Usage: make publish BUCKET=<bucket-basename> PREFIX=<prefix> REGION=<region> [PUBLIC=true] [GOVCLOUD=true]
+publish: ## Run publish.sh to build and upload all artifacts to S3 (GOVCLOUD=1 adds the AWS GovCloud (US) templates)
 ifndef BUCKET
 	$(error BUCKET is not set. Usage: make publish BUCKET=<bucket-basename> PREFIX=<prefix> REGION=<region>)
 endif
@@ -1177,11 +1183,7 @@ ifndef REGION
 	$(error REGION is not set. Usage: make publish BUCKET=<bucket-basename> PREFIX=<prefix> REGION=<region>)
 endif
 	@echo "Publishing LMA artifacts..."
-	@if [ "$(PUBLIC)" = "true" ]; then \
-		bash publish.sh $(BUCKET) $(PREFIX) $(REGION) public; \
-	else \
-		bash publish.sh $(BUCKET) $(PREFIX) $(REGION); \
-	fi
+	@bash publish.sh $(BUCKET) $(PREFIX) $(REGION) $(if $(filter true,$(PUBLIC)),public) $(if $(filter 1 true yes,$(GOVCLOUD)),govcloud)
 
 ##@ Release
 # Usage: make release [CONFIRM=x.y.z] [PHASE=all|git|publish|post] [DRY_RUN=1] [SKIP_DOCS=1] [SKIP_BUMP=1]

@@ -48,6 +48,16 @@ from lma_cli.formatters import (
         "host with no Docker installed). Default: auto."
     ),
 )
+@click.option(
+    "--govcloud/--no-govcloud",
+    "govcloud",
+    default=None,
+    help=(
+        "Also produce the AWS GovCloud (US) templates (lma-main-govcloud.yaml), "
+        "transformed and linted with cfn-lint for us-gov-west-1. On by default in a "
+        "us-gov- Region, where it cannot be turned off; us-gov-east-1 is refused."
+    ),
+)
 @click.option("--version", "version_override", default="", help="Override version (default: read from VERSION file).")
 @click.option("--no-validate", is_flag=True, default=False, help="Skip CloudFormation template validation.")
 @click.option("-v", "--verbose", is_flag=True, default=False, help="Enable verbose build output.")
@@ -62,6 +72,7 @@ def publish_cmd(
     force,
     allow_untracked,
     image_builder,
+    govcloud,
     version_override,
     no_validate,
     verbose,
@@ -113,6 +124,21 @@ def publish_cmd(
         print_error("Could not determine AWS region. Use --region or configure your AWS CLI profile.")
         sys.exit(1)
 
+    from lma_sdk._core.govcloud import rules as govcloud_rules
+
+    if resolved_region.startswith(govcloud_rules.GOVCLOUD_REGION_PREFIX):
+        if resolved_region != govcloud_rules.SUPPORTED_REGION:
+            print_error(
+                f"LMA supports AWS GovCloud (US) in {govcloud_rules.SUPPORTED_REGION} only, not "
+                f"{resolved_region}. See docs/govcloud-deployment.md."
+            )
+            sys.exit(1)
+        if govcloud is False:
+            print_error(f"--no-govcloud cannot be used in {resolved_region}.")
+            sys.exit(1)
+        govcloud = True
+    govcloud = bool(govcloud)
+
     # Print publish header
     console.print()
     console.print("[bold cyan]━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[/bold cyan]")
@@ -122,6 +148,8 @@ def publish_cmd(
     console.print(f"[cyan]▶ Bucket:[/cyan]  {bucket_basename}-{resolved_region}")
     console.print(f"[cyan]▶ Prefix:[/cyan]  {prefix}")
     console.print(f"[cyan]▶ Source:[/cyan]  {os.path.abspath(source_dir)}")
+    if govcloud:
+        console.print("[cyan]▶ GovCloud:[/cyan] also lma-main-govcloud.yaml (us-gov-west-1)")
     console.print()
 
     def progress_callback(stack_name: str, message: str) -> None:
@@ -153,6 +181,7 @@ def publish_cmd(
             allow_untracked=allow_untracked,
             progress_callback=progress_callback,
             image_builder=image_builder,
+            govcloud=govcloud,
         )
     except LMAError as e:
         print_error(str(e))
@@ -161,6 +190,11 @@ def publish_cmd(
     # Display results
     console.print()
     publish_result_panel(result)
+
+    if result.success and govcloud:
+        for line in result.govcloud_summary:
+            console.print(f"[dim]{line}[/dim]")
+        console.print(f"[bold]GovCloud template:[/bold] {result.govcloud_template_url}")
 
     if result.success:
         console.print("[bold green]✅ Publish complete![/bold green]")

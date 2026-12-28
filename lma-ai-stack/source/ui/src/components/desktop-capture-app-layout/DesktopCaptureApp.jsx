@@ -570,8 +570,9 @@ const DesktopCaptureApp = () => {
     const base = `lma-desktop-capture-app-${osKey}`;
     return version ? `${base}-${version}.zip` : `${base}.zip`;
   };
-  const macDownloadHref = settings?.DesktopCaptureAppDownloadUrl || `/${zipName('macos')}`;
-  const winDownloadHref = settings?.DesktopCaptureAppWindowsDownloadUrl || `/${zipName('windows')}`;
+  const macDownloadHref = settings?.DesktopCaptureAppDownloadUrl || `${import.meta.env.BASE_URL}${zipName('macos')}`;
+  const winDownloadHref =
+    settings?.DesktopCaptureAppWindowsDownloadUrl || `${import.meta.env.BASE_URL}${zipName('windows')}`;
 
   const isMac = platform === 'mac';
   const osZipName = isMac ? zipName('macos') : zipName('windows');

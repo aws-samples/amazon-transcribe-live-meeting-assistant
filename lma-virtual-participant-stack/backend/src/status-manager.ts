@@ -56,6 +56,24 @@ export const buildListenerRuleConditions = (
   },
 ];
 
+/**
+ * How this deployment's live view establishes who may connect.
+ *
+ * `edge`: the viewer's token is checked by Lambda@Edge at the deployment's
+ * CloudFront distribution, which adds the origin-verify header the listener rule
+ * requires (commercial Regions).
+ *
+ * `task`: there is no CloudFront in front of the load balancer (AWS GovCloud
+ * (US), where the load balancer serves HTTPS on the operator's own name), so
+ * nothing adds a header; this task's websockify checks the viewer's token itself
+ * against VNC_TOKEN_SIGNING_SECRET_ARN (backend/vnc/lma_vnc_token.py), and the
+ * rule needs only the path. Chosen only when that secret is configured and no
+ * origin-verify secret is, so a deployment cannot fall into it by losing one
+ * variable.
+ */
+export const liveViewCheck = (env: NodeJS.ProcessEnv = process.env): 'edge' | 'task' =>
+  env.VNC_TOKEN_SIGNING_SECRET_ARN && !env.VNC_ORIGIN_VERIFY_SECRET_ARN ? 'task' : 'edge';
+
 export interface VPTaskRegistryItem {
   vpId: string;
   taskArn: string;
@@ -1565,24 +1583,32 @@ export class VirtualParticipantStatusManager {
         return null;
       }
 
-      const headerName = process.env.VNC_ORIGIN_VERIFY_HEADER_NAME;
-      if (!headerName) {
-        log.error('VNC_ORIGIN_VERIFY_HEADER_NAME not set - cannot build the listener rule');
-        return null;
-      }
+      const pathPattern = `/vnc/${this.participantId}`;
+      let conditions;
+      if (liveViewCheck() === 'task') {
+        // The viewer's token is checked by this task's websockify; no header is
+        // added in front of the load balancer to match on.
+        conditions = [{ Field: 'path-pattern', Values: [pathPattern] }];
+      } else {
+        const headerName = process.env.VNC_ORIGIN_VERIFY_HEADER_NAME;
+        if (!headerName) {
+          log.error('VNC_ORIGIN_VERIFY_HEADER_NAME not set - cannot build the listener rule');
+          return null;
+        }
 
-      // Established before the rule is created, so there is no path on which a
-      // rule gets created carrying only the path condition.
-      const headerValue = await this.getOriginVerifyHeaderValue();
-      if (!headerValue) {
-        log.error('Origin-verify header value unavailable - not creating a listener rule');
-        return null;
+        // Established before the rule is created, so there is no path on which a
+        // rule gets created carrying only the path condition.
+        const headerValue = await this.getOriginVerifyHeaderValue();
+        if (!headerValue) {
+          log.error('Origin-verify header value unavailable - not creating a listener rule');
+          return null;
+        }
+        conditions = buildListenerRuleConditions(pathPattern, headerName, headerValue);
       }
 
       // Unchanged: the priority determines where this rule sits relative to the
       // load balancer's own rule, which must be evaluated last.
       const priority = this.generateRulePriority(this.participantId);
-      const pathPattern = `/vnc/${this.participantId}`;
 
       await this.removeStaleListenerRule(listenerArn, pathPattern);
 
@@ -1591,7 +1617,7 @@ export class VirtualParticipantStatusManager {
       const createRuleCommand = new CreateRuleCommand({
         ListenerArn: listenerArn,
         Priority: priority,
-        Conditions: buildListenerRuleConditions(pathPattern, headerName, headerValue),
+        Conditions: conditions,
         Actions: [
           {
             Type: 'forward',

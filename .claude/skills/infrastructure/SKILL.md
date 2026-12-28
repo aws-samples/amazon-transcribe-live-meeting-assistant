@@ -89,8 +89,18 @@ Every template change MUST follow these rules:
      - !Ref AWS::NoValue
    ```
 
-4. **Verify**: `make check-arn-partitions`, `make lint-cfn-lint`, `make lint-yamllint`,
-   `make lint-validate` (in `lma-ai-stack/`).
+4. **GovCloud transform**: GovCloud lacks CloudFront, Lambda@Edge, S3 Vectors
+   and Lambda MicroVMs, so `lma publish --govcloud` removes them from a transformed
+   copy of every template (`lib/lma_sdk/lma_sdk/_core/govcloud/rules.py`, one
+   function per template; see `docs/govcloud-deployment.md`). A rule names the
+   logical ids it removes or rewrites and fails when one is gone, so renaming or
+   removing one of those resources, adding a nested stack, or adding a resource of
+   one of those types needs a matching change to the rules.
+   `make check-govcloud-templates` (CI: `Check the AWS GovCloud (US) templates`)
+   runs the transform over the source templates and cfn-lint for us-gov-west-1.
+
+5. **Verify**: `make check-arn-partitions`, `make check-govcloud-templates`,
+   `make lint-cfn-lint`, `make lint-yamllint`, `make lint-validate` (in `lma-ai-stack/`).
 
 ## Canonical Lambda Resource Pattern
 

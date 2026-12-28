@@ -213,8 +213,13 @@ RELEASE_VERSION ?= $(shell cat $(VERSION_FILE))
 # changes, and the stack deploys the UI again, only when one of them does.
 UI_SOURCE_DIR := source/ui
 UI_SRC_FILES := $(shell git ls-files $(UI_SOURCE_DIR))
+# The path the UI is served under: empty (the root, behind CloudFront) by
+# default; /prod/ for the AWS GovCloud (US) build, where the REST API's stage
+# serves it (lma publish --govcloud). A base is part of the bundle's name, so the
+# two builds never share a zip; with no base the name is what it always was.
+UI_BASE ?=
 UI_BUNDLE_FILE := $(OUT_DIR)/ui-$(shell \
-  ( git ls-files -z $(UI_SOURCE_DIR) | xargs -0 sha256sum; echo '$(RELEASE_VERSION)' ) |\
+  ( git ls-files -z $(UI_SOURCE_DIR) | xargs -0 sha256sum; echo '$(RELEASE_VERSION)'$(if $(UI_BASE),; echo 'base=$(UI_BASE)') ) |\
   sha256sum |\
   cut -c1-16 \
   ).zip
@@ -230,7 +235,7 @@ $(UI_BUNDLE_FILE): $(UI_SRC_FILES) | $(OUT_DIR)
 		'$(UI_BUILD_DIR)/$(UI_SOURCE_DIR)/package.json'
 	cd '$(UI_BUILD_DIR)/$(UI_SOURCE_DIR)' && \
 		npm_config_allow_remote=all npm ci --no-audit --no-fund --loglevel=error && \
-		npm run build
+		LMA_UI_BASE='$(UI_BASE)' npm run build
 	@[ -f '$(UI_BUILD_DIR)/$(UI_SOURCE_DIR)/build/index.html' ] || \
 		{ echo '[ERROR] npm run build produced no build/index.html' >&2; exit 1; }
 	rm -f '$(@)'

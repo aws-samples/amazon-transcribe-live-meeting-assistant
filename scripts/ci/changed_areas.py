@@ -719,6 +719,15 @@ STEPS: dict[str, Step] = {
         "pr_review",
         "partition_code",
     ),
+    # Seconds: the AWS GovCloud (US) transform of every deployed template
+    # (lib/lma_sdk/lma_sdk/_core/govcloud), then cfn-lint for us-gov-west-1. The
+    # transform is SDK code, so a change to it runs this as well.
+    "govcloud_templates": _step(
+        "Check the AWS GovCloud (US) templates",
+        "templates",
+        "config_stacks",
+        "sdk_cli",
+    ),
     "python_lint": _step(
         "Lint Python (ruff)",
         "lambdas",

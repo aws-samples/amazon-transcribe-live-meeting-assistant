@@ -14,9 +14,9 @@ Live Meeting Assistant (LMA) -- an AWS-based solution for real-time meeting tran
 
 **Full build and publish to S3:**
 ```bash
-./publish.sh <cfn_bucket_basename> <cfn_prefix> <region> [public]
+./publish.sh <cfn_bucket_basename> <cfn_prefix> <region> [public] [govcloud]
 ```
-This validates dependencies, builds all stacks (the container images, including the AI stack's Lambda functions, the remaining Lambda zips and the npm bundles; no `sam build` runs), uploads artifacts to S3, and outputs CloudFormation deploy URLs. Deployment takes 35-40 minutes via CloudFormation. To build and deploy a dev stack from the working tree in one step, run `lma deploy --from-code .` (or `make remote-deploy`, below); see `docs/deployment-artifacts.md` for what the publish builds.
+This validates dependencies, builds all stacks (the container images, including the AI stack's Lambda functions, the remaining Lambda zips and the npm bundles; no `sam build` runs), uploads artifacts to S3, and outputs CloudFormation deploy URLs. Deployment takes 35-40 minutes via CloudFormation. To build and deploy a dev stack from the working tree in one step, run `lma deploy --from-code .` (or `make remote-deploy`, below); see `docs/deployment-artifacts.md` for what the publish builds. `govcloud` (always on in a `us-gov-` Region) also writes the AWS GovCloud (US) templates, `lma-main-govcloud.yaml`; see `docs/govcloud-deployment.md`.
 
 **AI stack** (in `lma-ai-stack/`): its Python Lambda functions are container images (and a few zips)
 that `lma publish` builds (`lib/lma_sdk/lma_sdk/_core/lambda_build.py`), so the old SAM targets of
