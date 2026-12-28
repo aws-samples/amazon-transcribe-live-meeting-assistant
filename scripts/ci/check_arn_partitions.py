@@ -116,24 +116,24 @@ ALLOWLIST: tuple[Allowed, ...] = (
     Allowed(
         "scripts/local/api_server.py",
         "assumed-role/lma-local-backend/local",
-        "local mode: a made-up caller ARN (account 000000000000) that the local API "
-        "server hands to the resolvers in process; nothing sends it to AWS",
+        "a made-up caller ARN (account 000000000000) that the local API server hands to "
+        "the resolvers in process; nothing sends it to AWS",
     ),
     Allowed(
         "scripts/local/api_server.py",
         ":local/{REST_STAGE}/POST/op/{field}",
-        "local mode: the methodArn of a synthetic authorizer event for the in-process "
+        "the local API server: the methodArn of a synthetic authorizer event for the in-process "
         "authorizer; it is never sent to AWS",
     ),
     Allowed(
         "scripts/local/api_server.py",
         ":local/{REALTIME_STAGE}/$connect",
-        "local mode: the methodArn of a synthetic $connect authorizer event, as above",
+        "the local API server: the methodArn of a synthetic $connect authorizer event, as above",
     ),
     Allowed(
         "scripts/local/local_invoker.py",
         ":000000000000:function:{function}",
-        "local mode: the invoked_function_arn of the local stand-in for the Lambda "
+        "the local API server: the invoked_function_arn of the local stand-in for the Lambda "
         "context object (account 000000000000); never sent to AWS",
     ),
 )

@@ -1,9 +1,9 @@
 # Copyright (c) 2025 Amazon.com
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
-"""What local mode reads from the CloudFormation templates.
+"""What the local API server reads from the CloudFormation templates.
 
-Local mode creates the tables and buckets the stacks declare, under local
+The local server creates the tables and buckets the stacks declare, under local
 names, and runs the resolver functions the REST API routes to, with the
 environment their templates give them. Everything comes from the templates
 themselves, so a table, a bucket or a function added to a template is picked
@@ -19,8 +19,8 @@ up without a change here:
 Local names are ``<prefix>-<LogicalId>`` for tables and
 ``<prefix>-<logicalid>`` (lowercased) for buckets; ``resolve()`` turns a
 template value (``!Ref``, ``!Sub``, ``!GetAtt``, ``!If``) into a local value or
-``None`` when it has none locally (an ARN of something local mode does not
-run, for example).
+``None`` when it has none locally (an ARN of something the local server does
+not run, for example).
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ AI_STACK = REPO / "lma-ai-stack"
 CONFIGURATION_LAYER = AI_STACK / "source" / "lambda_layers" / "configuration_layer"
 ROUTES = CONFIGURATION_LAYER / "lma_api" / "specs" / "api_routes.json"
 
-#: The templates whose tables local mode creates.
+#: The templates whose tables the local server creates.
 TABLE_TEMPLATES = (
     "lma-ai-stack/deployment/lma-ai-stack.yaml",
     "lma-ai-stack/deployment/lma-ai-realtime.yaml",
@@ -47,7 +47,7 @@ TABLE_TEMPLATES = (
     "lma-llm-template-setup-stack/deployment/llm-template-setup.yaml",
     "lma-nova-sonic-config-stack/deployment/nova-sonic-config.yaml",
 )
-#: The templates whose buckets and resolver functions local mode uses.
+#: The templates whose buckets and resolver functions the local server uses.
 FUNCTION_TEMPLATES = (
     "lma-ai-stack/deployment/lma-ai-stack.yaml",
     "lma-ai-stack/deployment/lma-ai-lambda-resolvers.yaml",
@@ -231,7 +231,7 @@ def resolve(value: Any, names: dict, defaults: dict | None = None) -> str | None
         joined = ".".join(argument) if isinstance(argument, list) else str(argument)
         return names.get(joined)
     if kind == "Fn::If":
-        # A condition local mode cannot evaluate: the "true" branch, as the
+        # A condition the local server cannot evaluate: the "true" branch, as the
         # default deployment has every optional feature its defaults turn on.
         return resolve(argument[1], names, defaults)
     return None
