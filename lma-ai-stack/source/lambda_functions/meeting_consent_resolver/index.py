@@ -137,11 +137,11 @@ _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 CAPTURE_SLACK_SECONDS = 5
 
 DYNAMODB = boto3.client("dynamodb", config=CLIENT_CONFIG)
-# The verifier makes one model call; wait for it a little longer than AppSync
-# waits for this function, so a slow check still stores its result.
+# The verifier makes two model calls in a row (its timeout is 80 seconds); wait
+# for it a little longer than that, so a slow check still stores its result.
 LAMBDA = boto3.client(
     "lambda",
-    config=BotoCoreConfig(read_timeout=70, retries={"mode": "standard", "max_attempts": 1}),
+    config=BotoCoreConfig(read_timeout=85, retries={"mode": "standard", "max_attempts": 1}),
 )
 COGNITO = boto3.client("cognito-idp", config=CLIENT_CONFIG)
 SERIALIZER = TypeSerializer()

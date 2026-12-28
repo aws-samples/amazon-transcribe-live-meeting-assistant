@@ -376,6 +376,8 @@ def test_docs_only_refuses_an_instruction_path_whatever_its_rule() -> None:
         ("lma-ai-stack/source/ui/src/routes/constants.js", "integ_plumbing"),
         # The call event processor holds its chat attachment types to the VP's.
         ("lma-virtual-participant-stack/backend/src/chat-attachments.ts", "lambdas"),
+        # The consent evidence verifier holds its built-in replies to the VP's matcher.
+        ("lma-virtual-participant-stack/backend/src/consent-matcher.ts", "lambdas"),
         # configuration-store.ts: both TypeScript copies and the Python half are held
         # together by lma-ai-stack/test/test_configuration_store_contract.py.
         (

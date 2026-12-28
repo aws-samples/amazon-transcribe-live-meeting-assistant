@@ -9,9 +9,11 @@ Invoked synchronously by the meeting consent resolver for
 ``verifyMeetingConsentEvidence``, which has already applied the caller's access
 rule, read the meeting's consent record and found the evidence entry; it sends
 the image's key and what the model needs to judge it, and stores what this
-returns on the entry. This function reads the image, makes one model call,
-meters it against the meeting, and returns the parsed answer and verdict. It
-writes nothing to the meeting. See docs/meeting-consent.md.
+returns on the entry. This function reads and decodes the image, makes two
+model calls on it (its text, then its reading against the record) unless the
+image is rejected first, meters each call against the meeting, and returns the
+parsed answer and verdict. It writes nothing to the meeting. See
+docs/meeting-consent.md.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ import logging
 import os
 import re
 from datetime import datetime, timezone
-from typing import Any, Dict
+from typing import Any, Dict, Tuple
 
 import boto3
 import pure
@@ -44,15 +46,24 @@ FALLBACK_MODEL_ID = "amazon.nova-lite-v1:0"
 #: Bedrock Converse refuses an image larger than this.
 MAX_IMAGE_BYTES = 3_750_000
 MAX_OUTPUT_TOKENS = 1500
+#: The transcription call writes out every line of the image, which for a busy
+#: chat panel runs longer than the JSON answer.
+MAX_TRANSCRIPT_TOKENS = 2000
 
 S3 = boto3.client("s3", config=Config(retries={"mode": "adaptive", "max_attempts": 3}))
 BEDROCK = boto3.client(
     "bedrock-runtime",
     region_name=BEDROCK_REGION or None,
-    config=Config(retries={"mode": "adaptive", "max_attempts": 50}),
+    # Each attempt waits up to 45 seconds for its whole answer (the calls are
+    # not streamed); a throttled or timed-out attempt is retried while the
+    # function's 80-second limit lasts, and a check still running at that limit
+    # stores nothing and can be checked again.
+    config=Config(
+        connect_timeout=5, read_timeout=45, retries={"mode": "adaptive", "max_attempts": 50}
+    ),
 )
-# One model call per check, billed to the meeting. Inert when METERING_TABLE_NAME
-# is unset.
+# Each model call of a check (two, or none for an image rejected before the
+# model), billed to the meeting. Inert when METERING_TABLE_NAME is unset.
 METERING = MeteringWriter(source="consent-evidence-verifier")
 
 
@@ -102,9 +113,24 @@ def verify(event: Dict[str, Any]) -> Dict[str, Any]:
     if not call_id:
         raise VerificationError("no CallId")
     data = read_image(call_id, str(event.get("S3Key") or ""))
+    # An image that does not decode, is too small to hold a line of text, or
+    # is blank is judged not_visible without a model call: nothing in it can
+    # confirm the record.
+    problem = pure.inspect_image(data)
+    if problem is not None:
+        LOGGER.info("consent evidence of %s not sent to the model: %s", call_id, problem)
+        return {
+            **pure.unchecked_image(problem),
+            "Details": {
+                "ModelId": None,
+                "Confidence": None,
+                "Summary": None,
+                "InputTokens": 0,
+                "OutputTokens": 0,
+            },
+            "VerifiedAt": _now(),
+        }
     image_format = pure.image_format(data)
-    if image_format is None:
-        raise VerificationError("the evidence is not a JPEG, PNG, GIF or WebP image")
     # The Meeting Consent section's model, run within the Amazon Bedrock Models
     # section's Model inference geography.
     model_id = resolve_model_id(event.get("ModelId") or FALLBACK_MODEL_ID, region=BEDROCK_REGION)
@@ -140,45 +166,45 @@ def verify(event: Dict[str, Any]) -> Dict[str, Any]:
             own_names,
             event.get("SubjectReply"),
         )
-    response = BEDROCK.converse(
-        modelId=model_id,
-        messages=[
-            {
-                "role": "user",
-                "content": [
-                    {"image": {"format": image_format, "source": {"bytes": data}}},
-                    {"text": prompt},
-                ],
-            }
-        ],
-        inferenceConfig={"maxTokens": MAX_OUTPUT_TOKENS, "temperature": 0},
-    )
-    usage = response.get("usage") or {}
-    METERING.record(
+    # Two calls on the same image. The first writes out the image's text with
+    # nothing about the meeting in its prompt, so nothing in it can come from
+    # the prompt; the notice, and each reply that confirms the record, must be
+    # in it. The second reads the replies, with the meeting's context.
+    transcript, first_usage = _converse(
         call_id,
-        "ConsentVerification",
-        bedrock_service(model_id),
-        bedrock_usage(usage),
-        # Recorded against the region the model ran in when that is not the
-        # stack's own. The stack sets the override to its own region today; the
-        # comparison keeps metering right if it is ever pointed elsewhere.
-        region=BEDROCK_REGION if BEDROCK_REGION != os.environ.get("AWS_REGION") else None,
+        model_id,
+        image_format,
+        data,
+        pure.TRANSCRIBE_PROMPT,
+        MAX_TRANSCRIPT_TOKENS,
+        # A transcript cut off at its token limit is still text read from the
+        # image, up to where it stops; only the JSON answer must be whole.
+        keep_partial=True,
     )
-    text = "".join(
-        block.get("text", "")
-        for block in ((response.get("output") or {}).get("message") or {}).get("content") or []
+    text, second_usage = _converse(call_id, model_id, image_format, data, prompt, MAX_OUTPUT_TOKENS)
+    usage = {
+        unit: int(first_usage.get(unit) or 0) + int(second_usage.get(unit) or 0)
+        for unit in ("inputTokens", "outputTokens")
+    }
+    parsed = pure.parse_answer(
+        text, lma_messages, own_names, event.get("NoticeText"), transcript=transcript
     )
-    parsed = pure.parse_answer(text, lma_messages, own_names)
     subject = str(event.get("EventId") or "") or None
+    consent_phrases = [str(p) for p in event.get("ConsentPhrases") or [] if p]
+    objection_phrases = [str(p) for p in event.get("ObjectionPhrases") or [] if p]
     if caption:
-        judged = pure.caption_verdict(parsed, record_replies, subject)
+        judged = pure.caption_verdict(
+            parsed, record_replies, subject, consent_phrases, objection_phrases
+        )
     else:
         parsed = pure.resolve_subject_sender(
             parsed,
             event.get("SubjectReply"),
             participants + [str(r.get("ParticipantName") or "") for r in record_replies],
         )
-        judged = pure.verdict(parsed, record_replies, outside_chat, subject)
+        judged = pure.verdict(
+            parsed, record_replies, outside_chat, subject, consent_phrases, objection_phrases
+        )
     # Sizes and the verdict, never the content: names and replies are meeting data.
     LOGGER.info(
         "verified consent evidence of %s (%s) with %s: readable=%s verdict=%s replies=%d",
@@ -205,10 +231,66 @@ def verify(event: Dict[str, Any]) -> Dict[str, Any]:
             "InputTokens": int(usage.get("inputTokens") or 0),
             "OutputTokens": int(usage.get("outputTokens") or 0),
         },
-        "VerifiedAt": datetime.now(timezone.utc)
-        .isoformat(timespec="milliseconds")
-        .replace("+00:00", "Z"),
+        "VerifiedAt": _now(),
     }
+
+
+def _now() -> str:
+    """The current time as the record stores it (ISO 8601, milliseconds, Z)."""
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _converse(  # pylint: disable=too-many-arguments
+    call_id: str,
+    model_id: str,
+    image_format: str,
+    data: bytes,
+    prompt: str,
+    max_tokens: int,
+    keep_partial: bool = False,
+) -> Tuple[str, Dict]:
+    """One model call on the image, metered against the meeting: its text, and its usage.
+
+    An answer cut off at the token limit, or replaced by a content filter or a
+    guardrail, is not the model's reading of the image: its text is "", which
+    confirms nothing. With ``keep_partial``, an answer cut off at the token
+    limit (``max_tokens``) keeps the text written before the cut.
+    """
+    response = BEDROCK.converse(
+        modelId=model_id,
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    {"image": {"format": image_format, "source": {"bytes": data}}},
+                    {"text": prompt},
+                ],
+            }
+        ],
+        inferenceConfig={"maxTokens": max_tokens, "temperature": 0},
+    )
+    usage = dict(response.get("usage") or {})
+    METERING.record(
+        call_id,
+        "ConsentVerification",
+        bedrock_service(model_id),
+        bedrock_usage(usage),
+        # Recorded against the region the model ran in when that is not the
+        # stack's own. The stack sets the override to its own region today; the
+        # comparison keeps metering right if it is ever pointed elsewhere.
+        region=BEDROCK_REGION if BEDROCK_REGION != os.environ.get("AWS_REGION") else None,
+    )
+    stop_reason = response.get("stopReason")
+    if stop_reason not in pure.COMPLETE_STOP_REASONS and not (
+        keep_partial and stop_reason == "max_tokens"
+    ):
+        LOGGER.info("consent evidence model call stopped with %s", stop_reason)
+        return "", usage
+    text = "".join(
+        block.get("text", "")
+        for block in ((response.get("output") or {}).get("message") or {}).get("content") or []
+    )
+    return text, usage
 
 
 def handler(event: Dict[str, Any], _context: Any) -> Dict[str, Any]:
