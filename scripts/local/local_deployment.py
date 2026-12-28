@@ -530,7 +530,12 @@ class Deployment:
             "IsSentimentAnalysisEnabled": "false",
             "ShouldUseTranscriptKnowledgeBase": "false",
             "VoiceEnrollmentAvailable": "false",
-            "VPLaunchType": "LOCAL",
+            # Only when vp containers run (local_vp).
+            **(
+                {"VPLaunchType": "LOCAL"}
+                if getattr(getattr(self, "vp", None), "launcher", None) and self.vp.launcher.enabled
+                else {}
+            ),
         }
         return {
             "VITE_LMA_LOCAL_MODE": "true",

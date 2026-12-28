@@ -648,8 +648,9 @@ const main = async (): Promise<void> => {
     // live view opens on the meeting page rather than warmup navigation.
     if (statusManager && !isLocalTest) {
         try {
-            await statusManager.setVncReady();
-            log.info('✓ VNC endpoint published via AppSync');
+            if (await statusManager.setVncReady()) {
+                log.info('✓ VNC endpoint published via AppSync');
+            }
         } catch (error) {
             log.error('Failed to publish VNC endpoint:', error);
         }

@@ -70,6 +70,12 @@ CLAIM_WAIT_SECONDS = 20
 #: How far ahead of its meeting a scheduled VP starts (the VPScheduler's delay).
 SCHEDULE_LEAD_SECONDS = 120
 SCHEDULE_SCAN_SECONDS = 30
+#: How long a launch may wait for a container before it is given up as failed.
+PENDING_LIMIT_SECONDS = 30 * 60
+VP_OFF = (
+    "The Virtual Participant is off in this local deployment "
+    "(LMA_LOCAL_VP=off, or LMA_LOCAL_SPEECH=transcribe)."
+)
 #: How late a scheduled VP may still be launched, after its meeting's start.
 MISSED_AFTER_SECONDS = 15 * 60
 EVIDENCE_PREFIX = "lma-consent-evidence/"
@@ -254,8 +260,11 @@ class LocalVpLauncher:
         clock: Callable[[], float] = time.time,
         row_status: Callable[[str], str | None] | None = None,
         state_file: Path | None = None,
+        enabled: bool = True,
     ) -> None:
         self.region = region
+        #: Whether vp containers run; without them every launch is refused.
+        self.enabled = enabled
         self.state_machine_arn = (
             f"arn:aws:states:{region}:{LOCAL_ACCOUNT}:stateMachine:{prefix}{STATE_MACHINE_SUFFIX}"
         )
@@ -329,6 +338,8 @@ class LocalVpLauncher:
     def start_execution(self, params: dict) -> dict:
         if params.get("stateMachineArn") != self.state_machine_arn:
             raise LaunchRefused("not the local Virtual Participant launcher")
+        if not self.enabled:
+            raise LaunchRefused(VP_OFF)
         try:
             launch = json.loads(params.get("input") or "{}")
         except ValueError:
@@ -488,14 +499,29 @@ class LocalVpLauncher:
         """Running jobs that stopped asking for their state: the container was
         killed (out of memory, or Docker stopped)."""
         cutoff = self.clock() - LOST_AFTER_SECONDS
-        lost = []
+        stale = self.clock() - PENDING_LIMIT_SECONDS
+        lost, untaken = [], []
         with self.lock:
             for job in self.jobs.values():
                 if job.state == "RUNNING" and job.seen < cutoff:
                     job.state = "STOPPED"
                     lost.append(job)
-            if lost:
+                elif job.state == "PENDING" and job.created < stale:
+                    job.state = "STOPPED"
+                    if job.job_id in self.queue:
+                        self.queue.remove(job.job_id)
+                    untaken.append(job)
+            if lost or untaken:
                 self._save()
+        for job in untaken:
+            LOGGER.warning("job %s (%s): no container took it", job.job_id, job.vp_id)
+            self._forget_registry(job)
+            self.mark_failed(
+                job.vp_id,
+                "No Virtual Participant container was free to join this meeting. "
+                "Raise LMA_LOCAL_VP_SLOTS to run more than one at once.",
+                "local:no-free-container",
+            )
         for job in lost:
             LOGGER.warning("job %s (%s): its container stopped reporting", job.job_id, job.vp_id)
             self._forget_registry(job)
@@ -555,6 +581,8 @@ class ScheduledLaunches:
         from botocore.exceptions import ClientError  # noqa: PLC0415
 
         launched = 0
+        if not self.launcher.enabled:
+            return launched
         for row in self.due():
             try:
                 self.table.update_item(
@@ -1061,6 +1089,7 @@ def install(deployment: Any, environ=os.environ) -> Installed:
             "status"
         ),
         state_file=Path(deployment.state) / "vp-launch-jobs.json",
+        enabled=(environ.get("LMA_LOCAL_VP") or "off").strip().lower() == "on",
     )
     deployment.pool.services["vp"] = launcher.serve
     endpoint = BackendEndpoint(

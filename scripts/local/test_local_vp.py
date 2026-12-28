@@ -581,7 +581,7 @@ def test_the_consent_resolver_signs_links_with_the_link_key_only(tmp_path) -> No
     assert stat.S_IMODE((tmp_path / "evidence-link-key.json").stat().st_mode) == 0o600
 
 
-# ── what the review of the launch path asked for ────────────────────────────
+# ── restarts, cancellations and late launches ───────────────────────────────
 
 
 def test_launches_outlive_a_restart_of_the_server(tmp_path) -> None:
@@ -660,3 +660,30 @@ def test_a_scheduled_vp_long_past_its_meeting_is_not_launched() -> None:
     assert 10_000 + local_vp.SCHEDULE_LEAD_SECONDS in values
     assert 10_000 - local_vp.MISSED_AFTER_SECONDS in values
     assert ">=" in built.condition_expression
+
+
+def test_a_launch_is_refused_when_no_vp_container_runs() -> None:
+    launcher = local_vp.LocalVpLauncher(
+        region=REGION,
+        prefix="lma-local",
+        registry=FakeRegistry(),
+        mark_failed=lambda *a: None,
+        enabled=False,
+    )
+    with pytest.raises(local_vp.LaunchRefused, match="LMA_LOCAL_VP=off"):
+        start(launcher)
+    assert launcher.queue == []
+    table = FakeVpTable([{"id": "s", "status": "SCHEDULED", "isScheduled": True, "meetingTime": 1}])
+    assert local_vp.ScheduledLaunches(table, launcher, clock=lambda: 1).run_once() == 0
+    assert "localLaunchedAt" not in table.rows["s"]
+
+
+def test_a_launch_no_container_takes_is_given_up_as_failed() -> None:
+    clock = Clock()
+    launcher, registry, failed = make_launcher(clock)
+    start(launcher)
+    clock.now += local_vp.PENDING_LIMIT_SECONDS + 1
+    launcher.sweep()
+    assert failed == [("vp-1", "local:no-free-container")]
+    assert launcher.claim("vp-a", wait=0) is None
+    assert "vp-1" not in registry.items

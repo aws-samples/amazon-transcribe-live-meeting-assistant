@@ -60,6 +60,9 @@ services:
       AWS_EC2_METADATA_DISABLED: "true"
       # Where the server writes each backend container's key for its API
       # function (scripts/local/local_vp.py): a volume only that container mounts.
+      # Whether the vp containers run (./lma-local sets it from LMA_LOCAL_VP and
+      # LMA_LOCAL_SPEECH); with it off, a Virtual Participant launch is refused.
+      LMA_LOCAL_VP: ${LMA_LOCAL_VP_RUNNING:-off}
       LMA_LOCAL_VP_KEY_DIR: /data/vp-api
       LMA_LOCAL_TRANSCRIBER_KEY_DIR: /data/transcriber-api
     volumes:

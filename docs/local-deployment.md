@@ -385,7 +385,10 @@ minutes before its meeting, as its EventBridge schedule would. The container run
 meeting at a time; after each meeting it exits and Docker starts it again, with
 empty temporary directories, for the next. Set `LMA_LOCAL_VP_SLOTS` to have more than
 one at once. A VP whose container stops without saying how its meeting ended (out of
-memory, for example) is marked **Failed** on its page within three minutes. The server
+memory, for example) is marked **Failed** on its page within about four minutes. A
+launch that no container takes within 30 minutes (every slot is in a longer meeting)
+is marked **Failed** too. With `LMA_LOCAL_VP=off` or `LMA_LOCAL_SPEECH=transcribe` a
+launch is refused, and the VP's page says it could not be launched. The server
 keeps its launches in its data volume, so a restart of the `lma` container neither
 ends the meetings under way nor loses the launches waiting for a container. A
 scheduled VP whose meeting started more than 15 minutes ago (the computer was off at

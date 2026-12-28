@@ -1923,8 +1923,8 @@ export class VirtualParticipantStatusManager {
   async setVncReady(): Promise<boolean> {
     try {
       log.info(`Signaling VNC ready for VP ${this.participantId}`);
-      // The local deployment serves no live view: its noVNC port is reached only
-      // on the deployment's own network, so there is no endpoint to publish.
+      // The local deployment serves no live view: its noVNC port stays on the
+      // container's own loopback interface, so there is no endpoint to publish.
       if (isLocalLaunch(process.env.VP_LAUNCH_TYPE)) {
         log.info('Local deployment: no live view endpoint to publish');
         return false;
