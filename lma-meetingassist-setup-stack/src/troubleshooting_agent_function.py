@@ -1197,6 +1197,8 @@ def run_diagnosis(event: Dict[str, Any], context: Any = None) -> Dict[str, Any]:
         system_prompt=system_prompt,
         tools=build_tools(tools_impl, budget),
         hooks=[hook],
+        # The SDK's default handler would print the answer to the function's log.
+        callback_handler=None,
     )
 
     try:

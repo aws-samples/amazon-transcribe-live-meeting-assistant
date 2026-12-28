@@ -596,7 +596,7 @@ def test_the_handler_gives_the_knowledge_base_tools_the_knowledge_base_model(
     agent_tools: list = []
 
     class StubAgent:
-        def __init__(self, model=None, system_prompt=None, tools=None, hooks=None):
+        def __init__(self, model=None, system_prompt=None, tools=None, hooks=None, **_kwargs):
             agent_tools.extend(tools or [])
 
         def __call__(self, _message):

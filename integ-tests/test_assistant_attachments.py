@@ -24,6 +24,9 @@ open one throwaway meeting -- its owner and a User it is shared with -- and then
 ``test_an_answer_from_an_attached_file_is_not_added_to_the_meetings_transcript``
     After the owner's question about the file, the meeting's transcript, as the
     shared User reads it, holds no chat assistant answer and not the codeword.
+``test_an_answer_is_not_written_to_the_meeting_assistants_log``
+    After the owner's question about the file, the meeting assistant's log group
+    holds no line with the codeword (skipped at LogLevel DEBUG).
 
 The users, the meeting and the uploaded file are deleted afterwards, also when a
 test fails. Needs ``pycognito`` and ``websockets``.
@@ -278,3 +281,46 @@ def test_an_answer_from_an_attached_file_is_not_added_to_the_meetings_transcript
         assert not any(CODEWORD in (r.get("Transcript") or "") for r in found), "the answer is in the transcript"
         assert not any(r.get("Channel") == "CHAT_ASSISTANT" for r in found), "an assistant answer is in the transcript"
         time.sleep(5)
+
+
+def _assistant_log_group(deployment) -> str:
+    """The meeting assistant function's log group, from the nested stack's physical name."""
+    cfn = deployment.session.client("cloudformation")
+    nested = next(
+        r["PhysicalResourceId"]
+        for r in cfn.describe_stack_resources(StackName=deployment.stack_name)["StackResources"]
+        if r["LogicalResourceId"] == "MEETINGASSISTSETUP"
+    )
+    name = nested.split("/")[1] if nested.startswith("arn:") else nested
+    return f"/{name}/lambda/StrandsMeetingAssistFunction"
+
+
+def _log_lines(logs, group: str, started: int, pattern: str) -> int:
+    count = 0
+    for page in logs.get_paginator("filter_log_events").paginate(
+        logGroupName=group, startTime=started, filterPattern=pattern
+    ):
+        count += len(page.get("events") or [])
+    return count
+
+
+def test_an_answer_is_not_written_to_the_meeting_assistants_log(deployment, accounts, meeting, attached) -> None:
+    """At LogLevel INFO the assistant's log records identifiers, sizes and outcomes, not its answers."""
+    parameters = deployment.session.client("cloudformation").describe_stacks(StackName=deployment.stack_name)[
+        "Stacks"
+    ][0].get("Parameters", [])
+    level = next((p["ParameterValue"] for p in parameters if p["ParameterKey"] == "LogLevel"), "INFO")
+    if level.upper() == "DEBUG":
+        pytest.skip("the stack logs at DEBUG, which records meeting content by design")
+    started = int(time.time() * 1000)
+    answer = _ask(deployment, meeting, accounts["files-owner"], attached)
+    assert CODEWORD in answer, "the answer did not come from the file, so the log check proves nothing"
+    logs = deployment.session.client("logs")
+    group = _assistant_log_group(deployment)
+    # Wait until the invocation that answered has reached the log, so the right window is read.
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline and not _log_lines(logs, group, started, '"END RequestId"'):
+        time.sleep(10)
+    assert _log_lines(logs, group, started, '"END RequestId"'), "the assistant's invocation is not in its log"
+    found = _log_lines(logs, group, started, f'"{CODEWORD}"')
+    assert not found, f"{found} log lines hold the answer's text"
