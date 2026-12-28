@@ -441,6 +441,12 @@ def run_command(run: Run, name: str, command: list[str], timeout: float) -> tupl
     return code, out
 
 
+def _within_budget(run: Run, timeout: float, clock: Callable[[], float]) -> float:
+    """``timeout``, cut to the time left in the run's budget."""
+    left = run.time_left(clock)
+    return timeout if left is None else max(1.0, min(timeout, left))
+
+
 def run_step(
     run: Run,
     step: Step,
@@ -461,11 +467,16 @@ def run_step(
             if step.command and step.command[-1] != "up":
                 # The server is started again with the fresh credentials; nothing
                 # is rebuilt, and the data is kept.
-                code, out = run_command(run, step.name, ["./lma-local", "up"], 600)
+                code, out = run_command(
+                    run, step.name, ["./lma-local", "up"], _within_budget(run, 600, clock)
+                )
                 if code != 0:
                     raise StepFailed(
                         "./lma-local up with fresh credentials: " + failure_reason(out)
                     )
+                left = run.time_left(clock)
+                if left is not None and left < _MIN_STEP_SECONDS:
+                    raise StepFailed("the run's time budget was used up before the step started")
         if step.check is not None:
             output = step.check()
             _log(run, step.name, output)
@@ -474,12 +485,18 @@ def run_step(
         attempts = step.retries + 1
         code, out = 1, ""
         for attempt in range(1, attempts + 1):
-            left = run.time_left(clock)
-            timeout = step.timeout if left is None else max(1.0, min(step.timeout, left))
-            code, out = run_command(run, step.name, step.command, timeout)
+            code, out = run_command(
+                run, step.name, step.command, _within_budget(run, step.timeout, clock)
+            )
             if code == 0:
                 break
             if attempt < attempts:
+                left = run.time_left(clock)
+                if left is not None and left < step.retry_pause + _MIN_STEP_SECONDS:
+                    # Not enough budget for a real retry: this attempt's failure,
+                    # not a retry cut short, is what the report says.
+                    _log(run, step.name, "(no time left in the run's budget for a retry)")
+                    break
                 _log(run, step.name, f"(attempt {attempt} of {attempts} failed; trying again)")
                 time.sleep(step.retry_pause)
         if code != 0:
@@ -620,6 +637,8 @@ def main(argv: list[str] | None = None, resolve: Callable[[], dict[str, str]] | 
         run_command(run, "deployment logs", ["./lma-local", "logs"], 300)
     if not args.keep:
         run_command(run, "reset", ["./lma-local", "reset"], 600)
+        if args.buildkit_container:
+            run_command(run, "reset", ["docker", "buildx", "rm", BUILDER_NAME], 120)
 
     args.report.write_bytes(junit(run.results))
     print("\n===== summary")

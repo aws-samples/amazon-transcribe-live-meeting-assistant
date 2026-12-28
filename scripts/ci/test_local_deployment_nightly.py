@@ -337,3 +337,46 @@ def test_steps_past_the_time_budget_are_not_started_and_a_running_one_is_cut(
     now["t"] = 1000.0 + 250
     late = nightly.run_step(run, step, resolve=dict, clock=lambda: now["t"])
     assert late.status == "skipped" and "time budget" in late.message
+
+
+def test_a_retry_with_no_budget_left_is_not_started_and_the_first_error_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[float] = []
+
+    def fake(run_, name, command, timeout):
+        calls.append(timeout)
+        now["t"] += 200
+        return 1, "ERROR: 429 Too Many Requests"
+
+    monkeypatch.setattr(nightly, "run_command", fake)
+    monkeypatch.setattr(nightly.time, "sleep", lambda seconds: None)
+    now = {"t": 0.0}
+    run = _run(tmp_path)
+    run.deadline = 300.0
+    step = nightly.Step("up", ["./lma-local", "up"], timeout=1500, retries=1, retry_pause=60)
+    result = nightly.run_step(run, step, resolve=dict, clock=lambda: now["t"])
+    assert calls == [300.0]
+    assert result.status == "failed" and "429" in result.message
+
+
+def test_the_credential_refresh_up_is_held_to_the_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[list[str], float]] = []
+
+    def fake(run_, name, command, timeout):
+        calls.append((command, timeout))
+        now["t"] += timeout
+        return 0, "ok"
+
+    monkeypatch.setattr(nightly, "run_command", fake)
+    now = {"t": 0.0}
+    run = _run(tmp_path)
+    run.deadline = 120.0
+    step = nightly.Step("smoke", ["./lma-local", "smoke"], fresh_credentials=True)
+    result = nightly.run_step(
+        run, step, resolve=lambda: {"AWS_ACCESS_KEY_ID": "A"}, clock=lambda: now["t"]
+    )
+    assert calls == [(["./lma-local", "up"], 120.0)]
+    assert result.status == "failed" and "time budget" in result.message

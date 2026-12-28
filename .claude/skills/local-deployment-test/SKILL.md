@@ -107,8 +107,7 @@ comfortable. Re-run P2 and P4 afterwards.
   reach the container; export them first with
   `eval "$(aws configure export-credentials --format env)"`.
 - **An Amazon Bedrock API key**, in `AWS_BEARER_TOKEN_BEDROCK`, only on a checkout
-  that has the Bedrock API key change (pull request 1708, not yet on every branch):
-  check with `./lma-local help | grep -c AWS_BEARER_TOKEN_BEDROCK` (1 or
+  that supports one: check with `./lma-local help | grep -c AWS_BEARER_TOKEN_BEDROCK` (1 or
   more means it does). A short-term key is bound to the Region it was made in, so make
   it in `LMA_LOCAL_AWS_REGION`. If the checkout does not support it, use credentials.
 
@@ -165,7 +164,7 @@ the key.
 
 | ID | Step | Pass when |
 |---|---|---|
-| K1 | The user makes a short-term key for `LMA_LOCAL_AWS_REGION` in the Amazon Bedrock console (**API keys > Generate short-term API key**) and exports it, or you make one from their credentials: `pip install aws-bedrock-token-generator`, then `export AWS_BEARER_TOKEN_BEDROCK=$(python3 -c 'from aws_bedrock_token_generator import provide_token; print(provide_token(region="us-east-1"))')` | `[ -n "$AWS_BEARER_TOKEN_BEDROCK" ]` |
+| K1 | The user makes a short-term key for `LMA_LOCAL_AWS_REGION` in the Amazon Bedrock console (**API keys > Generate short-term API key**) and exports it, or you make one from their credentials: `pip install aws-bedrock-token-generator==1.1.0`, then `export AWS_BEARER_TOKEN_BEDROCK=$(python3 -c 'import os; from aws_bedrock_token_generator import provide_token; print(provide_token(region=os.environ.get("LMA_LOCAL_AWS_REGION", "us-east-1")))')` | `[ -n "$AWS_BEARER_TOKEN_BEDROCK" ]` |
 | K2 | No credentials in that shell: `unset AWS_PROFILE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN; mkdir -p /tmp/no-aws; export LMA_LOCAL_AWS_DIR=/tmp/no-aws` | — |
 | K3 | `./lma-local check-aws` | `Amazon Bedrock API key found (AWS_BEARER_TOKEN_BEDROCK)`, two `Amazon Bedrock answered with <model>` lines and `Your Amazon Bedrock API key can use Amazon Bedrock.`; the key is not printed |
 | K4 | `LMA_LOCAL_SPEECH=transcribe ./lma-local up` | Refuses: `LMA_LOCAL_SPEECH=transcribe needs AWS credentials` |
