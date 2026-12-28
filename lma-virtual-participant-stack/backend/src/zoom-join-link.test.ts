@@ -267,3 +267,44 @@ test('a personal meeting link given with http is requested over https', () => {
     assert.ok(link);
     assert.ok(link.url.startsWith('https://example.zoom.us/my/someone?pwd='), link.url);
 });
+
+test('a ZoomGov join link is read like a zoom.us one, with its ZoomGov origin', () => {
+    assert.deepEqual(parseZoomJoinLink(`https://agency.zoomgov.com/j/1601234567?pwd=${TOKEN}`), {
+        meetingId: '1601234567',
+        pwd: TOKEN,
+        origin: 'https://zoomgov.com',
+    });
+    assert.deepEqual(parseZoomJoinLink('https://www.zoomgov.com/wc/1601234567/join'), {
+        meetingId: '1601234567',
+        origin: 'https://zoomgov.com',
+    });
+    assert.deepEqual(parseZoomJoinLink('https://zoomgov.com/wc/join/1601234567'), {
+        meetingId: '1601234567',
+        origin: 'https://zoomgov.com',
+    });
+    assert.deepEqual(parseZoomJoinLink('https://www.zoomgov.mil/j/1621234567'), {
+        meetingId: '1621234567',
+        origin: 'https://zoomgov.mil',
+    });
+    assert.equal(parseZoomJoinLink('https://zoomgov.com.example.com/j/1601234567'), null);
+    assert.deepEqual(resolveZoomMeeting(`https://agency.zoomgov.com/j/1601234567?pwd=${TOKEN}`, ''), {
+        meetingId: '1601234567',
+        meetingPassword: TOKEN,
+        webOrigin: 'https://zoomgov.com',
+    });
+});
+
+test('a ZoomGov personal meeting link resolves to its meeting on the ZoomGov origin', async () => {
+    const link = parseZoomPersonalLink('https://agency.zoomgov.com/my/someone');
+    assert.ok(link);
+    const invite: ZoomInviteWithLink = {
+        meetingId: link.url,
+        zoomPersonalLink: link,
+        zoomWebOrigin: 'https://zoomgov.com',
+    };
+    const request: ZoomRedirectRequest = async () => ({ status: 302, location: 'https://www.zoomgov.com/j/16535735430?_x_zm_rtaid=x' });
+    assert.equal(await applyZoomPersonalLink(invite, request), true);
+    assert.equal(invite.meetingId, '16535735430');
+    assert.equal(invite.zoomWebOrigin, 'https://zoomgov.com');
+    assert.equal(invite.zoomPersonalLink, undefined);
+});

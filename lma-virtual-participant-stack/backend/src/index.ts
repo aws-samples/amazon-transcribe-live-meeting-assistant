@@ -18,6 +18,7 @@ import { grantMeetingMediaPermissions } from './meeting-permissions.js';
 import { blankCameraInitScript } from './blank-camera.js';
 import { details, ExitInfo, formatExitMessage, didJoinMeeting, normalizeExitTrigger } from './details.js';
 import { startupMeetingPassword } from './startup-meeting-password.js';
+import { applyGovMeetingCloud } from './gov-meeting-join.js';
 import { failLaunchIfPasswordUnreadable } from './meeting-password-source.js';
 import { transcriptionService } from './scribe.js';
 import { VirtualParticipantStatusManager, beginShutdown } from './status-manager.js';
@@ -319,6 +320,12 @@ const main = async (): Promise<void> => {
     log.info(`Meeting ID: ${/:\/\//.test(details.invite.meetingId) ? `<link:${details.invite.meetingId.split('://')[1].split(/[/?#]/)[0]}>` : details.invite.meetingId}`);
     log.info(`Meeting Name: ${details.invite.meetingName}`);
     log.info(`LMA User: ${details.lmaUser}`);
+    // A ZoomGov or Teams GCC High / DoD meeting: its web-client origin, and the
+    // join method its cloud allows (gov-meeting-join.ts). Before the browser
+    // launch, whose WebRTC flags follow the Teams join method.
+    for (const note of await applyGovMeetingCloud(details, !!(process.env.ZOOM_CREDENTIALS_SECRET_NAME || '').trim())) {
+        log.info(note);
+    }
     
 
 

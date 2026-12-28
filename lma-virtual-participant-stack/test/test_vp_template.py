@@ -1588,6 +1588,14 @@ def test_scheduled_ecs_launch_types_still_use_run_task(raw: str, launch_type: st
     assert env["ENABLE_VIDEO_RECORDING"] == "true"
 
 
+def test_scheduled_ecs_target_takes_the_partition_of_the_scheduler_role(raw: str, monkeypatch) -> None:
+    monkeypatch.setitem(
+        SCHEDULER_ENV, "SCHEDULER_ROLE_ARN", "arn:aws-us-gov:iam::1:role/EcsTarget"
+    )
+    target = _run_scheduler(raw, "FARGATE")["Target"]
+    assert target["Arn"] == "arn:aws-us-gov:scheduler:::aws-sdk:ecs:runTask"
+
+
 def test_scheduled_microvm_invokes_the_launcher_not_run_task(raw: str) -> None:
     """The regression from issue #613.
 

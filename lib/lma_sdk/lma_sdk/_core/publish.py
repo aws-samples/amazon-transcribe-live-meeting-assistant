@@ -29,6 +29,8 @@ import botocore.exceptions
 from lma_sdk._core import images as image_build
 from lma_sdk._core import remote_image_builder
 from lma_sdk._core import lambda_build
+from lma_sdk._core.govcloud import publish as govcloud_publish
+from lma_sdk._core.govcloud import rules as govcloud_rules
 from lma_sdk._core.image_bootstrap import inline as image_bootstrap_inline
 from lma_sdk.exceptions import LMAPublishError, LMAValidationError
 from lma_sdk.models.publish import (
@@ -876,6 +878,25 @@ def _git_untracked_preflight(
 # Publisher — main publish orchestrator
 # ──────────────────────────────────────────────────────────────
 
+def resolve_govcloud(requested: bool, region: str) -> bool:
+    """Whether a publish to ``region`` produces the GovCloud templates.
+
+    Always in a GovCloud Region, where the commercial templates cannot deploy;
+    elsewhere when asked for (to build and check them from a commercial account).
+    A GovCloud Region other than the supported one is refused.
+    """
+    if region.startswith(govcloud_rules.GOVCLOUD_REGION_PREFIX):
+        if region != govcloud_rules.SUPPORTED_REGION:
+            raise LMAValidationError(
+                f"LMA supports AWS GovCloud (US) in {govcloud_rules.SUPPORTED_REGION} only, not "
+                f"{region}: {region} does not offer Amazon Translate, Amazon Comprehend, Amazon "
+                "Transcribe language identification and redaction, or Amazon Bedrock AgentCore, "
+                "which LMA uses. See docs/govcloud-deployment.md."
+            )
+        return True
+    return bool(requested)
+
+
 class Publisher:
     """Orchestrates building and publishing LMA artifacts to S3."""
 
@@ -886,6 +907,10 @@ class Publisher:
         # artifact URLs and the packaging subprocesses all use the same Region
         # whatever the client's session, profile or environment default is.
         self._region: str | None = None
+        # Whether this publish also produces the GovCloud templates (publish()).
+        self._govcloud = False
+        self._validating_govcloud = False
+        self._govcloud_ui_bundle: str | None = None
 
     @property
     def _target_region(self) -> str:
@@ -937,6 +962,8 @@ class Publisher:
         prefix_and_version = f"{prefix}/{version}"
         region = config.region
         self._region = region
+        self._govcloud = resolve_govcloud(config.govcloud, region)
+        self._govcloud_ui_bundle = None
 
         # Check prerequisites
         if progress_callback:
@@ -1125,11 +1152,39 @@ class Publisher:
             tmpdir=tmpdir,
         )
 
+        govcloud_url = ""
+        govcloud_summary: list[str] = []
+        stacks_ok = all(r.success for r in stack_results) and main_result["success"]
+        if self._govcloud and stacks_ok:
+            if progress_callback:
+                progress_callback("lma-main-govcloud", "Transforming the templates for AWS GovCloud (US)...")
+            try:
+                govcloud = self._publish_govcloud(bucket, region, prefix, prefix_and_version)
+                govcloud_url = govcloud.template_url
+                govcloud_summary = govcloud.summary_lines()
+                for line in govcloud_summary:
+                    logger.info("GovCloud: %s", line)
+                if progress_callback:
+                    progress_callback("lma-main-govcloud", "Done (GovCloud templates linted and uploaded)")
+            except govcloud_publish.GovCloudPublishError as error:
+                logger.error("GovCloud transform failed: %s", error)
+                main_result = {**main_result, "success": False, "error": str(error)}
+                stack_results.append(StackPublishResult(
+                    stack_name="lma-main-govcloud", success=False, message=str(error),
+                ))
+                if progress_callback:
+                    progress_callback("lma-main-govcloud", f"FAILED: {error}")
+
         # Set public ACLs if requested
         if config.public:
             if progress_callback:
                 progress_callback("acl", "Setting public read ACLs...")
             self._set_public_acls(bucket, prefix_and_version, prefix)
+            if govcloud_url:
+                self._s3.put_object_acl(
+                    ACL="public-read", Bucket=bucket,
+                    Key=f"{prefix}/{govcloud_publish.GOVCLOUD_MAIN_TEMPLATE}",
+                )
 
         # Cleanup
         shutil.rmtree(tmpdir, ignore_errors=True)
@@ -1137,10 +1192,17 @@ class Publisher:
         total_duration = time.time() - start_time
         all_success = all(r.success for r in stack_results) and main_result["success"]
         template_url = main_result.get("template_url", "")
+        console_domain = (
+            "console.amazonaws-us-gov.com"
+            if region.startswith(govcloud_rules.GOVCLOUD_REGION_PREFIX)
+            else "console.aws.amazon.com"
+        )
         console_url = (
-            f"https://{region}.console.aws.amazon.com/cloudformation/home"
+            f"https://{region}.{console_domain}/cloudformation/home"
             f"?region={region}#/stacks/create/review"
-            f"?templateURL={template_url}&stackName=LMA"
+            # The GovCloud template deploys only in a GovCloud Region.
+            f"?templateURL={govcloud_url if console_domain != 'console.aws.amazon.com' else template_url}"
+            "&stackName=LMA"
         )
         cli_command = (
             f"aws cloudformation deploy --region {region} "
@@ -1161,6 +1223,32 @@ class Publisher:
             stack_results=stack_results,
             duration_seconds=round(total_duration, 1),
             message="Publish completed successfully" if all_success else "Publish completed with errors",
+            govcloud_template_url=govcloud_url,
+            govcloud_summary=govcloud_summary,
+        )
+
+    def _publish_govcloud(self, bucket: str, region: str, prefix: str, prefix_and_version: str):
+        """Transform the uploaded templates for GovCloud, lint them and upload them."""
+
+        def validate(url: str) -> None:
+            # Only a GovCloud Region's CloudFormation is asked: elsewhere the
+            # template is for another partition, and the lint gate has checked it.
+            if not region.startswith(govcloud_rules.GOVCLOUD_REGION_PREFIX):
+                return
+            self._validating_govcloud = True
+            try:
+                self._validate_template(url)
+            finally:
+                self._validating_govcloud = False
+
+        return govcloud_publish.publish_govcloud(
+            s3=self._s3,
+            bucket=bucket,
+            region=region,
+            prefix=prefix,
+            prefix_and_version=prefix_and_version,
+            options=govcloud_rules.TransformOptions(ui_bundle=self._govcloud_ui_bundle),
+            validate=validate,
         )
 
     # ── S3 helpers ────────────────────────────────────────────
@@ -1532,6 +1620,13 @@ class Publisher:
         # 2. The web UI (the Makefile's ui-bundle target), uploaded beside the template.
         ui_bundle = self._build_ui_bundle(stack_dir, version, region)
         self._s3.upload_file(str(ui_bundle), bucket, f"{s3_prefix}/{ui_bundle.name}")
+        if getattr(self, "_govcloud", False):
+            # The GovCloud web UI is served under the REST API's stage path.
+            gov_bundle = self._build_ui_bundle(
+                stack_dir, version, region, base=f"/{govcloud_rules.API_STAGE}/"
+            )
+            self._s3.upload_file(str(gov_bundle), bucket, f"{s3_prefix}/{gov_bundle.name}")
+            self._govcloud_ui_bundle = gov_bundle.name
 
         # 3. The stamped templates.
         images = {
@@ -1618,10 +1713,17 @@ class Publisher:
         _refuse_unresolved_tokens(text, where)
         return text
 
-    def _build_ui_bundle(self, stack_dir: Path, version: str, region: str) -> Path:
-        """Build (or reuse) the web UI zip with the Makefile's ui-bundle target."""
+    def _build_ui_bundle(self, stack_dir: Path, version: str, region: str, base: str = "") -> Path:
+        """Build (or reuse) the web UI zip with the Makefile's ui-bundle target.
+
+        ``base`` is the path the UI is served under (``UI_BASE``); empty for the
+        root, as behind CloudFront.
+        """
+        command = ["make", "--no-print-directory", "ui-bundle", f"RELEASE_VERSION={version}"]
+        if base:
+            command.append(f"UI_BASE={base}")
         result = self._run_command(
-            ["make", "--no-print-directory", "ui-bundle", f"RELEASE_VERSION={version}"],
+            command,
             cwd=str(stack_dir),
             desc="build the web UI",
             region=region,
@@ -1975,7 +2077,19 @@ class Publisher:
 
         script.chmod(0o755)
         cmd = [str(script), bucket, prefix_and_version, region]
-        self._run_command(cmd, cwd=str(stack_dir), desc=f"delegate {stack_def.name}", region=region)
+        self._run_command(
+            cmd,
+            cwd=str(stack_dir),
+            desc=f"delegate {stack_def.name}",
+            region=region,
+            # A GovCloud publish validates the GovCloud copy of the template instead.
+            extra_env=(
+                {"LMA_SKIP_TEMPLATE_VALIDATION": "1"}
+                if getattr(self, "_govcloud", False)
+                and region.startswith(govcloud_rules.GOVCLOUD_REGION_PREFIX)
+                else None
+            ),
+        )
 
         return {"message": f"Delegated to {stack_def.delegate_script}"}
 
@@ -2114,7 +2228,21 @@ class Publisher:
     # ── Utilities ─────────────────────────────────────────────
 
     def _validate_template(self, template_url: str) -> None:
-        """Validate a CloudFormation template URL."""
+        """Validate a CloudFormation template URL.
+
+        Skipped for the commercial templates of a publish in a GovCloud Region:
+        they declare resource types that Region lacks, and the GovCloud copies
+        made from them are linted for it and validated there instead. A
+        ``--govcloud`` publish in a commercial Region validates the commercial
+        templates as usual (the GovCloud copies are linted only).
+        """
+        if (
+            getattr(self, "_govcloud", False)
+            and self._target_region.startswith(govcloud_rules.GOVCLOUD_REGION_PREFIX)
+            and not getattr(self, "_validating_govcloud", False)
+        ):
+            logger.info("GovCloud publish: not validating the commercial template %s", template_url)
+            return
         try:
             self._cfn.validate_template(TemplateURL=template_url)
         except botocore.exceptions.ClientError as e:
@@ -2139,6 +2267,7 @@ class Publisher:
         desc: str = "",
         timeout: int = 1200,
         region: str | None = None,
+        extra_env: dict | None = None,
     ) -> subprocess.CompletedProcess:
         """Run a shell command, raising LMAPublishError on failure.
 
@@ -2156,6 +2285,7 @@ class Publisher:
         logger.info("Running: %s (cwd=%s)", " ".join(cmd), cwd)
 
         env = os.environ.copy()
+        env.update(extra_env or {})
         if region:
             env["AWS_REGION"] = region
             env["AWS_DEFAULT_REGION"] = region

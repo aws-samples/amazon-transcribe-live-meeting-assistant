@@ -567,7 +567,9 @@ const MeetingAssistantPanel = ({
 
   // Note: encodeURIComponent is required because callId may contain characters like '+'
   // which URLSearchParams.get() would otherwise decode as a space.
-  const iframeSrc = `/strands-chat.html?callId=${encodeURIComponent(callId)}`;
+  // Under the app's base path (`/` behind CloudFront, the API stage's path where
+  // the REST API serves the web UI).
+  const iframeSrc = `${import.meta.env.BASE_URL}strands-chat.html?callId=${encodeURIComponent(callId)}`;
   logger.debug(`Agent Assist Mode: ${runtimeEnv.VITE_AGENT_ASSIST_MODE}, using frame ${iframeSrc}`);
 
   useEffect(() => {

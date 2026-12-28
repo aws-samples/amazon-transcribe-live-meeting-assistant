@@ -48,6 +48,7 @@ import {
 import { startDialogWatchdog } from './dialog-watchdog.js';
 import { gotoMeetingPage, MEETING_HOST_PATTERNS } from './meeting-navigation.js';
 import { zoomPasswordKind, zoomWebJoinUrl } from './meeting-password.js';
+import { isZoomGovOrigin } from './meeting-clouds.js';
 import { applyZoomPersonalLink, zoomSaysMeetingDoesNotExist } from './zoom-join-link.js';
 import { humanClick, humanType } from './prejoin-actions.js';
 import {
@@ -809,7 +810,15 @@ export default class Zoom {
             }
         }
 
-        const zoomCredentialsSecretName = (process.env.ZOOM_CREDENTIALS_SECRET_NAME || '').trim();
+        let zoomCredentialsSecretName = (process.env.ZOOM_CREDENTIALS_SECRET_NAME || '').trim();
+        // The stored Zoom account is a zoom.us account, which ZoomGov does
+        // not sign in: a ZoomGov meeting is joined as a guest
+        // (meeting-clouds.ts; index.ts finds the cloud of a bare meeting
+        // number before the join when an account is stored).
+        if (zoomCredentialsSecretName && isZoomGovOrigin(details.invite.zoomWebOrigin)) {
+            log.info('[zoom] The meeting is on ZoomGov, where the stored zoom.us account does not sign in; joining as a guest.');
+            zoomCredentialsSecretName = '';
+        }
         let signedInToZoom = false;
         if (zoomCredentialsSecretName) {
             // Phase: SIGNING_IN. Kept distinct from JOINING (below) in the logs
@@ -980,7 +989,7 @@ export default class Zoom {
         // that way AFTER the page had already reached the meeting URL (#547).
         await gotoMeetingPage(
             page,
-            zoomWebJoinUrl(details.invite.meetingId, details.invite.meetingPassword),
+            zoomWebJoinUrl(details.invite.meetingId, details.invite.meetingPassword, details.invite.zoomWebOrigin),
             MEETING_HOST_PATTERNS.zoom,
             'zoom-join',
         );

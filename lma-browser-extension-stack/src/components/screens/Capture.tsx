@@ -197,7 +197,9 @@ function Capture() {
   }, [stopTranscription]);
 
   const openInLMA = useCallback(async () => {
-    const url = `${settings.cloudfrontEndpoint}/#/calls/${currentCall.callId}`;
+    // The endpoint ends with a slash, and in AWS GovCloud (US) it has a path (the
+    // REST API's stage), which an empty segment would leave.
+    const url = `${settings.cloudfrontEndpoint.replace(/\/+$/, '')}/#/calls/${currentCall.callId}`;
     window.open(url, '_blank', 'noreferrer');
   }, [currentCall, settings])
 

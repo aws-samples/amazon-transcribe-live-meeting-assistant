@@ -33,6 +33,7 @@ import { ChecklistEditor } from '../call-panel/ChecklistPanel';
 import { MEETING_CONSENT_OPTIONS, meetingConsentOptionsFor } from './meeting-consent-options';
 import { GUIDANCE_OPTIONS } from './guidance-options';
 import { isMeetingUrl, zoomMeetingLinkHint } from './launch-settings';
+import { govMeetingLinkHint } from './meeting-clouds';
 import { PLATFORM_OPTIONS, agendaIsTooLong, meetingIdError } from './vp-form';
 import { summaryProfileOptions } from '../../hooks/use-summary-profiles';
 
@@ -150,7 +151,12 @@ const VirtualParticipantFormFields = ({
           isGoogleMeetForm
             ? 'The meeting has to accept guests who join from a browser without a Google account, and ' +
               'someone in it may need to admit the participant.'
-            : zoomMeetingLinkHint(form.meetingPlatform, form.meetingId) || undefined
+            : [
+                govMeetingLinkHint(form.meetingPlatform, form.meetingId),
+                zoomMeetingLinkHint(form.meetingPlatform, form.meetingId),
+              ]
+                .filter(Boolean)
+                .join(' ') || undefined
         }
         errorText={idError || undefined}
         constraintText={(!form.meetingId && meetingIdNote) || undefined}

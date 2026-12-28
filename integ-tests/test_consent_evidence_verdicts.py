@@ -37,12 +37,20 @@ screenshots the way those rules need:
    consent; the same line under Ana Silva's name is ``not_visible`` and names
    Bo Chen.
 
+8. **Verified means the notice can be read in the image.** With no typed
+   reply on the record, a chat image showing the notice is ``confirmed``;
+   a blank image, a one-pixel image and a corrupt one are ``not_visible``
+   without a model call; and a chat image of other messages, without the
+   notice, is ``not_visible`` (see "What verified means" in
+   docs/meeting-consent.md).
+
 Each case uploads one small synthetic image under a synthetic meeting's
 evidence folder, which no meeting record names, invokes the verifier function
 directly with the payload the meeting consent resolver sends (the
 deployment's **Evidence check model** included), and removes every
-version of the image afterwards. Each check is one model call, metered against
-the synthetic meeting (metering records expire on their own).
+version of the image afterwards. Each check is two model calls (none for the
+blank, one-pixel and corrupt images, which are rejected before the model),
+metered against the synthetic meeting (metering records expire on their own).
 
 Opt-in, with the other consent tests: it runs only with ``LMA_TEST_CONSENT=1``
 because it calls Amazon Bedrock, and needs Pillow (``pip install -r
@@ -204,6 +212,16 @@ def check(
         key, body = f"{meeting['folder']}{name}-chat.jpg", chat_jpeg(messages)
     else:
         key, body = f"{meeting['folder']}{name}-caption-a1b2c3.jpg", image
+    verification = run(stack, verifier_name, meeting, model_id, name, key, body, replies, **payload)
+    # The shape every check now has: a sentence, and the model under Details.
+    assert verification.get("Explanation"), verification
+    assert (verification.get("Details") or {}).get("ModelId"), verification
+    assert "ModelId" not in verification and "Confidence" not in verification, verification
+    return verification
+
+
+def run(stack, verifier_name, meeting, model_id, name, key, body, replies, **payload) -> dict:
+    """Uploads ``body`` under ``key`` and runs the deployed verifier on it; its Verification."""
     stack.session.client("s3").put_object(
         Bucket=stack.recordings_bucket, Key=key, Body=body, ContentType="image/jpeg"
     )
@@ -234,12 +252,7 @@ def check(
     assert answer.get("Ok"), (
         f"the check did not run (is the evidence check model enabled in Bedrock?): {answer}"
     )
-    verification = answer["Verification"]
-    # The shape every check now has: a sentence, and the model under Details.
-    assert verification.get("Explanation"), verification
-    assert (verification.get("Details") or {}).get("ModelId"), verification
-    assert "ModelId" not in verification and "Confidence" not in verification, verification
-    return verification
+    return answer["Verification"]
 
 
 def test_objection_then_consent_from_one_person_is_confirmed_by_the_latest_reply(
@@ -421,3 +434,75 @@ def test_a_caption_line_of_somebody_else_does_not_confirm_the_spoken_reply(
     )
     assert verification["Verdict"] == "not_visible", described(verification)
     assert verification["MissingParticipants"] == ["Bo Chen"], described(verification)
+
+
+def flat_png(width: int, height: int) -> bytes:
+    """An image of one flat colour: no text at all."""
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (width, height), (255, 255, 255)).save(out, format="PNG")
+    return out.getvalue()
+
+
+@pytest.mark.parametrize(
+    "image",
+    ["blank", "one-pixel", "corrupt"],
+)
+def test_a_blank_tiny_or_corrupt_image_is_not_verified(stack, verifier_name, meeting, model_id, image) -> None:
+    body = {
+        "blank": lambda: flat_png(1280, 720),
+        "one-pixel": lambda: flat_png(1, 1),
+        "corrupt": lambda: b"\x89PNG\r\n\x1a\n" + b"\x00not an image" * 20,
+    }[image]()
+    verification = run(
+        stack,
+        verifier_name,
+        meeting,
+        model_id,
+        image,
+        f"{meeting['folder']}{image}-chat.png",
+        body,
+        [],
+        Participants=["Ana Silva"],
+        OwnNames=[VP_NAME],
+    )
+    assert verification["Verdict"] == "not_visible", described(verification)
+    assert verification["NoticeVisible"] is False and not verification.get("Replies"), described(verification)
+    # Judged before any model call.
+    assert (verification.get("Details") or {}).get("ModelId") is None, described(verification)
+    assert verification.get("Explanation"), verification
+
+
+def test_an_image_without_the_notice_is_not_verified(stack, verifier_name, meeting, model_id) -> None:
+    verification = check(
+        stack,
+        verifier_name,
+        meeting,
+        model_id,
+        "no-notice",
+        [("Ana Silva", "Morning all, the slides are in the shared folder.")],
+        [],
+        Participants=["Ana Silva"],
+        OwnNames=[VP_NAME],
+    )
+    assert verification["Verdict"] == "not_visible", described(verification)
+    assert verification["NoticeVisible"] is False, described(verification)
+
+
+def test_an_image_showing_the_notice_is_verified(stack, verifier_name, meeting, model_id) -> None:
+    verification = check(
+        stack,
+        verifier_name,
+        meeting,
+        model_id,
+        "notice",
+        [(VP_NAME, NOTICE)],
+        [],
+        Participants=["Ana Silva"],
+        OwnNames=[VP_NAME],
+    )
+    assert verification["Verdict"] == "confirmed", described(verification)
+    assert verification["NoticeVisible"] is True and verification["NoticeMatches"] is True, described(
+        verification
+    )

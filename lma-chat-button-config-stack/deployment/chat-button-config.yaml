@@ -28,6 +28,18 @@ Parameters:
       Retain the chat button configuration table when the stack is deleted. The
       button definitions in it are edited from the LMA web UI.
 
+Mappings:
+  # Console hostname per partition, for the console links in Outputs (the same
+  # map as lma-main.yaml). The console is not reached at <service>.<urlsuffix>,
+  # so no pseudo parameter gives its hostname.
+  ConsoleDomain:
+    aws:
+      Domain: console.aws.amazon.com
+    aws-us-gov:
+      Domain: console.amazonaws-us-gov.com
+    aws-cn:
+      Domain: console.amazonaws.cn
+
 Conditions:
   ShouldRetainDataOnDelete: !Equals [!Ref EnableDataRetentionOnDelete, "true"]
 
@@ -150,11 +162,15 @@ Outputs:
       kept so a deployment can be rolled back. The chat panel reads its buttons
       from the stack's configuration table; edit them from the Edit Chat Buttons
       dialog.
-    Value: !Sub "https://${AWS::Region}.console.aws.amazon.com/dynamodbv2/home?region=${AWS::Region}#edit-item?itemMode=2&pk=DefaultChatButtonConfig&route=ROUTE_ITEM_EXPLORER&table=${ChatButtonConfigTable}"
+    Value: !Sub
+      - "https://${AWS::Region}.${Domain}/dynamodbv2/home?region=${AWS::Region}#edit-item?itemMode=2&pk=DefaultChatButtonConfig&route=ROUTE_ITEM_EXPLORER&table=${ChatButtonConfigTable}"
+      - Domain: !FindInMap [ConsoleDomain, !Ref "AWS::Partition", Domain]
   
   CustomChatButtonConfig:
     Description: >-
       View the *custom* STRANDS agent chat button configuration as it was saved
       before the buttons moved into the stack's configuration table. Edits here
       have no effect; edit the buttons from the Edit Chat Buttons dialog.
-    Value: !Sub "https://${AWS::Region}.console.aws.amazon.com/dynamodbv2/home?region=${AWS::Region}#edit-item?itemMode=2&pk=CustomChatButtonConfig&route=ROUTE_ITEM_EXPLORER&table=${ChatButtonConfigTable}"
+    Value: !Sub
+      - "https://${AWS::Region}.${Domain}/dynamodbv2/home?region=${AWS::Region}#edit-item?itemMode=2&pk=CustomChatButtonConfig&route=ROUTE_ITEM_EXPLORER&table=${ChatButtonConfigTable}"
+      - Domain: !FindInMap [ConsoleDomain, !Ref "AWS::Partition", Domain]

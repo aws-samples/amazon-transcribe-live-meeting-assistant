@@ -9,7 +9,9 @@
 // at deploy time, under the same VITE_* names Vite reads from .env.local, so one
 // bundle serves every stack and a local dev server keeps working without the file.
 
-export const RUNTIME_CONFIG_PATH = '/runtime-config.json';
+// Under the app's base path: `/` behind CloudFront, the stage's path (`/prod/`)
+// where the REST API serves the web UI (the AWS GovCloud (US) build).
+export const RUNTIME_CONFIG_PATH = `${import.meta.env.BASE_URL}runtime-config.json`;
 
 let runtimeConfig = {};
 

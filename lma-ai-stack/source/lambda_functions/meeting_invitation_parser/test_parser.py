@@ -391,6 +391,92 @@ class TestAgenda(unittest.TestCase):
         self.assertEqual(len(out["agenda"]), index.MAX_AGENDA_CHARS)
 
 
+class TestGovernmentCloudMeetings(unittest.TestCase):
+    """ZoomGov and Teams GCC High / DoD meetings keep their whole join link."""
+
+    ZOOMGOV = "https://agency.zoomgov.com/j/1601234567?pwd=Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0.1"
+    GCCH_MEET = "https://gov.teams.microsoft.us/meet/243574196567966?p=ixpjsDWNj8cLxyHlQD"
+    DOD_MEETUP = (
+        "https://dod.teams.microsoft.us/l/meetup-join/19%3ameeting_X%40thread.v2/0?context=%7b%7d"
+    )
+
+    def test_gov_hosts_are_classed_by_platform(self):
+        self.assertEqual(index.gov_meeting_platform(self.ZOOMGOV), "ZOOM")
+        self.assertEqual(index.gov_meeting_platform("https://www.zoomgov.mil/j/1621234567"), "ZOOM")
+        self.assertEqual(index.gov_meeting_platform(self.GCCH_MEET), "TEAMS")
+        self.assertEqual(
+            index.gov_meeting_platform("https://teams.microsoft.us/l/meetup-join/x"), "TEAMS"
+        )
+        self.assertEqual(index.gov_meeting_platform(self.DOD_MEETUP), "TEAMS")
+        for value in (
+            "https://zoom.us/j/1601234567",
+            "https://teams.microsoft.com/meet/1?p=a",
+            "https://zoomgov.com.example.com/j/1",
+            "https://teams.microsoft.us.example.com/meet/1",
+            "1601234567",
+            None,
+        ):
+            self.assertIsNone(index.gov_meeting_platform(value), value)
+
+    def test_zoomgov_link_is_kept_whole(self):
+        out = index.validate_parsed_data({"meetingPlatform": "ZOOM", "meetingId": self.ZOOMGOV})
+        self.assertEqual(out["meetingId"], self.ZOOMGOV)
+        self.assertEqual(out["meetingPlatform"], "ZOOM")
+
+    def test_gcch_new_format_link_is_kept_whole(self):
+        out = index.validate_parsed_data({"meetingPlatform": "TEAMS", "meetingId": self.GCCH_MEET})
+        self.assertEqual(out["meetingId"], self.GCCH_MEET)
+        self.assertIsNone(out.get("meetingPassword"))
+
+    def test_link_from_invitation_replaces_a_number_the_model_extracted(self):
+        text = f"Join ZoomGov Meeting\n{self.ZOOMGOV}.\nMeeting ID: 160 123 4567\nPasscode: 123456"
+        out = index.validate_parsed_data(
+            {"meetingPlatform": "ZOOM", "meetingId": "1601234567", "meetingPassword": "123456"},
+            text,
+        )
+        self.assertEqual(out["meetingId"], self.ZOOMGOV)
+        self.assertEqual(out["meetingPassword"], "123456")
+
+        text = f"Microsoft Teams meeting\nJoin: {self.GCCH_MEET}\nMeeting ID: 243 574 196 567 966"
+        out = index.validate_parsed_data(
+            {
+                "meetingPlatform": "TEAMS",
+                "meetingId": "243574196567966",
+                "meetingPassword": "ixpjsDWNj8cLxyHlQD",
+            },
+            text,
+        )
+        self.assertEqual(out["meetingId"], self.GCCH_MEET)
+
+    def test_platform_is_taken_from_a_gov_link_when_the_model_gave_none(self):
+        out = index.validate_parsed_data({"meetingId": None}, f"Click here: <{self.DOD_MEETUP}>")
+        self.assertEqual(out["meetingPlatform"], "TEAMS")
+        self.assertEqual(out["meetingId"], self.DOD_MEETUP)
+
+    def test_commercial_invitations_are_unchanged(self):
+        out = index.validate_parsed_data(
+            {"meetingPlatform": "ZOOM", "meetingId": "https://zoom.us/j/96187501703"},
+            "Join https://zoom.us/j/96187501703",
+        )
+        self.assertEqual(out["meetingId"], "96187501703")
+        out = index.validate_parsed_data(
+            {
+                "meetingPlatform": "TEAMS",
+                "meetingId": "https://teams.microsoft.com/meet/243574196567966?p=abc",
+            },
+            "Join https://teams.microsoft.com/meet/243574196567966?p=abc",
+        )
+        self.assertEqual(out["meetingId"], "243574196567966")
+
+    def test_a_gov_link_of_another_platform_is_not_taken(self):
+        out = index.validate_parsed_data(
+            {"meetingPlatform": "ZOOM", "meetingId": "96187501703"},
+            f"Zoom: 96187501703. Backup: {self.GCCH_MEET}",
+        )
+        self.assertEqual(out["meetingId"], "96187501703")
+        self.assertEqual(out["meetingPlatform"], "ZOOM")
+
+
 class TestHandlerLogging(unittest.TestCase):
     INVITATION = "Join Zoom https://zoom.us/j/96187501703 Passcode: 987654xyz"
 

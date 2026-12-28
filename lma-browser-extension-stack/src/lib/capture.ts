@@ -221,12 +221,14 @@ export type PlatformHosts = {
  * since the Microsoft 365 unified-domain consolidation; a tenant may land on
  * either of the first and the last, so both have to be listed. Webex is
  * per-organisation (`acme.webex.com`), so it needs the same subdomain treatment.
+ * ZoomGov serves the Zoom web client from `zoomgov.com` (and `zoomgov.mil`),
+ * and Teams GCC High and DoD from `gov.` and `dod.teams.microsoft.us`.
  *
  * Google Meet belongs here even though it is not a Virtual Participant
  * platform: the extension is how Meet meetings are captured.
  */
 export const MEETING_PLATFORM_HOSTS: PlatformHosts[] = [
-  { platform: 'Zoom', suffix: ['zoom.us'] },
+  { platform: 'Zoom', suffix: ['zoom.us', 'zoomgov.com', 'zoomgov.mil'] },
   { platform: 'Amazon Chime', exact: ['app.chime.aws'] },
   {
     platform: 'Microsoft Teams',

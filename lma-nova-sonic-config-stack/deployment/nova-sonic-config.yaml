@@ -31,6 +31,18 @@ Parameters:
       Retain the Nova Sonic configuration table when the stack is deleted. The
       system prompt and model settings in it are edited from the LMA web UI.
 
+Mappings:
+  # Console hostname per partition, for the console links in Outputs (the same
+  # map as lma-main.yaml). The console is not reached at <service>.<urlsuffix>,
+  # so no pseudo parameter gives its hostname.
+  ConsoleDomain:
+    aws:
+      Domain: console.aws.amazon.com
+    aws-us-gov:
+      Domain: console.amazonaws-us-gov.com
+    aws-cn:
+      Domain: console.amazonaws.cn
+
 Conditions:
   ShouldRetainDataOnDelete: !Equals [!Ref EnableDataRetentionOnDelete, "true"]
 
@@ -167,11 +179,15 @@ Outputs:
       kept so a deployment can be rolled back. The voice assistant reads its
       settings from the stack's configuration table; edit them on the Nova Sonic
       Configuration page.
-    Value: !Sub 'https://${AWS::Region}.console.aws.amazon.com/dynamodbv2/home?region=${AWS::Region}#edit-item?itemMode=2&pk=DefaultNovaSonicConfig&route=ROUTE_ITEM_EXPLORER&table=${NovaSonicConfigTable}'
+    Value: !Sub
+      - "https://${AWS::Region}.${Domain}/dynamodbv2/home?region=${AWS::Region}#edit-item?itemMode=2&pk=DefaultNovaSonicConfig&route=ROUTE_ITEM_EXPLORER&table=${NovaSonicConfigTable}"
+      - Domain: !FindInMap [ConsoleDomain, !Ref "AWS::Partition", Domain]
 
   CustomNovaSonicConfig:
     Description: >-
       View the *custom* Nova Sonic voice assistant configuration as it was saved
       before the settings moved into the stack's configuration table. Edits here
       have no effect; edit the settings in the Nova Sonic Voice Assistant section of the Configuration page.
-    Value: !Sub 'https://${AWS::Region}.console.aws.amazon.com/dynamodbv2/home?region=${AWS::Region}#edit-item?itemMode=2&pk=CustomNovaSonicConfig&route=ROUTE_ITEM_EXPLORER&table=${NovaSonicConfigTable}'
+    Value: !Sub
+      - "https://${AWS::Region}.${Domain}/dynamodbv2/home?region=${AWS::Region}#edit-item?itemMode=2&pk=CustomNovaSonicConfig&route=ROUTE_ITEM_EXPLORER&table=${NovaSonicConfigTable}"
+      - Domain: !FindInMap [ConsoleDomain, !Ref "AWS::Partition", Domain]

@@ -94,6 +94,11 @@ const jsxInJsPlugin = () => {
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
+  // The path the app is served under. `/` behind CloudFront; the AWS GovCloud
+  // (US) build sets LMA_UI_BASE=/prod/, the REST API stage that serves it there
+  // (make ui-bundle UI_BASE=/prod/). Public files the code names (the chat frame,
+  // runtime-config.json) are addressed through import.meta.env.BASE_URL.
+  base: process.env.LMA_UI_BASE || '/',
   plugins: [
     jsxInJsPlugin(),
     // `@vitejs/plugin-react` (v5+, Vite 8 compatible) drives the JSX transform

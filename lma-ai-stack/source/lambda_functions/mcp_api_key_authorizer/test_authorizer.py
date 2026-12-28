@@ -252,6 +252,19 @@ class TestDenyPolicies(unittest.TestCase):
 class TestAllowPolicy(unittest.TestCase):
     """Test the Allow policy structure."""
 
+    def test_allow_policy_resource_keeps_the_method_arns_partition(self):
+        """The resource ARN is built from the partition of the method ARN."""
+        for method_arn, expected in (
+            (METHOD_ARN, "arn:aws:execute-api:us-east-1:123456789012:abc123def/prod/*"),
+            (
+                "arn:aws-us-gov:execute-api:us-gov-west-1:123456789012:abc123def/prod/POST/mcp",
+                "arn:aws-us-gov:execute-api:us-gov-west-1:123456789012:abc123def/prod/*",
+            ),
+        ):
+            with self.subTest(method_arn=method_arn):
+                policy = index.allow_policy(method_arn, {"userId": "u"})
+                self.assertEqual(policy["policyDocument"]["Statement"][0]["Resource"], expected)
+
     @patch.object(index, "dynamodb")
     def test_allow_policy_structure(self, mock_dynamo):
         """Verify Allow policy has correct ARN pattern and user context."""

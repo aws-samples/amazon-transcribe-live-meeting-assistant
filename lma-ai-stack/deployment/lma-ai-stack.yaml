@@ -129,7 +129,7 @@ Parameters:
   TranscriptLambdaHookFunctionArn:
     Default: ""
     Type: String
-    AllowedPattern: "^(|arn:aws:lambda:.*)$"
+    AllowedPattern: "^(|arn:aws[a-zA-Z-]*:lambda:.*)$"
     Description: >
       (Optional) If present, the specified Lambda function is invoked by the LMA Call
       Event Processor Lambda function for each completed  (non-partial) transcript
@@ -155,7 +155,7 @@ Parameters:
   EndOfCallLambdaHookFunctionArn:
     Default: ""
     Type: String
-    AllowedPattern: "^(|arn:aws:lambda:.*)$"
+    AllowedPattern: "^(|arn:aws[a-zA-Z-]*:lambda:.*)$"
     Description: >
       (Optional) If 'End Of Call Transcript Summary' is LAMBDA, provide ARN for a
       Lambda function. The specified Lambda function is invoked by the LMA Call Event
@@ -167,7 +167,7 @@ Parameters:
   StartOfCallLambdaHookFunctionArn:
     Default: ""
     Type: String
-    AllowedPattern: "^(|arn:aws:lambda:.*)$"
+    AllowedPattern: "^(|arn:aws[a-zA-Z-]*:lambda:.*)$"
     Description: >
       (Optional) The specified Lambda function is invoked by the LMA Call Event Processor
       Lambda function for beginning or start of  call event. This function can implement
@@ -178,7 +178,7 @@ Parameters:
   PostCallSummaryLambdaHookFunctionArn:
     Default: ""
     Type: String
-    AllowedPattern: "^(|arn:aws:lambda:.*)$"
+    AllowedPattern: "^(|arn:aws[a-zA-Z-]*:lambda:.*)$"
     Description: >
       (Optional) The specified Lambda function is invoked by the LMA Call Event Processor
       Lambda function after the call summary is processed.
@@ -262,7 +262,7 @@ Parameters:
   AgentAssistExistingLambdaFunctionArn:
     Default: ""
     Type: String
-    AllowedPattern: "^(|arn:aws:lambda:.*)$"
+    AllowedPattern: "^(|arn:aws[a-zA-Z-]*:lambda:.*)$"
     Description: >
       Used only if IsLambdaAgentAssistEnabled is set to "true".
       Provide the function ARN of an existing Lambda function to be used for Agent
@@ -2991,7 +2991,7 @@ Resources:
             Action:
               - "sts:AssumeRole"
       ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
       Policies:
         - PolicyName: !Sub ${AWS::StackName}-FetchTranscript
           PolicyDocument:
@@ -3091,7 +3091,7 @@ Resources:
             Action:
               - "sts:AssumeRole"
       ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
       Policies:
         - PolicyName: !Sub ${AWS::StackName}-Bedrock-Fetch-Transcript
           PolicyDocument:
@@ -3136,12 +3136,12 @@ Resources:
                 Resource:
                   - !Sub "arn:${AWS::Partition}:bedrock:*::foundation-model/*"
                   - !Sub "arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:custom-model/*"
-                  - !Sub "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*"
+                  - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*"
               - Effect: Allow
                 Action:
                   - "bedrock:GetInferenceProfile"
                 Resource:
-                  - !Sub "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*"
+                  - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*"
         - PolicyName: !Sub ${AWS::StackName}-S3
           PolicyDocument:
             Version: 2012-10-17
@@ -3150,8 +3150,8 @@ Resources:
                 Action:
                   - "s3:PutObject"
                 Resource:
-                  - !Sub "arn:aws:s3:::${S3BucketName}"
-                  - !Sub "arn:aws:s3:::${S3BucketName}/*"
+                  - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}"
+                  - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/*"
               # The metadata file beside each document names the meeting it
               # belongs to; it is read before a document is replaced
               # (write_to_s3 in bedrock_summary_lambda).
@@ -3237,7 +3237,7 @@ Resources:
             Action:
               - "sts:AssumeRole"
       ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
       Policies:
         - PolicyName: !Sub ${AWS::StackName}-AsyncAgentAssist
           PolicyDocument:
@@ -3278,7 +3278,7 @@ Resources:
                     - lambda:InvokeFunction
                   Resource:
                     - !Sub
-                      - "arn:aws:lambda:${Region}:${AccountId}:function:STRANDS-${StackName}-*"
+                      - "arn:${AWS::Partition}:lambda:${Region}:${AccountId}:function:STRANDS-${StackName}-*"
                       - Region: !Ref AWS::Region
                         AccountId: !Ref AWS::AccountId
                         StackName: !Ref LMAStackName
@@ -3367,7 +3367,7 @@ Resources:
             Action:
               - "sts:AssumeRole"
       ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
       Policies:
         - PolicyName: !Sub ${AWS::StackName}-AsyncTranscriptSummary
           PolicyDocument:
@@ -4291,7 +4291,7 @@ Resources:
             Action:
               - "sts:AssumeRole"
       ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
       Policies:
         - PolicyName: !Sub ${AWS::StackName}-MeetingControls
           PolicyDocument:
@@ -4373,8 +4373,8 @@ Resources:
                   # Deleting a meeting deletes every version of its files.
                   - "s3:ListBucketVersions"
                 Resource:
-                  - !Sub "arn:aws:s3:::${S3BucketName}"
-                  - !Sub "arn:aws:s3:::${S3BucketName}/*"
+                  - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}"
+                  - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/*"
               - Effect: Allow
                 Action:
                   - dynamodb:Scan
@@ -4463,7 +4463,7 @@ Resources:
             Action:
               - "sts:AssumeRole"
       ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
       Policies:
         - PolicyName: !Sub ${AWS::StackName}-UploadMeetingInitiator
           PolicyDocument:
@@ -4570,7 +4570,7 @@ Resources:
             Action:
               - "sts:AssumeRole"
       ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
       Policies:
         - PolicyName: !Sub ${AWS::StackName}-UploadMeetingProcessor
           PolicyDocument:
@@ -4708,7 +4708,7 @@ Resources:
             Action:
               - "sts:AssumeRole"
       ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
       Policies:
         - PolicyName: !Sub ${AWS::StackName}-UploadMeetingFinalizer
           PolicyDocument:
@@ -6276,9 +6276,10 @@ Resources:
         attestation, evidence and the capture gate
       MemorySize: 256
       # Most operations are one read and one write. verifyMeetingConsentEvidence
-      # waits for the verifier's model call; the REST API stops waiting at 29
-      # seconds, and a slower check still stores its result within this.
-      Timeout: 90
+      # waits for the verifier's two model calls (up to 85 seconds); the REST
+      # API stops waiting at 29 seconds, and a slower check still stores its
+      # result within this.
+      Timeout: 120
       Tracing: Active
       Environment:
         Variables:
@@ -6444,8 +6445,11 @@ Resources:
           - index.handler
       Description: Checks a consent evidence screenshot with a vision model
       MemorySize: 512
-      # One model call on one image, which the resolver waits for.
-      Timeout: 60
+      # Two model calls in a row on one image (its text, then its reading),
+      # which the resolver waits for. Each attempt of a call waits up to 45
+      # seconds and is retried within this limit; a check still running at
+      # this limit stores nothing and can be checked again.
+      Timeout: 80
       Tracing: Active
       Environment:
         Variables:
@@ -7452,7 +7456,7 @@ Resources:
             - Effect: Allow
               Action:
                 - ecs:DescribeClusters
-              Resource: !Sub "arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:cluster/*"
+              Resource: !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/*"
             - Effect: Allow
               Action:
                 - dynamodb:GetItem
@@ -7476,7 +7480,7 @@ Resources:
                 - scheduler:DeleteSchedule
                 - scheduler:GetSchedule
               Resource: 
-                - !Sub "arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${VPScheduleGroupName}/*"
+                - !Sub "arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${VPScheduleGroupName}/*"
             - Effect: Allow
               Action:
                 - elasticloadbalancing:DescribeTargetGroups
@@ -7618,8 +7622,8 @@ Resources:
             Principal: "*"
             Action: "s3:*"
             Resource:
-              - !Sub "arn:aws:s3:::${VPProfilesBucket}"
-              - !Sub "arn:aws:s3:::${VPProfilesBucket}/*"
+              - !Sub "arn:${AWS::Partition}:s3:::${VPProfilesBucket}"
+              - !Sub "arn:${AWS::Partition}:s3:::${VPProfilesBucket}/*"
             Condition:
               Bool:
                 "aws:SecureTransport": "false"
@@ -7873,7 +7877,7 @@ Resources:
                 - secretsmanager:DeleteSecret
                 - secretsmanager:RestoreSecret
               Resource:
-                - !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${LMAStackName}/zoom-credentials/*"
+                - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${LMAStackName}/zoom-credentials/*"
             - Effect: Allow
               Action:
                 - kms:Decrypt
@@ -7889,12 +7893,12 @@ Resources:
             - Effect: Allow
               Action:
                 - s3:ListBucket
-              Resource: !Sub "arn:aws:s3:::${VPProfilesBucket}"
+              Resource: !Sub "arn:${AWS::Partition}:s3:::${VPProfilesBucket}"
             - Effect: Allow
               Action:
                 - s3:DeleteObject
                 - s3:DeleteObjectVersion
-              Resource: !Sub "arn:aws:s3:::${VPProfilesBucket}/profiles/*"
+              Resource: !Sub "arn:${AWS::Partition}:s3:::${VPProfilesBucket}/profiles/*"
       LoggingConfig:
         LogGroup: !Sub "/${AWS::StackName}/lambda/ZoomCredentialsManager"
     Metadata:
@@ -8002,7 +8006,7 @@ Resources:
             Action:
               - "sts:AssumeRole"
       ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
         # Ending a changed or deleted user's sessions: the revocation record
         # and closing their realtime connections.
         - !GetAtt RealtimeStack.Outputs.RealtimePublisherPolicyArn
@@ -8202,7 +8206,7 @@ Resources:
               StringEquals:
                 aws:SourceAccount: !Ref AWS::AccountId
               ArnLike:
-                aws:SourceArn: !Sub "arn:aws:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:*"
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:*"
       Policies:
         - PolicyName: InvokeLambdaPolicy
           PolicyDocument:
@@ -8212,7 +8216,7 @@ Resources:
                 Action: lambda:InvokeFunction
                 Resource: !GetAtt MCPServerAnalyticsFunction.Arn
       ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/CloudWatchLogsFullAccess
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/CloudWatchLogsFullAccess"
       PermissionsBoundary: !If
         - HasPermissionsBoundary
         - !Ref PermissionsBoundaryArn
@@ -8314,18 +8318,18 @@ Resources:
               Action:
                 - bedrock:Retrieve
                 - bedrock:RetrieveAndGenerate
-              Resource: !Sub "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:knowledge-base/*"
+              Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:knowledge-base/*"
             - Effect: Allow
               Action:
                 - bedrock:InvokeModel
               Resource:
-                - !Sub "arn:aws:bedrock:*::foundation-model/*"
-                - !Sub "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*"
+                - !Sub "arn:${AWS::Partition}:bedrock:*::foundation-model/*"
+                - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*"
             - Effect: Allow
               Action:
                 - bedrock:GetInferenceProfile
               Resource:
-                - !Sub "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*"
+                - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*"
             - Effect: Allow
               Action:
                 - kms:Decrypt
@@ -8347,12 +8351,12 @@ Resources:
                 - states:StartExecution
                 - states:StartSyncExecution
               Resource:
-                - !Sub "arn:aws:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${LMAStackName}-LMAVirtualParticipantScheduler"
+                - !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${LMAStackName}-LMAVirtualParticipantScheduler"
             - Effect: Allow
               Action:
                 - ssm:GetParameter
               Resource:
-                - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${LMASettingsParameterName}"
+                - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${LMASettingsParameterName}"
             # Used by start_meeting_now: email→sub lookup so the MCP-launched
             # VP can use the user's stored Zoom credentials when present. On the
             # OAuth endpoint, the caller's account and groups are read from the
@@ -8363,7 +8367,7 @@ Resources:
                 - cognito-idp:AdminListGroupsForUser
                 - cognito-idp:ListUsers
               Resource:
-                - !Sub "arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${UserPoolId}"
+                - !Sub "arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${UserPoolId}"
             # Read-only: only check whether a user has a Zoom secret stored.
             # We never need to read the secret value here — that happens in
             # the VP container's own scoped IAM.
@@ -8371,7 +8375,7 @@ Resources:
               Action:
                 - secretsmanager:DescribeSecret
               Resource:
-                - !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${LMAStackName}/zoom-credentials/*"
+                - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${LMAStackName}/zoom-credentials/*"
             # Read-only, on the shared configuration table: the search tool's
             # model is read from its Amazon Bedrock Models section, and
             # ask_meeting_assistant's daily request limit from its Meeting
@@ -8606,7 +8610,9 @@ Resources:
                           (for example https://us05web.zoom.us/j/81234567890?pwd=...)
                           may be passed instead of the ID and passcode, and is the most
                           reliable option; a personal meeting link (https://<name>.zoom.us/my/<room>)
-                          works too.
+                          works too. For a ZoomGov meeting (zoomgov.com, zoomgov.mil) or a US government
+                          Teams meeting (gov.teams.microsoft.us, dod.teams.microsoft.us),
+                          pass the full join link.
                       scheduledTime:
                         Type: string
                         Description: ISO 8601 datetime
@@ -8662,7 +8668,9 @@ Resources:
                           (for example https://us05web.zoom.us/j/81234567890?pwd=...)
                           may be passed instead of the ID and passcode, and is the most
                           reliable option; a personal meeting link (https://<name>.zoom.us/my/<room>)
-                          works too.
+                          works too. For a ZoomGov meeting (zoomgov.com, zoomgov.mil) or a US government
+                          Teams meeting (gov.teams.microsoft.us, dod.teams.microsoft.us),
+                          pass the full join link.
                       meetingPassword:
                         Type: string
                         Description: >-
@@ -8742,7 +8750,7 @@ Resources:
                 - edgelambda.amazonaws.com
             Action: sts:AssumeRole
       ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
       PermissionsBoundary: !If
         - HasPermissionsBoundary
         - !Ref PermissionsBoundaryArn
@@ -8806,7 +8814,7 @@ Resources:
                   - lambda:GetFunction
                   - lambda:ListVersionsByFunction
                   - lambda:PublishVersion
-                Resource: !Sub 'arn:aws:lambda:us-east-1:${AWS::AccountId}:function:${AWS::StackName}-VNCEdgeAuth*'
+                Resource: !Sub 'arn:${AWS::Partition}:lambda:us-east-1:${AWS::AccountId}:function:${AWS::StackName}-VNCEdgeAuth*'
               - Effect: Allow
                 Action:
                   - iam:PassRole
@@ -8900,7 +8908,7 @@ Resources:
               Service: lambda.amazonaws.com
             Action: sts:AssumeRole
       ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/AWSXRayDaemonWriteAccess
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXRayDaemonWriteAccess"
       PermissionsBoundary: !If
         - HasPermissionsBoundary
         - !Ref PermissionsBoundaryArn
@@ -9327,7 +9335,7 @@ Resources:
                   - "s3:PutObject"
                   - "s3:DeleteObject"
                 Resource:
-                  - !Sub "arn:aws:s3:::${S3BucketName}/quicksight-recordingsbucket-manifest.json"
+                  - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/quicksight-recordingsbucket-manifest.json"
           PolicyName: uploadManifestS3Policy
 
   UploadManifestLambda:

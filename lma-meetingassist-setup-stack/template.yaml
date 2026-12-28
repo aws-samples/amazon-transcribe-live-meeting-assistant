@@ -423,7 +423,7 @@ Resources:
                 Action:
                   - "bedrock:Retrieve"
                   - "bedrock:RetrieveAndGenerate"
-                Resource: !Sub "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:knowledge-base/*"
+                Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:knowledge-base/*"
           PolicyName: BedrockKBPolicy
         - PolicyDocument:
             Version: 2012-10-17
@@ -433,17 +433,17 @@ Resources:
                   - "dynamodb:Query"
                   - "dynamodb:GetItem"
                 Resource:
-                  - !Sub "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/*"
+                  - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/*"
               - Effect: Allow
                 Action:
                   - "dynamodb:Query"
                 Resource:
-                  - !Sub "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${MCPServersTableName}"
+                  - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${MCPServersTableName}"
               - Effect: Allow
                 Action:
                   - "dynamodb:UpdateItem"
                 Resource:
-                  - !Sub "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${MCPServersTableName}"
+                  - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${MCPServersTableName}"
               # Read-only, on the skills table: the skills this answer may use.
               - !If
                 - HasSkillsTable
