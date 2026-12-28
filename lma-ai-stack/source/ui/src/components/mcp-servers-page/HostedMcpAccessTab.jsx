@@ -118,76 +118,79 @@ const HostedMcpAccessTab = () => {
         </SpaceBetween>
       </Container>
 
-      {/* Section 2 — OAuth (external app) flow. Serves the seven original tools for the signed-in user. */}
-      <Container
-        header={
-          <Header
-            variant="h2"
-            description={
-              'OAuth 2.0 Authorization Code flow for registered external applications. ' +
-              'Use when your MCP client supports OAuth and you want per-user authentication.'
-            }
-          >
-            OAuth (External Application)
-          </Header>
-        }
-      >
-        <SpaceBetween size="l">
-          <Alert type="info" header={OAUTH_TOOLS_HEADER}>
-            Each tool call is answered for the user who signed in, with that user&apos;s current role: their own
-            meetings and those shared with them, or every meeting for an Admin. The API key endpoint above serves every
-            tool.
-          </Alert>
-          <ReadOnlyField
-            label="MCP Server URL (OAuth)"
-            description="Base MCP gateway URL for OAuth-authenticated clients."
-            value={mcp.mcpServerEndpoint}
-          />
-          <ReadOnlyField
-            label="Authorization URL"
-            description="OAuth authorize endpoint. Browser-based clients redirect users here to log in."
-            value={mcp.authorizationUrl}
-          />
-          <ReadOnlyField
-            label="Token URL"
-            description="OAuth token endpoint. Exchange authorization codes for access tokens here."
-            value={mcp.tokenUrl}
-          />
-          <ReadOnlyField
-            label="Redirect URI (OAuth callback)"
-            description="Register this URL as an allowed redirect URI in your OAuth client configuration."
-            value={mcp.oauthCallbackUrl}
-          />
-          <ReadOnlyField
-            label="Client ID"
-            description={
-              'Cognito app client ID for external applications. ' +
-              'Pair with the Client Secret (below) to obtain OAuth tokens.'
-            }
-            value={mcp.clientId}
-          />
+      {/* Section 2 — OAuth (external app) flow. Serves the seven original tools for the signed-in user.
+          Shown only where the deployment has an OAuth endpoint (a local deployment has none). */}
+      {mcp.mcpServerEndpoint ? (
+        <Container
+          header={
+            <Header
+              variant="h2"
+              description={
+                'OAuth 2.0 Authorization Code flow for registered external applications. ' +
+                'Use when your MCP client supports OAuth and you want per-user authentication.'
+              }
+            >
+              OAuth (External Application)
+            </Header>
+          }
+        >
+          <SpaceBetween size="l">
+            <Alert type="info" header={OAUTH_TOOLS_HEADER}>
+              Each tool call is answered for the user who signed in, with that user&apos;s current role: their own
+              meetings and those shared with them, or every meeting for an Admin. The API key endpoint above serves
+              every tool.
+            </Alert>
+            <ReadOnlyField
+              label="MCP Server URL (OAuth)"
+              description="Base MCP gateway URL for OAuth-authenticated clients."
+              value={mcp.mcpServerEndpoint}
+            />
+            <ReadOnlyField
+              label="Authorization URL"
+              description="OAuth authorize endpoint. Browser-based clients redirect users here to log in."
+              value={mcp.authorizationUrl}
+            />
+            <ReadOnlyField
+              label="Token URL"
+              description="OAuth token endpoint. Exchange authorization codes for access tokens here."
+              value={mcp.tokenUrl}
+            />
+            <ReadOnlyField
+              label="Redirect URI (OAuth callback)"
+              description="Register this URL as an allowed redirect URI in your OAuth client configuration."
+              value={mcp.oauthCallbackUrl}
+            />
+            <ReadOnlyField
+              label="Client ID"
+              description={
+                'Cognito app client ID for external applications. ' +
+                'Pair with the Client Secret (below) to obtain OAuth tokens.'
+              }
+              value={mcp.clientId}
+            />
 
-          <Alert type="warning" header="Client Secret">
-            The <b>Client Secret</b> is not displayed in the browser and is not a stack output. Read it from Amazon
-            Cognito with AWS credentials allowed to describe the user pool&apos;s app clients
-            (cognito-idp:DescribeUserPoolClient), or in the Amazon Cognito console under the user pool&apos;s{' '}
-            <b>App clients</b>:
-            <Box variant="code" margin={{ top: 'xs' }}>
-              {clientSecretCommand(awsExports.aws_project_region, mcp.userPoolId, mcp.clientId)}
-            </Box>
-          </Alert>
+            <Alert type="warning" header="Client Secret">
+              The <b>Client Secret</b> is not displayed in the browser and is not a stack output. Read it from Amazon
+              Cognito with AWS credentials allowed to describe the user pool&apos;s app clients
+              (cognito-idp:DescribeUserPoolClient), or in the Amazon Cognito console under the user pool&apos;s{' '}
+              <b>App clients</b>:
+              <Box variant="code" margin={{ top: 'xs' }}>
+                {clientSecretCommand(awsExports.aws_project_region, mcp.userPoolId, mcp.clientId)}
+              </Box>
+            </Alert>
 
-          <ExpandableSection headerText="Advanced">
-            <SpaceBetween size="m">
-              <ReadOnlyField
-                label="Cognito User Pool ID"
-                description="Rarely needed directly — useful if a client asks for the issuer / JWKS endpoint."
-                value={mcp.userPoolId}
-              />
-            </SpaceBetween>
-          </ExpandableSection>
-        </SpaceBetween>
-      </Container>
+            <ExpandableSection headerText="Advanced">
+              <SpaceBetween size="m">
+                <ReadOnlyField
+                  label="Cognito User Pool ID"
+                  description="Rarely needed directly — useful if a client asks for the issuer / JWKS endpoint."
+                  value={mcp.userPoolId}
+                />
+              </SpaceBetween>
+            </ExpandableSection>
+          </SpaceBetween>
+        </Container>
+      ) : null}
     </SpaceBetween>
   );
 };

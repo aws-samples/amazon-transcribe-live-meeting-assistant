@@ -13,16 +13,20 @@
 #   ./lma-local status     show the containers and the server's health
 #   ./lma-local logs [service]
 #   ./lma-local settings   print the LMA_LOCAL_* settings docker compose will see
-#   ./lma-local smoke      stream a test recording and check the transcript (and, with
-#                          Amazon Bedrock on, an assistant answer and summary) arrive
+#   ./lma-local check-aws  check that your AWS credentials can use Amazon Bedrock
+#   ./lma-local smoke      stream a test recording and check the transcript, the MCP
+#                          server and (with Amazon Bedrock on) the AI features
 #
 # Settings (environment variables, or lines in .lma-local/config.env; a variable
 # set in the shell wins over the same line in the file):
 #   LMA_LOCAL_PORT              the web UI's port on 127.0.0.1 (8787)
 #   LMA_LOCAL_TRANSCRIBER_PORT  the transcriber's port on 127.0.0.1 (8081)
+#                               (the MCP server is http://127.0.0.1:$LMA_LOCAL_PORT/mcp)
 #   LMA_LOCAL_SPEECH            asr (the local ASR engine, default) or transcribe
-#   LMA_LOCAL_AWS               on, off or auto (default): use your AWS credentials
-#                               for Amazon Bedrock (the meeting assistant, summaries)
+#   LMA_LOCAL_AWS               on (default): use your AWS credentials for Amazon
+#                               Bedrock, which the AI features need; `up` checks them
+#                               first and refuses to start if they cannot be used.
+#                               off: for tests only, with no AI features
 #   LMA_LOCAL_AWS_REGION        the Region for Amazon Bedrock and Transcribe (us-east-1)
 #   LMA_LOCAL_ASR_BUNDLE        the ASR model bundle (fastconformer-titanet-small)
 #   LMA_LOCAL_ASR_THREADS       CPU threads for the ASR engine (4)
@@ -64,7 +68,7 @@ fi
 LMA_LOCAL_PORT=${LMA_LOCAL_PORT:-8787}
 LMA_LOCAL_TRANSCRIBER_PORT=${LMA_LOCAL_TRANSCRIBER_PORT:-8081}
 LMA_LOCAL_SPEECH=${LMA_LOCAL_SPEECH:-asr}
-LMA_LOCAL_AWS=${LMA_LOCAL_AWS:-auto}
+LMA_LOCAL_AWS=${LMA_LOCAL_AWS:-on}
 LMA_LOCAL_AWS_DIR=${LMA_LOCAL_AWS_DIR:-${HOME:-}/.aws}
 
 case "$LMA_LOCAL_SPEECH" in
@@ -89,21 +93,29 @@ docker_compose_ok() {
     esac
 }
 
-have_aws_credentials() {
-    [ -n "${AWS_ACCESS_KEY_ID:-}" ] && return 0
-    [ -n "${AWS_PROFILE:-}" ] && return 0
-    [ -f "$LMA_LOCAL_AWS_DIR/credentials" ] && return 0
-    [ -f "$LMA_LOCAL_AWS_DIR/config" ] && return 0
-    return 1
-}
-
+# Whether the AI features get your AWS credentials. There is no automatic
+# choice: whether credentials work is known only by trying them (check_aws).
 aws_on() {
     case "$LMA_LOCAL_AWS" in
-        on|true|1|yes) return 0 ;;
-        off|false|0|no) return 1 ;;
-        auto) have_aws_credentials ;;
-        *) fail "LMA_LOCAL_AWS must be on, off or auto, not '$LMA_LOCAL_AWS'" ;;
+        on) return 0 ;;
+        off) return 1 ;;
+        *) fail "LMA_LOCAL_AWS must be on (the default) or off (for tests only), not '$LMA_LOCAL_AWS'" ;;
     esac
+}
+
+# Your credentials must resolve and the default models must answer Amazon
+# Bedrock in LMA_LOCAL_AWS_REGION. Checked in a one-off container of the
+# server's image, with the credentials the server gets, so this machine needs
+# only Docker; it sends only Bedrock requests and the credential lookups they
+# need (scripts/local/aws_check.py).
+check_aws() {
+    [ "$AWS_STATE" = "on" ] || return 0
+    say "Checking that your AWS credentials can use Amazon Bedrock in ${LMA_LOCAL_AWS_REGION:-us-east-1}..."
+    if ! compose run --rm --no-deps -T --entrypoint python3 \
+            --user "$LMA_LOCAL_UID:$LMA_LOCAL_GID" \
+            lma /opt/lma/scripts/local/aws_check.py; then
+        fail "${1:-}the AI features need Amazon Bedrock with your AWS credentials (see above). Fix them and run ./lma-local up again. (LMA_LOCAL_AWS=off starts it without any AI features; it is meant for tests only.)"
+    fi
 }
 
 # The host user, so the containers can read a mounted ~/.aws; never root.
@@ -187,14 +199,18 @@ case "$command" in
     up)
         docker_compose_ok
         prepare
-        say "Building and starting the local deployment (the first build takes several minutes)..."
-        compose up -d --build --remove-orphans "$@"
+        say "Building the local deployment (the first build takes several minutes)..."
+        compose build
+        check_aws "not starting: "
+        [ "$AWS_STATE" = "off" ] && say "LMA_LOCAL_AWS=off: starting without Amazon Bedrock, so with no AI features (for tests only)."
+        compose up -d --remove-orphans "$@"
         wait_healthy
         say ""
         say "LMA is running on this machine only."
         say "  Open:      http://127.0.0.1:$LMA_LOCAL_PORT"
         say "  Username:  admin"
         say "  Password:  $(password)"
+        say "  MCP:       http://127.0.0.1:$LMA_LOCAL_PORT/mcp (with an API key from the MCP Servers page)"
         say "  Speech:    $LMA_LOCAL_SPEECH    Amazon Bedrock: $AWS_STATE"
         say "Stop it with ./lma-local down (data is kept) or ./lma-local reset (data is deleted)."
         ;;
@@ -244,7 +260,16 @@ case "$command" in
             lma /opt/lma/scripts/local/deployment_smoke.py \
             --base-url http://lma:8787 --host-header "127.0.0.1:$LMA_LOCAL_PORT" \
             --transcriber-url ws://transcriber:8080/api/v1/ws \
+            --stream-url http://lma:8788/ \
             --wav /smoke/recording.wav $assistant "$@"
+        ;;
+    check-aws)
+        docker_compose_ok
+        prepare
+        [ "$AWS_STATE" = "on" ] || fail "LMA_LOCAL_AWS=off: there is nothing to check"
+        compose build lma
+        check_aws
+        say "Your AWS credentials can use Amazon Bedrock."
         ;;
     settings)
         # The settings docker compose is started with, defaults and the resolved
@@ -257,6 +282,6 @@ case "$command" in
         sed -n '2,/^set -eu/p' "$0" | sed -e 's/^# \{0,1\}//' -e '/^set -eu/d'
         ;;
     *)
-        fail "unknown command '$command' (up, down, reset, password, status, logs, settings, smoke, help)"
+        fail "unknown command '$command' (up, down, reset, password, status, logs, check-aws, settings, smoke, help)"
         ;;
 esac
