@@ -842,8 +842,9 @@ def _validated_package(package: Any, package_type: str) -> str:
 def _validated_auth(settings: Any) -> None:
     """Hold an import entry's OAuth token URL, where it names one, to token_url_refusal.
 
-    An entry may leave the token URL out: the server then waits for its
-    credentials, and updateMCPServerCredentials checks the one entered with them.
+    An entry of either OAuth type, client credentials included, may leave the
+    token URL out: the server then waits for its credentials, and
+    updateMCPServerCredentials checks the one entered with them.
     """
     oauth = settings.get("oauth") if isinstance(settings, dict) else None
     if not isinstance(oauth, dict) or oauth.get("tokenUrl") is None:
