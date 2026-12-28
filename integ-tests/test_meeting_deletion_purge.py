@@ -25,6 +25,10 @@ the test reads back:
 - the consent for every meeting is kept, without the meeting among those it
   counted in.
 
+A second test invokes the transcript deletion function as its schedule does
+for another synthetic meeting whose transcript and summary files are indexed:
+the transcript's entry is gone and the summary's is kept.
+
 See docs/privacy-and-data-handling.md (Deleting data) and
 docs/transcript-deletion.md. Runs by default when the stack has a transcript
 knowledge base: no Cognito user, no model call beyond the knowledge base's
@@ -38,6 +42,7 @@ meeting, the rows and the file are removed whatever happens.
 from __future__ import annotations
 
 import contextlib
+import json
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -367,3 +372,96 @@ def test_deleting_a_meeting_removes_its_knowledge_base_entry_and_consents_given_
         _remove(
             stack, [recording, f"{deployment['recordings']}{name}.raw", summary_key]
         )
+
+
+def _ingest(agent, deployment, data_source, uri) -> None:
+    _kb_call(
+        agent.ingest_knowledge_base_documents,
+        knowledgeBaseId=deployment["kb"],
+        dataSourceId=data_source,
+        documents=[
+            {
+                "content": {
+                    "dataSourceType": "S3",
+                    "s3": {"s3Location": {"uri": uri}},
+                }
+            }
+        ],
+    )
+    indexed = _wait_for(
+        lambda: _status(agent, deployment["kb"], data_source, uri) == "INDEXED",
+        INDEX_TIMEOUT_S,
+    )
+    assert indexed, f"{uri} was not indexed within {INDEX_TIMEOUT_S} s"
+
+
+def test_a_transcript_deletion_removes_the_transcripts_knowledge_base_entry(
+    stack, deployment, data_source
+) -> None:
+    """The transcript deletion after the summary takes the transcript out of the knowledge base.
+
+    The function is invoked as its schedule invokes it (``Trigger: scheduled``)
+    for a synthetic meeting, so no Retention setting is changed on the stack.
+    The transcript's entry is gone when the run returns, and the summary's is
+    kept, as docs/transcript-deletion.md says.
+    """
+    stream = _stream_name(stack.session.client("cloudformation"), stack.name)
+    tag = uuid.uuid4().hex[:8]
+    call_id = f"LMA integ purge td {tag}"
+    name = _posix(call_id)
+    recording = f"{deployment['recordings']}{name}.wav"
+    transcript_key = f"{deployment['transcripts']}{name}-TRANSCRIPT.txt"
+    summary_key = f"{deployment['transcripts']}{name}-SUMMARY.txt"
+    uris = {
+        k: f"s3://{stack.recordings_bucket}/{k}" for k in (transcript_key, summary_key)
+    }
+    agent = stack.session.client("bedrock-agent")
+    s3 = stack.session.client("s3")
+    try:
+        s3.put_object(
+            Bucket=stack.recordings_bucket, Key=recording, Body=b"RIFF" + b"\x00" * 40
+        )
+        s3.put_object(
+            Bucket=stack.recordings_bucket,
+            Key=transcript_key,
+            Body=b"Retention probe transcript: we agreed the launch plan.\n",
+        )
+        s3.put_object(
+            Bucket=stack.recordings_bucket, Key=summary_key, Body=SUMMARY.encode()
+        )
+        _store_meeting(stack, stream, call_id, recording)
+        for uri in uris.values():
+            _ingest(agent, deployment, data_source, uri)
+
+        response = stack.session.client("lambda").invoke(
+            FunctionName=deployment["deletion_function"],
+            Payload=json.dumps({"CallId": call_id, "Trigger": "scheduled"}).encode(),
+        )
+        outcome = json.loads(response["Payload"].read() or b"{}")
+        assert "FunctionError" not in response, outcome
+        assert outcome.get("action") == "deleted", outcome
+
+        gone = _wait_for(
+            lambda: (
+                _status(agent, deployment["kb"], data_source, uris[transcript_key])
+                == "NOT_FOUND"
+            ),
+            REMOVAL_TIMEOUT_S,
+        )
+        assert gone, "the knowledge base still holds the deleted transcript"
+        assert (
+            _status(agent, deployment["kb"], data_source, uris[summary_key])
+            == "INDEXED"
+        ), "the summary's entry, which the transcript deletion keeps, was removed"
+    finally:
+        meeting_cleanup.delete_meeting(stack.name, call_id, region=stack.region)
+        with contextlib.suppress(Exception):
+            agent.delete_knowledge_base_documents(
+                knowledgeBaseId=deployment["kb"],
+                dataSourceId=data_source,
+                documentIdentifiers=[
+                    {"dataSourceType": "S3", "s3": {"uri": uri}}
+                    for uri in uris.values()
+                ],
+            )
+        _remove(stack, [recording, transcript_key, summary_key])
