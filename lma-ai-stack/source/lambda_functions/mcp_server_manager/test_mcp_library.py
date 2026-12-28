@@ -792,6 +792,50 @@ def test_import_skips_entry_whose_server_url_is_on_loopback_or_link_local_addres
     assert all("internal" not in str(item.get("ServerUrl")) for item in target.items.values())
 
 
+#: The OAuth servers of RECORDS: client credentials, then OAuth 2.0.
+OAUTH_RECORDS = [RECORDS[5], RECORDS[6]]
+
+
+@pytest.mark.parametrize(
+    ("token_url", "address"),
+    [
+        ("http://auth.internal.example.test/token", "1.1.1.1"),
+        ("https://auth.internal.example.test/token", "10.0.0.5"),
+        ("https://auth.internal.example.test/token", "169.254.169.254"),
+        ("https://auth.internal.example.test/token", "127.0.0.1"),
+    ],
+)
+def test_import_holds_an_entrys_token_url_to_the_rules_saved_credentials_follow(
+    resolved, token_url, address
+):
+    document = _export(OAUTH_RECORDS)
+    for entry in document["servers"]:
+        entry["auth"]["oauth"]["tokenUrl"] = token_url
+    resolved["auth.internal.example.test"] = {address}
+    target = FakeTable([])
+    result = _run(target, "importMCPServerLibrary", ADMIN, library=json.dumps(document))
+    assert [r["Action"] for r in result["Servers"]] == ["skipped", "skipped"]
+    assert {r["Message"] for r in result["Servers"]} == {index.lma_token_endpoint.TOKEN_URL_HELP}
+    assert target.items == {}
+
+
+def test_import_keeps_an_entry_whose_token_url_is_on_public_addresses(resolved):
+    document = _export(OAUTH_RECORDS)
+    target = FakeTable([])
+    result = _run(target, "importMCPServerLibrary", ADMIN, library=json.dumps(document))
+    assert [r["Action"] for r in result["Servers"]] == ["created", "created"]
+
+
+def test_import_keeps_an_oauth_entry_that_names_no_token_url():
+    document = _export(OAUTH_RECORDS)
+    for entry in document["servers"]:
+        del entry["auth"]["oauth"]["tokenUrl"]
+    target = FakeTable([])
+    result = _run(target, "importMCPServerLibrary", ADMIN, library=json.dumps(document))
+    assert [r["Action"] for r in result["Servers"]] == ["created", "created"]
+    assert all(r["CredentialsRequired"] for r in result["Servers"])
+
+
 def test_import_keeps_entry_whose_server_url_is_on_private_address(resolved):
     document = _export(RECORDS[:1])
     document["servers"][0]["serverUrl"] = "http://mcp.internal.example.test:8080/mcp"

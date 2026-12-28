@@ -308,7 +308,11 @@ def parse_library(document: Any) -> List[Mapping[str, Any]]:
     return servers
 
 
-def _imported(entry: Any, validate_package: Callable[[str, str], str]) -> ImportedServer:
+def _imported(
+    entry: Any,
+    validate_package: Callable[[str, str], str],
+    validate_auth: Optional[Callable[[Mapping[str, Any]], None]] = None,
+) -> ImportedServer:
     if not isinstance(entry, Mapping):
         raise LibraryError("an entry is not an object")
     name = _text(entry.get("name"), 256)
@@ -343,6 +347,16 @@ def _imported(entry: Any, validate_package: Callable[[str, str], str]) -> Import
     if auth_type not in AUTH_TYPES:
         # Kept as a requirement, so the server waits for its credentials.
         auth_type = AUTH_UNKNOWN
+    # Re-read through the export's allowlist, so whatever the document holds
+    # in a credential field is dropped here.
+    settings = (
+        export_auth({"AuthConfig": {**auth, "authType": auth_type}})
+        if auth_type != AUTH_UNKNOWN
+        else {"authType": AUTH_UNKNOWN}
+    )
+    if validate_auth is not None:
+        # The settings kept are held to the rules a server's credentials are.
+        validate_auth(settings)
     return ImportedServer(
         server_id=server_id,
         name=name,
@@ -354,13 +368,7 @@ def _imported(entry: Any, validate_package: Callable[[str, str], str]) -> Import
         description=_text(entry.get("description")),
         auth_type=auth_type,
         requires_auth=entry.get("requiresAuth") is True or auth_type != AUTH_NONE,
-        # Re-read through the export's allowlist, so whatever the document holds
-        # in a credential field is dropped here.
-        auth=(
-            export_auth({"AuthConfig": {**auth, "authType": auth_type}})
-            if auth_type != AUTH_UNKNOWN
-            else {"authType": AUTH_UNKNOWN}
-        ),
+        auth=settings,
     )
 
 
@@ -383,6 +391,7 @@ def plan_import(
     installed: Sequence[Mapping[str, Any]],
     validate_package: Callable[[str, str], str],
     max_servers: int,
+    validate_auth: Optional[Callable[[Mapping[str, Any]], None]] = None,
 ) -> ImportPlan:
     """What importing ``document`` over the ``installed`` server records does.
 
@@ -408,7 +417,7 @@ def plan_import(
     for entry in entries:
         label = (entry.get("name") if isinstance(entry, Mapping) else None) or "(unnamed)"
         try:
-            server = _imported(entry, validate_package)
+            server = _imported(entry, validate_package, validate_auth)
         except (LibraryError, ValueError) as exc:
             plan.steps.append(ImportStep(name=str(label), action="skip", message=str(exc)))
             continue

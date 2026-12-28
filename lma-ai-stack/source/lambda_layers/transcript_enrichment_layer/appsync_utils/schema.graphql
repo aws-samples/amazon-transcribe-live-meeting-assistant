@@ -559,7 +559,7 @@ type Mutation @aws_iam {
 	setMeetingConsentParticipants(input: SetMeetingConsentParticipantsInput!): MeetingConsentUpdate @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
 	recordMeetingConsentEvent(input: RecordMeetingConsentEventInput!): MeetingConsentUpdate @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
 	attestMeetingConsent(input: AttestMeetingConsentInput!): MeetingConsentUpdate @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
-	addMeetingConsentEvidence(input: AddMeetingConsentEvidenceInput!): MeetingConsentUpdate @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
+	addMeetingConsentEvidence(input: AddMeetingConsentEvidenceInput!): MeetingConsentUpdate @aws_iam
 	verifyMeetingConsentEvidence(input: VerifyMeetingConsentEvidenceInput!): MeetingConsentUpdate @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
 	regenerateCallSummary(input: RegenerateCallSummaryInput!): RegenerateCallSummaryOutput @aws_cognito_user_pools(cognito_groups: ["Admin", "User"]) @aws_iam
 	# A meeting's whiteboards, answered by the meeting whiteboards resolver on

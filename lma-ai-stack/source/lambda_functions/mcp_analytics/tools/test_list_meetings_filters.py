@@ -459,7 +459,7 @@ class TestStatusValues(unittest.TestCase):
         with self.assertRaises(ValueError) as caught:
             run(table, status="RUNNING")
 
-        self.assertNotIn("Failed to list meetings", str(caught.exception))
+        self.assertIn("status must be one of", str(caught.exception))
         self.assertEqual(table.requests, 0)
 
 
@@ -863,13 +863,15 @@ class TestAnswerShape(unittest.TestCase):
         condition = table.query_calls[0]["KeyConditionExpression"]
         self.assertEqual(condition._values[1]._values[1:], ("ts#2026-11-01", "ts#2026-11-18~"))
 
-    def test_a_failure_while_listing_is_reported_as_a_list_failure(self):
+    def test_a_failure_while_listing_is_raised_as_an_internal_failure(self):
+        """Not a refusal written for the caller: the tool call is answered with the
+        generic message and a reference (index.execute_tool_call)."""
         table = FakeTable([meeting("a", Participants=["Ann", {"Name": "x"}])])
 
-        with self.assertRaises(ValueError) as caught:
+        with self.assertRaises(Exception) as caught:
             run(table, participant="zed")
 
-        self.assertIn("Failed to list meetings", str(caught.exception))
+        self.assertNotIsInstance(caught.exception, (ValueError, PermissionError))
 
 
 class TestTwoStepReads(unittest.TestCase):

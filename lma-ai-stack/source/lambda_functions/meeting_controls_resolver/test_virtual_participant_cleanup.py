@@ -130,6 +130,7 @@ def test_a_failed_cleanup_keeps_the_meeting_record(monkeypatch) -> None:
     monkeypatch.setattr(index, "delete_chat_attachments", lambda callid: 0)
     monkeypatch.setattr(index, "delete_meeting_notifications", lambda callid: 0)
     monkeypatch.setattr(index, "delete_meeting_whiteboards", lambda callid: 0)
+    monkeypatch.setattr(index, "delete_meeting_consents", lambda callid, expired=False: {})
     monkeypatch.setattr(index, "dsl_gql", lambda *a: None)
     monkeypatch.setattr(index, "DSLMutation", lambda *a: None)
 

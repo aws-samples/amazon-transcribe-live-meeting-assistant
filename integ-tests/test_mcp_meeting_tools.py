@@ -8,7 +8,9 @@ the Cognito test user, generates a read key and then a read-write key, and
 exercises the tools against that meeting only: a write tool refused to the read
 key, search_lma_meetings bounded by startDate and endDate (which reads every
 meeting the user can search, not only that one), get_meeting_transcript read
-page by page with its nextToken, guidance pushed and listed, the meeting's
+page by page with its nextToken, get_virtual_participant_status answering a
+failed backend read with the fixed message and a reference, list_meetings doing
+the same for a meeting row it cannot read, guidance pushed and listed, the meeting's
 agenda, context, checklist, labels and audience set and read (and a label
 value with a line break refused), the meeting found by its labels, its consent
 record, sharing added and removed, a recording link from get_meeting_record,
@@ -76,6 +78,23 @@ def test_a_read_key_is_refused_a_write_tool_and_nothing_changes(observed) -> Non
 
 def test_a_read_key_reads(observed) -> None:
     assert observed["read_key_reads"], "get_meeting_transcript was refused to a read key"
+
+
+def test_a_failed_backend_read_is_answered_with_the_fixed_message_and_a_reference(observed) -> None:
+    """get_virtual_participant_status answers as every tool does when its backend call fails."""
+    failure = observed["vp_status_backend_failure"]
+    assert failure["error"], failure["text"]
+    assert failure["text"].startswith("Error: The MCP server could not complete this request."), failure["text"]
+    assert "(Reference: " in failure["text"], failure["text"]
+
+
+def test_a_failure_while_listing_is_answered_with_the_fixed_message_and_a_reference(observed) -> None:
+    """list_meetings answers as every tool does when it cannot complete the listing."""
+    failure = observed["list_meetings_failure"]
+    assert failure["error"], failure["text"]
+    assert failure["text"].startswith("Error: The MCP server could not complete this request."), failure["text"]
+    assert "(Reference: " in failure["text"], failure["text"]
+    assert "Failed to list meetings" not in failure["text"], failure["text"]
 
 
 # ── search_lma_meetings, bounded by date ────────────────────────────────────

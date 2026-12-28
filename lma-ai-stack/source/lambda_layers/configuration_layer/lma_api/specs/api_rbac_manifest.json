@@ -52,10 +52,7 @@
     },
     "addMeetingConsentEvidence": {
       "type": "Mutation",
-      "cognito": [
-        "Admin",
-        "User"
-      ],
+      "cognito": [],
       "iam": true
     },
     "addTranscriptSegment": {

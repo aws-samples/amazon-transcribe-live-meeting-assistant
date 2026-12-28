@@ -236,8 +236,10 @@ they agreed to with its hash. It keeps nothing about their device unless
 **Meeting Consent › Keep sign-in device details with consents given in
 advance** is on (off by default and in every preset), and then the request's
 IP address and the browser's user agent. A consent is kept for
-`MeetingRecordExpirationInDays` days after it stops counting, and is not
-deleted with a meeting. A meeting a Virtual Participant joins counts it for an
+`MeetingRecordExpirationInDays` days after it stops counting. A consent to one
+meeting is deleted with that meeting, when the meeting is deleted or its record
+expires; a consent for an organizer's meetings or for every meeting belongs to
+the person and is kept. A meeting a Virtual Participant joins counts it for an
 attendee whose display name matches the person on the participant list; the
 meeting's consent record then keeps, on that attendee's event, the consent's
 scope, times and text hash and the match's basis, never the address. A person
@@ -336,14 +338,14 @@ are rewritten or expire (see
 | **Meeting assistant answers** | Stored with the transcript segments, except a Participant's and those of a conversation that has had files attached, which are streamed to the person who asked and not stored with the transcript (see the realtime catch-up journal row) | As the transcript | As the transcript | Deleted |
 | **Other model outputs**: the derived agenda, speaker names found from the transcript, key-frame text | On the meeting record (agenda, speaker names) or on the key-frame items (text) | As the record they are on | As that record | Deleted |
 | **Transcript and summary files**: the transcript as text (speech only, without chat lines, followed by the shared screen's text), the formatted summary, a metadata file for each, and for an uploaded meeting the Amazon Transcribe output | The recordings bucket, `lma-transcripts/`. The summary step writes the transcript file for every meeting (the MCP server's transcript tool reads it), and the summary file only when the transcript knowledge base is deployed, because nothing else reads it | 90 days | The `lma-transcripts/` lifecycle rule, from `TranscriptionExpirationInDays`, for the summary file as for the transcript files: see [The knowledge base's copy of the summary](#the-knowledge-bases-copy-of-the-summary). **Delete the transcript after the summary** deletes the transcript files (every version) and keeps the summary file | Deleted, every version |
-| **Transcript knowledge base entries** | The transcript knowledge base the stack creates (`TranscriptKnowledgeBase`, on by default): an Amazon Bedrock knowledge base over `lma-transcripts/`, with its vectors in an Amazon S3 Vectors index, which uses the service's default encryption (the template names no customer-managed key). Synced every 15 minutes | As long as the files they were built from | Set `TranscriptKnowledgeBase` to `DISABLED` to deploy no transcript knowledge base | Removed at the next sync, within about 15 minutes, once the files are gone |
+| **Transcript knowledge base entries** | The transcript knowledge base the stack creates (`TranscriptKnowledgeBase`, on by default): an Amazon Bedrock knowledge base over `lma-transcripts/`, with its vectors in an Amazon S3 Vectors index, which uses the service's default encryption (the template names no customer-managed key). Synced every 15 minutes | As long as the files they were built from | Set `TranscriptKnowledgeBase` to `DISABLED` to deploy no transcript knowledge base. An entry whose file the `lma-transcripts/` lifecycle rule removed goes at the next sync, within 15 minutes | Removed once the files are deleted, usually within a minute: the deletion has them removed rather than waiting for the sync. See [Deleting a meeting](#deleting-a-meeting) |
 | **Audio recording** | The recordings bucket, `lma-audio-recordings/` | 90 days | `AudioRecordingExpirationInDays`; **Meeting Recording › Record meeting audio** (default On) decides whether it is recorded; **Delete the recordings after the summary** deletes it, every version, once the meeting is summarized | Deleted, every version |
 | **Meeting video** (screen recording) from a Virtual Participant or a streaming client (the Stream Audio/Video page, the browser extension or the Desktop Capture App) | The recordings bucket, `lma-video-recordings/`; a Virtual Participant's in-progress segments under `lma-video-chunks/` | 90 days; segments are deleted when the video is assembled, or after 1 day | `AudioRecordingExpirationInDays`; `EnableVideoRecording` (default `true`); for a Virtual Participant, **Meeting Recording › Record Virtual Participant meeting video** (default On), which overrides the **Record meeting video** toggle per Virtual Participant when it is off; for the streaming clients, **Meeting Recording › Record screen video from streaming clients** and the Desktop Capture App's own setting per machine; **Delete the recordings after the summary** deletes it, and any segments left, once the meeting is summarized. See [Meeting Video Recording](virtual-participant.md#meeting-video-recording) | Deleted, every version |
 | **Key frames** of the shared screen, and the text read from them | Images in the recordings bucket, `lma-video-keyframes/<meeting>/`; items in the meetings table. Taken only when the meeting's video is recorded | 90 days | Items: as the transcript, including the page setting. Images: the lifecycle rule, from `TranscriptionExpirationInDays` only. Not removed by **Delete the transcript after the summary** or **Delete the recordings after the summary**. See [Retention, access and deletion](meeting-video.md#retention-access-and-deletion) | Deleted; the images, every version |
 | **Agenda** | On the meeting record; an agenda given when a Virtual Participant is started or scheduled is also on that Virtual Participant's record | As the record it is on | As the meeting record; see the Virtual Participant records row | Deleted, from the meeting and from its Virtual Participant records |
 | **Participant list**: the name and email address of each person expected at the meeting, as the organizer, the Virtual Participant form or an MCP client gave them. These are personal data of people who may have no LMA account | On the meeting record (`Participants`); a list given when a Virtual Participant is started or scheduled is also on that Virtual Participant's record | As the record it is on | As the meeting record; see the Virtual Participant records row. The owner or an Admin can change or clear it on the meeting page. With **Meeting Sharing › Share meetings with their listed participants** on (the default), listing someone shares the meeting with their address, read-only, from the time the meeting record exists, and the addresses it shared with are kept on the meeting record (`AutoSharedWith`) so that taking someone off the list removes that share; a listed person who signs in sees the names on the list, not the addresses (see [Sharing with the participant list](user-based-access-control.md#sharing-with-the-participant-list)). Listing someone does not create an account; an account the owner creates for them with **Create accounts for participants without one** is a user pool account, kept until it is deleted on the User Management page. See [Participant list](virtual-participant.md#participant-list) | Deleted, from the meeting and from its Virtual Participant records |
 | **Consent record** | On the meeting record (`Consent`) | As the meeting record | As the meeting record. Kept when the transcript is deleted after the summary, without the platform participant id on any reply's speaker link or the page element (`Snippet`) and message id on any typed reply's message | Deleted |
-| **Consents given in advance**: each person's own consent to a meeting, to an organizer's meetings until a date, or to every meeting on the deployment until a date: their address, account sub and username, the scope, when it was given, until when it counts, when it was withdrawn, and the exact text agreed to with its hash and version (and, for a consent given without a meeting's link, the organizer's address the person typed, never looked up); the request's IP address and user agent only with **Meeting Consent › Keep sign-in device details with consents given in advance** on (default Off). Also a request to be added to a meeting's participant list (the person's address and name), and its daily count | The meetings table, under the person's address (`pmc#`); a request under the meeting (`pmr#`) for 30 days, with a pointer to it under the person's address for as long, or on the Virtual Participant's row until that row expires (an erasure removes the row's copy only within those 30 days; the meeting notification that showed the request stays with the meeting and is deleted with it). Erasing a person's consent records keeps an audit entry (`cnsaudit#`) with counts and a salted hash of the address, not the address, until `MeetingRecordExpirationInDays` days after the erasure | Until `MeetingRecordExpirationInDays` days after the consent stops counting, at its end date (at most a year after it was given) or when it is withdrawn | The person withdraws it on **My consents**; deleting their account withdraws it; **Meeting Consent › Allow consent given in advance** (default On) decides whether new ones can be given. See [Consent given in advance](meeting-consent.md#consent-given-in-advance) | Kept: it is the person's, not the meeting's |
+| **Consents given in advance**: each person's own consent to a meeting, to an organizer's meetings until a date, or to every meeting on the deployment until a date: their address, account sub and username, the scope, when it was given, until when it counts, when it was withdrawn, and the exact text agreed to with its hash and version (and, for a consent given without a meeting's link, the organizer's address the person typed, never looked up); the request's IP address and user agent only with **Meeting Consent › Keep sign-in device details with consents given in advance** on (default Off). Also a request to be added to a meeting's participant list (the person's address and name), and its daily count | The meetings table, under the person's address (`pmc#`); a request under the meeting (`pmr#`) for 30 days, with a pointer to it under the person's address for as long, or on the Virtual Participant's row until that row expires (an erasure removes the row's copy only within those 30 days; the meeting notification that showed the request stays with the meeting and is deleted with it). Erasing a person's consent records keeps an audit entry (`cnsaudit#`) with counts and a salted hash of the address, not the address, until `MeetingRecordExpirationInDays` days after the erasure | Until `MeetingRecordExpirationInDays` days after the consent stops counting, at its end date (at most a year after it was given) or when it is withdrawn | The person withdraws it on **My consents**; deleting their account withdraws it; **Meeting Consent › Allow consent given in advance** (default On) decides whether new ones can be given. See [Consent given in advance](meeting-consent.md#consent-given-in-advance) | A consent to that one meeting, and a request to be added to its participant list with its pointer, are deleted, and so are they when the meeting record expires. A consent for an organizer's meetings or for every meeting is the person's and is kept; deleting the meeting takes the meeting off the meetings it records having counted it. The daily request count is kept until it expires, two days after the last request. See [Deleting a meeting](#deleting-a-meeting) |
 | **Names in meetings and phone numbers**: the display name, up to five short names and up to three phone numbers (digits with the country code) an account goes by in meetings, which of them an Admin confirmed, and who changed them and when. The person sets them on **My consents**, or an Admin in User Management | The meetings table, under the person's address (`pmc#<address>`, `account-names`), with a search entry per name of at least three characters (`acn#`); phone numbers have no search entry | Until the person or an Admin removes them, or the account is deleted | The person clears them on **My consents**; an Admin on **User Management › Edit names**; deleting the account, or erasing the person's consent records, deletes them. See [Names in meetings](user-management.md#names-in-meetings) | Kept: they are the person's, not the meeting's. A meeting's consent record keeps only which kind of name matched and, for a phone number, the label shown and the number masked but for its last three digits |
 | **Consent evidence images** | The recordings bucket, `lma-consent-evidence/<meeting>/` | As the meeting record | Deleted, every version, when the meeting record is deleted or expires; a lifecycle rule at `MeetingRecordExpirationInDays` rounded up plus 14 days is a backstop. **Keep evidence screenshots** off deletes each image once checked. Kept when the transcript or the recordings are deleted after the summary | Deleted, every version |
 | **Meeting notifications**: guidance for the people running the meeting, and other categories a feature publishes; each user's dismissals and categories muted on that meeting | The meetings table, under the meeting. A user's categories muted on every meeting are one item per user | Guidance: as the transcript. Other categories and users' views: as the meeting record | Guidance follows the transcript, including **Delete the transcript after the summary**; the others follow **Days to keep meeting records**. A user's every-meeting mutes are deleted with the user. See [Meeting Notifications](meeting-notifications.md#retention) | Deleted |
@@ -570,8 +572,10 @@ within the minute it is due.
   and every version of their files), the meeting assistant answers, the files
   people attached to their meeting assistant conversations about the meeting
   (every version), the transcript files in the recordings bucket (every
-  version), and their entries in the transcript knowledge base, with the
-  meeting's live guidance, whiteboards and prepared download archives.
+  version), and their entries in the transcript knowledge base (the deletion
+  waits for a sync of the knowledge base that is running, and the check ten
+  minutes later removes the entries again), with the meeting's live guidance,
+  whiteboards and prepared download archives.
 - **What the transcript deletion removes.** With **Retention › What the transcript deletion removes** at **Only the
   transcript itself: keep whiteboards, attachments and links**, the deletion
   keeps the whiteboards, the chat attachments, the files attached to meeting
@@ -653,7 +657,28 @@ Deleting a meeting removes, for that meeting:
   segments still in the meeting's own folder;
 - its transcript and summary files in `lma-transcripts/` and their metadata
   files, and Amazon Transcribe's output for an uploaded meeting, each by its
-  exact name; the transcript knowledge base drops their entries at its next sync;
+  exact name;
+- their entries in the transcript knowledge base. Once the files are deleted,
+  the deletion asks the transcript deletion function to remove the entries,
+  which usually takes less than a minute. The knowledge base takes no removal
+  while a sync of it is running, so the function waits for the sync, for up to
+  about two minutes. If the sync is still running then, or the removal failed
+  for any other reason, Lambda runs it twice more over the next few minutes. A
+  removal that still fails is kept on that
+  function's dead-letter queue, which raises the
+  `transcript-deletion-dead-letter-queue-depth` alarm, and the knowledge base's
+  next sync, within 15 minutes, removes the entries, because their files are
+  gone;
+- what consent given in advance keeps for the meeting, under each person's
+  address: each person's consent to that one meeting, and each request to be
+  added to its participant list with its pointer. The people are found from the
+  meeting's participant list, its Virtual Participants' lists, the requests,
+  the index that lists every consent given in advance by the meeting it names,
+  and the consents the meeting's consent record says it counted. A person's
+  consents for an organizer's meetings or for every meeting,
+  the names they go by in meetings and their daily count of requests are theirs,
+  and are kept; the meeting is taken off the meetings each of those consents
+  records having counted it;
 - every Virtual Participant record that names the meeting, after ending a Virtual
   Participant still in it.
 
@@ -670,10 +695,32 @@ Once its recordings are removed, the meeting record says so until it is deleted
 itself, so the meeting page no longer offers them, and the page, its **Details**
 tab and its download archive say they were deleted when the meeting was deleted.
 If a step fails, for
-example a file that Amazon S3 does not delete or a Virtual Participant record that
-cannot be removed, the meeting record is not deleted: the page reports that the
-deletion failed, the meeting stays in the list, and deleting it again repeats
-every step.
+example a file that Amazon S3 does not delete, a Virtual Participant record that
+cannot be removed or a consent that cannot be read, the meeting record is not
+deleted: the page reports that the deletion failed, the meeting stays in the
+list, and deleting it again repeats every step. The steps that completed before
+the failure are not undone: the consents given in advance to the meeting go
+first, so a meeting whose deletion failed at a later step is still listed
+without them.
+
+When a meeting record expires by **Days to keep meeting records**, the meeting
+controls function deletes its consent evidence images, every version, and what
+consent given in advance keeps for the meeting, as above. The participant list
+went with the record, so the people are found from the requests, from the index
+of consents given in advance and from any Virtual Participant record of the
+meeting that has not expired yet. A consent given from a Virtual Participant's
+link before it created the meeting, or a request made there, names only that
+Virtual Participant; once its record has expired as well, it is kept until its
+own expiry (the consent `MeetingRecordExpirationInDays` days after it stops
+counting, the request 30 days after it was made). The consents the meeting's
+consent record said it counted cannot be read either, so a consent for an
+organizer's meetings or for every meeting keeps the meeting's ID among the
+meetings it records having counted it until the consent itself expires, unless
+its holder made a request or gave a consent to the meeting. The meeting's other
+items
+follow their own retention, and its transcript and summary files the
+`lma-transcripts/` lifecycle rule, after which the knowledge base's next sync,
+within 15 minutes, removes their entries.
 
 It does not change the copies listed in
 [Copies that follow their own lifetime](#copies-that-follow-their-own-lifetime):

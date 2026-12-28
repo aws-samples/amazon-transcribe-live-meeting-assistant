@@ -19,7 +19,8 @@ Three behaviours, each from the outside:
 - **The MCP server library round-trips.** ``client.mcp.export_library()`` holds no
   credential; importing it back changes nothing but the update times (an unchanged
   package server starts no layer build, so the re-import rebuilds nothing); and a
-  server imported from a library is created waiting for its credentials. On a
+  server imported from a library is created waiting for its credentials, while
+  an entry whose OAuth token URL saving credentials would refuse is skipped. On a
   long-lived stack, the round trip can also fail for a reason that is not a
   regression: a server stored without a ``Version`` comes back as ``latest``
   (and a package server then rebuilds), and a server whose stored package or id
@@ -243,3 +244,37 @@ def test_an_imported_server_waits_for_its_credentials(client, library_table, sta
     assert "integ-tests-not-stored" not in json.dumps(item)
     exported = next(s for s in client.mcp.export_library()["servers"] if s["name"] == PROBE_SERVER_NAME)
     assert exported["auth"] == {"authType": "bearer", "token": ""}
+
+
+def test_an_import_entry_whose_token_url_saving_credentials_would_refuse_is_skipped(client, library_table, stack):
+    """The import holds an entry's OAuth token URL to the rules updateMCPServerCredentials applies."""
+    from assistant_profile_probe import account_id
+
+    refused_id = "https://integ-tests-token-url.example.invalid/mcp"
+    key = {"AccountId": {"S": account_id(stack.session)}, "ServerId": {"S": refused_id}}
+    ddb = stack.session.client("dynamodb")
+    document = {
+        "kind": "lma-mcp-server-library",
+        "version": 1,
+        "servers": [
+            {
+                "serverId": refused_id,
+                "name": "LMA integration test token URL probe",
+                "packageType": "streamable-http",
+                "serverUrl": refused_id,
+                "transport": ["streamable-http"],
+                "auth": {
+                    "authType": "oauth_client_credentials",
+                    # A link-local address: not a public internet address.
+                    "oauth": {"clientId": "integ", "tokenUrl": "https://169.254.169.254/token"},
+                },
+            }
+        ],
+    }
+    try:
+        result = client.mcp.import_library(document)
+        assert [s["Action"] for s in result["Servers"]] == ["skipped"], result
+        assert result["Servers"][0]["Message"].startswith("tokenUrl must be an https:// URL"), result
+        assert "Item" not in ddb.get_item(TableName=library_table, Key=key, ConsistentRead=True)
+    finally:
+        ddb.delete_item(TableName=library_table, Key=key)

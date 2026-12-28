@@ -2099,6 +2099,16 @@ pointer to it under the person's address (`PK = pmc#<address>`, `SK` the
 request's own key) that expires with it, so deleting everything kept for the
 person finds it.
 
+Deleting a meeting deletes each person's consent to that one meeting and every
+request to be added to its participant list, with its pointer, before the
+meeting record; so does the expiry of the meeting record, as far as they can be
+found without it. A consent for the organizer's meetings or for every meeting,
+the names a person goes by in meetings and their daily count of requests are
+the person's and are kept. Deleting the meeting takes it off each such
+consent's list of the meetings that counted it (`AppliedAt`); after an expiry,
+the list may keep the meeting's ID until the consent expires. See
+[Deleting a meeting](privacy-and-data-handling.md#deleting-a-meeting).
+
 ### Withdrawing
 
 **Withdraw** on My consents ends a consent at once: from then on it is no
@@ -2838,7 +2848,7 @@ result is seen on the next read of the record.
 | List the participants present (`setMeetingConsentParticipants`) | The owner, an Admin, or a backend role |
 | Record a reply (`recordMeetingConsentEvent`) | A backend role, for a reply read from the chat or the speech. A signed-in user who can read the record may record an **objection**; only the owner or an Admin may record **consent** on a participant's behalf. A signed-in user's entry is recorded as source `ui` under their own username; the meeting page's **Record an objection** makes one |
 | Attest (`attestMeetingConsent`) | The meeting's owner, or a backend role relaying the owner's attestation and naming them |
-| Add evidence (`addMeetingConsentEvidence`) | A backend role |
+| Add evidence (`addMeetingConsentEvidence`) | A backend role only: the Virtual Participant, and the WebSocket transcriber, each for an image it stored under the meeting's own evidence folder |
 | Check evidence with the vision model (`verifyMeetingConsentEvidence`) | The owner, an Admin, or a backend role. Where evidence screenshots are not kept, the check is what deletes the image |
 | Your own consents given in advance (`listMyAdvanceConsents`, `withdrawAdvanceConsent`) | Every signed-in role (Admin, User, Participant), each for the consents kept under the address the user pool holds for them only |
 | A meeting's consent page (`getAdvanceConsentInvitation`) and giving consent (`giveAdvanceConsent`) | Every signed-in role, for a meeting whose participant list has the caller's address. Anyone else is told only that they are not on the list |

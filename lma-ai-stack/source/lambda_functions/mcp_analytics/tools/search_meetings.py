@@ -188,55 +188,51 @@ def execute(
     # pylint: disable-next=import-error,import-outside-toplevel
     from lma_config import knowledge_base_prompt_templates
 
-    # Query Bedrock Knowledge Base
-    try:
-        response = kb_client.retrieve_and_generate(
-            input={"text": query},
-            retrieveAndGenerateConfiguration={
-                "type": "KNOWLEDGE_BASE",
-                "knowledgeBaseConfiguration": {
-                    "knowledgeBaseId": kb_id,
-                    "modelArn": model_arn,
-                    **knowledge_base_prompt_templates(),
-                    "retrievalConfiguration": retrieval_config,
-                },
+    # Query Bedrock Knowledge Base. A failed query is not caught here: the tool
+    # call is answered with the generic message and a reference, and the error logged.
+    response = kb_client.retrieve_and_generate(
+        input={"text": query},
+        retrieveAndGenerateConfiguration={
+            "type": "KNOWLEDGE_BASE",
+            "knowledgeBaseConfiguration": {
+                "knowledgeBaseId": kb_id,
+                "modelArn": model_arn,
+                **knowledge_base_prompt_templates(),
+                "retrievalConfiguration": retrieval_config,
             },
-        )
+        },
+    )
 
-        # Format response
-        result = {
-            "query": query,
-            "answer": response.get("output", {}).get("text", "No answer generated"),
-            "citations": [],
-        }
+    # Format response
+    result = {
+        "query": query,
+        "answer": response.get("output", {}).get("text", "No answer generated"),
+        "citations": [],
+    }
 
-        # Extract citations with meeting references
-        for citation in response.get("citations", []):
-            for ref in citation.get("retrievedReferences", []):
-                location = ref.get("location", {}).get("s3Location", {})
-                uri = location.get("uri", "")
+    # Extract citations with meeting references
+    for citation in response.get("citations", []):
+        for ref in citation.get("retrievedReferences", []):
+            location = ref.get("location", {}).get("s3Location", {})
+            uri = location.get("uri", "")
 
-                # Extract meeting ID from S3 URI
-                # Format: s3://bucket/lma-transcripts/{meeting-id}/transcript.json
-                meeting_id = None
-                if "/lma-transcripts/" in uri:
-                    parts = uri.split("/lma-transcripts/")
-                    if len(parts) > 1:
-                        meeting_id = parts[1].split("/")[0]
+            # Extract meeting ID from S3 URI
+            # Format: s3://bucket/lma-transcripts/{meeting-id}/transcript.json
+            meeting_id = None
+            if "/lma-transcripts/" in uri:
+                parts = uri.split("/lma-transcripts/")
+                if len(parts) > 1:
+                    meeting_id = parts[1].split("/")[0]
 
-                result["citations"].append(
-                    {
-                        "meetingId": meeting_id,
-                        "excerpt": ref.get("content", {}).get("text", ""),
-                        "score": ref.get("metadata", {}).get("score", 0),
-                        "uri": uri,
-                        "meetingUrl": get_meeting_url(meeting_id),
-                    }
-                )
+            result["citations"].append(
+                {
+                    "meetingId": meeting_id,
+                    "excerpt": ref.get("content", {}).get("text", ""),
+                    "score": ref.get("metadata", {}).get("score", 0),
+                    "uri": uri,
+                    "meetingUrl": get_meeting_url(meeting_id),
+                }
+            )
 
-        logger.info(f"Search returned {len(result['citations'])} citations")
-        return result
-
-    except Exception as e:
-        logger.error(f"Error querying Knowledge Base: {e}")
-        raise ValueError(f"Knowledge Base query failed: {str(e)}")
+    logger.info(f"Search returned {len(result['citations'])} citations")
+    return result

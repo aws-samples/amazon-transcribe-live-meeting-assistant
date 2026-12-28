@@ -73,3 +73,20 @@ def test_a_file_the_chat_section_lists_reaches_an_mcp_client_as_its_name():
     assert json.loads(text) == {
         "CHAT, LINKS & FILES": "**Files shared**\n- [00:20] Alice: deck\\_v2.pdf: Q3 plan"
     }
+
+
+def test_a_failed_meeting_read_is_raised_as_an_internal_failure(monkeypatch):
+    """Not a refusal written for the caller: the tool call is answered with the
+    generic message and a reference (index.execute_tool_call)."""
+    from unittest.mock import MagicMock
+
+    import pytest
+
+    boto3 = MagicMock()
+    boto3.resource.return_value.Table.return_value.get_item.side_effect = RuntimeError(
+        "backend detail x.y"
+    )
+    monkeypatch.setattr(get_summary, "boto3", boto3)
+    with pytest.raises(Exception) as caught:
+        get_summary.execute("meeting-1", user_id="admin", is_admin=True)
+    assert not isinstance(caught.value, (ValueError, PermissionError))
