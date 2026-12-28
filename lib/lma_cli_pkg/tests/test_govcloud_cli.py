@@ -148,3 +148,13 @@ def test_commercial_deploy_from_code_is_unchanged(tmp_path):
     assert result.exit_code == 0, result.output
     assert client.publish.publish.call_args.kwargs["govcloud"] is False
     assert _deployed_url(client) == COMMERCIAL_URL
+
+
+def test_deploy_wait_in_govcloud_follows_an_operation_in_progress(tmp_path):
+    client = _client()
+    client.stack.check_in_progress.return_value = MagicMock(operation="UPDATE", status="UPDATE_IN_PROGRESS")
+    client.stack.monitor.return_value = MagicMock(success=True, outputs={})
+    result, client = _invoke(["deploy", "--region", GOV_REGION, "--stack-name", "LMA", "--wait"], tmp_path, client)
+    assert result.exit_code == 0, result.output
+    client.stack.monitor.assert_called_once()
+    client.stack.deploy.assert_not_called()

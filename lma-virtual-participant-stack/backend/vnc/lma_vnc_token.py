@@ -13,8 +13,10 @@ the one ``createVncEdgeToken`` mints
 naming one Virtual Participant, its ``/vnc/<vpId>`` path and an expiry a few
 minutes ahead. The check is the Lambda@Edge function's
 (``edge_auth_deployer/index.py``, ``verify_token``), applied to this task's own
-participant: the load balancer routes ``/vnc/<vpId>`` to that participant's
-task only, so a token for any other participant is refused here.
+participant: the token's ``vpId`` and ``prefix`` must name this task's
+``VIRTUAL_PARTICIPANT_ID``, so a token for any other participant is refused here
+whichever task the load balancer sent the connection to (its catch-all ``/vnc/*``
+rule forwards to the shared target group).
 
 websockify reads the ``token`` query parameter of the WebSocket request and
 calls :meth:`SignedViewerToken.lookup`; ``None`` refuses the connection, a

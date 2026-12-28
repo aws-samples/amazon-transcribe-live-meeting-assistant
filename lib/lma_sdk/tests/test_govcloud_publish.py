@@ -265,6 +265,7 @@ def test_a_commercial_publish_runs_no_govcloud_step(monkeypatch):
     publisher._validate_template("https://x/lma-main.yaml")  # noqa: SLF001
     assert validated == ["https://x/lma-main.yaml"]
     publisher._govcloud = True  # noqa: SLF001
+    publisher._region = "us-gov-west-1"  # noqa: SLF001
     publisher._validate_template("https://x/lma-main.yaml")  # noqa: SLF001
     assert validated == ["https://x/lma-main.yaml"]
 
@@ -274,7 +275,7 @@ def test_a_commercial_publish_runs_no_govcloud_step(monkeypatch):
 # ──────────────────────────────────────────────────────────────
 
 
-def _run_publish(tmp_path, monkeypatch, govcloud: bool):
+def _run_publish(tmp_path, monkeypatch, govcloud: bool, region: str = REGION):
     from unittest.mock import MagicMock, patch
 
     from lma_sdk import LMAClient
@@ -290,7 +291,7 @@ def _run_publish(tmp_path, monkeypatch, govcloud: bool):
         return svc
 
     session = MagicMock()
-    session.region_name = REGION
+    session.region_name = region
     session.client.side_effect = make_client
     client = LMAClient(stack_name="LMA", session=session)
 
@@ -330,7 +331,7 @@ def _run_publish(tmp_path, monkeypatch, govcloud: bool):
     ):
         result = core_publish.Publisher(client).publish(
             PublishConfig(
-                bucket_basename="lma-1", prefix="lma", region=REGION,
+                bucket_basename="lma-1", prefix="lma", region=region,
                 project_dir=str(_project(tmp_path)), stacks=STACKS, force=True, govcloud=govcloud,
             )
         )
@@ -349,13 +350,29 @@ def test_a_commercial_publish_is_unchanged_by_the_govcloud_code(tmp_path, monkey
 
 
 def test_a_govcloud_publish_builds_the_stage_path_ui_and_validates_only_the_govcloud_copy(tmp_path, monkeypatch):
-    result, validated, commands, envs, govcloud_calls = _run_publish(tmp_path, monkeypatch, True)
+    result, validated, commands, envs, govcloud_calls = _run_publish(
+        tmp_path, monkeypatch, False, region="us-gov-west-1"
+    )
     assert result.success, [(r.stack_name, r.message) for r in result.stack_results]
+    # On by default in a GovCloud Region.
     assert govcloud_calls == ["ui-feedfacefeedface.zip"]
     assert result.govcloud_template_url.endswith("/lma/lma-main-govcloud.yaml")
     assert "lma-main-govcloud.yaml" in result.console_url
+    assert "console.amazonaws-us-gov.com" in result.console_url
     ui_builds = [c for c in commands if c[0] == "make"]
     assert [c[-1] for c in ui_builds] == ["RELEASE_VERSION=1.2.3", "UI_BASE=/prod/"]
     delegate = [e for c, e in zip(commands, envs) if c[0].endswith("publish.sh")]
     assert delegate and all(e.get("LMA_SKIP_TEMPLATE_VALIDATION") == "1" for e in delegate)
+    # The commercial templates are not validated in GovCloud (the GovCloud copy is,
+    # by the GovCloud step, which is faked here).
     assert validated == []
+
+
+def test_a_govcloud_publish_in_a_commercial_region_still_validates_the_commercial_templates(
+    tmp_path, monkeypatch
+):
+    result, validated, commands, envs, govcloud_calls = _run_publish(tmp_path, monkeypatch, True)
+    assert result.success, [(r.stack_name, r.message) for r in result.stack_results]
+    assert govcloud_calls == ["ui-feedfacefeedface.zip"]
+    assert result.template_url in validated
+    assert all("LMA_SKIP_TEMPLATE_VALIDATION" not in e for e in envs)

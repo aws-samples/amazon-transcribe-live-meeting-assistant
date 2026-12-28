@@ -149,3 +149,14 @@ def test_entrypoint_checks_tokens_in_the_task_only_when_a_signing_secret_is_conf
     # A secret that cannot be fetched leaves an empty file: every viewer is refused.
     assert ': > "$VNC_TOKEN_SECRET_FILE"' in block
     assert "umask 077" in block
+    # Read with the AWS SDK for JavaScript: the image installs no AWS CLI.
+    assert 'node /srv/dist/read-secret.js "$VNC_TOKEN_SIGNING_SECRET_ARN"' in block
+    assert "aws secretsmanager" not in block
+
+
+def test_the_secret_reader_is_part_of_the_build():
+    backend = REPO / "lma-virtual-participant-stack" / "backend"
+    assert (backend / "src" / "read-secret.ts").is_file()
+    dockerfile = (backend / "Dockerfile").read_text()
+    # dist/ is built in the image from src/, which COPY . /srv brings in.
+    assert "COPY . /srv" in dockerfile and "npm run build" in dockerfile

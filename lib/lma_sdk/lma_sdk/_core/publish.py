@@ -2081,7 +2081,12 @@ class Publisher:
             desc=f"delegate {stack_def.name}",
             region=region,
             # A GovCloud publish validates the GovCloud copy of the template instead.
-            extra_env={"LMA_SKIP_TEMPLATE_VALIDATION": "1"} if getattr(self, "_govcloud", False) else None,
+            extra_env=(
+                {"LMA_SKIP_TEMPLATE_VALIDATION": "1"}
+                if getattr(self, "_govcloud", False)
+                and region.startswith(govcloud_rules.GOVCLOUD_REGION_PREFIX)
+                else None
+            ),
         )
 
         return {"message": f"Delegated to {stack_def.delegate_script}"}
@@ -2223,11 +2228,17 @@ class Publisher:
     def _validate_template(self, template_url: str) -> None:
         """Validate a CloudFormation template URL.
 
-        Skipped for the commercial templates of a GovCloud publish: they declare
-        resource types the GovCloud Region lacks, and the GovCloud copies made
-        from them are linted for that Region and validated instead.
+        Skipped for the commercial templates of a publish in a GovCloud Region:
+        they declare resource types that Region lacks, and the GovCloud copies
+        made from them are linted for it and validated there instead. A
+        ``--govcloud`` publish in a commercial Region validates the commercial
+        templates as usual (the GovCloud copies are linted only).
         """
-        if getattr(self, "_govcloud", False) and not getattr(self, "_validating_govcloud", False):
+        if (
+            getattr(self, "_govcloud", False)
+            and self._target_region.startswith(govcloud_rules.GOVCLOUD_REGION_PREFIX)
+            and not getattr(self, "_validating_govcloud", False)
+        ):
             logger.info("GovCloud publish: not validating the commercial template %s", template_url)
             return
         try:

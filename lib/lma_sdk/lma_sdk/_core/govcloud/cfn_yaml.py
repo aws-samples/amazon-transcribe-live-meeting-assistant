@@ -8,14 +8,10 @@ intrinsic tags (``!Ref``, ``!Sub``, ``!GetAtt``), and the packaged ones that
 (``Ref``, ``Fn::Sub``). :func:`load` turns either into plain long-form data, so
 every rule is written once, against one shape.
 
-Two of YAML's implicit types are switched off, because CloudFormation does not
-use them and a round trip through them changes the template:
-
-* timestamps: ``Version: 2012-10-17`` stays the string CloudFormation reads,
-  rather than becoming a date that is written back as ``'2012-10-17'`` (harmless)
-  or, under another dumper, as a datetime (not);
-* sexagesimal and other YAML 1.1 integer spellings stay as written by the
-  ordinary int resolver's decimal form only.
+YAML's implicit timestamp type is switched off: ``Version: 2012-10-17`` stays
+the string CloudFormation reads rather than becoming a date. The other implicit
+types are SafeLoader's: an unquoted ``true`` or ``10`` is read as a boolean or a
+number and written back unquoted, which CloudFormation reads as the same value.
 
 :func:`dump` writes block style, keeps the key order, and writes a string with a
 line break (inline Lambda code, state machine definitions) as a literal block,

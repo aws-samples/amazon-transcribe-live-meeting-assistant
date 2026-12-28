@@ -1,3 +1,9 @@
+---
+title: "Deploying LMA in AWS GovCloud (US)"
+---
+
+<!-- Copyright (c) 2025 Amazon.com. This file is licensed under the MIT-0 License. -->
+
 # Deploying LMA in AWS GovCloud (US)
 
 LMA deploys in **AWS GovCloud (US-West), `us-gov-west-1`**, from templates that
@@ -232,10 +238,15 @@ scheduled, and are not created at all until `GOVCLOUD_CI_ROLE_ARN` is set.
    the stack), plus AWS CodeBuild, CloudWatch Logs and IAM on the remote image
    builder's project, log group and role (see
    [Deployment Artifacts](deployment-artifacts.md#building-the-images-without-docker)).
-2. **The variables.** In this project's CI/CD settings: `GOVCLOUD_CI_ROLE_ARN`
-   (the role's `arn:aws-us-gov:iam::` ARN; never committed, since it names an
-   account), and, if a project-level `AWS_CREDS_TARGET_ROLE` exists, a second one
-   scoped to the `govcloud` environment with the same ARN. Then
+2. **The environment and the variables.** Make `govcloud` a protected
+   environment (Settings → CI/CD → Protected environments) that requires an
+   approval from someone on the GovCloud access list, so a job that runs a merge
+   request's code with the GovCloud role waits for that approval. In this
+   project's CI/CD settings, scope every variable below to the `govcloud`
+   environment: `GOVCLOUD_CI_ROLE_ARN` (the role's `arn:aws-us-gov:iam::` ARN;
+   never committed, since it names an account), and `AWS_CREDS_TARGET_ROLE` with
+   the same ARN (a project-level `AWS_CREDS_TARGET_ROLE` takes precedence over
+   the job's own value otherwise). Then
    `GOVCLOUD_ADMIN_EMAIL`, `GOVCLOUD_TRANSCRIBER_DOMAIN`,
    `GOVCLOUD_TRANSCRIBER_CERTIFICATE_ARN`, `GOVCLOUD_VNC_DOMAIN` and
    `GOVCLOUD_VNC_CERTIFICATE_ARN`. For a test stack the certificates may be ACM

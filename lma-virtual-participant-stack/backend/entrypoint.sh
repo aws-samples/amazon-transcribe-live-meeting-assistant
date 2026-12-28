@@ -192,10 +192,9 @@ WEBSOCKIFY_TOKEN_ARGS=()
 WEBSOCKIFY_TARGET=(localhost:5900)
 if [ -n "$VNC_TOKEN_SIGNING_SECRET_ARN" ] && [ "$LOCAL_TEST" != "true" ]; then
     VNC_TOKEN_SECRET_FILE=/tmp/.vnc_token_secret
-    ( umask 077 && aws secretsmanager get-secret-value \
-        --secret-id "$VNC_TOKEN_SIGNING_SECRET_ARN" \
-        --query SecretString --output text \
-        --region "${AWS_REGION:-us-gov-west-1}" > "$VNC_TOKEN_SECRET_FILE" 2>/dev/null ) \
+    # The AWS SDK for JavaScript reads it (the image has no AWS CLI); the file is
+    # written mode 0600, and empty when the secret cannot be read.
+    ( umask 077 && node /srv/dist/read-secret.js "$VNC_TOKEN_SIGNING_SECRET_ARN" "$VNC_TOKEN_SECRET_FILE" ) \
         && echo "✓ Live view token check enabled in this task" \
         || { : > "$VNC_TOKEN_SECRET_FILE"; echo "⚠️  Could not read the live view token signing secret; the live view will refuse every viewer" >&2; }
     WEBSOCKIFY_ENV=(PYTHONPATH="/srv/vnc${PYTHONPATH:+:$PYTHONPATH}")

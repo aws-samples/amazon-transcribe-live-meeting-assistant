@@ -164,13 +164,16 @@ def _build_from_local_code(
     return template_url, None
 
 
-def _resolve_govcloud_deploy(govcloud, region, from_code, template_url, template_file) -> bool:
-    """Whether this deployment is of the GovCloud templates, refusing what cannot work.
+def _resolve_govcloud_deploy(govcloud, region, from_code, template_url, template_file):
+    """``(govcloud, monitor_only)`` for this deployment, refusing what cannot work.
 
     GovCloud is on in a ``us-gov-`` Region whatever was asked, and only
     us-gov-west-1 is supported. No GovCloud template is published, so it is
     built from source (``--from-code``); a ``--template-url`` or
-    ``--template-file`` is accepted only when it names a GovCloud build.
+    ``--template-file`` is accepted only when it names a GovCloud build. With no
+    template source at all, ``monitor_only`` is true: the command may still
+    follow an operation in progress (``deploy --stack-name X --wait``), and
+    refuses once it finds none.
     """
     from lma_sdk._core.govcloud import rules as govcloud_rules
 
@@ -189,7 +192,7 @@ def _resolve_govcloud_deploy(govcloud, region, from_code, template_url, template
         )
     govcloud = bool(govcloud) or in_govcloud
     if not govcloud:
-        return False
+        return False, False
     if template_url or template_file:
         name = os.path.basename(str(template_url or template_file).split("?", 1)[0])
         if "govcloud" not in name:
@@ -198,13 +201,14 @@ def _resolve_govcloud_deploy(govcloud, region, from_code, template_url, template
                 "(it is lma-main-govcloud.yaml); the commercial template does not deploy in "
                 "AWS GovCloud (US)."
             )
-        return True
-    if not from_code:
-        raise click.ClickException(
-            "No GovCloud template is published: deploy in AWS GovCloud (US) with "
-            "--from-code <project root>, which builds and transforms the templates."
-        )
-    return True
+        return True, False
+    return True, not from_code
+
+
+_NO_GOVCLOUD_TEMPLATE = (
+    "No GovCloud template is published: deploy in AWS GovCloud (US) with "
+    "--from-code <project root>, which builds and transforms the templates."
+)
 
 
 def _format_event_line(event) -> str:
@@ -541,7 +545,7 @@ def _prepare_microvm_image_retry(
         "Deploy the AWS GovCloud (US) templates, built by --from-code (CloudFront, "
         "Lambda@Edge, S3 Vectors and Lambda MicroVMs removed; see "
         "docs/govcloud-deployment.md). On by default in a us-gov- Region, where it "
-        "cannot be turned off; us-west-1 only (us-gov-east-1 is refused)."
+        "cannot be turned off; us-gov-west-1 only (us-gov-east-1 is refused)."
     ),
 )
 @click.pass_context
@@ -626,7 +630,9 @@ def deploy_cmd(
                 )
                 sys.exit(1)
 
-        govcloud = _resolve_govcloud_deploy(govcloud, region, from_code, template_url, template_file)
+        govcloud, govcloud_monitor_only = _resolve_govcloud_deploy(
+            govcloud, region, from_code, template_url, template_file
+        )
 
         # Handle deployment from local code
         template_path = None
@@ -648,6 +654,10 @@ def deploy_cmd(
         elif template_file:
             template_path = os.path.abspath(template_file)
             console.print(f"[bold]Using local template: {template_path}[/bold]")
+
+        # GovCloud with no template: only following an operation in progress.
+        elif govcloud_monitor_only:
+            pass
 
         # Default: use public template URL for the region
         elif not template_url:
@@ -706,6 +716,9 @@ def deploy_cmd(
                 _display_deployment_failure(resolved_stack_name, result, client=client)
                 sys.exit(1)
             return
+
+        if govcloud_monitor_only:
+            raise click.ClickException(_NO_GOVCLOUD_TEMPLATE)
 
         # Check if stack exists (for admin-email validation)
         stack_exists = client.stack.exists()
