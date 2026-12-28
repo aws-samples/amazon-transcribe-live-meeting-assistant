@@ -97,8 +97,8 @@ ZOOM_PASSWORD_LOOKS_LIKE_LINK_VALUE = (
     "passcode shown in the invitation text, or the full join link as meetingId."
 )
 ZOOM_LINK_NOT_READ = (
-    "For Zoom, meetingId must be the numeric meeting ID, a full zoom.us or zoomgov.com join "
-    "link (https://<name>.zoom.us/j/<number>?pwd=...), or a personal meeting link "
+    "For Zoom, meetingId must be the numeric meeting ID, a full zoom.us, zoomgov.com or "
+    "zoomgov.mil join link (https://<name>.zoom.us/j/<number>?pwd=...), or a personal meeting link "
     "(https://<name>.zoom.us/my/<room>); otherwise pass the meeting ID and passcode "
     "from the invitation."
 )

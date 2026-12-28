@@ -200,10 +200,6 @@ class TestCheckZoomMeeting(unittest.TestCase):
         self.assertEqual(normalize_meeting_id("ZOOM", link), link.strip())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestZoomGovLinks(unittest.TestCase):
     """ZoomGov join links are read like zoom.us ones (zoomgov.com, zoomgov.mil)."""
 
@@ -232,3 +228,7 @@ class TestZoomGovLinks(unittest.TestCase):
         check_zoom_meeting(
             "https://agency.zoomgov.com/j/1601234567?pwd=Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0.1", None
         )
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -462,8 +462,8 @@ MCP_TOOLS = [
                         "example https://us05web.zoom.us/j/81234567890?pwd=...) may be passed "
                         "instead of the ID and passcode, and is the most reliable option; a "
                         "personal meeting link (https://<name>.zoom.us/my/<room>) works too. "
-                        "For a ZoomGov meeting (zoomgov.com) or a US government Teams meeting "
-                        "(gov.teams.microsoft.us, dod.teams.microsoft.us), pass the full join link."
+                        "For a ZoomGov meeting (zoomgov.com, zoomgov.mil) or a US government Teams "
+                        "meeting (gov.teams.microsoft.us, dod.teams.microsoft.us), pass the full join link."
                     ),
                 },
                 "scheduledTime": {"type": "string", "description": "ISO 8601 datetime"},
@@ -620,8 +620,8 @@ MCP_TOOLS = [
                         "example https://us05web.zoom.us/j/81234567890?pwd=...) may be passed "
                         "instead of the ID and passcode, and is the most reliable option; a "
                         "personal meeting link (https://<name>.zoom.us/my/<room>) works too. "
-                        "For a ZoomGov meeting (zoomgov.com) or a US government Teams meeting "
-                        "(gov.teams.microsoft.us, dod.teams.microsoft.us), pass the full join link."
+                        "For a ZoomGov meeting (zoomgov.com, zoomgov.mil) or a US government Teams "
+                        "meeting (gov.teams.microsoft.us, dod.teams.microsoft.us), pass the full join link."
                     ),
                 },
                 "meetingPassword": {

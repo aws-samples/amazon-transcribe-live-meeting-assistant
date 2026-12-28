@@ -8,7 +8,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { normalizeChatText } from './chat-text.js';
 import { addressingVpHandle } from './vp-handle.js';
 import { normalizeMeetingPassword } from './meeting-password.js';
-import { parseTeamsMeetingLink, zoomWebOriginForHost } from './meeting-clouds.js';
+import { parseTeamsMeetingLink, zoomCloudOfHost, zoomWebOriginForHost } from './meeting-clouds.js';
 import { parseZoomJoinLink, parseZoomPersonalLink, resolveZoomMeeting, type ZoomPersonalLink } from './zoom-join-link.js';
 import { registerSecretValue } from './logger.js';
 import { lmaApiTarget } from './lma-api.js';
@@ -173,7 +173,11 @@ class DetailsManager {
       ({ meetingId, meetingPassword, webOrigin } = resolveZoomMeeting(meetingId, meetingPassword));
       // A link's host says which Zoom cloud the meeting is on; a personal
       // meeting link's host does too, until its redirect says it exactly.
-      zoomWebOrigin = webOrigin ?? (personalLink ? zoomWebOriginForHost(personalLink.host) ?? undefined : undefined);
+      zoomWebOrigin =
+        webOrigin ??
+        (personalLink && zoomCloudOfHost(personalLink.host) === 'zoomgov'
+          ? zoomWebOriginForHost(personalLink.host) ?? undefined
+          : undefined);
       registerSecretValue(meetingPassword);
       if (personalLink) zoomPersonalLink = personalLink;
     }

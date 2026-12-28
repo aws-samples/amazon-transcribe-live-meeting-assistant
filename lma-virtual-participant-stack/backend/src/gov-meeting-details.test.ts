@@ -52,9 +52,10 @@ test('a ZoomGov personal meeting link keeps its ZoomGov origin until it is resol
     assert.ok(invite.zoomPersonalLink);
 });
 
-test('a zoom.us link and a bare number have no ZoomGov origin', () => {
+test('a zoom.us link, a zoom.us personal link and a bare number have no ZoomGov origin', () => {
     assert.equal(inviteFor({ MEETING_PLATFORM: 'ZOOM', MEETING_ID: 'https://us05web.zoom.us/j/81234567890' }).invite.zoomWebOrigin, undefined);
     assert.equal(inviteFor({ MEETING_PLATFORM: 'ZOOM', MEETING_ID: '1601234567' }).invite.zoomWebOrigin, undefined);
+    assert.equal(inviteFor({ MEETING_PLATFORM: 'ZOOM', MEETING_ID: 'https://acme.zoom.us/my/someone' }).invite.zoomWebOrigin, undefined);
 });
 
 test('a GCC High Teams link stays whole and its passcode is a secret', () => {
