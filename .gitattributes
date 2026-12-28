@@ -1,0 +1,4 @@
+# Shell scripts run in Linux containers and in WSL 2 on Windows: keep them LF
+# in every checkout, whatever core.autocrlf says.
+*.sh text eol=lf
+/lma-local text eol=lf

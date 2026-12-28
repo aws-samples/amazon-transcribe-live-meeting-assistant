@@ -10,6 +10,7 @@ import { generateClient } from '../../api/client-shim';
 import MCPServersContent from '../mcp-servers/MCPServersContent';
 import HostedMcpAccessTab from './HostedMcpAccessTab';
 import { listVirtualParticipants, onUpdateVirtualParticipant } from '../../graphql/queries/virtualParticipantQueries';
+import { isLocalMode } from '../../auth/local-mode';
 
 const client = generateClient();
 const logger = new ConsoleLogger('MCPServersPage');
@@ -27,7 +28,10 @@ const logger = new ConsoleLogger('MCPServersPage');
  */
 const MCPServersPage = () => {
   const [vpData, setVpData] = useState(null);
-  const [activeTabId, setActiveTabId] = useState('external-servers');
+  // A local deployment serves LMA's own MCP server but does not connect the
+  // assistant to external ones (docs/local-deployment.md).
+  const local = isLocalMode();
+  const [activeTabId, setActiveTabId] = useState(local ? 'hosted-access' : 'external-servers');
 
   // Fetch Virtual Participant data for active meetings
   useEffect(() => {
@@ -93,6 +97,8 @@ const MCPServersPage = () => {
           {
             id: 'external-servers',
             label: 'External MCP Servers',
+            disabled: local,
+            disabledReason: local ? 'Not available in a local deployment' : undefined,
             content: (
               <Container
                 header={

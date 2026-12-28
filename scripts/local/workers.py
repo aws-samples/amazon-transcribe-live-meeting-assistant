@@ -376,9 +376,15 @@ def child_main(connection: Any, spec: dict, guard: dict) -> None:
     os.environ.update({k: str(v) for k, v in spec["environment"].items()})
     channel = _ChildChannel(connection)
     region = guard.get("region", "us-east-1")
+    import local_mcp  # noqa: PLC0415
+
     aws_guard.install(
         local_endpoints=guard["local_endpoints"],
-        handlers=child_handlers(channel, region),
+        # The local user's Cognito record, for the functions that read it (local_mcp).
+        handlers={
+            **child_handlers(channel, region),
+            **local_mcp.cognito_handlers(spec.get("local_user")),
+        },
         real_services=frozenset(guard.get("real_services", [])),
         region=region,
     )

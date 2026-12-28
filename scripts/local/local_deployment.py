@@ -11,7 +11,9 @@ One process serves, on one port of this machine's loopback address:
 * the local user's sign-in (``/local/sign-in``, ``/local/refresh``,
   ``/local/sign-out``; ``local_signin``);
 * the LMA API: ``POST /op/{field}`` and the realtime WebSocket ``/ws``, by the
-  deployed authorizer, dispatcher and realtime handler (``api_server``).
+  deployed authorizer, dispatcher and realtime handler (``api_server``);
+* LMA's MCP server, ``/mcp``, with the MCP API keys the local user creates, by
+  the deployed MCP authorizer and server functions (``local_mcp``).
 
 On a second, internal port, reached only by the other containers of the
 deployment and never published, it takes the transcriber's Kinesis
@@ -50,6 +52,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import aws_guard  # noqa: E402
+import local_mcp  # noqa: E402
 import templates  # noqa: E402
 
 LOGGER = logging.getLogger("lma.local.deployment")
@@ -68,6 +71,8 @@ BACKEND_FUNCTIONS = (
     "AsyncTranscriptSummaryOrchestrator",
     "BedrockSummaryLambda",
     "FetchTranscript",
+    # The MCP server and its API key authorizer (local_mcp).
+    *local_mcp.FUNCTIONS,
 )
 CONTAINER_MARKERS = ("/.dockerenv", "/run/.containerenv")
 MEETING_ASSIST_SRC = templates.REPO / "lma-meetingassist-setup-stack" / "src"
@@ -262,10 +267,22 @@ def wait_for_dynamodb(client: Any, seconds: float = 120, sleep=time.sleep) -> No
             sleep(1)
 
 
+#: The AI features a local deployment turns on over the shipped defaults: those
+#: that need nothing from AWS but Amazon Bedrock. (The meeting assistant, its
+#: wake phrase, the summary, speaker naming and the agenda are on by default.)
+AI_FEATURES = {
+    "meeting_assist": {
+        "guidance": {"defaultEnabled": True},
+        "whiteboards": {"defaultEnabled": True},
+    }
+}
+
+
 def seed_configuration(table: str, *, asr_local: bool, out=print) -> str:
     """Seed the configuration table as the stack's seeder does, with the local
     deployment's choices laid over the shipped defaults: no recording (there is
-    no local object store) and, with the local ASR engine, meetings on it."""
+    no local object store), the AI features of ``AI_FEATURES`` on and, with the
+    local ASR engine, meetings on it."""
     for path in (str(LAYERS_DIR / "configuration_layer"), str(SEEDER_DIR)):
         if path not in sys.path:
             sys.path.insert(0, path)
@@ -278,7 +295,8 @@ def seed_configuration(table: str, *, asr_local: bool, out=print) -> str:
             "recordAudio": False,
             "recordScreenVideo": False,
             "recordVpMeetingVideo": False,
-        }
+        },
+        **json.loads(json.dumps(AI_FEATURES)),
     }
     if asr_local:
         custom["asr_engine"] = {"streamingEngineMicrovm": True}
@@ -355,6 +373,16 @@ class Deployment:
         specs = worker_specs(names, self.region)
         for spec in specs.values():
             spec["local_tokens"] = {"issuer": local_signin.ISSUER, "jwks": self.signin.jwks}
+        local_mcp.configure(
+            specs,
+            web_url=f"http://127.0.0.1:{self.browser_port}",
+            user={
+                "username": self.signin.username,
+                "sub": self.signin.sub,
+                "email": self.signin.email,
+                "groups": ["Admin"],
+            },
+        )
         self.pool = WorkerPool(
             specs,
             services={
@@ -496,6 +524,9 @@ class Deployment:
             "VITE_ENABLE_AGENT_ASSIST": "true",
             "VITE_AGENT_ASSIST_MODE": "STRANDS_BEDROCK",
             "VITE_SHOULD_HIDE_SIGN_UP": "true",
+            # The MCP server, with API keys only (local_mcp).
+            "VITE_ENABLE_MCP_SERVER": "true",
+            "VITE_MCP_SERVER_API_KEY_ENDPOINT": f"{origin}/{local_mcp.STAGE}",
         }
 
     def banner(self) -> str:
@@ -636,6 +667,8 @@ def make_public_app(deployment: Deployment) -> Any:
     )
     app.router.add_post("/local/sign-out", signin_route(sign_out))
     app.router.add_get("/local/health", health)
+    # Before the web UI's catch-all route.
+    local_mcp.add_routes(app, deployment, refused, SECURITY_HEADERS)
     app.router.add_get("/", static)
     app.router.add_get("/{path:.*}", static)
     mimetypes.add_type("application/javascript", ".js")
