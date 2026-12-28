@@ -39,6 +39,7 @@
 #   LMA_LOCAL_PASSWORD          a sign-in password of your choice (8+ characters)
 #   LMA_LOCAL_VP                on (default) or off: the Virtual Participant container
 #   LMA_LOCAL_VP_SLOTS          how many Virtual Participants can be in meetings at once (1)
+#   LMA_LOCAL_IMAGE_TAG         the tag of the images it builds (latest), for a second checkout
 #   AWS_PROFILE, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN
 set -eu
 

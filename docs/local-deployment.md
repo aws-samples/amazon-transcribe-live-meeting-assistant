@@ -392,7 +392,8 @@ launch is refused, and the VP's page says it could not be launched. The server
 keeps its launches in its data volume, so a restart of the `lma` container neither
 ends the meetings under way nor loses the launches waiting for a container. A
 scheduled VP whose meeting started more than 15 minutes ago (the computer was off at
-its time) is not launched.
+its time) is not launched; its page shows it failed, because the meeting's time passed
+while the local deployment was not running.
 
 The VP reaches LMA as on a stack: its status, meeting and consent calls go to its own
 backend API function (`VirtualParticipantBackendApiFunction`) with its own identity

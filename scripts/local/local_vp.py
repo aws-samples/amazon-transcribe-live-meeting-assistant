@@ -557,16 +557,12 @@ class ScheduledLaunches:
         from boto3.dynamodb.conditions import Attr  # noqa: PLC0415
 
         horizon = int(self.clock()) + SCHEDULE_LEAD_SECONDS
-        # A meeting long past (the computer was off at its time) is not joined,
-        # as an EventBridge schedule that did not fire then would not be.
-        earliest = int(self.clock()) - MISSED_AFTER_SECONDS
         found, start = [], None
         while True:
             arguments = {
                 "FilterExpression": Attr("status").eq("SCHEDULED")
                 & Attr("isScheduled").eq(True)
                 & Attr("meetingTime").lte(horizon)
-                & Attr("meetingTime").gte(earliest)
                 & Attr("localLaunchedAt").not_exists()
             }
             if start:
@@ -583,7 +579,12 @@ class ScheduledLaunches:
         launched = 0
         if not self.launcher.enabled:
             return launched
+        # A meeting long past (the computer was off at its time) is not joined,
+        # as an EventBridge schedule that did not fire then would not be; its VP
+        # is marked failed with the reason, so it does not stay Scheduled.
+        earliest = int(self.clock()) - MISSED_AFTER_SECONDS
         for row in self.due():
+            missed = int(row.get("meetingTime") or 0) < earliest
             try:
                 self.table.update_item(
                     Key={"id": row["id"]},
@@ -596,6 +597,13 @@ class ScheduledLaunches:
                 if error.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
                     continue
                 raise
+            if missed:
+                self.launcher.mark_failed(
+                    row["id"],
+                    "The meeting's time passed while the local deployment was not running.",
+                    "local:schedule-missed",
+                )
+                continue
             self.launcher.enqueue(
                 _launch_environment(
                     {

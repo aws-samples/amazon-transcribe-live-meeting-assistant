@@ -643,23 +643,32 @@ def test_cancelling_a_scheduled_vp_drops_or_stops_its_launch() -> None:
     assert failed == []
 
 
-def test_a_scheduled_vp_long_past_its_meeting_is_not_launched() -> None:
-    from boto3.dynamodb.conditions import ConditionExpressionBuilder
-
-    seen: list = []
-
-    class Table:
-        def scan(self, **arguments):
-            seen.append(arguments["FilterExpression"])
-            return {"Items": []}
-
-    launcher, _registry, _failed = make_launcher()
-    local_vp.ScheduledLaunches(Table(), launcher, clock=lambda: 10_000).due()
-    built = ConditionExpressionBuilder().build_expression(seen[0])
-    values = set(built.attribute_value_placeholders.values())
-    assert 10_000 + local_vp.SCHEDULE_LEAD_SECONDS in values
-    assert 10_000 - local_vp.MISSED_AFTER_SECONDS in values
-    assert ">=" in built.condition_expression
+def test_a_scheduled_vp_long_past_its_meeting_is_marked_failed_not_launched() -> None:
+    launcher, _registry, failed = make_launcher()
+    now = 2_000_000
+    table = FakeVpTable(
+        [
+            {
+                "id": "late",
+                "status": "SCHEDULED",
+                "isScheduled": True,
+                "meetingTime": now - local_vp.MISSED_AFTER_SECONDS - 1,
+                "meetingPlatform": "ZOOM",
+            },
+            {
+                "id": "soon",
+                "status": "SCHEDULED",
+                "isScheduled": True,
+                "meetingTime": now + 60,
+                "meetingPlatform": "ZOOM",
+            },
+        ]
+    )
+    scheduled = local_vp.ScheduledLaunches(table, launcher, clock=lambda: now)
+    assert scheduled.run_once() == 1
+    assert failed == [("late", "local:schedule-missed")]
+    assert launcher.claim("vp-a", wait=0).vp_id == "soon"
+    assert scheduled.run_once() == 0 and len(failed) == 1, "each row is handled once"
 
 
 def test_a_launch_is_refused_when_no_vp_container_runs() -> None:
