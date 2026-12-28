@@ -15,7 +15,12 @@ process, by ``install()``:
   ``kinesis.PutRecord`` queues the record for the call event processor. The
   handler's return value is the operation's response.
 * **AWS AI services** (``real_services``, Amazon Bedrock): sent to AWS with the
-  credentials the process finds, only when the user turned that on. The
+  credentials the process finds, or with an Amazon Bedrock API key
+  (``BEDROCK_API_KEY_VARIABLE``, which botocore sends as a bearer token instead
+  of signing, and prefers to credentials for Amazon Bedrock), only when the
+  user turned that on. The route is chosen from the service and the operation
+  before botocore authenticates the request, so a key and credentials are
+  routed alike. The
   operations botocore's credential providers call to resolve a profile
   (``CREDENTIAL_OPERATIONS``: STS role assumption, IAM Identity Center role
   credentials and token refresh) are allowed with them, and no other
@@ -29,6 +34,9 @@ process, by ``install()``:
 from __future__ import annotations
 
 import inspect
+import logging
+import os
+import re
 import threading
 from typing import Any, Callable, Mapping
 from urllib.parse import urlparse
@@ -50,6 +58,15 @@ CREDENTIAL_OPERATIONS = frozenset(
 )
 #: The AI services a local deployment may call in AWS, when allowed.
 AI_SERVICES = frozenset({"bedrock-runtime"})
+
+#: The variable an Amazon Bedrock API key is given in. botocore (1.39.0 and
+#: later) sends it as a bearer token for Amazon Bedrock and for no other service.
+BEDROCK_API_KEY_VARIABLE = "AWS_BEARER_TOKEN_BEDROCK"
+#: What stands for the key wherever it would be printed.
+REDACTED = "<redacted Amazon Bedrock API key>"
+#: A short-term key's form (``bedrock-api-key-`` and base64), redacted even
+#: when it is not the one in the environment.
+_SHORT_TERM_KEY = re.compile(r"bedrock-api-key-[A-Za-z0-9+/=%_-]+")
 
 _LOCK = threading.Lock()
 _STATE: dict = {}
@@ -81,6 +98,43 @@ def not_available(service: str, operation: str) -> Exception:
         },
         operation,
     )
+
+
+def bedrock_api_key(environ=os.environ) -> str:
+    """The Amazon Bedrock API key in the environment, or ``""``."""
+    return (environ.get(BEDROCK_API_KEY_VARIABLE) or "").strip()
+
+
+def redact(text: str, environ=os.environ) -> str:
+    """``text`` with the Amazon Bedrock API key, and anything shaped like a
+    short-term key, replaced by ``REDACTED``."""
+    key = bedrock_api_key(environ)
+    text = str(text)
+    if key:
+        text = text.replace(key, REDACTED)
+    return _SHORT_TERM_KEY.sub(REDACTED, text)
+
+
+class RedactingFilter(logging.Filter):
+    """Redacts the Amazon Bedrock API key from each record a handler writes."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        cleaned = redact(message)
+        if record.exc_info and not record.exc_text:
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
+        if record.exc_text:
+            record.exc_text = redact(record.exc_text)
+        if cleaned != message:
+            record.msg, record.args = cleaned, None
+        return True
+
+
+def redact_logs(logger: logging.Logger | None = None) -> None:
+    """Add ``RedactingFilter`` to every handler of ``logger`` (the root logger)."""
+    for handler in (logger or logging.getLogger()).handlers:
+        if not any(isinstance(f, RedactingFilter) for f in handler.filters):
+            handler.addFilter(RedactingFilter())
 
 
 def decide(
@@ -185,6 +239,10 @@ def install(
 
 __all__ = [
     "AI_SERVICES",
+    "BEDROCK_API_KEY_VARIABLE",
+    "REDACTED",
+    "RedactingFilter",
+    "bedrock_api_key",
     "CREDENTIAL_OPERATIONS",
     "LOCAL_ACCESS_KEY",
     "NOT_AVAILABLE",
@@ -192,4 +250,6 @@ __all__ = [
     "install",
     "is_local_endpoint",
     "not_available",
+    "redact",
+    "redact_logs",
 ]

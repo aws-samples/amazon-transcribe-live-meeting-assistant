@@ -255,6 +255,231 @@ def test_aws_takes_only_on_or_off(tmp_path, value) -> None:
         assert "on (the default) or off (for tests only)" in result.stderr
 
 
+# ── an Amazon Bedrock API key instead of credentials ───────────────────────
+
+KEY = "bedrock-api-key-dGVzdC1rZXktbm90LXJlYWw="
+KEY_ENV = {"AWS_BEARER_TOKEN_BEDROCK": KEY}
+
+
+def test_a_key_passes_the_check_without_credentials() -> None:
+    session = _Session(credentials=False)
+    lines: list = []
+    checked = aws_check.check(
+        "us-east-1",
+        ["model-a", "model-b"],
+        session_factory=session,
+        environ=KEY_ENV,
+        out=lines.append,
+    )
+    assert checked == ["model-a", "model-b"]
+    assert session.clients == ["bedrock-runtime"]
+    assert [c["modelId"] for c in session.calls] == ["model-a", "model-b"]
+    assert any("API key found" in line for line in lines)
+    assert not any(KEY in line for line in lines)
+
+
+def test_a_key_alone_is_refused_for_amazon_transcribe_before_any_model_call() -> None:
+    session = _Session(credentials=False)
+    with pytest.raises(aws_check.CheckFailed, match="LMA_LOCAL_SPEECH=transcribe needs AWS"):
+        aws_check.check(
+            "us-east-1",
+            ["m"],
+            session_factory=session,
+            environ={**KEY_ENV, "LMA_LOCAL_SPEECH": "transcribe"},
+            out=str,
+        )
+    assert session.calls == []
+
+
+def test_a_key_with_credentials_passes_for_amazon_transcribe() -> None:
+    session = _Session()
+    lines: list = []
+    aws_check.check(
+        "us-east-1",
+        ["m"],
+        session_factory=session,
+        environ={**KEY_ENV, "LMA_LOCAL_SPEECH": "transcribe"},
+        out=lines.append,
+    )
+    assert any("for Amazon Transcribe" in line for line in lines)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Bearer Token has expired",
+        "Authentication failed: Please make sure your API Key is valid.",
+        "Invalid API Key format: Base64 decoding failed",
+    ],
+)
+def test_a_key_amazon_bedrock_refuses_asks_for_a_new_key_for_the_region(message) -> None:
+    session = _Session(
+        credentials=False, call_error=_client_error("AccessDeniedException", message)
+    )
+    with pytest.raises(aws_check.CheckFailed, match="refused your API key") as caught:
+        aws_check.check("eu-west-1", ["m"], session_factory=session, environ=KEY_ENV, out=str)
+    assert "LMA_LOCAL_AWS_REGION is eu-west-1" in str(caught.value)
+
+
+def test_a_key_whose_identity_may_not_invoke_a_model_names_the_permissions() -> None:
+    error = _client_error("AccessDeniedException", "not authorized to perform bedrock:InvokeModel")
+    session = _Session(credentials=False, call_error=error)
+    with pytest.raises(aws_check.CheckFailed, match="bedrock:CallWithBearerToken"):
+        aws_check.check("us-east-1", ["m"], session_factory=session, environ=KEY_ENV, out=str)
+
+
+@pytest.mark.parametrize(
+    "version, supported",
+    [("1.38.46", False), ("1.39.0", True), ("1.45.8", True), ("2.0.0rc1", True)],
+)
+def test_keys_need_botocore_1_39_or_later(version, supported) -> None:
+    assert aws_check.botocore_supports_keys(version) is supported
+
+
+def test_the_server_image_pins_a_boto3_whose_botocore_supports_keys() -> None:
+    # boto3 1.N.x requires botocore 1.N.x, so the pin's minor version is botocore's.
+    requirements = (REPO / "local-deployment/lma/requirements.txt").read_text().splitlines()
+    pin = next(line for line in requirements if line.startswith("boto3=="))
+    assert aws_check.botocore_supports_keys(pin.split("==", 1)[1])
+
+
+def test_a_failed_check_never_prints_the_key(tmp_path, capsys, monkeypatch) -> None:
+    def fail(*_args, **_kwargs):
+        raise aws_check.CheckFailed(f"something about {KEY}")
+
+    monkeypatch.setattr(aws_check, "check", fail)
+    monkeypatch.setattr(aws_check.aws_guard, "install", lambda **_kwargs: None)
+    assert aws_check.main(["--region", "us-east-1"], environ=KEY_ENV) == 1
+    captured = capsys.readouterr()
+    assert KEY not in captured.err + captured.out
+    assert aws_check.aws_guard.REDACTED in captured.err
+
+
+def test_redaction_covers_the_key_in_the_environment_and_any_short_term_key() -> None:
+    long_term = "ABSKexamplelongtermkeyvalue0123456789"
+    text = f"a {long_term} b bedrock-api-key-YWJj+/= c"
+    redacted = aws_check.aws_guard.redact(text, {"AWS_BEARER_TOKEN_BEDROCK": long_term})
+    assert long_term not in redacted
+    assert "bedrock-api-key-" not in redacted
+    assert redacted.count(aws_check.aws_guard.REDACTED) == 2
+
+
+def test_the_log_filter_redacts_the_key_from_messages_and_tracebacks(monkeypatch) -> None:
+    import logging  # noqa: PLC0415
+
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", KEY)
+    try:
+        raise RuntimeError(f"header Bearer {KEY}")
+    except RuntimeError:
+        record = logging.LogRecord(
+            "t", logging.ERROR, __file__, 1, "token %s", (KEY,), sys.exc_info()
+        )
+    assert aws_check.aws_guard.RedactingFilter().filter(record)
+    formatted = logging.Formatter().format(record)
+    assert KEY not in formatted
+    assert aws_check.aws_guard.REDACTED in formatted
+
+
+def _run_with_key_only(script: str, tmp_path: Path) -> subprocess.CompletedProcess:
+    environment = _no_credentials_environment(tmp_path)
+    environment.update(KEY_ENV, AWS_DEFAULT_REGION="us-east-1")
+    return subprocess.run(
+        [sys.executable, "-c", script, str(HERE)],
+        capture_output=True,
+        text=True,
+        env=environment,
+        timeout=60,
+        check=True,
+    )
+
+
+def test_bedrock_calls_with_a_key_are_sent_as_a_bearer_token_through_the_guard(tmp_path) -> None:
+    # botocore authenticates with the key, not credentials (there are none), and
+    # the guard lets the call through: the request is caught before it is sent.
+    script = (
+        "import sys, json; sys.path.insert(0, sys.argv[1]);"
+        "import aws_guard, boto3;"
+        "aws_guard.install(local_endpoints={}, handlers={},"
+        " real_services=aws_guard.AI_SERVICES, region='us-east-1');"
+        "c = boto3.client('bedrock-runtime');"
+        "seen = {};"
+        "\ndef stop(request, **_):\n"
+        " seen['auth'] = request.headers.get('Authorization').decode()\n"
+        " raise SystemExit(print(json.dumps(seen)))\n"
+        "c.meta.events.register('before-send', stop);"
+        "c.converse(modelId='m', messages=[{'role': 'user', 'content': [{'text': 'x'}]}])"
+    )
+    result = _run_with_key_only(script, tmp_path)
+    assert json.loads(result.stdout) == {"auth": f"Bearer {KEY}"}
+
+
+def test_the_guard_refuses_other_aws_calls_when_only_a_key_is_set(tmp_path) -> None:
+    script = (
+        "import sys; sys.path.insert(0, sys.argv[1]);"
+        "import aws_guard, boto3;"
+        "aws_guard.install(local_endpoints={}, handlers={},"
+        " real_services=aws_guard.AI_SERVICES, region='us-east-1');"
+        "calls = [('sts', 'get_caller_identity', {}), ('transcribe', 'list_vocabularies', {}),"
+        " ('bedrock', 'list_foundation_models', {}),"
+        " ('bedrock-agent-runtime', 'retrieve', {'knowledgeBaseId': 'ABCDEFGHIJ',"
+        " 'retrievalQuery': {'text': 'x'}}), ('s3', 'list_buckets', {})]"
+        "\nfor service, op, params in calls:\n"
+        " try:\n  getattr(boto3.client(service), op)(**params)\n"
+        " except Exception as e:\n  print(service, e.response['Error']['Code'])"
+    )
+    result = _run_with_key_only(script, tmp_path)
+    assert result.stdout.split("\n")[:-1] == [
+        f"{s} NotAvailableLocally"
+        for s in ("sts", "transcribe", "bedrock", "bedrock-agent-runtime", "s3")
+    ]
+
+
+def test_up_with_a_key_names_it_and_never_puts_it_on_a_command_line(tmp_path) -> None:
+    result, calls = _launcher(tmp_path, "up", **KEY_ENV)
+    assert result.returncode == 0, result.stderr
+    assert "Amazon Bedrock: on (Amazon Bedrock API key)" in result.stdout
+    assert "Checking that your Amazon Bedrock API key can use Amazon Bedrock" in result.stdout
+    assert any("docker-compose.aws.yml" in c for c in calls)
+    assert all(KEY not in c for c in calls)
+    assert KEY not in result.stdout + result.stderr
+
+
+def test_up_with_credentials_still_names_credentials(tmp_path) -> None:
+    result, _calls = _launcher(tmp_path, "up")
+    assert result.returncode == 0, result.stderr
+    assert "Amazon Bedrock: on (AWS credentials)" in result.stdout
+
+
+def test_an_empty_key_is_not_a_key(tmp_path) -> None:
+    result, _calls = _launcher(tmp_path, "up", AWS_BEARER_TOKEN_BEDROCK="")
+    assert result.returncode == 0, result.stderr
+    assert "on (AWS credentials)" in result.stdout
+
+
+def test_a_key_in_the_settings_file_is_refused(tmp_path) -> None:
+    # _launcher reads its settings from tmp_path / "none.env".
+    (tmp_path / "none.env").write_text(f"LMA_LOCAL_PORT=9000\nAWS_BEARER_TOKEN_BEDROCK={KEY}\n")
+    result, calls = _launcher(tmp_path, "up")
+    assert result.returncode != 0
+    assert "export the key in your shell" in result.stderr
+    assert KEY not in result.stdout + result.stderr
+    assert not any(" up -d" in c for c in calls)
+
+
+def test_the_settings_never_print_the_key(tmp_path) -> None:
+    result, _calls = _launcher(tmp_path, "settings", **KEY_ENV)
+    assert result.returncode == 0, result.stderr
+    assert KEY not in result.stdout + result.stderr
+
+
+def test_the_banner_says_which_way_bedrock_is_reached() -> None:
+    assert local_deployment.bedrock_description(True, KEY_ENV) == (
+        "on, with your Amazon Bedrock API key"
+    )
+    assert local_deployment.bedrock_description(True, {}) == "on, with your AWS credentials"
+    assert local_deployment.bedrock_description(False, KEY_ENV).startswith("off")
+
+
 # ── the AI features ─────────────────────────────────────────────────────────
 
 

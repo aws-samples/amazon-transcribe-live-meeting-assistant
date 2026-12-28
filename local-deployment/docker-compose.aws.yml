@@ -1,14 +1,17 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: MIT-0
 #
-# Your AWS credentials for the local deployment's server, so its AI features
-# can call Amazon Bedrock (docs/local-deployment.md). Added by ./lma-local when
-# LMA_LOCAL_AWS is on (the default), for the AI features and for the check `up`
-# runs before it starts them. ~/.aws is mounted read-only. AWS_PROFILE and the AWS_* key variables
-# are passed through from your shell when they are set there, and left unset in
-# the container when they are not; they are written to no file. The server sends only
-# Amazon Bedrock calls (and the credential lookups they need) to AWS; it refuses
-# every other AWS call (scripts/local/aws_guard.py).
+# Your AWS credentials, or your Amazon Bedrock API key, for the local
+# deployment's server, so its AI features can call Amazon Bedrock
+# (docs/local-deployment.md). Added by ./lma-local when LMA_LOCAL_AWS is on (the
+# default), for the AI features and for the check `up` runs before it starts
+# them. ~/.aws is mounted read-only. AWS_PROFILE, the AWS_* key variables and
+# AWS_BEARER_TOKEN_BEDROCK are passed through from your shell when they are set
+# there, and left unset in the container when they are not; they are written to
+# no file. The key goes to this container only: the transcriber and the Virtual
+# Participant never get it. The server sends only Amazon Bedrock calls (and the
+# credential lookups they need) to AWS; it refuses every other AWS call
+# (scripts/local/aws_guard.py).
 services:
   lma:
     environment:
@@ -16,5 +19,6 @@ services:
       AWS_ACCESS_KEY_ID:
       AWS_SECRET_ACCESS_KEY:
       AWS_SESSION_TOKEN:
+      AWS_BEARER_TOKEN_BEDROCK:
     volumes:
       - ${LMA_LOCAL_AWS_DIR:-~/.aws}:/home/lma/.aws:ro
