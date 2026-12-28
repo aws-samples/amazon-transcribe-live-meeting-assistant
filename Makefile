@@ -654,6 +654,7 @@ local-smoke: ## Start the local deployment and stream a recording through it end
 
 local-compose-check: ## Validate the local deployment's compose files in each combination ./lma-local uses (docker compose)
 	$(LOCAL_COMPOSE) --profile asr config -q
+	$(LOCAL_COMPOSE) --profile asr --profile vp config -q
 	$(LOCAL_COMPOSE) -f local-deployment/docker-compose.aws.yml --profile asr config -q
 	$(LOCAL_COMPOSE) -f local-deployment/docker-compose.aws.yml -f local-deployment/docker-compose.transcribe.yml config -q
 	@echo -e "$(GREEN)✅ Local deployment compose files are valid!$(NC)"

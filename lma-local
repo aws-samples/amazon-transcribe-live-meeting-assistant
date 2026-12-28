@@ -16,6 +16,12 @@
 #   ./lma-local check-aws  check that your AWS credentials can use Amazon Bedrock
 #   ./lma-local smoke      stream a test recording and check the transcript, the MCP
 #                          server and (with Amazon Bedrock on) the AI features
+#   ./lma-local vp-smoke [--platform TEAMS|ZOOM|GOOGLE_MEET]
+#                          launch a Virtual Participant into a meeting that does not
+#                          exist, follow it to the platform's join page, and end it
+#   ./lma-local vp-consent-check
+#                          record a meeting's consent and an evidence image through the
+#                          Virtual Participant's own clients, without a meeting
 #
 # Settings (environment variables, or lines in .lma-local/config.env; a variable
 # set in the shell wins over the same line in the file):
@@ -31,6 +37,9 @@
 #   LMA_LOCAL_ASR_BUNDLE        the ASR model bundle (fastconformer-titanet-small)
 #   LMA_LOCAL_ASR_THREADS       CPU threads for the ASR engine (4)
 #   LMA_LOCAL_PASSWORD          a sign-in password of your choice (8+ characters)
+#   LMA_LOCAL_VP                on (default) or off: the Virtual Participant container
+#   LMA_LOCAL_VP_SLOTS          how many Virtual Participants can be in meetings at once (1)
+#   LMA_LOCAL_IMAGE_TAG         the tag of the images it builds (latest), for a second checkout
 #   AWS_PROFILE, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN
 set -eu
 
@@ -70,10 +79,20 @@ LMA_LOCAL_TRANSCRIBER_PORT=${LMA_LOCAL_TRANSCRIBER_PORT:-8081}
 LMA_LOCAL_SPEECH=${LMA_LOCAL_SPEECH:-asr}
 LMA_LOCAL_AWS=${LMA_LOCAL_AWS:-on}
 LMA_LOCAL_AWS_DIR=${LMA_LOCAL_AWS_DIR:-${HOME:-}/.aws}
+LMA_LOCAL_VP=${LMA_LOCAL_VP:-on}
+LMA_LOCAL_VP_SLOTS=${LMA_LOCAL_VP_SLOTS:-1}
 
 case "$LMA_LOCAL_SPEECH" in
     asr|transcribe) ;;
     *) fail "LMA_LOCAL_SPEECH must be asr or transcribe, not '$LMA_LOCAL_SPEECH'" ;;
+esac
+case "$LMA_LOCAL_VP" in
+    on|off) ;;
+    *) fail "LMA_LOCAL_VP must be on or off, not '$LMA_LOCAL_VP'" ;;
+esac
+case "$LMA_LOCAL_VP_SLOTS" in
+    [1-9]|[1-9][0-9]) ;;
+    *) fail "LMA_LOCAL_VP_SLOTS must be a number from 1 to 99, not '$LMA_LOCAL_VP_SLOTS'" ;;
 esac
 
 docker_compose_ok() {
@@ -150,16 +169,22 @@ prepare() {
         AWS_STATE=off
         [ "$LMA_LOCAL_SPEECH" = "transcribe" ] && fail "LMA_LOCAL_SPEECH=transcribe needs your AWS credentials (LMA_LOCAL_AWS=on)."
     fi
+    # The Virtual Participant streams to the local speech engine, so it runs
+    # with LMA_LOCAL_SPEECH=asr only.
     if [ "$LMA_LOCAL_SPEECH" = "asr" ]; then
         COMPOSE_PROFILES=asr
+        [ "$LMA_LOCAL_VP" = "on" ] && COMPOSE_PROFILES=asr,vp
     else
         COMPOSE_PROFILES=
     fi
+    VP_STATE=off
+    LMA_LOCAL_VP_RUNNING=off
+    case "$COMPOSE_PROFILES" in *vp*) VP_STATE="on ($LMA_LOCAL_VP_SLOTS at a time)"; LMA_LOCAL_VP_RUNNING=on ;; esac
     LMA_LOCAL_UID=$(host_id -u)
     LMA_LOCAL_GID=$(host_id -g)
     LMA_LOCAL_AWS=$AWS_STATE
     export COMPOSE_PROFILES LMA_LOCAL_UID LMA_LOCAL_GID LMA_LOCAL_AWS LMA_LOCAL_AWS_DIR \
-        LMA_LOCAL_PORT LMA_LOCAL_TRANSCRIBER_PORT LMA_LOCAL_SPEECH
+        LMA_LOCAL_PORT LMA_LOCAL_TRANSCRIBER_PORT LMA_LOCAL_SPEECH LMA_LOCAL_VP_SLOTS LMA_LOCAL_VP_RUNNING
 }
 
 compose() {
@@ -211,18 +236,18 @@ case "$command" in
         say "  Username:  admin"
         say "  Password:  $(password)"
         say "  MCP:       http://127.0.0.1:$LMA_LOCAL_PORT/mcp (with an API key from the MCP Servers page)"
-        say "  Speech:    $LMA_LOCAL_SPEECH    Amazon Bedrock: $AWS_STATE"
+        say "  Speech:    $LMA_LOCAL_SPEECH    Amazon Bedrock: $AWS_STATE    Virtual Participant: $VP_STATE"
         say "Stop it with ./lma-local down (data is kept) or ./lma-local reset (data is deleted)."
         ;;
     down)
         docker_compose_ok
         prepare
-        compose down --remove-orphans
+        compose --profile asr --profile vp down --remove-orphans
         ;;
     reset)
         docker_compose_ok
         prepare
-        compose --profile asr down --volumes --remove-orphans
+        compose --profile asr --profile vp down --volumes --remove-orphans
         say "Deleted the local deployment's meetings, settings, password and signing key."
         ;;
     password)
@@ -271,17 +296,48 @@ case "$command" in
         check_aws
         say "Your AWS credentials can use Amazon Bedrock."
         ;;
+    vp-smoke)
+        docker_compose_ok
+        prepare
+        case "$COMPOSE_PROFILES" in
+            *vp*) ;;
+            *) fail "the Virtual Participant is off (LMA_LOCAL_VP=off or LMA_LOCAL_SPEECH=transcribe)" ;;
+        esac
+        # Launches a Virtual Participant into a meeting that does not exist, as
+        # the web UI does, follows it to the platform's join page, and ends it.
+        LMA_LOCAL_SMOKE_PASSWORD=$(password)
+        export LMA_LOCAL_SMOKE_PASSWORD
+        compose run --rm --no-deps -T --entrypoint python3 \
+            --user "$LMA_LOCAL_UID:$LMA_LOCAL_GID" \
+            -e LMA_LOCAL_SMOKE_PASSWORD \
+            lma /opt/lma/scripts/local/vp_smoke.py \
+            --base-url http://lma:8787 --host-header "127.0.0.1:$LMA_LOCAL_PORT" "$@"
+        ;;
+    vp-consent-check)
+        docker_compose_ok
+        prepare
+        case "$COMPOSE_PROFILES" in
+            *vp*) ;;
+            *) fail "the Virtual Participant is off (LMA_LOCAL_VP=off or LMA_LOCAL_SPEECH=transcribe)" ;;
+        esac
+        # The Virtual Participant's consent calls and evidence storage, with its
+        # own clients and credential, without a meeting.
+        compose run --rm --no-deps -T --entrypoint node \
+            -v "$ROOT/scripts/local/vp_consent_check.mjs:/srv/vp_consent_check.mjs:ro" \
+            vp /srv/vp_consent_check.mjs
+        ;;
     settings)
         # The settings docker compose is started with, defaults and the resolved
         # LMA_LOCAL_AWS included (the password left out).
         if aws_on; then LMA_LOCAL_AWS=on; else LMA_LOCAL_AWS=off; fi
-        export LMA_LOCAL_PORT LMA_LOCAL_TRANSCRIBER_PORT LMA_LOCAL_SPEECH LMA_LOCAL_AWS
+        export LMA_LOCAL_PORT LMA_LOCAL_TRANSCRIBER_PORT LMA_LOCAL_SPEECH LMA_LOCAL_AWS \
+            LMA_LOCAL_VP LMA_LOCAL_VP_SLOTS
         env | grep '^LMA_LOCAL_' | grep -v '^LMA_LOCAL_PASSWORD=' | grep -v '^LMA_LOCAL_CONFIG=' | sort
         ;;
     help|-h|--help)
         sed -n '2,/^set -eu/p' "$0" | sed -e 's/^# \{0,1\}//' -e '/^set -eu/d'
         ;;
     *)
-        fail "unknown command '$command' (up, down, reset, password, status, logs, check-aws, settings, smoke, help)"
+        fail "unknown command '$command' (up, down, reset, password, status, logs, check-aws, settings, smoke, vp-smoke, vp-consent-check, help)"
         ;;
 esac

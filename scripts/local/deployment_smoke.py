@@ -11,7 +11,9 @@
    UI's Stream Audio page does, sends START, streams a stereo recording
    (a shipped fixture) faster than real time, and sends END;
 4. requires final transcript segments with text to arrive over the realtime
-   WebSocket, and the meeting to be readable with ``getCall``;
+   WebSocket, and the meeting to be readable with ``getCall``; when the
+   deployment's meeting consent mode is not off, START carries Stream Audio's
+   consent step, and the meeting's consent record must hold it;
 5. creates an MCP API key as the MCP Servers page does (``generateMCPApiKey``),
    connects to ``/mcp`` with an MCP client (the ``mcp`` package's streamable
    HTTP client), lists the tools, calls ``list_meetings`` and requires the
@@ -210,6 +212,12 @@ async def run(args: argparse.Namespace) -> dict:
         id_token, access_token = tokens["idToken"], tokens["accessToken"]
         summary["checks"].append("signed in")
 
+        # The deployment's meeting consent mode, as Stream Audio reads it.
+        status, defaults = await post("/op/getMeetingConsentDefaults", {"arguments": {}}, id_token)
+        check(status == 200, f"getMeetingConsentDefaults: HTTP {status} {defaults}")
+        consent_mode = str((defaults or {}).get("Mode") or "off")
+        summary["consentMode"] = consent_mode
+
         # 2. the realtime WebSocket
         realtime_url = args.base_url.replace("http", "ws", 1) + "/ws?client=ui"
         realtime = await http.ws_connect(
@@ -262,18 +270,26 @@ async def run(args: argparse.Namespace) -> dict:
                 recording.getnchannels() == 2 and recording.getsampwidth() == 2,
                 "the fixture is 16-bit stereo",
             )
-            await transcriber.send_str(
-                json.dumps(
-                    {
-                        "callEvent": "START",
-                        "callId": call_id,
-                        "remoteSpeakerName": "Smoke Remote",
-                        "localSpeakerName": "Smoke Local",
-                        "samplingRate": rate,
-                        "clientType": "STREAM_AUDIO",
-                    }
-                )
-            )
+            start = {
+                "callEvent": "START",
+                "callId": call_id,
+                "remoteSpeakerName": "Smoke Remote",
+                "localSpeakerName": "Smoke Local",
+                "samplingRate": rate,
+                "clientType": "STREAM_AUDIO",
+            }
+            if consent_mode in ("notify", "opt_in"):
+                # The consent step, as Stream Audio sends it with START.
+                start["consent"] = {
+                    "mode": consent_mode,
+                    "confirmed": True,
+                    "method": "verbal",
+                    "noticeText": "This meeting is recorded and transcribed (local smoke test).",
+                    "lmaUser": "admin",
+                    "meetingName": call_id,
+                    "client": "Stream Audio/Video",
+                }
+            await transcriber.send_str(json.dumps(start))
             chunk = int(rate * 0.2)
             started = time.monotonic()
             while time.monotonic() - started < args.seconds / args.speed:
@@ -316,6 +332,21 @@ async def run(args: argparse.Namespace) -> dict:
             status == 200 and (call or {}).get("CallId") == call_id,
             f"getCall: HTTP {status} {call}",
         )
+        if consent_mode in ("notify", "opt_in"):
+            # The transcriber recorded the consent step through its own API function.
+            status, consent = await post(
+                "/op/getMeetingConsent", {"arguments": {"CallId": call_id}}, id_token
+            )
+            record = (consent or {}).get("Consent") or {}
+            check(
+                status == 200
+                and record.get("Mode") == consent_mode
+                and record.get("NoticePostedAt"),
+                f"getMeetingConsent: HTTP {status} {consent}",
+            )
+            summary["checks"].append(
+                f"consent recorded by the transcriber: {record.get('Mode')} {record.get('Status')}"
+            )
         summary["meetingStatus"] = call.get("Status")
         summary["checks"].append("getCall reads the meeting")
 

@@ -31,6 +31,7 @@
  * Any other value is refused.
  */
 import { createHash, createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { defaultProvider } from '@aws-sdk/credential-provider-node';
@@ -60,6 +61,15 @@ export type LmaApiTransport = 'rest' | 'lambda';
 export const TRANSPORT_ENV = 'LMA_API_TRANSPORT';
 export const API_URL_ENV = 'LMA_API_URL';
 export const API_FUNCTION_ENV = 'LMA_API_FUNCTION';
+/**
+ * A JSON file with `accessKeyId` and `secretAccessKey` to sign the API requests
+ * with, in place of the task's credentials. The local deployment sets it
+ * (docs/local-deployment.md): its server gives each backend a key of its own
+ * for the API, while the task's other AWS calls keep the credentials they have.
+ * Read when a request is signed (on the lambda transport the Lambda client keeps
+ * what it read), so the file must be written before the first request.
+ */
+export const CREDENTIALS_FILE_ENV = 'LMA_API_CREDENTIALS_FILE';
 export const DEFAULT_TIMEOUT_MS = 30_000;
 
 type Credentials = { accessKeyId: string; secretAccessKey: string; sessionToken?: string };
@@ -110,6 +120,21 @@ export const lmaApiTarget = (options: { transport?: string; apiUrl?: string; fun
         return options.functionName ?? process.env[API_FUNCTION_ENV] ?? '';
     }
     return options.apiUrl ?? process.env[API_URL_ENV] ?? '';
+};
+
+/** The credentials in `path` (see CREDENTIALS_FILE_ENV). */
+export const fileCredentials = (path: string): CredentialProvider => async () => {
+    const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<Credentials>;
+    if (typeof parsed.accessKeyId !== 'string' || typeof parsed.secretAccessKey !== 'string') {
+        throw new Error(`${CREDENTIALS_FILE_ENV} names a file without accessKeyId and secretAccessKey`);
+    }
+    return { accessKeyId: parsed.accessKeyId, secretAccessKey: parsed.secretAccessKey };
+};
+
+/** The file's credentials when CREDENTIALS_FILE_ENV is set, else the task's. */
+const taskCredentials = (): CredentialProvider => {
+    const path = (process.env[CREDENTIALS_FILE_ENV] ?? '').trim();
+    return path ? fileCredentials(path) : defaultProvider();
 };
 
 /** `arn:<partition>:lambda:<region>:<account>:function:<name>`. */
@@ -615,7 +640,7 @@ export const createLmaApiCaller = (options: LmaApiCallerOptions): LmaApiCaller =
     }
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const send = options.fetchImpl ?? fetch;
-    const credentials = options.credentials ?? defaultProvider();
+    const credentials = options.credentials ?? taskCredentials();
     const signers = new Map<string, SignatureV4>();
     const signer = (service: string, region: string): SignatureV4 => {
         const key = `${service}/${region}`;
@@ -708,7 +733,7 @@ const createLambdaCaller = (options: LmaApiCallerOptions): LmaApiCaller => {
         options.lambdaClient ??
         new LambdaClient({
             region: arn[1],
-            credentials: options.credentials ?? defaultProvider(),
+            credentials: options.credentials ?? taskCredentials(),
             // One attempt, as on the REST transport: a retried mutation could run twice.
             maxAttempts: 1,
         });

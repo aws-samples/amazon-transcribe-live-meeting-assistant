@@ -23,6 +23,7 @@ other key, unsigned, or signed more than five minutes ago is refused.
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import os
@@ -118,11 +119,18 @@ def mint_dev_token(
 
 # ── SigV4 on the IAM route ──────────────────────────────────────────────────
 
-_AUTHORIZATION = re.compile(
-    r"AWS4-HMAC-SHA256\s+Credential=(?P<key>[^/,\s]+)/(?P<date>\d{8})/(?P<region>[^/,\s]+)"
-    r"/execute-api/aws4_request,\s*SignedHeaders=(?P<signed>[a-z0-9;-]+),\s*"
-    r"Signature=(?P<signature>[0-9a-f]{64})"
-)
+
+def _authorization(service: str) -> re.Pattern:
+    return re.compile(
+        r"AWS4-HMAC-SHA256\s+Credential=(?P<key>[^/,\s]+)/(?P<date>\d{8})/(?P<region>[^/,\s]+)"
+        + "/"
+        + re.escape(service)
+        + r"/aws4_request,\s*SignedHeaders=(?P<signed>[a-z0-9;-]+),\s*"
+        r"Signature=(?P<signature>[0-9a-f]{64})"
+    )
+
+
+_AUTHORIZATION = _authorization("execute-api")
 
 
 class SignatureRejected(Exception):
@@ -140,21 +148,26 @@ def verify_sigv4(
     body: bytes,
     credentials: Any,
     now: float | None = None,
+    service: str = "execute-api",
 ) -> str:
     """The access key id a request was signed with, if its SigV4 signature is
     the one ``credentials`` produce for it; raises ``SignatureRejected``.
 
     ``url`` is the URL as the client addressed it (scheme, the ``Host`` header,
-    path and query); ``headers`` the request's headers.
+    path and query); ``headers`` the request's headers. ``service`` is the
+    service the request is signed for: ``execute-api`` (the IAM route),
+    ``lambda`` or ``s3`` (the local deployment's backend endpoints). For ``s3``
+    the payload hash the request declares must be the body's.
     """
-    from botocore.auth import SigV4Auth  # noqa: PLC0415
+    from botocore.auth import S3SigV4Auth, SigV4Auth  # noqa: PLC0415
     from botocore.awsrequest import AWSRequest  # noqa: PLC0415
     from botocore.credentials import ReadOnlyCredentials  # noqa: PLC0415
 
     if credentials is None:
         raise SignatureRejected("no server credentials")
     lowered = {str(k).lower(): v for k, v in headers.items()}
-    match = _AUTHORIZATION.fullmatch((lowered.get("authorization") or "").strip())
+    pattern = _AUTHORIZATION if service == "execute-api" else _authorization(service)
+    match = pattern.fullmatch((lowered.get("authorization") or "").strip())
     if not match:
         raise SignatureRejected("not signed")
     if not hmac.compare_digest(match["key"], credentials.access_key):
@@ -183,9 +196,15 @@ def verify_sigv4(
         headers={name: lowered[name] for name in signed if name != "host"},
     )
     request.context["timestamp"] = amz_date
-    signer = SigV4Auth(
+    if service == "s3":
+        declared = lowered.get("x-amz-content-sha256") or ""
+        if "x-amz-content-sha256" not in signed or not hmac.compare_digest(
+            declared, hashlib.sha256(body or b"").hexdigest()
+        ):
+            raise SignatureRejected("payload hash")
+    signer = (S3SigV4Auth if service == "s3" else SigV4Auth)(
         ReadOnlyCredentials(credentials.access_key, credentials.secret_key, token),
-        "execute-api",
+        service,
         match["region"],
     )
     canonical = signer.canonical_request(request)

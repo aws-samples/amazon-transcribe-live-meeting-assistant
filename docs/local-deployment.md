@@ -22,7 +22,9 @@ Before it starts, it checks that your AWS credentials can call Amazon Bedrock (s
 [AWS credentials](#aws-credentials)). When it is ready it prints the address,
 `http://127.0.0.1:8787`, the password of the local user, `admin`, and the address of
 the MCP server, `http://127.0.0.1:8787/mcp`. Open the address, sign in, open **Stream Audio/Video**, start
-streaming, and the transcript appears in the meeting page as you speak.
+streaming, and the transcript appears in the meeting page as you speak. Or open
+**Virtual Participant**, give it a Zoom, Teams or Google Meet meeting, and a meeting bot
+joins it from your computer (see [Virtual Participant](#virtual-participant)).
 
 This is a different thing from [Local Mode](local-mode.md), which runs only the LMA API
 on your machine against the AWS Emulator, for developing the API and the web UI.
@@ -33,7 +35,8 @@ on your machine against the AWS Emulator, for developing the API and the web UI.
   or Docker Engine with `docker compose` on Linux. On Windows, use Docker Desktop with
   WSL 2 and run the commands in a WSL shell (`./lma-local` is a POSIX shell script);
   Windows has not been tested yet (see [Windows](#windows)). Give Docker at least
-  4 GB of memory and 10 GB of disk.
+  4 GB of memory and 10 GB of disk without the Virtual Participant, and 6 GB with it
+  (see [Memory](#memory)).
 - **git** and **make** (on macOS both come with the Xcode command line tools, which
   `git` asks to install the first time it runs). `./lma-local` itself needs only a
   POSIX shell and Docker; `make local-smoke` also uses `curl`, which macOS and most
@@ -44,8 +47,9 @@ on your machine against the AWS Emulator, for developing the API and the web UI.
   what Amazon Transcribe uses if you choose it in place of the local speech engine.
   See [AWS credentials](#aws-credentials).
 
-The first `make local-up` builds four images and takes several minutes (about ten on a
-recent laptop; most of it is the transcriber's media tools and the web UI). Later starts
+The first `make local-up` builds five images and takes several minutes (about ten on a
+recent laptop; most of it is the transcriber's media tools, the web UI and the Virtual Participant's
+browser). Later starts
 take seconds. The images are built on your machine for its own architecture,
 `linux/amd64` or `linux/arm64`.
 
@@ -58,10 +62,12 @@ take seconds. The images are built on your machine for its own architecture,
 | `make local-reset` / `./lma-local reset` | Stop it and delete its data: meetings, transcripts, settings, password and signing key |
 | `make local-password` / `./lma-local password` | Print the sign-in password |
 | `./lma-local status` | The containers and the server's health |
-| `./lma-local logs [service]` | Recent logs (`lma`, `transcriber`, `asr`, `dynamodb`) |
+| `./lma-local logs [service]` | Recent logs (`lma`, `transcriber`, `asr`, `vp`, `dynamodb`) |
 | `./lma-local check-aws` | Run only the AWS credentials check (see [AWS credentials](#aws-credentials)) |
 | `./lma-local settings` | The `LMA_LOCAL_*` settings it starts with, from your shell and `.lma-local/config.env` |
 | `make local-smoke` / `./lma-local smoke` | Stream a test recording through it and check the result (see [Tests](#tests)) |
+| `./lma-local vp-smoke [--platform TEAMS\|ZOOM\|GOOGLE_MEET]` | Launch a Virtual Participant into a meeting that does not exist, follow it to the platform's join page, and end it |
+| `./lma-local vp-consent-check` | Record a meeting's consent and an evidence image through the Virtual Participant's own clients, without a meeting |
 
 ## Settings
 
@@ -82,6 +88,9 @@ When a variable is set in both places, the value in your shell is used, so
 | `LMA_LOCAL_ASR_BUNDLE` | `fastconformer-titanet-small` | The speech model bundle, an id in `lma-asr-microvm-stack/source/catalog.json` |
 | `LMA_LOCAL_ASR_THREADS` | `4` | CPU threads for the speech engine |
 | `LMA_LOCAL_PASSWORD` | generated | A sign-in password of your choice, 8 characters or more |
+| `LMA_LOCAL_VP` | `on` | `off` leaves the Virtual Participant container out, which saves its image build and memory |
+| `LMA_LOCAL_VP_SLOTS` | `1` | How many Virtual Participants can be in meetings at the same time; each needs its own memory |
+| `LMA_LOCAL_IMAGE_TAG` | `latest` | The tag of the images it builds, for a second checkout on the same machine (with `COMPOSE_PROJECT_NAME` and other ports) |
 
 ## What runs
 
@@ -90,6 +99,7 @@ When a variable is set in both places, the value in your shell is used, so
 | `lma` | built from `local-deployment/lma/Dockerfile` | The web UI, the local sign-in, the LMA API and its realtime WebSocket, and the stack's functions |
 | `transcriber` | built from `lma-websocket-transcriber-stack/source/app` | The same WebSocket transcriber a stack runs on AWS Fargate |
 | `asr` | built from `local-deployment/asr/Dockerfile` | LMA's streaming speech recognition and diarization server ([MicroVM ASR](microvm-asr.md)) |
+| `vp` | built from `lma-virtual-participant-stack/backend` | The [Virtual Participant](virtual-participant.md), the same image a stack runs; waits for a meeting to join |
 | `dynamodb` | DynamoDB Local | The tables: meetings, transcripts, configuration |
 
 The browser connects to two ports, both on `127.0.0.1`: the web UI and API, and the
@@ -107,10 +117,14 @@ What a stack does with AWS services, the local deployment does in that container
 
 - **Amazon Kinesis** (the call data stream): a queue in the server that hands the
   records to the call event processor in order, in the event shape Lambda uses.
+- **AWS Step Functions, Amazon ECS and EventBridge Scheduler** (launching and stopping
+  a Virtual Participant): launch jobs in the server, which the `vp` container takes;
+  see [Virtual Participant](#virtual-participant).
 - **AWS Lambda** invocations between functions: the server runs the named function.
 - **Amazon DynamoDB**: DynamoDB Local, kept in a Docker volume.
 - **Amazon S3**: the few documents the functions write (the transcript and summary
-  documents) are files in the server's data volume.
+  documents) and the consent evidence images a Virtual Participant takes are files in
+  the server's data volume.
 - **Amazon Cognito**: the [local user](#sign-in). The MCP functions' two reads of a
   user (`AdminGetUser` and `AdminListGroupsForUser`) are answered for the local user.
 - **Amazon API Gateway** in front of the MCP server: the server hands each `/mcp`
@@ -119,10 +133,10 @@ What a stack does with AWS services, the local deployment does in that container
 - **AWS Secrets Manager**: a key generated on first start, kept in the data volume.
 
 On first start the server creates the tables and seeds the configuration with the
-shipped defaults, with three changes for a local deployment: meetings are transcribed
+shipped defaults, with four changes for a local deployment: meetings are transcribed
 by the local speech engine (unless `LMA_LOCAL_SPEECH=transcribe`), audio is not
-recorded, and live guidance and whiteboards are on for new meetings (see
-[AI features](#ai-features)). These are the deployment's defaults, laid down again at
+recorded, live guidance and whiteboards are on for new meetings (see
+[AI features](#ai-features)), and [meeting consent](#meeting-consent) is in Notify mode. These are the deployment's defaults, laid down again at
 every start; what you change on the **Configuration** page is kept over them.
 
 ## Sign-in
@@ -290,9 +304,11 @@ Transcribe.
 
 ## Where the data is
 
-In three Docker volumes of the `lma-local` Compose project: `tables` (DynamoDB Local),
-`state` (the password, the signing key, the pagination key and the summary documents)
-and `public` (the signing key's public half, for the transcriber). They survive
+In Docker volumes of the `lma-local` Compose project: `tables` (DynamoDB Local),
+`state` (the password, the signing key, the pagination key, the summary documents and
+the consent evidence images), `public` (the signing key's public half, for the
+transcriber), and `vp-api` and `transcriber-api` (each backend container's key for its
+API function, mounted by the server and that container only). They survive
 `./lma-local down` and Docker restarts; `./lma-local reset` deletes them.
 
 The repository's `.lma-local/` directory holds only your `config.env`, if you made
@@ -303,9 +319,17 @@ container when it starts.
 ## How it is kept on this machine
 
 - The two published ports are published on `127.0.0.1` only. The speech engine,
-  DynamoDB Local and the server's internal stream endpoint are reached only on the
-  deployment's own Docker network and publish nothing.
-  `scripts/local/test_local_deployment.py` checks the compose files for both.
+  DynamoDB Local, the Virtual Participant and the server's internal endpoint are
+  reached only on the deployment's own Docker network and publish nothing. No
+  container is given the Docker socket.
+  `scripts/local/test_local_deployment.py` and `scripts/local/test_local_vp.py` check
+  the compose files for these rules.
+- On the internal endpoint, a backend's calls to its API function, a Virtual
+  Participant's launch jobs and its evidence images are taken only when signed with
+  that backend's key, which the server generates and writes into a volume that only
+  the server and that container mount. Each key is taken as its own backend's identity
+  and field list, as `lma-ai-stack/deployment/lma-ai-api.yaml` gives them, and no
+  other.
 - The server answers only requests that name it as `127.0.0.1:<port>` or
   `localhost:<port>`, and only browser requests from that origin. This applies to the
   MCP server too, which is on the same port.
@@ -321,12 +345,10 @@ them more widely.
 
 These need a stack, or are not yet available locally:
 
-- **Virtual Participant**: no meeting bot joins meetings. Stream Audio, from your browser,
-  is the way to bring a meeting in.
 - **More than one user**, sharing between users, and user management. There is one Admin.
 - **Recording**: meeting audio and screen video are not recorded, so there is no playback.
-- **Scheduled and event-driven features**: scheduled Virtual Participants, follow-up
-  schedules, meeting event notifications to Amazon EventBridge.
+- **Event-driven features**: follow-up schedules, and meeting event notifications to
+  Amazon EventBridge.
 - **Amazon CloudFront and AWS WAF**, custom domains, and the embeddable pages.
 - **Upload Audio**, the Chrome extension and the desktop capture apps.
 - **Features that need AWS services other than Amazon Bedrock**: translation in the
@@ -339,8 +361,101 @@ These need a stack, or are not yet available locally:
   MCP Servers page is not available (installing a server needs AWS CodeBuild and
   AWS KMS). LMA's own MCP server, for your agents, is (see [MCP server](#mcp-server)).
 - **MCP over OAuth**: the MCP server takes API keys only.
-- Meeting consent capture and voice enrollment.
+- Voice enrollment.
+- The Virtual Participant's limits are in [Its limits](#its-limits).
 - **Windows** has not been tested yet (see [Windows](#windows)).
+
+## Virtual Participant
+
+The local deployment runs the [Virtual Participant](virtual-participant.md): the same
+meeting bot a stack runs, from the same image source, built for your machine's
+architecture (CloakBrowser's patched Chromium is native on `linux/arm64`, so it runs
+on Apple silicon). Launch it from the web UI as on a stack: **Virtual Participant ▸
+Create**, give the meeting's platform and ID or link (and its passcode if it has one),
+and choose **Join now**, or a time to join a meeting later. **Leave** (or "LMA leave" typed
+in the meeting chat) ends it.
+
+How it is launched: on a stack, the Create button's `startVirtualParticipant` starts
+the launcher state machine, which starts one ECS task or MicroVM for the meeting, and
+**Leave** stops that task. Locally the same Virtual Participant Manager runs, and the
+server stands in for the state machine and ECS: a launch is a job the `vp` container
+takes, and leaving asks that container to stop the VP, which leaves the meeting as an
+ECS task does when it is stopped. A scheduled VP is launched by the server two
+minutes before its meeting, as its EventBridge schedule would. The container runs one
+meeting at a time; after each meeting it exits and Docker starts it again, with
+empty temporary directories, for the next. Set `LMA_LOCAL_VP_SLOTS` to have more than
+one at once. A VP whose container stops without saying how its meeting ended (out of
+memory, for example) is marked **Failed** on its page within about four minutes. A
+launch that no container takes within 30 minutes (every slot is in a longer meeting)
+is marked **Failed** too. With `LMA_LOCAL_VP=off` or `LMA_LOCAL_SPEECH=transcribe` a
+launch is refused, and the VP's page says it could not be launched. The server
+keeps its launches in its data volume, so a restart of the `lma` container neither
+ends the meetings under way nor loses the launches waiting for a container. A
+scheduled VP whose meeting started more than 15 minutes ago (the computer was off at
+its time) is not launched; its page shows it failed, because the meeting's time passed
+while the local deployment was not running.
+
+The VP reaches LMA as on a stack: its status, meeting and consent calls go to its own
+backend API function (`VirtualParticipantBackendApiFunction`) with its own identity
+and field list, its transcript goes through the call data stream, and its meeting
+audio goes to the local speech engine. It is given no AWS credentials, and every AWS
+call it makes goes to the deployment.
+
+### Memory
+
+The Virtual Participant's Chromium is the largest part of the deployment. Measured with
+`docker stats` every two seconds on a Linux x86_64 host, from the launch to the end of
+a VP held on each platform's join page (a meeting that does not exist; Amazon Bedrock
+on, the default speech bundle), the highest of two runs on each platform:
+
+| Container | Highest memory seen |
+|---|---|
+| `vp`, on Teams' join page | 1.53 GiB |
+| `vp`, on Zoom's join page | 1.10 GiB |
+| `vp`, on Google Meet's join page | 1.23 GiB |
+| `lma` | 0.55 GiB |
+| `dynamodb` | 0.34 GiB |
+| `asr` | 0.30 GiB |
+| `transcriber` | 0.04 GiB |
+
+So the deployment with one Virtual Participant took up to about 2.8 GiB. Give Docker at
+least **6 GB** with the Virtual Participant on, and about 1.5 GB more for each further
+slot (`LMA_LOCAL_VP_SLOTS`). A VP inside a real meeting, decoding the participants'
+video and streaming its audio to the speech engine, has not been measured yet and is
+expected to need more than on a join page; on a stack each VP has 4 GB. The container
+also gets 1 GB of shared memory (`shm_size`), which Chromium needs and Docker counts
+within its memory. With `LMA_LOCAL_VP=off` the 4 GB minimum above holds.
+
+### Its limits
+
+- **No live view.** The VP's screen is not shown on its page, so a meeting that asks
+  for something by hand (a CAPTCHA, a sign-in) cannot be helped through it; the VP
+  waits, then gives up. Its noVNC port is not published.
+- **The local speech engine only.** With `LMA_LOCAL_SPEECH=transcribe` the VP is not
+  started.
+- **No voice assistant, avatar, video recording, stored Zoom account or Zoom Meeting
+  SDK join**: these need AWS services or third-party keys the local deployment does
+  not pass to it. The VP joins as a guest with its browser.
+- **The chat assistant** ("LMA ask" in the meeting chat) needs Amazon Bedrock on.
+- The meeting platforms see the VP's traffic as coming from your computer's network.
+  Some meetings refuse guests, or ask a guest to wait in a lobby; see
+  [Virtual Participant](virtual-participant.md).
+
+## Meeting consent
+
+[Meeting consent](meeting-consent.md) is on in a local deployment, in **Notify** mode:
+the Virtual Participant posts the notice in the meeting chat when it joins, reads
+replies typed there or said aloud, and an objection stops transcription;
+**Stream Audio/Video** shows the notice and asks you to confirm before it streams.
+Change the mode on the **Configuration** page (**Meeting Consent**), or for one
+meeting when you create its Virtual Participant; a change is kept across restarts.
+
+The consent record shows in the meeting's **Consent** section of its page: the notice
+and when it was posted, each reply, the status history, and the evidence screenshots
+the VP took, which open from links the server checks and serves. With Amazon Bedrock
+on, each screenshot is also checked by the evidence check model. Screenshots sent by
+Stream Audio/Video with its consent step are not stored locally; its consent step and
+the meeting's consent record are.
 
 ## Tests
 
@@ -373,11 +488,25 @@ own network:
 the port as it is published on `127.0.0.1`. `./lma-local smoke` runs the same test
 without that last step.
 
+`./lma-local vp-smoke` launches a Virtual Participant, with the requests the web UI's
+Create button makes, into a meeting that does not exist (Teams by default; `--platform
+ZOOM` or `GOOGLE_MEET` for the others). It requires the VP to reach the platform's join
+page (status **Joining**), keeps it there for 45 seconds, ends it, and requires it to be
+**Ended**. `./lma-local vp-consent-check` runs, inside the VP's image with its own
+clients and key, a meeting's consent: it starts a meeting, records the notice and a
+reply, stores an evidence image and adds it to the record, checks that nothing else
+can be stored, and reads the record back. Neither needs a real meeting; joining one,
+with consent given and refused in its chat, is tested by hand.
+
 The unit tests of the server, its sign-in, its stream, its process model and the compose
 files are in `scripts/local/test_local_deployment.py`, and those of the AWS check, the
 launcher's handling of it, the AI features' settings and the MCP server in
-`scripts/local/test_local_ai_mcp.py` (`make test-local-mode`; no Docker and no AWS). The
-GitHub workflow **Local deployment** runs the smoke test on Linux x86_64 and Linux arm64,
+`scripts/local/test_local_ai_mcp.py`, and those of the Virtual Participant's launch
+path, its endpoint and its keys in `scripts/local/test_local_vp.py` (`make
+test-local-mode`; no Docker and no AWS). The VP's own launcher is tested by its `npm
+test` (`src/local-launcher.test.ts`). The GitHub workflow **Local deployment** runs the
+smoke test, `./lma-local vp-smoke` and `./lma-local vp-consent-check` on Linux x86_64 and
+Linux arm64,
 with `LMA_LOCAL_AWS=off`, so steps 6 and 7 run only where you run it with credentials.
 
 ## Troubleshooting
@@ -395,6 +524,9 @@ with `LMA_LOCAL_AWS=off`, so steps 6 and 7 run only where you run it with creden
   URL names the server by another name than `127.0.0.1` or `localhost`.
 - **No transcript**: check `./lma-local logs transcriber asr`. The speech engine needs a
   minute after its first start; `./lma-local status` shows when it is healthy.
+- **The Virtual Participant fails or never joins**: `./lma-local logs vp`. A VP marked
+  failed because its container stopped is usually short of memory; see
+  [Memory](#memory).
 - **Start again from nothing**: `./lma-local reset`, then `./lma-local up`.
 
 ## Windows
@@ -414,4 +546,9 @@ PowerShell launcher is planned; neither has been tested yet. What is known now:
 - Docker Desktop publishes the two ports on Windows' own `127.0.0.1`, so the browser
   and MCP clients on Windows reach `http://127.0.0.1:8787` as on Linux and macOS.
 - There is no native PowerShell launcher yet: `./lma-local` is a POSIX shell script.
-
+- The Virtual Participant uses only named Docker volumes, no host networking and no
+  host path except the consent check's script (`./lma-local vp-consent-check` mounts
+  `scripts/local/vp_consent_check.mjs` read-only), and depends on no host user id. Its
+  image downloads its Chromium for the machine's architecture when it is built. It has
+  not been run under Docker Desktop on Windows yet; give WSL 2 and Docker Desktop at
+  least the memory in [Memory](#memory).

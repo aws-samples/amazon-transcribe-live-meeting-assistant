@@ -39,7 +39,7 @@ import { simliAvatar } from './simli-avatar.js';
 import { voiceAssistant } from './voice-assistant.js';
 import { agentSpeakingDetector } from './agent-speaking-detector.js';
 import { acquireProfile, persistProfile, releaseProfile } from './profile-store.js';
-import { requiresAlbSelfRegistration } from './launch-mode.js';
+import { isLocalLaunch, requiresAlbSelfRegistration } from './launch-mode.js';
 import { videoRecordingOffReason } from './video-recording-rule.js';
 import {
     CONTEXT_VIRTUAL_PARTICIPANT,
@@ -485,7 +485,11 @@ const main = async (): Promise<void> => {
     } else if (isLocalTest) {
         log.info('✓ Skipping ALB registration (local test mode)');
     } else if (!needsAlbRegistration) {
-        log.info('✓ Skipping ALB registration (MICROVM launch: endpoint published by launcher)');
+        log.info(
+            isLocalLaunch(process.env.VP_LAUNCH_TYPE)
+                ? '✓ Skipping ALB registration (local deployment: no live view)'
+                : '✓ Skipping ALB registration (MICROVM launch: endpoint published by launcher)',
+        );
     }
 
     // VNC ready signal is deferred until AFTER fresh-profile warmup so the
@@ -644,8 +648,9 @@ const main = async (): Promise<void> => {
     // live view opens on the meeting page rather than warmup navigation.
     if (statusManager && !isLocalTest) {
         try {
-            await statusManager.setVncReady();
-            log.info('✓ VNC endpoint published via AppSync');
+            if (await statusManager.setVncReady()) {
+                log.info('✓ VNC endpoint published via AppSync');
+            }
         } catch (error) {
             log.error('Failed to publish VNC endpoint:', error);
         }
@@ -1100,8 +1105,10 @@ const main = async (): Promise<void> => {
         // the VNC viewer goes black the instant we set FAILED and the user
         // never gets to see why (or to use the browser to inspect the page
         // that tripped us up). Capped at 10 min so a user who's walked away
-        // doesn't pay for an idle Fargate task indefinitely.
-        if (!success && statusManager) {
+        // doesn't pay for an idle Fargate task indefinitely. The local
+        // deployment has no live view, and its container serves the next
+        // meeting only once this one has exited, so it does not wait.
+        if (!success && statusManager && !isLocalLaunch(process.env.VP_LAUNCH_TYPE)) {
             const HARD_CAP_MS = 600_000;
             const POLL_MS = 3_000;
             const deadline = Date.now() + HARD_CAP_MS;

@@ -22,8 +22,9 @@ COPY local-deployment/lma/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.txt
 
 RUN useradd --uid 1000 --create-home --home-dir /home/lma --shell /usr/sbin/nologin lma \
-    && mkdir -p /data/state /data/public && chown lma:lma /data/state /data/public \
-    && chmod 700 /data/state && chmod 755 /data/public
+    && mkdir -p /data/state /data/public /data/vp-api /data/transcriber-api \
+    && chown lma:lma /data/state /data/public /data/vp-api /data/transcriber-api \
+    && chmod 700 /data/state && chmod 755 /data/public /data/vp-api /data/transcriber-api
 
 WORKDIR /opt/lma
 # The code a deployed stack runs, and the templates its tables and functions are read from.
@@ -48,7 +49,8 @@ ENV LMA_LOCAL_STATE=/data/state \
     HOME=/home/lma
 
 # 8787: the browser's port (published on the host's 127.0.0.1 only).
-# 8788: the transcriber's Kinesis endpoint (never published).
+# 8788: the backend containers' endpoint: Kinesis, their API functions, the
+#       Virtual Participant's launch jobs (never published).
 EXPOSE 8787 8788
 HEALTHCHECK --interval=5s --timeout=3s --start-period=60s --retries=24 \
     CMD python3 -c "import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8787/local/health', headers={'Host': '127.0.0.1:8787'}), timeout=2)"

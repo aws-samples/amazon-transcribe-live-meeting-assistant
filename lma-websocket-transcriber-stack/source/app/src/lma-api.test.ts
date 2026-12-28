@@ -15,7 +15,9 @@ import test from 'node:test';
 
 import {
     createLmaApiCaller,
+    CREDENTIALS_FILE_ENV,
     DocumentError,
+    fileCredentials,
     lmaApiTarget,
     parseRootField,
     selectFields,
@@ -310,4 +312,17 @@ test('a lambda caller without the ARN of the API function is refused', () => {
             process.env['LMA_API_FUNCTION'] = saved;
         }
     }
+});
+
+test('a credentials file, when named, gives the key the API requests are signed with', async () => {
+    const { mkdtempSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const directory = mkdtempSync(join(tmpdir(), 'lma-api-'));
+    const good = join(directory, 'good.json');
+    writeFileSync(good, JSON.stringify({ accessKeyId: 'LMALOCALKEY', secretAccessKey: 'secret' }));
+    assert.deepEqual(await fileCredentials(good)(), { accessKeyId: 'LMALOCALKEY', secretAccessKey: 'secret' });
+    const bad = join(directory, 'bad.json');
+    writeFileSync(bad, JSON.stringify({ accessKeyId: 'LMALOCALKEY' }));
+    await assert.rejects(fileCredentials(bad)(), new RegExp(CREDENTIALS_FILE_ENV));
 });

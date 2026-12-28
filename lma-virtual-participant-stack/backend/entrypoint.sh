@@ -18,6 +18,17 @@ if [ "$VP_LAUNCH_TYPE" = "MICROVM" ] && [ "$STACK_ONLY" != "true" ]; then
     exec node /srv/dist/microvm-supervisor.js
 fi
 
+# Local deployment dispatch (docs/local-deployment.md#virtual-participant).
+#
+# Under VP_LAUNCH_TYPE=LOCAL the container waits for a launch job from the local
+# server and runs one meeting: the launcher (src/local-launcher.ts) runs THIS
+# script again with LOCAL_JOB=true and the meeting's environment, which falls
+# through to the boot sequence below, then exits when the VP does.
+if [ "$VP_LAUNCH_TYPE" = "LOCAL" ] && [ "$LOCAL_JOB" != "true" ]; then
+    echo "=== LOCAL launch type: waiting for a launch job from the local server ==="
+    exec node /srv/dist/local-launcher.js
+fi
+
 # Identify exactly which container image this task is running (build date +
 # git commit), so logs make it obvious whether the expected code is deployed.
 if [ -f /srv/build-info.json ]; then
@@ -182,9 +193,16 @@ if [ "$VNC_READY" = false ]; then
 fi
 
 echo "Starting WebSocket proxy (websockify)..."
+# The local deployment serves no live view, so its noVNC port stays on the
+# container's loopback interface; everywhere else the ALB or MicroVM ingress
+# reaches it on the task's own address.
+WEBSOCKIFY_BIND=0.0.0.0
+if [ "$VP_LAUNCH_TYPE" = "LOCAL" ]; then
+    WEBSOCKIFY_BIND=127.0.0.1
+fi
 websockify \
     --web /usr/share/novnc \
-    0.0.0.0:5901 \
+    "$WEBSOCKIFY_BIND:5901" \
     localhost:5900 \
     > /tmp/websockify.log 2>&1 &
 

@@ -1,5 +1,6 @@
 import { KinesisClient, PutRecordCommand } from '@aws-sdk/client-kinesis';
 import { defaultProvider } from '@aws-sdk/credential-provider-node';
+import { NodeHttpHandler } from '@smithy/node-http-handler';
 import { details } from './details.js';
 import { buildDiarizedSegments, type TranscribeItem } from './transcribe-diarization.js';
 import { SpeakerFusion } from './speaker-fusion.js';
@@ -327,6 +328,13 @@ class KinesisStreamManager {
       clientConfig.credentials = defaultProvider();
     }
     
+    // The Kinesis client sends HTTP/2 by default. The local deployment's
+    // stand-in for the stream (AWS_ENDPOINT_URL_KINESIS, docs/local-deployment.md)
+    // speaks HTTP/1.1, which PutRecord works over as well.
+    if (process.env.AWS_ENDPOINT_URL_KINESIS) {
+      clientConfig.requestHandler = new NodeHttpHandler();
+    }
+
     this.kinesisClient = new KinesisClient(clientConfig);
     
     // Use  CallId format: meeting_name_with_timestamp

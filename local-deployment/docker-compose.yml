@@ -7,9 +7,11 @@
 #
 # Only two ports are published, both on the host's 127.0.0.1: the web UI and API
 # (LMA_LOCAL_PORT) and the WebSocket transcriber (LMA_LOCAL_TRANSCRIBER_PORT).
-# Everything else (DynamoDB Local, the ASR server, the server's internal Kinesis
-# endpoint) is reached only on this deployment's own network and publishes
-# nothing. scripts/local/test_local_deployment.py checks both rules.
+# Everything else (DynamoDB Local, the ASR server, the Virtual Participant, the
+# server's internal endpoint) is reached only on this deployment's own network
+# and publishes nothing. No container is given the Docker socket.
+# scripts/local/test_local_deployment.py and scripts/local/test_local_vp.py check
+# these rules.
 name: lma-local
 
 x-region: &region ${LMA_LOCAL_AWS_REGION:-us-east-1}
@@ -18,7 +20,7 @@ services:
   dynamodb:
     build:
       context: ./dynamodb
-    image: lma-local-dynamodb:latest
+    image: lma-local-dynamodb:${LMA_LOCAL_IMAGE_TAG:-latest}
     volumes:
       - tables:/home/dynamodblocal/data
     restart: unless-stopped
@@ -39,7 +41,7 @@ services:
     build:
       context: ..
       dockerfile: local-deployment/lma/Dockerfile
-    image: lma-local-server:latest
+    image: lma-local-server:${LMA_LOCAL_IMAGE_TAG:-latest}
     depends_on:
       - dynamodb
     ports:
@@ -56,15 +58,30 @@ services:
       AWS_REGION: *region
       AWS_ENDPOINT_URL_DYNAMODB: http://dynamodb:8000
       AWS_EC2_METADATA_DISABLED: "true"
+      # Whether the vp containers run (./lma-local sets it from LMA_LOCAL_VP and
+      # LMA_LOCAL_SPEECH); with it off, a Virtual Participant launch is refused.
+      LMA_LOCAL_VP: ${LMA_LOCAL_VP_RUNNING:-off}
+      # Where the server writes each backend container's key for its API
+      # function (scripts/local/local_vp.py): a volume only that container mounts.
+      LMA_LOCAL_VP_KEY_DIR: /data/vp-api
+      LMA_LOCAL_TRANSCRIBER_KEY_DIR: /data/transcriber-api
     volumes:
       - state:/data/state
       - public:/data/public
+      - vp-api:/data/vp-api
+      - transcriber-api:/data/transcriber-api
+    networks:
+      default:
+        aliases:
+          # The Virtual Participant's S3 client names the recordings bucket as a
+          # host under the server's (virtual-hosted style): its consent evidence.
+          - lma-local-recordings.lma
     restart: unless-stopped
 
   transcriber:
     build:
       context: ../lma-websocket-transcriber-stack/source/app
-    image: lma-local-transcriber:latest
+    image: lma-local-transcriber:${LMA_LOCAL_IMAGE_TAG:-latest}
     depends_on:
       lma:
         condition: service_healthy
@@ -102,8 +119,90 @@ services:
       TRANSCRIBE_LANGUAGE_CODE: en-US
       LOG_FORMAT: pretty
       WS_LOG_LEVEL: info
+      # Meeting consent (docs/meeting-consent.md): the transcriber records a
+      # client's consent step through its own backend API function, which the
+      # server answers for requests signed with the transcriber's key.
+      LMA_API_TRANSPORT: lambda
+      LMA_API_FUNCTION: arn:aws:lambda:${LMA_LOCAL_AWS_REGION:-us-east-1}:000000000000:function:TranscriberBackendApiFunction
+      LMA_API_CREDENTIALS_FILE: /run/lma-local-api/credentials.json
+      AWS_ENDPOINT_URL_LAMBDA: http://lma:8788
     volumes:
       - public:/run/lma-local:ro
+      - transcriber-api:/run/lma-local-api:ro
+    restart: unless-stopped
+
+  # The Virtual Participant (docs/local-deployment.md#virtual-participant): the
+  # same image a stack runs, built from its source for this machine's
+  # architecture. Each container waits for a launch job from the server, runs
+  # one meeting, and exits; Compose starts it again, with empty temporary
+  # directories, for the next one. LMA_LOCAL_VP_SLOTS containers run at once.
+  # It publishes no port, and is given no Docker socket and no AWS credentials:
+  # every AWS SDK call it makes goes to the deployment's own endpoints.
+  vp:
+    profiles: ["vp"]
+    build:
+      context: ../lma-virtual-participant-stack/backend
+      args:
+        BUILD_SOURCE: lma-local
+    image: lma-local-vp:${LMA_LOCAL_IMAGE_TAG:-latest}
+    init: true
+    depends_on:
+      lma:
+        condition: service_healthy
+    deploy:
+      replicas: ${LMA_LOCAL_VP_SLOTS:-1}
+    # Chromium's shared memory; Docker's default of 64 MB crashes its tabs.
+    shm_size: "1gb"
+    environment:
+      VP_LAUNCH_TYPE: LOCAL
+      LMA_LOCAL_VP_SERVER: http://lma:8788
+      LMA_LOCAL_VP_CREDENTIALS: /run/lma-local-vp/credentials.json
+      AWS_REGION: *region
+      AWS_EC2_METADATA_DISABLED: "true"
+      # Replaced by the VP's own key when a meeting starts (local-launcher.ts).
+      AWS_ACCESS_KEY_ID: lmalocal
+      AWS_SECRET_ACCESS_KEY: lmalocal
+      # Every AWS call goes to the deployment: the tables to DynamoDB Local, the
+      # rest to the server, which answers what a VP needs and refuses the rest.
+      AWS_ENDPOINT_URL: http://lma:8788
+      AWS_ENDPOINT_URL_DYNAMODB: http://dynamodb:8000
+      AWS_ENDPOINT_URL_KINESIS: http://lma:8788
+      AWS_ENDPOINT_URL_LAMBDA: http://lma:8788
+      AWS_ENDPOINT_URL_S3: http://lma:8788
+      LMA_API_TRANSPORT: lambda
+      LMA_API_FUNCTION: arn:aws:lambda:${LMA_LOCAL_AWS_REGION:-us-east-1}:000000000000:function:VirtualParticipantBackendApiFunction
+      STRANDS_LAMBDA_ARN: arn:aws:lambda:${LMA_LOCAL_AWS_REGION:-us-east-1}:000000000000:function:StrandsMeetingAssistFunction
+      CALL_DATA_STREAM_NAME: lma-local-call-data
+      RECORDINGS_BUCKET_NAME: lma-local-recordings
+      RECORDINGS_KEY_PREFIX: lma-audio-recordings/
+      VP_TABLE_NAME: lma-local-VirtualParticipantTable
+      VP_TASK_REGISTRY_TABLE_NAME: lma-local-VPTaskRegistry
+      CONFIGURATION_TABLE_NAME: lma-local-ConfigurationTable
+      DYNAMODB_TABLE_NAME: lma-local-EventSourcingTable
+      METERING_TABLE_NAME: lma-local-EventSourcingTable
+      METERING_EXPIRATION_DAYS: "90"
+      REALTIME_TABLE: lma-local-RealtimeTable
+      DOM_SELECTOR_CACHE_TABLE_NAME: lma-local-DomSelectorCache
+      NOVA_SONIC_CONFIG_TABLE_NAME: lma-local-NovaSonicConfigTable
+      METRIC_NAMESPACE: lma-local
+      VP_ATTENDEE_POLL_MS: "20000"
+      VP_POLLS_BEFORE_END: "3"
+      VP_POLLS_BEFORE_END_MISSING: "15"
+      # Not recorded locally, and no voice assistant.
+      ENABLE_AUDIO_RECORDING: "false"
+      ENABLE_VIDEO_RECORDING: "false"
+      DEPLOYMENT_VIDEO_RECORDING: "false"
+      VOICE_ASSISTANT_PROVIDER: none
+      # The local speech engine, as the transcriber uses it.
+      ASR_ENGINE: microvm
+      ASR_DIRECT_ENDPOINT: ws://asr:8080
+      TRANSCRIBE_LANGUAGE_CODE: en-US
+      LOG_LEVEL: INFO
+    tmpfs:
+      - /tmp:mode=1777
+      - /srv/cloakbrowser-profiles:mode=1777
+    volumes:
+      - vp-api:/run/lma-local-vp:ro
     restart: unless-stopped
 
 volumes:
@@ -113,3 +212,7 @@ volumes:
   state:
   # What the server publishes to the transcriber: the signing key's public half.
   public:
+  # Each backend container's key for its API function, written by the server
+  # and mounted by that container only.
+  vp-api:
+  transcriber-api:

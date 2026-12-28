@@ -1,4 +1,6 @@
 # Shell scripts run in Linux containers and in WSL 2 on Windows: keep them LF
-# in every checkout, whatever core.autocrlf says.
+# in every checkout, whatever core.autocrlf says. The Dockerfiles too, since
+# their RUN lines are shell.
 *.sh text eol=lf
 /lma-local text eol=lf
+Dockerfile text eol=lf

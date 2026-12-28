@@ -562,6 +562,9 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     (f"{FUNCTIONS}/api_dispatcher/**", "local_mode"),
     (f"{FUNCTIONS}/realtime_handler/**", "local_mode"),
     (f"{FUNCTIONS}/meeting_reopen_resolver/**", "local_mode"),
+    # The local deployment stands in for the launch calls the Virtual Participant
+    # Manager makes (scripts/local/local_vp.py, scripts/local/test_local_vp.py).
+    (f"{FUNCTIONS}/virtual_participant_manager/**", "local_mode"),
     # The local deployment's tests read the functions it runs from the templates
     # (scripts/local/test_local_deployment.py), the meeting assistant's included.
     ("lma-meetingassist-setup-stack/template.yaml", "local_mode"),

@@ -29,7 +29,12 @@
  * tested directly.
  */
 
-export type LaunchType = 'EC2' | 'FARGATE' | 'MICROVM';
+/**
+ * `LOCAL` is the local deployment (docs/local-deployment.md): one container
+ * that waits for a launch job from the local server (local-launcher.ts), with
+ * no ALB, no ECS task metadata and no live view.
+ */
+export type LaunchType = 'EC2' | 'FARGATE' | 'MICROVM' | 'LOCAL';
 
 /**
  * Values the launcher supplies per meeting (as opposed to per image/task). The
@@ -121,7 +126,13 @@ export function resolveLaunchType(raw: string | undefined): LaunchType {
     if (v === 'MICROVM') return 'MICROVM';
     if (v === 'EC2') return 'EC2';
     if (v === 'FARGATE') return 'FARGATE';
+    if (v === 'LOCAL') return 'LOCAL';
     return 'FARGATE';
+}
+
+/** True when running in the local deployment's VP container. */
+export function isLocalLaunch(raw: string | undefined): boolean {
+    return resolveLaunchType(raw) === 'LOCAL';
 }
 
 /** True when running under Lambda MicroVMs rather than ECS. */
@@ -132,10 +143,12 @@ export function isMicrovmLaunch(raw: string | undefined): boolean {
 /**
  * True when the container is expected to register itself with an ALB target
  * group. Only ECS launch types have an ALB in front of noVNC; under MicroVMs
- * the per-MicroVM HTTPS endpoint replaces it entirely.
+ * the per-MicroVM HTTPS endpoint replaces it entirely, and the local
+ * deployment has none.
  */
 export function requiresAlbSelfRegistration(raw: string | undefined): boolean {
-    return !isMicrovmLaunch(raw);
+    const type = resolveLaunchType(raw);
+    return type === 'EC2' || type === 'FARGATE';
 }
 
 /** Per-meeting config as delivered by a launcher. */

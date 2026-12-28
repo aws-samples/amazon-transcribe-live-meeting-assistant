@@ -16,7 +16,7 @@ import { SecretsManagerClient, GetSecretValueCommand } from '@aws-sdk/client-sec
 import { noteMeetingJoined } from './meeting-phase.js';
 import { createLmaApiCaller, lmaApiTarget, type LmaApiCaller } from './lma-api.js';
 import { details } from './details.js';
-import { isMicrovmLaunch, microvmVncEndpoint } from './launch-mode.js';
+import { isLocalLaunch, isMicrovmLaunch, microvmVncEndpoint, requiresAlbSelfRegistration } from './launch-mode.js';
 import { agendaFromVpRow, type VpAgenda } from './meeting-agenda.js';
 import { CallSessionReadError, callSessionFromVpRow, type VpCallSession } from './call-session.js';
 import {
@@ -1633,8 +1633,8 @@ export class VirtualParticipantStatusManager {
     // MICROVM has no ALB: RunMicrovm returns a dedicated HTTPS endpoint which
     // the launcher publishes, and there is no ECS task metadata endpoint to
     // read a private IP from. Report success so callers proceed.
-    if (isMicrovmLaunch(process.env.VP_LAUNCH_TYPE)) {
-      log.info('MICROVM launch: skipping ALB target-group registration');
+    if (!requiresAlbSelfRegistration(process.env.VP_LAUNCH_TYPE)) {
+      log.info(`${process.env.VP_LAUNCH_TYPE} launch: skipping ALB target-group registration`);
       return true;
     }
     try {
@@ -1859,7 +1859,8 @@ export class VirtualParticipantStatusManager {
     // Nothing was ever registered under MICROVM (see registerWithTargetGroup).
     // Returning early also avoids pointless ELBv2 calls on the teardown path,
     // which runs from three separate places including an emergency handler.
-    if (isMicrovmLaunch(process.env.VP_LAUNCH_TYPE)) {
+    // The local deployment has no ALB either.
+    if (!requiresAlbSelfRegistration(process.env.VP_LAUNCH_TYPE)) {
       return true;
     }
     try {
@@ -1922,6 +1923,12 @@ export class VirtualParticipantStatusManager {
   async setVncReady(): Promise<boolean> {
     try {
       log.info(`Signaling VNC ready for VP ${this.participantId}`);
+      // The local deployment serves no live view: its noVNC port stays on the
+      // container's own loopback interface, so there is no endpoint to publish.
+      if (isLocalLaunch(process.env.VP_LAUNCH_TYPE)) {
+        log.info('Local deployment: no live view endpoint to publish');
+        return false;
+      }
       
       // Under MICROVM the browser connects straight to this MicroVM's own
       // endpoint (no CloudFront/ALB, no /vnc/<vpId> path routing). The launcher

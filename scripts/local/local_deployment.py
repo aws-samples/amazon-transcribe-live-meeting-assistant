@@ -16,8 +16,10 @@ One process serves, on one port of this machine's loopback address:
   the deployed MCP authorizer and server functions (``local_mcp``).
 
 On a second, internal port, reached only by the other containers of the
-deployment and never published, it takes the transcriber's Kinesis
-``PutRecord`` calls (``local_stream``).
+deployment and never published, it takes the transcriber's and the Virtual
+Participant's Kinesis ``PutRecord`` calls (``local_stream``), their calls to
+their backend API functions, the Virtual Participant's launch jobs and its
+consent evidence images (``local_vp``).
 
 Behind those, it runs the stack's functions in processes of their own
 (``workers``): the call event processor, fed in order from the local stream;
@@ -73,6 +75,8 @@ BACKEND_FUNCTIONS = (
     "FetchTranscript",
     # The MCP server and its API key authorizer (local_mcp).
     *local_mcp.FUNCTIONS,
+    # The meeting consent resolver's check of an evidence image (Amazon Bedrock).
+    "ConsentEvidenceVerifierFunction",
 )
 CONTAINER_MARKERS = ("/.dockerenv", "/run/.containerenv")
 MEETING_ASSIST_SRC = templates.REPO / "lma-meetingassist-setup-stack" / "src"
@@ -276,13 +280,18 @@ AI_FEATURES = {
         "whiteboards": {"defaultEnabled": True},
     }
 }
+#: Meeting consent, on in a local deployment: participants are told the meeting
+#: is recorded and transcribed, and an objection stops it (the "Internal
+#: meetings - notify participants" preset's mode). The Configuration page
+#: changes it, and a change is kept across restarts.
+LOCAL_CONSENT = {"meeting_consent": {"mode": "notify"}}
 
 
 def seed_configuration(table: str, *, asr_local: bool, out=print) -> str:
     """Seed the configuration table as the stack's seeder does, with the local
     deployment's choices laid over the shipped defaults: no recording (there is
-    no local object store), the AI features of ``AI_FEATURES`` on and, with the
-    local ASR engine, meetings on it."""
+    no local object store), the AI features of ``AI_FEATURES`` on, meeting
+    consent in notify mode and, with the local ASR engine, meetings on it."""
     for path in (str(LAYERS_DIR / "configuration_layer"), str(SEEDER_DIR)):
         if path not in sys.path:
             sys.path.insert(0, path)
@@ -299,7 +308,13 @@ def seed_configuration(table: str, *, asr_local: bool, out=print) -> str:
         **json.loads(json.dumps(AI_FEATURES)),
     }
     if asr_local:
-        custom["asr_engine"] = {"streamingEngineMicrovm": True}
+        # The Virtual Participant's meetings too: its container streams to the
+        # local engine (docs/local-deployment.md#virtual-participant).
+        custom["asr_engine"] = {
+            "streamingEngineMicrovm": True,
+            "virtualParticipantEngineMicrovm": True,
+        }
+    custom.update(LOCAL_CONSENT)
     outcome = seeder.seed(
         store,
         domain="default",
@@ -416,6 +431,9 @@ class Deployment:
             invoker=WorkerInvoker(self.pool),
             names=names,
         )
+        import local_vp  # noqa: PLC0415
+
+        self.vp = local_vp.install(self, environ)
         self.stream.start()
 
     # The boto3 operations this process answers itself.
@@ -512,6 +530,12 @@ class Deployment:
             "IsSentimentAnalysisEnabled": "false",
             "ShouldUseTranscriptKnowledgeBase": "false",
             "VoiceEnrollmentAvailable": "false",
+            # Only when vp containers run (local_vp).
+            **(
+                {"VPLaunchType": "LOCAL"}
+                if getattr(getattr(self, "vp", None), "launcher", None) and self.vp.launcher.enabled
+                else {}
+            ),
         }
         return {
             "VITE_LMA_LOCAL_MODE": "true",
@@ -669,6 +693,10 @@ def make_public_app(deployment: Deployment) -> Any:
     app.router.add_get("/local/health", health)
     # Before the web UI's catch-all route.
     local_mcp.add_routes(app, deployment, refused, SECURITY_HEADERS)
+    import local_vp  # noqa: PLC0415
+
+    # Consent evidence images, by the links the meeting page is given (local_vp).
+    local_vp.add_public_routes(app, deployment.vp.links, deployment.host_names)
     app.router.add_get("/", static)
     app.router.add_get("/{path:.*}", static)
     mimetypes.add_type("application/javascript", ".js")
@@ -677,7 +705,8 @@ def make_public_app(deployment: Deployment) -> Any:
 
 
 def make_internal_app(deployment: Deployment) -> Any:
-    """The containers-only app: the call data stream's Kinesis endpoint."""
+    """The containers-only app: the call data stream's Kinesis endpoint, and
+    the backend containers' endpoint (``local_vp``)."""
     from aiohttp import web  # noqa: PLC0415
     from local_stream import JSON_CONTENT_TYPE, kinesis_response  # noqa: PLC0415
 
@@ -694,9 +723,14 @@ def make_internal_app(deployment: Deployment) -> Any:
     async def health(_request: Any) -> Any:
         return web.json_response({"status": "ok"})
 
-    app = web.Application(client_max_size=1024 * 1024)
+    # Up to a consent evidence image (local_vp.MAX_EVIDENCE_BYTES).
+    app = web.Application(client_max_size=9 * 1024 * 1024)
     app.router.add_post("/", kinesis)
     app.router.add_get("/health", health)
+    import local_vp  # noqa: PLC0415
+
+    # The backends' API function, evidence images and launch jobs (local_vp).
+    local_vp.add_routes(app, deployment.vp.endpoint, local_vp.SERVER_HOST)
     return app
 
 
