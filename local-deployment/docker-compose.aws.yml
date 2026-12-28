@@ -4,14 +4,17 @@
 # Your AWS credentials for the local deployment's server, so the meeting
 # assistant and summaries can call Amazon Bedrock (docs/local-deployment.md).
 # Added by ./lma-local when LMA_LOCAL_AWS is on (or auto and credentials are
-# found). ~/.aws is mounted read-only; .lma-local/aws.env carries AWS_PROFILE or
-# the AWS_* key variables when they are set in your shell. The server sends only
+# found). ~/.aws is mounted read-only. AWS_PROFILE and the AWS_* key variables
+# are passed through from your shell when they are set there, and left unset in
+# the container when they are not; they are written to no file. The server sends only
 # Amazon Bedrock calls (and the credential lookups they need) to AWS; it refuses
 # every other AWS call (scripts/local/aws_guard.py).
 services:
   lma:
-    env_file:
-      - path: ../.lma-local/aws.env
-        required: false
+    environment:
+      AWS_PROFILE:
+      AWS_ACCESS_KEY_ID:
+      AWS_SECRET_ACCESS_KEY:
+      AWS_SESSION_TOKEN:
     volumes:
       - ${LMA_LOCAL_AWS_DIR:-~/.aws}:/home/lma/.aws:ro

@@ -178,6 +178,11 @@ In three Docker volumes of the `lma-local` Compose project: `tables` (DynamoDB L
 and `public` (the signing key's public half, for the transcriber). They survive
 `./lma-local down` and Docker restarts; `./lma-local reset` deletes them.
 
+The repository's `.lma-local/` directory holds only your `config.env`, if you made
+one. Your AWS credentials are not copied into it: `~/.aws` is mounted read-only, and
+`AWS_PROFILE` and the `AWS_*` key variables are passed from your shell to the
+container when it starts.
+
 ## How it is kept on this machine
 
 - The two published ports are published on `127.0.0.1` only. The speech engine,

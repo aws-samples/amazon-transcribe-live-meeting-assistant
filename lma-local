@@ -117,14 +117,16 @@ prepare() {
     mkdir -p "$STATE_DIR"
     chmod 700 "$STATE_DIR"
     FILES="-f $COMPOSE_DIR/docker-compose.yml"
-    : > "$STATE_DIR/aws.env"
-    chmod 600 "$STATE_DIR/aws.env"
+    # docker-compose.aws.yml passes the AWS_* variables through from this
+    # environment, so no credential is written to a file. An aws.env file from
+    # an earlier version of this script is removed.
+    rm -f "$STATE_DIR/aws.env"
     if aws_on; then
         AWS_STATE=on
-        # Only the variables that are set: an empty AWS_PROFILE is not "no profile".
+        # An empty AWS_PROFILE is not "no profile": pass only the ones that are set.
         for name in AWS_PROFILE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN; do
             eval "value=\${$name:-}"
-            [ -n "$value" ] && printf '%s=%s\n' "$name" "$value" >> "$STATE_DIR/aws.env"
+            [ -z "$value" ] && unset "$name"
         done
         if [ ! -d "$LMA_LOCAL_AWS_DIR" ]; then
             mkdir -p "$STATE_DIR/no-aws-dir"

@@ -680,6 +680,14 @@ def test_credentials_are_mounted_read_only() -> None:
                     assert str(volume).endswith(":ro"), volume
 
 
+def test_credential_variables_are_passed_from_the_shell_and_written_to_no_file() -> None:
+    lma = _compose("docker-compose.aws.yml")["services"]["lma"]
+    assert "env_file" not in lma
+    names = ("AWS_PROFILE", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN")
+    # No value: Compose takes each from the shell, and leaves it unset when the shell does.
+    assert {name: lma["environment"][name] for name in names} == dict.fromkeys(names)
+
+
 def test_the_transcriber_reads_only_the_published_key() -> None:
     services = _compose("docker-compose.yml")["services"]
     assert services["transcriber"]["volumes"] == ["public:/run/lma-local:ro"]

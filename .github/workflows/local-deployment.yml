@@ -23,6 +23,8 @@ on:
       - "scripts/local/**"
       - "lma-websocket-transcriber-stack/source/app/**"
       - "lma-asr-microvm-stack/source/**"
+      # The local ASR image copies the model resolver from here.
+      - "lma-asr-microvm-stack/lambda_functions/asr_image_source/**"
       - "lma-ai-stack/source/ui/**"
       - "lma-ai-stack/source/lambda_functions/**"
       - "lma-ai-stack/source/lambda_layers/**"
