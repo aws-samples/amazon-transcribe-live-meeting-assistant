@@ -299,72 +299,69 @@ def execute(
     table_name = os.environ.get("CALLS_TABLE")
     table = dynamodb.Table(table_name)
 
-    try:
-        # Owner, participant and status are decided while the rows are read, so
-        # that only meetings the caller can see count toward the limit.
-        include = build_filter(user_id, is_admin, participant, statuses, extra)
+    # A failure while listing is not caught here: the tool call is answered with
+    # the generic message and a reference, and the error logged.
+    # Owner, participant and status are decided while the rows are read, so
+    # that only meetings the caller can see count toward the limit.
+    include = build_filter(user_id, is_admin, participant, statuses, extra)
 
-        # Query strategy depends on filters
-        if start_date:
-            # The creation-date range given; up to today when it has no end.
-            start, end = start_date, end_date or datetime.utcnow().strftime("%Y-%m-%d")
-        elif walk_from:
-            start, end = walk_from, end_date or datetime.utcnow().strftime("%Y-%m-%d")
-        else:
-            # Query recent meetings using today's date shards
-            today = datetime.utcnow()
-            # Query last 7 days to ensure we find meetings
-            start = (today - timedelta(days=7)).strftime("%Y-%m-%d")
-            end = today.strftime("%Y-%m-%d")
-        found = walk_date_range(
-            table, start, end, limit, include, decision_projection(extra.attributes())
-        )
-        meetings, unreadable, truncated, failed = (
-            found.rows,
-            found.unreadable,
-            found.truncated,
-            found.failed,
-        )
+    # Query strategy depends on filters
+    if start_date:
+        # The creation-date range given; up to today when it has no end.
+        start, end = start_date, end_date or datetime.utcnow().strftime("%Y-%m-%d")
+    elif walk_from:
+        start, end = walk_from, end_date or datetime.utcnow().strftime("%Y-%m-%d")
+    else:
+        # Query recent meetings using today's date shards
+        today = datetime.utcnow()
+        # Query last 7 days to ensure we find meetings
+        start = (today - timedelta(days=7)).strftime("%Y-%m-%d")
+        end = today.strftime("%Y-%m-%d")
+    found = walk_date_range(
+        table, start, end, limit, include, decision_projection(extra.attributes())
+    )
+    meetings, unreadable, truncated, failed = (
+        found.rows,
+        found.unreadable,
+        found.truncated,
+        found.failed,
+    )
 
-        vp_ids, vp_lookup_complete = virtual_participant_ids(meetings)
+    vp_ids, vp_lookup_complete = virtual_participant_ids(meetings)
 
-        # Format response
-        result = {
-            "meetings": [format_meeting(m, vp_ids.get(m.get("CallId"))) for m in meetings],
-            "count": len(meetings),
-            "filters": {
-                "startDate": start_date,
-                "endDate": end_date,
-                "participant": participant,
-                "status": status,
-                "labels": wanted_labels,
-                "audience": wanted_audience,
-                "updatedSince": updated_since or None,
-                "endedSince": ended_since or None,
-            },
-        }
-        notes = []
-        if walk_from:
-            result["filters"]["createdFrom"] = walk_from
-            notes.append(SINCE_NOTE.format(created_from=walk_from))
-        if not vp_lookup_complete:
-            notes.append(VP_LOOKUP_NOTE)
-        if truncated:
-            result["truncated"] = True
-            notes.append(TRUNCATED_NOTE)
-        if unreadable:
-            notes.append(UNREADABLE_NOTE)
-        if failed:
-            notes.append(SEARCH_FAILED_NOTE)
-        if notes:
-            result["note"] = " ".join(notes)
+    # Format response
+    result = {
+        "meetings": [format_meeting(m, vp_ids.get(m.get("CallId"))) for m in meetings],
+        "count": len(meetings),
+        "filters": {
+            "startDate": start_date,
+            "endDate": end_date,
+            "participant": participant,
+            "status": status,
+            "labels": wanted_labels,
+            "audience": wanted_audience,
+            "updatedSince": updated_since or None,
+            "endedSince": ended_since or None,
+        },
+    }
+    notes = []
+    if walk_from:
+        result["filters"]["createdFrom"] = walk_from
+        notes.append(SINCE_NOTE.format(created_from=walk_from))
+    if not vp_lookup_complete:
+        notes.append(VP_LOOKUP_NOTE)
+    if truncated:
+        result["truncated"] = True
+        notes.append(TRUNCATED_NOTE)
+    if unreadable:
+        notes.append(UNREADABLE_NOTE)
+    if failed:
+        notes.append(SEARCH_FAILED_NOTE)
+    if notes:
+        result["note"] = " ".join(notes)
 
-        logger.info(f"Listed {len(meetings)} meetings for user {user_id}")
-        return result
-
-    except Exception as e:
-        logger.error(f"Error listing meetings: {e}")
-        raise ValueError(f"Failed to list meetings: {str(e)}")
+    logger.info(f"Listed {len(meetings)} meetings for user {user_id}")
+    return result
 
 
 class MeetingFilters(NamedTuple):
