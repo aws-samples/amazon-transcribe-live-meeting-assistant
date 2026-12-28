@@ -791,6 +791,23 @@ def test_a_profile_the_configuration_does_not_hold_is_refused_with_the_ones_it_d
     assert not table.updates
 
 
+@pytest.mark.parametrize("profile", ["retro", "Retro Session", "stand-up"])
+def test_a_caller_who_may_not_change_the_meeting_is_refused_whatever_profile_is_named(
+    table, profiles, profile
+):
+    with pytest.raises(index.ForbiddenError):
+        call("updateCallSummaryProfile", user("other@example.com"), SummaryProfile=profile)
+    assert not table.updates
+
+
+def test_a_meeting_that_does_not_exist_is_refused_before_the_profile_name_is_checked(
+    table, profiles, monkeypatch
+):
+    monkeypatch.setattr(index, "read_meeting", lambda _call_id: None)
+    with pytest.raises(index.ForbiddenError):
+        call("updateCallSummaryProfile", user(OWNER), SummaryProfile="retro")
+
+
 def test_the_summary_profiles_are_listed_for_any_signed_in_user(profiles):
     listed = index.handler(
         {"info": {"fieldName": "listSummaryProfiles"}, "identity": user("anyone@example.com")},
