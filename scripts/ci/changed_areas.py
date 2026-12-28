@@ -593,6 +593,9 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     (f"{FUNCTIONS}/mcp_api_key_authorizer/**", "local_mode"),
     (f"{FUNCTIONS}/mcp_analytics/**", "local_mode"),
     (f"{FUNCTIONS}/speaker_name_resolver/**", "local_mode"),
+    # The local deployment's server image must install every package the
+    # functions require (scripts/local/test_local_deployment.py reads each one).
+    (f"{FUNCTIONS}/*/requirements.txt", "local_mode"),
     (f"{LAYERS}/configuration_layer/lma_channels/__init__.py", "demo_recorder"),
     (f"{TRANSCRIBER}/source/app/src/calleventdata/eventtypes.ts", "demo_recorder"),
     # ...and its cleanup to the partitions the meeting delete removes.

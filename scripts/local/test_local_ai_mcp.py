@@ -386,18 +386,29 @@ def test_the_log_filter_redacts_the_stack_and_extra_fields(monkeypatch) -> None:
     monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", KEY)
     record = logging.LogRecord("t", logging.INFO, __file__, 1, "plain", (), None, sinfo=KEY)
     record.header = f"Bearer {KEY}"
+    record.request = {"headers": {"Authorization": f"Bearer {KEY}"}, "ids": [KEY, 1]}
     aws_check.aws_guard.RedactingFilter().filter(record)
     assert KEY not in record.stack_info
     assert KEY not in record.header
+    assert KEY not in json.dumps(record.request)
+    assert record.request["ids"][1] == 1
 
 
-def test_the_log_filter_leaves_a_malformed_record_to_the_handler(monkeypatch) -> None:
-    import logging  # noqa: PLC0415
-
-    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", KEY)
-    # More arguments than the format takes: logging reports it, it does not raise.
-    record = logging.LogRecord("t", logging.INFO, __file__, 1, "one %s", ("a", "b"), None)
-    assert aws_check.aws_guard.RedactingFilter().filter(record) is True
+def test_the_log_filter_redacts_a_malformed_record_the_handler_reports(tmp_path) -> None:
+    # More arguments than the format takes, the key among them: logging reports
+    # the record on stderr instead of raising, and the report holds no key.
+    script = (
+        "import sys, os, logging; sys.path.insert(0, sys.argv[1]);"
+        "import aws_guard;"
+        "logging.basicConfig(stream=sys.stdout, format='%(message)s');"
+        "aws_guard.redact_logs();"
+        "logging.getLogger('t').warning('one %s', 'a', os.environ['AWS_BEARER_TOKEN_BEDROCK']);"
+        "print('carried on')"
+    )
+    result = _run_with_key_only(script, tmp_path)
+    assert "carried on" in result.stdout
+    assert "Logging error" in result.stderr
+    assert KEY not in result.stdout + result.stderr
 
 
 def test_a_function_logger_with_its_own_handler_is_redacted_too(tmp_path) -> None:

@@ -124,13 +124,25 @@ class RedactingFilter(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         try:
-            self._redact(record)
+            self._redact_message(record)
         except Exception:  # noqa: BLE001 - a malformed record is the handler's to report
-            pass
+            # The handler reports it with its format string and arguments.
+            record.msg = redact(str(record.msg))
+            if isinstance(record.args, tuple):
+                record.args = tuple(_redact_value(a) for a in record.args)
+            elif record.args is not None:
+                record.args = _redact_value(record.args)
+        # The stack (stack_info=True) and any value given with extra=, which a
+        # structured formatter such as Powertools' writes beside the message.
+        for name, value in list(vars(record).items()):
+            if name not in ("msg", "args", "exc_info"):
+                redacted = _redact_value(value)
+                if redacted is not value:
+                    setattr(record, name, redacted)
         return True
 
     @staticmethod
-    def _redact(record: logging.LogRecord) -> None:
+    def _redact_message(record: logging.LogRecord) -> None:
         message = record.getMessage()
         cleaned = redact(message)
         traceback_text = record.exc_text or ""
@@ -141,13 +153,25 @@ class RedactingFilter(logging.Filter):
             record.exc_info, record.exc_text = None, None
         if cleaned != message:
             record.msg, record.args = cleaned, None
-        # The stack (stack_info=True) and any string given with extra=, which a
-        # structured formatter such as Powertools' writes beside the message.
-        for name, value in list(vars(record).items()):
-            if name != "msg" and isinstance(value, str):
-                redacted = redact(value)
-                if redacted != value:
-                    setattr(record, name, redacted)
+
+
+def _redact_value(value: Any) -> Any:
+    """``value`` with the key redacted from it and from the strings, lists, tuples
+    and dicts it holds; ``value`` itself when there was nothing to redact."""
+    if isinstance(value, str):
+        redacted = redact(value)
+        return value if redacted == value else redacted
+    if isinstance(value, (list, tuple)):
+        items = [_redact_value(v) for v in value]
+        if all(a is b for a, b in zip(items, value)):
+            return value
+        return type(value)(items)
+    if isinstance(value, dict):
+        items = {k: _redact_value(v) for k, v in value.items()}
+        if all(items[k] is value[k] for k in value):
+            return value
+        return items
+    return value
 
 
 def _add_filter(handler: logging.Handler) -> None:

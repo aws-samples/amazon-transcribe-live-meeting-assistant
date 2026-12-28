@@ -64,7 +64,7 @@ LMA_LOCAL_CONFIG=${LMA_LOCAL_CONFIG:-$STATE_DIR/config.env}
 if [ -f "$LMA_LOCAL_CONFIG" ]; then
     file_names=$(sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)=.*/\2/p' "$LMA_LOCAL_CONFIG")
     # An Amazon Bedrock API key is a credential: it is taken from the shell only.
-    case " $(echo $file_names) " in
+    case " $(printf '%s ' $file_names)" in
         *" AWS_BEARER_TOKEN_BEDROCK "*)
             fail "$LMA_LOCAL_CONFIG sets AWS_BEARER_TOKEN_BEDROCK: remove that line and export the key in your shell instead (an Amazon Bedrock API key is never kept in a file)" ;;
     esac
