@@ -203,7 +203,8 @@ unrelated accounts and will fail with `AccessDenied`.
   ---
   ```
   A page for both deployments says where a local deployment differs in a
-  `:::local` ... `:::` note (see `docs/deployment-options.md`).
+  `:::local` ... `:::` note (see `docs/deployment-options.md`); a cloud-only
+  page may use one to say that its feature is not available locally.
 - [ ] License/copyright line below the frontmatter
 - [ ] New doc linked from `docs/INDEX.md` where appropriate
 - [ ] Public Python functions/classes have docstrings

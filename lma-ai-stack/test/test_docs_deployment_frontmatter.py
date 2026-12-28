@@ -95,7 +95,9 @@ def test_every_page_declares_its_deployments(path: Path) -> None:
     )
     assert set(modes) <= set(DEPLOYMENTS), f"{path.name}: unknown deployment in {modes}"
     assert len(set(modes)) == len(modes), f"{path.name}: a deployment is listed twice in {modes}"
-    assert modes == sorted(modes, key=DEPLOYMENTS.index), f"{path.name}: write {modes} as cloud, then local"
+    assert modes == sorted(modes, key=DEPLOYMENTS.index), (
+        f"{path.name}: write {modes} as cloud, then local"
+    )
 
 
 def test_the_pages_the_site_starts_from_declare_the_expected_deployments() -> None:
@@ -115,7 +117,9 @@ def test_deployment_notes_are_known_and_closed(path: Path) -> None:
     for number, name in _directives(path):
         if name:
             assert name in DEPLOYMENTS, f"{path.name}:{number}: unknown directive :::{name}"
-            assert open_note is None, f"{path.name}:{number}: :::{name} inside the note opened on line {open_note}"
+            assert open_note is None, (
+                f"{path.name}:{number}: :::{name} inside the note opened on line {open_note}"
+            )
             open_note = number
         else:
             assert open_note is not None, f"{path.name}:{number}: ::: closes no note"
