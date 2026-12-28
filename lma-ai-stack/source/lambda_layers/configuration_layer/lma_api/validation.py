@@ -14,7 +14,9 @@ input coercion rules to the JSON arguments of a REST request:
   list coercion); each item is checked against the item type;
 * an input object must be an object, and is checked field by field, with
   declared defaults filled in for absent fields;
-* ``ID`` accepts a string or an integer (sent on as a string); ``Int`` an
+* ``ID`` accepts a string or an integer (sent on as a string) of at most
+  ``MAX_ID_BYTES`` (``MAX_KEY_BYTES`` for a key field, ``PK``, ``SK``,
+  ``ListPK`` or ``ListSK``); ``Int`` an
   integer in the 32-bit range; ``Float`` a number; ``Boolean`` a boolean;
   ``String`` a string; the AWS date, time, e-mail, URL, phone and IP scalars a
   string in their format (``FORMATS``: ``AWSDateTime`` and ``AWSTime`` with
@@ -25,7 +27,8 @@ input coercion rules to the JSON arguments of a REST request:
   any other before the resolver ran; ``AWSTimestamp`` an integer; ``AWSJSON`` a
   JSON text or an already-parsed value; an enum one of its values. The format
   checks are as loose as AppSync's documented rules where those are loose, so
-  that nothing AppSync accepted is refused here.
+  that nothing AppSync accepted is refused here. The one deliberate exception
+  is the bound on an ``ID``'s length (see ``MAX_ID_BYTES``).
 
 A violation raises ``ApiError`` with ``errorType: "ValidationError"`` (400). The
 validated, coerced arguments are returned, and are what the resolver receives.
@@ -117,6 +120,19 @@ def _error(path: str, reason: str) -> _Invalid:
     return _Invalid(f"argument '{path}' {reason}")
 
 
+#: The longest ID argument (UTF-8 bytes). The tightest key a resolver builds from
+#: one is the realtime subscription's back-reference sort key,
+#: ``s#<field>#<subscription id>#m#<CallId>`` (lma_realtime.keys), which DynamoDB
+#: holds to 1,024 bytes; 900 leaves room for the longest field name and a
+#: 64-character subscription id. Meeting ids are made from meeting titles, so
+#: the bound is kept well above any title a client would send.
+MAX_ID_BYTES = 900
+#: The longest key field (PK, SK, ListPK, ListSK), which embeds an id and a
+#: prefix: DynamoDB's sort key limit.
+MAX_KEY_BYTES = 1024
+KEY_FIELDS = ("PK", "SK", "ListPK", "ListSK")
+
+
 def _coerce_named(value: Any, name: str, path: str, spec: dict) -> Any:
     scalars = spec["scalars"]
     if name in spec["enums"]:
@@ -131,7 +147,13 @@ def _coerce_named(value: Any, name: str, path: str, spec: dict) -> Any:
     if kind == "id":
         if isinstance(value, bool) or not isinstance(value, (str, int)):
             raise _error(path, "must be a string or an integer")
-        return str(value) if isinstance(value, int) else value
+        value = str(value) if isinstance(value, int) else value
+        limit = (
+            MAX_KEY_BYTES if path.rsplit(".", 1)[-1].split("[")[0] in KEY_FIELDS else MAX_ID_BYTES
+        )
+        if len(value.encode("utf-8")) > limit:
+            raise _error(path, f"must be at most {limit} bytes")
+        return value
     if kind == "string":
         if not isinstance(value, str):
             raise _error(path, "must be a string")

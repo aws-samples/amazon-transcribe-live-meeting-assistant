@@ -152,7 +152,7 @@ Some errors carry a `data` member as well. Clients should decide what to do from
 
 | Status | When | Typical `errorType` |
 |---|---|---|
-| 400 | Invalid arguments (including a `nextToken` the API did not issue, or an unknown configuration id), a malformed body, or a condition the request did not meet | `BadRequest`, `ValidationError`, `Lambda:Unhandled`, or none (`null`) |
+| 400 | Invalid arguments (including a `nextToken` the API did not issue, an unknown configuration id, or an `ID` argument longer than 900 bytes, 1,024 for a key field such as `ListSK`), a malformed body, or a condition the request did not meet | `BadRequest`, `ValidationError`, `Lambda:Unhandled`, or none (`null`) |
 | 401 | No ID token, or one that is not valid for this API (expired, from another app client, altered) | `UnauthorizedException` |
 | 403 | The token is valid but the caller's role may not call the field, the item is not shared with them, the change is to a configuration profile the deployment manages, or the Virtual Participant is not one the caller may view | `Unauthorized` (message `Not Authorized to access <field> on type <Type>`), `Lambda:Unhandled` |
 | 403 | An `/iam/op/` request that is not SigV4-signed, or a path or method the API does not have | `MissingAuthenticationTokenException` |
@@ -323,7 +323,7 @@ it would pass 4 MB, with `more: true`, so the next page continues from there.
 | Connection lifetime | 2 hours (API Gateway) | Open a new connection before then (the web UI does so at 1 h 50 m, or 2 minutes before the ID token expires), subscribe and catch up on it, then close the old one. |
 | Client frame | 16 KB | Larger frames are refused with an `error` frame. |
 | Subscriptions | 50 per connection | A further subscribe is refused with `LimitExceeded`. |
-| Subscription argument | 512 bytes (UTF-8) per string argument | A longer argument is refused with `ValidationError`. |
+| Subscription argument | 900 bytes (UTF-8) per string argument | A longer argument is refused with `ValidationError`. |
 | Server message | Frames are kept under 120 KB; larger single items arrive as `stub` | Read the item with its query. |
 | Throttling | 1,000 messages a second with a burst of 500, per stage | Back off and reconnect. |
 
