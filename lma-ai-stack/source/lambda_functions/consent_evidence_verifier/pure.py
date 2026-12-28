@@ -72,7 +72,6 @@ MIN_IMAGE_SIDE = 40
 #: An image with more pixels than this is not decoded (a screenshot of a
 #: 4K screen has about 8.3 million).
 MAX_IMAGE_PIXELS = 40_000_000
-#: An image whose brightness varies by less than this standard deviation, on
 #: An image with fewer than MIN_INK_PIXELS pixels whose brightness differs
 #: from its most common shade by more than INK_CONTRAST (on the 0-255 scale)
 #: is blank: one flat colour with no text on it. A count, not a share, so a
@@ -91,8 +90,8 @@ _IMAGE_PROBLEMS = {
         "sent to the model and confirms nothing."
     ),
     IMAGE_TOO_SMALL: (
-        f"The image is smaller than {MIN_IMAGE_SIDE} by {MIN_IMAGE_SIDE} pixels, too small "
-        "to show the notice or a reply, so it was not sent to the model and confirms nothing."
+        f"The image is less than {MIN_IMAGE_SIDE} pixels wide or high, too small to show "
+        "the notice or a reply, so it was not sent to the model and confirms nothing."
     ),
     IMAGE_TOO_LARGE: (
         "The image has more pixels than the check decodes, so it was not sent to the model "
@@ -371,6 +370,12 @@ def reply_supports(
     reply confirms the record only when its
     words do, whatever decision the model gave it; and with the image's
     ``transcript`` given, the transcript must hold those words.
+
+    This approximates the Virtual Participant's chat matcher
+    (``consent-matcher.ts``) rather than reproducing it: that matcher applies
+    rules of its own besides the phrases, so a reply the record holds can fail
+    this check (and leave the image ``not_visible``), but a reply cannot pass
+    it on words that do not say ``decision``.
     """
     text = reply.get("Text")
     if not isinstance(text, str) or not text.strip():

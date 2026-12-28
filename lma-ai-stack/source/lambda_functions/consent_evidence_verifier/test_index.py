@@ -304,7 +304,7 @@ def test_a_large_or_missing_image_is_refused(monkeypatch, fakes) -> None:
     [
         (b"%PDF-1.7", "decoded"),
         (b"\x89PNG\r\n\x1a\n" + b"\x00garbage" * 20, "decoded"),
-        (picture(1, 1, text=""), "smaller"),
+        (picture(1, 1, text=""), "too small"),
         (picture(1280, 720, text=""), "blank"),
         (picture(1280, 720, text="", fmt="JPEG"), "blank"),
     ],
