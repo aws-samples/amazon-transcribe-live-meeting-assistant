@@ -5153,11 +5153,14 @@ Resources:
               Version: "2012-10-17"
               Statement:
                 # The transcript knowledge base's entries for the deleted files.
+                # DeleteKnowledgeBaseDocuments syncs the change into the
+                # knowledge base, and is authorized as StartIngestionJob too.
                 - Effect: Allow
                   Action:
                     - bedrock:ListDataSources
                     - bedrock:GetDataSource
                     - bedrock:DeleteKnowledgeBaseDocuments
+                    - bedrock:StartIngestionJob
                   Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:knowledge-base/${BedrockKnowledgeBaseID}"
           - !Ref AWS::NoValue
 

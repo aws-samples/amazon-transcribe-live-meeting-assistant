@@ -697,9 +697,11 @@ tab and its download archive say they were deleted when the meeting was deleted.
 If a step fails, for
 example a file that Amazon S3 does not delete, a Virtual Participant record that
 cannot be removed or a consent that cannot be read, the meeting record is not
-deleted: the page reports that the
-deletion failed, the meeting stays in the list, and deleting it again repeats
-every step.
+deleted: the page reports that the deletion failed, the meeting stays in the
+list, and deleting it again repeats every step. The steps that completed before
+the failure are not undone: the consents given in advance to the meeting go
+first, so a meeting whose deletion failed at a later step is still listed
+without them.
 
 When a meeting record expires by **Days to keep meeting records**, the meeting
 controls function deletes its consent evidence images, every version, and what
