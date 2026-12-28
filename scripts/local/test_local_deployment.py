@@ -667,6 +667,25 @@ def test_only_the_ui_and_the_transcriber_are_published_and_only_on_loopback() ->
             assert not service.get("ports"), f"{overlay} publishes a port for {name}"
 
 
+def test_dynamodb_local_runs_from_the_aws_image_and_is_not_built() -> None:
+    services = _compose("docker-compose.yml")["services"]
+    official = "public.ecr.aws/aws-dynamodb-local/aws-dynamodb-local:"
+    for name in ("dynamodb", "dynamodb-volume"):
+        assert services[name]["image"].startswith(official), name
+        assert "build" not in services[name], name
+    assert not (COMPOSE_DIR / "dynamodb").exists()
+    # Only the one-time ownership step runs as root, and it has no network.
+    assert "user" not in services["dynamodb"]
+    assert services["dynamodb-volume"]["network_mode"] == "none"
+    assert services["dynamodb"]["depends_on"] == {
+        "dynamodb-volume": {"condition": "service_completed_successfully"}
+    }
+    # Every other image the deployment builds is built from this repository.
+    for name, service in services.items():
+        if name not in ("dynamodb", "dynamodb-volume"):
+            assert "build" in service, name
+
+
 def test_the_server_binds_all_addresses_only_in_its_container_behind_a_loopback_publish() -> None:
     lma = _compose("docker-compose.yml")["services"]["lma"]
     assert lma["environment"]["LMA_LOCAL_BIND"] == "0.0.0.0"

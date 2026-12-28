@@ -17,10 +17,26 @@ name: lma-local
 x-region: &region ${LMA_LOCAL_AWS_REGION:-us-east-1}
 
 services:
+  # DynamoDB Local runs from AWS's own image, which each machine pulls from
+  # public.ecr.aws; the local deployment builds no image of its own from it.
+  # The image has no data directory, so a one-time step owned by the image's
+  # root user makes the volume's directory belong to the image's own user
+  # (dynamodblocal, uid 1000) before DynamoDB Local starts as that user.
+  dynamodb-volume:
+    image: &dynamodb-image public.ecr.aws/aws-dynamodb-local/aws-dynamodb-local:3.3.2
+    user: root
+    entrypoint: ["/bin/sh", "-c", "chown dynamodblocal:dynamodblocal /home/dynamodblocal/data"]
+    volumes:
+      - tables:/home/dynamodblocal/data
+    network_mode: none
+    restart: "no"
+
   dynamodb:
-    build:
-      context: ./dynamodb
-    image: lma-local-dynamodb:${LMA_LOCAL_IMAGE_TAG:-latest}
+    image: *dynamodb-image
+    depends_on:
+      dynamodb-volume:
+        condition: service_completed_successfully
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "/home/dynamodblocal/data"]
     volumes:
       - tables:/home/dynamodblocal/data
     restart: unless-stopped
