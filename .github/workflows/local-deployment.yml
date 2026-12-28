@@ -95,7 +95,9 @@ jobs:
         run: make local-smoke
 
       - name: Launch a Virtual Participant to the meeting platform's join page
-        run: ./lma-local vp-smoke --platform TEAMS
+        # Teams' own join page is outside this repository: one retry, so a
+        # passing hiccup of the site does not fail the run.
+        run: ./lma-local vp-smoke --platform TEAMS || ./lma-local vp-smoke --platform TEAMS
 
       - name: Record a meeting's consent through the Virtual Participant's clients
         run: ./lma-local vp-consent-check

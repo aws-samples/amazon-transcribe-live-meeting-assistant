@@ -385,7 +385,11 @@ minutes before its meeting, as its EventBridge schedule would. The container run
 meeting at a time; after each meeting it exits and Docker starts it again, with
 empty temporary directories, for the next. Set `LMA_LOCAL_VP_SLOTS` to have more than
 one at once. A VP whose container stops without saying how its meeting ended (out of
-memory, for example) is marked **Failed** on its page within three minutes.
+memory, for example) is marked **Failed** on its page within three minutes. The server
+keeps its launches in its data volume, so a restart of the `lma` container neither
+ends the meetings under way nor loses the launches waiting for a container. A
+scheduled VP whose meeting started more than 15 minutes ago (the computer was off at
+its time) is not launched.
 
 The VP reaches LMA as on a stack: its status, meeting and consent calls go to its own
 backend API function (`VirtualParticipantBackendApiFunction`) with its own identity

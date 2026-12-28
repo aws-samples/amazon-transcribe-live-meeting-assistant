@@ -63,11 +63,15 @@ STATE_MACHINE_SUFFIX = "-LMAVirtualParticipantScheduler"
 TERMINAL_STATUSES = frozenset({"COMPLETED", "FAILED", "ENDED", "CANCELLED"})
 #: How long a running VP may go without asking for its state before it is lost.
 LOST_AFTER_SECONDS = 180
+#: The most vp containers (LMA_LOCAL_VP_SLOTS) that can wait for a job at once.
+MAX_SLOTS = 99
 #: The longest a claim waits for a job before answering "none".
 CLAIM_WAIT_SECONDS = 20
 #: How far ahead of its meeting a scheduled VP starts (the VPScheduler's delay).
 SCHEDULE_LEAD_SECONDS = 120
 SCHEDULE_SCAN_SECONDS = 30
+#: How late a scheduled VP may still be launched, after its meeting's start.
+MISSED_AFTER_SECONDS = 15 * 60
 EVIDENCE_PREFIX = "lma-consent-evidence/"
 #: The server's name on the deployment's network. The VP's S3 client addresses
 #: a bucket as ``<bucket>.lma``, a network alias of the server.
@@ -248,6 +252,8 @@ class LocalVpLauncher:
         registry: Any,
         mark_failed: Callable[[str, str, str], None],
         clock: Callable[[], float] = time.time,
+        row_status: Callable[[str], str | None] | None = None,
+        state_file: Path | None = None,
     ) -> None:
         self.region = region
         self.state_machine_arn = (
@@ -260,6 +266,39 @@ class LocalVpLauncher:
         self.jobs: dict = {}
         self.queue: list = []
         self.lock = threading.Condition()
+        #: The VP row's status, read before a job is handed out; None skips the check.
+        self.row_status = row_status
+        #: Where the jobs are kept, so a restart of the server neither ends the
+        #: meetings under way nor forgets the launches waiting for a container.
+        self.state_file = Path(state_file) if state_file else None
+        self._load()
+
+    def _load(self) -> None:
+        if not self.state_file or not self.state_file.exists():
+            return
+        try:
+            saved = json.loads(self.state_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            LOGGER.warning("could not read %s; starting with no launch jobs", self.state_file)
+            return
+        now = self.clock()
+        for entry in saved.get("jobs") or []:
+            job = Job(**{k: entry[k] for k in Job.__dataclass_fields__ if k in entry})
+            if job.state == "STOPPED":
+                continue
+            # A running job's container has until the sweep's limit to ask again.
+            job.seen = now
+            self.jobs[job.job_id] = job
+        self.queue = [j for j in saved.get("queue") or [] if j in self.jobs]
+
+    def _save(self) -> None:
+        """Called with the lock held."""
+        if not self.state_file:
+            return
+        kept = [vars(job) for job in self.jobs.values() if job.state != "STOPPED"]
+        temporary = self.state_file.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"jobs": kept, "queue": self.queue}), encoding="utf-8")
+        os.replace(temporary, self.state_file)
 
     def task_arn(self, job: Job) -> str:
         return f"arn:aws:ecs:{self.region}:{LOCAL_ACCOUNT}:task/{CLUSTER}/{job.job_id}"
@@ -281,7 +320,7 @@ class LocalVpLauncher:
             "ecs.DescribeTasks": self.describe_tasks,
             # A scheduled VP has no EventBridge schedule locally: its row is
             # what ScheduledLaunches reads, and the manager cancels the row.
-            "scheduler.DeleteSchedule": lambda _params: {},
+            "scheduler.DeleteSchedule": self.delete_schedule,
         }
         if operation not in handlers:
             raise LaunchRefused(f"{operation} is not available in the local deployment")
@@ -306,6 +345,25 @@ class LocalVpLauncher:
             "startDate": datetime.now(timezone.utc),
         }
 
+    def delete_schedule(self, params: dict) -> dict:
+        """A scheduled VP cancelled: a launch already made for it is dropped if it
+        is waiting for a container, and stopped if a container has it (it waits
+        for the meeting's time there). The schedule's name is the VP's id, as the
+        manager names it."""
+        vp_id = str(params.get("Name") or "")
+        with self.lock:
+            for job in self.jobs.values():
+                if job.vp_id != vp_id or job.state == "STOPPED":
+                    continue
+                job.stop_requested = True
+                if job.state == "PENDING":
+                    job.state = "STOPPED"
+                    if job.job_id in self.queue:
+                        self.queue.remove(job.job_id)
+                LOGGER.info("stopped the launch of cancelled VP %s (job %s)", vp_id, job.job_id)
+            self._save()
+        return {}
+
     def enqueue(self, environment: dict) -> Job:
         vp_id = environment["VIRTUAL_PARTICIPANT_ID"]
         job = Job(job_id=uuid.uuid4().hex, vp_id=vp_id, environment=environment)
@@ -313,6 +371,7 @@ class LocalVpLauncher:
         with self.lock:
             self.jobs[job.job_id] = job
             self.queue.append(job.job_id)
+            self._save()
             self.lock.notify_all()
         # Where the manager looks for the VP's host when it is ended.
         self.registry.put_item(
@@ -348,6 +407,7 @@ class LocalVpLauncher:
                 job.state = "STOPPED"
                 if job.job_id in self.queue:
                     self.queue.remove(job.job_id)
+            self._save()
         LOGGER.info(
             "asked job %s (%s) to stop: %s", job.job_id, job.vp_id, params.get("reason", "")
         )
@@ -375,18 +435,29 @@ class LocalVpLauncher:
 
     def claim(self, slot: str, wait: float = CLAIM_WAIT_SECONDS) -> Job | None:
         deadline = self.clock() + wait
-        with self.lock:
-            while not self.queue:
-                remaining = deadline - self.clock()
-                if remaining <= 0:
-                    return None
-                self.lock.wait(min(remaining, 1.0))
-            job = self.jobs[self.queue.pop(0)]
-            job.state = "RUNNING"
-            job.slot = slot
-            job.seen = self.clock()
-        LOGGER.info("job %s (%s) claimed by %s", job.job_id, job.vp_id, slot)
-        return job
+        while True:
+            with self.lock:
+                while not self.queue:
+                    remaining = deadline - self.clock()
+                    if remaining <= 0:
+                        return None
+                    self.lock.wait(min(remaining, 1.0))
+                job = self.jobs[self.queue.pop(0)]
+                job.state = "RUNNING"
+                job.slot = slot
+                job.seen = self.clock()
+                self._save()
+            status = self.row_status(job.vp_id) if self.row_status else None
+            if status in TERMINAL_STATUSES:
+                # Ended or cancelled while it waited for a container.
+                LOGGER.info("job %s (%s) not started: the VP is %s", job.job_id, job.vp_id, status)
+                with self.lock:
+                    job.state = "STOPPED"
+                    self._save()
+                self._forget_registry(job)
+                continue
+            LOGGER.info("job %s (%s) claimed by %s", job.job_id, job.vp_id, slot)
+            return job
 
     def state(self, job_id: str) -> str | None:
         job = self.jobs.get(job_id)
@@ -403,6 +474,7 @@ class LocalVpLauncher:
             already = job.state == "STOPPED"
             job.state = "STOPPED"
             job.exit_code = exit_code
+            self._save()
         LOGGER.info("job %s (%s) ended: exit %s signal %s", job_id, job.vp_id, exit_code, signal)
         self._forget_registry(job)
         if not already and not job.stop_requested and exit_code != 0:
@@ -422,6 +494,8 @@ class LocalVpLauncher:
                 if job.state == "RUNNING" and job.seen < cutoff:
                     job.state = "STOPPED"
                     lost.append(job)
+            if lost:
+                self._save()
         for job in lost:
             LOGGER.warning("job %s (%s): its container stopped reporting", job.job_id, job.vp_id)
             self._forget_registry(job)
@@ -457,12 +531,16 @@ class ScheduledLaunches:
         from boto3.dynamodb.conditions import Attr  # noqa: PLC0415
 
         horizon = int(self.clock()) + SCHEDULE_LEAD_SECONDS
+        # A meeting long past (the computer was off at its time) is not joined,
+        # as an EventBridge schedule that did not fire then would not be.
+        earliest = int(self.clock()) - MISSED_AFTER_SECONDS
         found, start = [], None
         while True:
             arguments = {
                 "FilterExpression": Attr("status").eq("SCHEDULED")
                 & Attr("isScheduled").eq(True)
                 & Attr("meetingTime").lte(horizon)
+                & Attr("meetingTime").gte(earliest)
                 & Attr("localLaunchedAt").not_exists()
             }
             if start:
@@ -822,6 +900,15 @@ def add_routes(app: Any, endpoint: BackendEndpoint, recordings_host_suffix: str)
     async def run(work: Callable, *args: Any) -> Any:
         return await asyncio.get_running_loop().run_in_executor(None, work, *args)
 
+    # A claim waits up to CLAIM_WAIT_SECONDS for a job: on threads of its own,
+    # so idle containers never hold the threads the API's requests run on.
+    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
+
+    claims = ThreadPoolExecutor(max_workers=MAX_SLOTS, thread_name_prefix="lma-local-claim")
+
+    async def run_claim(*args: Any) -> Any:
+        return await asyncio.get_running_loop().run_in_executor(claims, endpoint.claim, *args)
+
     def respond(answer: tuple) -> Any:
         status, headers, body = answer
         return web.Response(
@@ -888,7 +975,7 @@ def add_routes(app: Any, endpoint: BackendEndpoint, recordings_host_suffix: str)
             return stop
         body = await request.read()
         try:
-            return respond(await run(endpoint.claim, dict(request.headers), body))
+            return respond(await run_claim(dict(request.headers), body))
         except EndpointRefused as error:
             return refused(error)
 
@@ -970,6 +1057,10 @@ def install(deployment: Any, environ=os.environ) -> Installed:
         prefix=deployment.prefix,
         registry=dynamodb.Table(deployment.tables["VPTaskRegistry"]),
         mark_failed=mark_failed,
+        row_status=lambda vp_id: (vp_table.get_item(Key={"id": vp_id}).get("Item") or {}).get(
+            "status"
+        ),
+        state_file=Path(deployment.state) / "vp-launch-jobs.json",
     )
     deployment.pool.services["vp"] = launcher.serve
     endpoint = BackendEndpoint(

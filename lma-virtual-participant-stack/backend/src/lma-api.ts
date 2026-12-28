@@ -66,7 +66,8 @@ export const API_FUNCTION_ENV = 'LMA_API_FUNCTION';
  * with, in place of the task's credentials. The local deployment sets it
  * (docs/local-deployment.md): its server gives each backend a key of its own
  * for the API, while the task's other AWS calls keep the credentials they have.
- * Read for each request, so a key the server writes after this starts is used.
+ * Read when a request is signed (on the lambda transport the Lambda client keeps
+ * what it read), so the file must be written before the first request.
  */
 export const CREDENTIALS_FILE_ENV = 'LMA_API_CREDENTIALS_FILE';
 export const DEFAULT_TIMEOUT_MS = 30_000;

@@ -579,3 +579,84 @@ def test_the_consent_resolver_signs_links_with_the_link_key_only(tmp_path) -> No
     assert environment["AWS_ENDPOINT_URL_S3"] == "http://127.0.0.1:8787/local/objects"
     assert environment["AWS_ACCESS_KEY_ID"].startswith("LMALOCALLINK")
     assert stat.S_IMODE((tmp_path / "evidence-link-key.json").stat().st_mode) == 0o600
+
+
+# ── what the review of the launch path asked for ────────────────────────────
+
+
+def test_launches_outlive_a_restart_of_the_server(tmp_path) -> None:
+    state = tmp_path / "jobs.json"
+    registry = FakeRegistry()
+    first = local_vp.LocalVpLauncher(
+        region=REGION,
+        prefix="lma-local",
+        registry=registry,
+        mark_failed=lambda *a: None,
+        state_file=state,
+    )
+    start(first)
+    running = first.claim("vp-a", wait=0)
+    start(first, vp_id="vp-2")
+    second = local_vp.LocalVpLauncher(
+        region=REGION,
+        prefix="lma-local",
+        registry=registry,
+        mark_failed=lambda *a: None,
+        state_file=state,
+    )
+    assert second.state(running.job_id) == "run", "the meeting under way goes on"
+    waiting = second.claim("vp-b", wait=0)
+    assert waiting.vp_id == "vp-2", "the launch waiting for a container is kept"
+    second.stop_task({"task": second.task_arn(running)})
+    assert second.state(running.job_id) == "stop"
+
+
+def test_a_launch_whose_vp_has_ended_is_not_started() -> None:
+    statuses = {"vp-1": "CANCELLED", "vp-2": "INITIALIZING"}
+    launcher = local_vp.LocalVpLauncher(
+        region=REGION,
+        prefix="lma-local",
+        registry=FakeRegistry(),
+        mark_failed=lambda *a: None,
+        row_status=statuses.get,
+    )
+    start(launcher)
+    start(launcher, vp_id="vp-2")
+    assert launcher.claim("vp-a", wait=0).vp_id == "vp-2"
+    assert launcher.claim("vp-a", wait=0) is None
+
+
+def test_cancelling_a_scheduled_vp_drops_or_stops_its_launch() -> None:
+    launcher, _registry, failed = make_launcher()
+    start(launcher, vp_id="vp-q")
+    start(launcher, vp_id="vp-r")
+    running = launcher.claim("vp-a", wait=0)
+    assert running.vp_id == "vp-q"
+    for vp_id in ("vp-q", "vp-r"):
+        launcher.serve(
+            local_vp.MANAGER_FUNCTION,
+            {"operation": "scheduler.DeleteSchedule", "params": {"GroupName": "g", "Name": vp_id}},
+        )
+    assert launcher.state(running.job_id) == "stop", "the one a container holds is stopped"
+    assert launcher.claim("vp-b", wait=0) is None, "the queued one is dropped"
+    launcher.done(running.job_id, 0, None)
+    assert failed == []
+
+
+def test_a_scheduled_vp_long_past_its_meeting_is_not_launched() -> None:
+    from boto3.dynamodb.conditions import ConditionExpressionBuilder
+
+    seen: list = []
+
+    class Table:
+        def scan(self, **arguments):
+            seen.append(arguments["FilterExpression"])
+            return {"Items": []}
+
+    launcher, _registry, _failed = make_launcher()
+    local_vp.ScheduledLaunches(Table(), launcher, clock=lambda: 10_000).due()
+    built = ConditionExpressionBuilder().build_expression(seen[0])
+    values = set(built.attribute_value_placeholders.values())
+    assert 10_000 + local_vp.SCHEDULE_LEAD_SECONDS in values
+    assert 10_000 - local_vp.MISSED_AFTER_SECONDS in values
+    assert ">=" in built.condition_expression

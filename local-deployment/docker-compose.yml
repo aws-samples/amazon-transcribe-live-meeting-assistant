@@ -9,7 +9,9 @@
 # (LMA_LOCAL_PORT) and the WebSocket transcriber (LMA_LOCAL_TRANSCRIBER_PORT).
 # Everything else (DynamoDB Local, the ASR server, the Virtual Participant, the
 # server's internal endpoint) is reached only on this deployment's own network
-# and publishes nothing. No container is given the Docker socket. scripts/local/test_local_deployment.py checks both rules.
+# and publishes nothing. No container is given the Docker socket.
+# scripts/local/test_local_deployment.py and scripts/local/test_local_vp.py check
+# these rules.
 name: lma-local
 
 x-region: &region ${LMA_LOCAL_AWS_REGION:-us-east-1}

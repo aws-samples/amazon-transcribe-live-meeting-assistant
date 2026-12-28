@@ -201,7 +201,8 @@ export async function runJob(
             try {
                 state = await jobState(deps, credentials, job.jobId);
             } catch (error) {
-                // The server restarting does not end a meeting; ask again.
+                // The server restarting does not end a meeting: it keeps its jobs
+                // (local_vp.py), so ask again until it answers.
                 deps.log(`[local-launcher] job ${job.jobId}: state unknown (${error})`);
             }
             if (state === 'stop' && !stopped) {
