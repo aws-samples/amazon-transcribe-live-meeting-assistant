@@ -13,7 +13,9 @@ time in each process; another invocation of the same function waits for it.
 The process reaches the rest of the deployment only through the pipe to the
 server that started it (``WorkerPool``). Its boto3 calls are routed by
 ``aws_guard``: Lambda ``Invoke``, Kinesis ``PutRecord(s)``, Secrets Manager
-``GetSecretValue`` and STS ``GetCallerIdentity`` are answered by the server;
+``GetSecretValue``, STS ``GetCallerIdentity`` and the Virtual Participant
+launch calls (Step Functions ``StartExecution``, ECS ``StopTask`` and
+``DescribeTasks``, Scheduler ``DeleteSchedule``) are answered by the server;
 DynamoDB goes to the local tables; Amazon Bedrock goes to AWS when the user
 allowed it; anything else is refused. Its LMA API requests
 (``lma_api_client``, ``LMA_API_URL``) are carried over the pipe to the
@@ -48,6 +50,14 @@ LOCAL_ACCOUNT = "000000000000"
 DEFAULT_TIMEOUT_SECONDS = 900
 #: The S3 operations a function's process hands to the server (``local_objects``).
 S3_OPERATIONS = ("PutObject", "GetObject", "HeadObject", "DeleteObject", "ListObjectsV2")
+#: The Virtual Participant launch operations a function's process hands to the
+#: server (``local_vp``), which takes them from the Virtual Participant Manager only.
+VP_OPERATIONS = (
+    ("stepfunctions", "StartExecution"),
+    ("ecs", "StopTask"),
+    ("ecs", "DescribeTasks"),
+    ("scheduler", "DeleteSchedule"),
+)
 
 
 class FunctionFailed(Exception):
@@ -248,8 +258,17 @@ def child_handlers(channel: Any, region: str) -> dict:
 
         return call
 
+    def virtual_participants(service: str, operation: str) -> Callable[[dict], dict]:
+        # The launcher state machine, ECS and EventBridge Scheduler, as the
+        # Virtual Participant Manager calls them (local_vp.LocalVpLauncher).
+        def call(params: dict) -> dict:
+            return channel.call("vp", {"operation": f"{service}.{operation}", "params": params})
+
+        return call
+
     return {
         **{("s3", op): s3(op) for op in S3_OPERATIONS},
+        **{key: virtual_participants(*key) for key in VP_OPERATIONS},
         ("lambda", "Invoke"): invoke,
         ("kinesis", "PutRecord"): put_record,
         ("kinesis", "PutRecords"): put_records,

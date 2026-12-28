@@ -7,7 +7,9 @@
 # and on Linux arm64, the architecture of Apple silicon's Docker Desktop. Amazon
 # Bedrock is off here (no AWS credentials), so the smoke test checks the
 # transcript path only: sign-in, the WebSocket transcriber, the local ASR
-# engine, the call event processor and the realtime WebSocket.
+# engine, the call event processor and the realtime WebSocket. The Virtual
+# Participant smoke then launches a VP, as the web UI does, into a Teams meeting
+# that does not exist, follows it to the meeting's join page, and ends it.
 name: Local deployment
 
 on:
@@ -22,6 +24,8 @@ on:
       - "lma-local"
       - "scripts/local/**"
       - "lma-websocket-transcriber-stack/source/app/**"
+      # The Virtual Participant image is built from its source.
+      - "lma-virtual-participant-stack/backend/**"
       - "lma-asr-microvm-stack/source/**"
       # The local ASR image copies the model resolver from here.
       - "lma-asr-microvm-stack/lambda_functions/asr_image_source/**"
@@ -86,6 +90,9 @@ jobs:
 
       - name: Stream a recording through it
         run: make local-smoke
+
+      - name: Launch a Virtual Participant to the meeting platform's join page
+        run: ./lma-local vp-smoke --platform TEAMS
 
       - name: Show the logs
         if: failure()

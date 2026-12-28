@@ -641,6 +641,8 @@ def test_an_unknown_command_lists_every_command() -> None:
         "logs",
         "settings",
         "smoke",
+        "vp-smoke",
+        "vp-consent-check",
         "help",
     ):
         assert command in result.stderr
@@ -688,9 +690,12 @@ def test_credential_variables_are_passed_from_the_shell_and_written_to_no_file()
     assert {name: lma["environment"][name] for name in names} == dict.fromkeys(names)
 
 
-def test_the_transcriber_reads_only_the_published_key() -> None:
+def test_the_transcriber_reads_only_the_published_key_and_its_own_api_key() -> None:
     services = _compose("docker-compose.yml")["services"]
-    assert services["transcriber"]["volumes"] == ["public:/run/lma-local:ro"]
+    assert services["transcriber"]["volumes"] == [
+        "public:/run/lma-local:ro",
+        "transcriber-api:/run/lma-local-api:ro",
+    ]
     assert "state:/data/state" in services["lma"]["volumes"]
     assert services["transcriber"]["environment"]["LMA_LOCAL_ISSUER"] == local_signin.ISSUER
     assert services["transcriber"]["environment"]["USERPOOL_CLIENT_IDS"] == local_signin.CLIENT_ID

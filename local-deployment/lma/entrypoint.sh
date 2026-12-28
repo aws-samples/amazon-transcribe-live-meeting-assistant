@@ -20,6 +20,13 @@ if [ "$(id -u)" = "0" ]; then
     chown -R "$uid:$gid" /data/state /data/public
     chmod 700 /data/state
     chmod 755 /data/public
+    # Each backend container's key directory (a volume of its own), written by
+    # the server and read by that container, whose user is not this one.
+    for dir in /data/vp-api /data/transcriber-api; do
+        mkdir -p "$dir"
+        chown -R "$uid:$gid" "$dir"
+        chmod 755 "$dir"
+    done
     exec setpriv --reuid="$uid" --regid="$gid" --clear-groups "$@"
 fi
 exec "$@"
