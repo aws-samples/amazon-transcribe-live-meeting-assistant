@@ -14,6 +14,7 @@ latest visible reply is the one compared.
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -31,7 +32,6 @@ PARTICIPANTS = ["Ana Silva", "Bo Chen"]
 def answer(**overrides):
     base = {
         "noticeVisible": True,
-        "noticeMatches": True,
         "replies": [
             {"name": "Ana Silva", "text": "I consent", "decision": "consent"},
             {"name": "bo chen", "text": "I agree", "decision": "consent"},
@@ -46,14 +46,30 @@ def answer(**overrides):
     return json.dumps(base)
 
 
+def read(text, lma_messages=(), own_names=(), transcript=None):
+    """``pure.parse_answer`` for an image whose transcript, unless given, holds the
+    notice and every reply the answer lists under its sender's name: an image
+    showing what the model says."""
+    if transcript is None:
+        shown = [NOTICE]
+        try:
+            for r in json.loads(text).get("replies") or []:
+                if isinstance(r, dict):
+                    shown += [str(r.get("name") or ""), str(r.get("text") or "")]
+        except (ValueError, AttributeError):
+            pass
+        transcript = "\n".join(shown)
+    return pure.parse_answer(text, lma_messages, own_names, NOTICE, transcript=transcript)
+
+
 def test_a_fenced_answer_is_read() -> None:
-    parsed = pure.parse_answer("Here you go:\n```json\n" + answer() + "\n```")
+    parsed = read("Here you go:\n```json\n" + answer() + "\n```")
     assert parsed["Readable"] and parsed["NoticeVisible"]
     assert [r["Decision"] for r in parsed["Replies"]] == ["consent", "consent"]
 
 
 def test_an_answer_without_json_claims_nothing() -> None:
-    parsed = pure.parse_answer("I cannot see the image clearly.")
+    parsed = read("I cannot see the image clearly.")
     assert parsed == {
         "Readable": False,
         "NoticeVisible": False,
@@ -62,12 +78,14 @@ def test_an_answer_without_json_claims_nothing() -> None:
         "AnyObjection": False,
         "Confidence": 0.0,
         "Summary": None,
+        "Transcript": NOTICE,
+        "ReplyTranscript": "",
     }
     assert pure.verdict(parsed)["Verdict"] == "not_visible"
 
 
 def test_values_of_the_wrong_kind_are_normalised() -> None:
-    parsed = pure.parse_answer(
+    parsed = read(
         answer(
             confidence="very", noticeVisible="yes", replies=[{"name": 3, "decision": "maybe"}, 7]
         )
@@ -75,7 +93,7 @@ def test_values_of_the_wrong_kind_are_normalised() -> None:
     assert parsed["Confidence"] == 0.0
     assert parsed["NoticeVisible"] is True
     assert parsed["Replies"] == [{"Name": None, "Text": None, "Decision": "unclear"}]
-    assert pure.parse_answer(answer(confidence=7))["Confidence"] == 1.0
+    assert read(answer(confidence=7))["Confidence"] == 1.0
 
 
 def chat(name, decision="consent", source="chat"):
@@ -84,7 +102,7 @@ def chat(name, decision="consent", source="chat"):
 
 
 def judge(record, outside=(), **overrides):
-    return pure.verdict(pure.parse_answer(answer(**overrides)), record, outside)
+    return pure.verdict(read(answer(**overrides)), record, outside)
 
 
 def test_visible_typed_replies_that_match_the_record_are_confirmed() -> None:
@@ -105,7 +123,7 @@ def test_with_no_typed_reply_on_the_record_the_notice_confirms() -> None:
     )
     hidden = judge([], replies=[], noticeVisible=False)
     assert hidden["Verdict"] == "not_visible"
-    assert hidden["Explanation"].startswith("The notice is not visible in the screenshot")
+    assert hidden["Explanation"].startswith("The notice's words are not readable in the screenshot")
 
 
 def test_a_typed_reply_out_of_view_is_not_visible_and_named() -> None:
@@ -251,7 +269,7 @@ def test_the_reply_the_image_was_taken_for_decides_and_others_out_of_view_are_sa
         {**chat("Bo Chen", "objection"), "EventId": "e2"},
     ]
     replies = [{"name": "Bo Chen", "text": "LMA, I object", "decision": "objection"}]
-    parsed = pure.parse_answer(answer(replies=replies))
+    parsed = read(answer(replies=replies))
     judged = pure.verdict(parsed, record, (), "e2")
     assert judged["Verdict"] == "confirmed"
     assert judged["MissingParticipants"] == ["Ana Silva"]
@@ -263,9 +281,7 @@ def test_the_reply_the_image_was_taken_for_decides_and_others_out_of_view_are_sa
     assert pure.verdict(parsed, record)["Verdict"] == "not_visible"
     assert pure.verdict(parsed, record, (), "unknown")["Verdict"] == "not_visible"
     # The reply it was taken for out of view is still not visible.
-    hidden = pure.parse_answer(
-        answer(replies=[replies[0] | {"name": "Ana Silva", "decision": "consent"}])
-    )
+    hidden = read(answer(replies=[replies[0] | {"name": "Ana Silva", "decision": "consent"}]))
     assert pure.verdict(hidden, record, (), "e2")["Verdict"] == "not_visible"
 
 
@@ -334,9 +350,8 @@ def test_the_prompt_asks_only_for_replies_written_in_the_screenshot() -> None:
     integ-tests/test_consent_evidence_verdicts.py; this holds the wording.
     """
     prompt = pure.build_prompt(NOTICE, "opt_in", ["Bo Chen"], ["I consent"], ["I object"])
-    example = json.loads(prompt.split("in this form:\n", 1)[1].split("\n", 1)[0])
-    [reply] = example["replies"]
-    assert reply["name"].startswith("<") and reply["text"].startswith("<"), reply
+    example = prompt.split("in this form", 1)[1].split("\n\n", 1)[0]
+    assert '"name": "<sender name as shown>", "text": "<reply text as shown>"' in example
     # A participant's name appears only where the participants are listed.
     assert prompt.count('"Bo Chen"') == 1
     assert "Ana Silva" not in prompt
@@ -358,7 +373,7 @@ def test_the_prompt_says_lmas_own_messages_are_not_replies() -> None:
     prompt = pure.build_prompt(NOTICE, "notify", ["Bo Chen"], ["I consent"], ["I object"], [POSTED])
     assert "never a reply, a consent or an objection" in prompt
     assert 'starts with "LMA"' in prompt
-    assert '"fromLma": false' in prompt
+    assert '"fromLma": <true or false>' in prompt
     assert f"<message>{POSTED}</message>" in prompt
 
 
@@ -386,7 +401,7 @@ def test_the_prompt_lists_each_other_lma_message_once() -> None:
     ],
 )
 def test_lmas_own_message_is_not_an_objection(reply) -> None:
-    parsed = pure.parse_answer(answer(replies=[reply], anyObjection=True), [POSTED])
+    parsed = read(answer(replies=[reply], anyObjection=True), [POSTED])
     assert parsed["Replies"] == []
     assert parsed["AnyObjection"] is False
     assert pure.verdict(parsed)["Verdict"] == "confirmed"
@@ -395,7 +410,7 @@ def test_lmas_own_message_is_not_an_objection(reply) -> None:
 @pytest.mark.parametrize("name", ["Bo Chen", "Lmar Ortiz", "Yousef Ali", "Memo Diaz"])
 def test_a_participants_reply_of_the_notices_phrase_is_an_objection(name) -> None:
     reply = {"name": name, "text": "I object", "decision": "objection", "fromLma": False}
-    parsed = pure.parse_answer(answer(replies=[reply], anyObjection=True), [POSTED])
+    parsed = read(answer(replies=[reply], anyObjection=True), [POSTED])
     assert [r["Name"] for r in parsed["Replies"]] == [name]
     assert pure.verdict(parsed)["Verdict"] == "contradicts"
 
@@ -405,14 +420,14 @@ def test_a_participants_objection_stands_beside_lmas_message() -> None:
         {"name": "LMA (ana@example.com)", "text": "I object", "decision": "objection"},
         {"name": "Bo Chen", "text": "Please don't record", "decision": "unclear"},
     ]
-    parsed = pure.parse_answer(answer(replies=replies, anyObjection=True), [POSTED])
+    parsed = read(answer(replies=replies, anyObjection=True), [POSTED])
     assert [r["Name"] for r in parsed["Replies"]] == ["Bo Chen"]
     assert parsed["AnyObjection"] is True
     assert pure.verdict(parsed)["Verdict"] == "contradicts"
 
 
 def test_an_objection_reported_without_a_listed_reply_is_kept() -> None:
-    parsed = pure.parse_answer(answer(replies=[], anyObjection=True), [POSTED])
+    parsed = read(answer(replies=[], anyObjection=True), [POSTED])
     assert parsed["AnyObjection"] is True
 
 
@@ -434,7 +449,7 @@ def test_the_image_format_is_read_from_its_bytes(data, expected) -> None:
 def test_an_avatar_letter_read_as_the_name_is_the_subject_replys_sender() -> None:
     # A meeting app shows a round avatar with the sender's initial beside each
     # message; the model gave that letter as the sender's name.
-    parsed = pure.parse_answer(
+    parsed = read(
         '{"replies": [{"name": "A", "text": "LMA, I consent", "decision": "consent"}], '
         '"confidence": 0.9, "noticeVisible": false}'
     )
@@ -539,7 +554,7 @@ SPOKEN = [
 
 
 def caption_answer(replies, confidence=0.9, any_objection=False):
-    return pure.parse_answer(
+    return read(
         json.dumps(
             {
                 "replies": replies,
@@ -606,3 +621,215 @@ def test_a_caption_line_showing_an_objection_the_record_lacks_contradicts_it() -
     )
     result = pure.caption_verdict(parsed, SPOKEN, "e1")
     assert result["Verdict"] == pure.VERDICT_CONTRADICTS, result
+
+
+def test_the_notice_cut_off_at_the_edge_of_the_image_still_counts() -> None:
+    cut = "Meeting chat\nNotetaker\n" + " ".join(NOTICE.split()[:12])
+    assert pure.notice_in_text(cut, [NOTICE])
+    assert pure.notice_in_text(NOTICE.upper().replace(",", ""), [NOTICE])
+
+
+@pytest.mark.parametrize(
+    "seen",
+    [
+        None,
+        "",
+        "Meeting chat",
+        "Morning all, the slides are in the shared folder.",
+        # Text sharing a few of the notice's words is not the notice.
+        "Please record the action items for this meeting and transcribe the whiteboard "
+        "photos before the design review.",
+    ],
+)
+def test_a_transcript_without_the_notice_does_not_verify_it(seen) -> None:
+    assert not pure.notice_in_text(seen, [NOTICE])
+    parsed = pure.parse_answer(answer(replies=[]), (), (), NOTICE, transcript=seen)
+    assert parsed["NoticeVisible"] is False and parsed["NoticeMatches"] is False
+    assert pure.verdict(parsed)["Verdict"] == "not_visible"
+
+
+def test_without_a_recorded_notice_nothing_verifies_it() -> None:
+    assert not pure.notice_in_text(NOTICE, [])
+    assert not pure.notice_in_text(NOTICE, [None, ""])
+    parsed = pure.parse_answer(answer(replies=[]), (), (), None, transcript=NOTICE)
+    assert pure.verdict(parsed)["Verdict"] == "not_visible"
+
+
+def test_the_model_saying_the_notice_is_visible_is_not_enough() -> None:
+    # Without a transcript (the first call failed or was cut off), nothing is visible.
+    parsed = pure.parse_answer(answer(replies=[]), (), (), NOTICE)
+    assert parsed["NoticeVisible"] is False
+    assert pure.verdict(parsed)["Verdict"] == "not_visible"
+
+
+def test_the_notice_in_the_transcript_but_not_said_to_be_visible_is_not_verified() -> None:
+    parsed = read(answer(replies=[], noticeVisible=False))
+    assert parsed["NoticeMatches"] is True and parsed["NoticeVisible"] is False
+    assert pure.verdict(parsed)["Verdict"] == "not_visible"
+
+
+def test_a_reply_missing_from_the_transcript_does_not_confirm_the_record() -> None:
+    record = [chat("Ana Silva")]
+    shown = [{"name": "Ana Silva", "text": "LMA, I consent", "decision": "consent"}]
+    parsed = read(answer(replies=shown), transcript=f"{NOTICE}\nAna Silva\nLMA, I consent")
+    assert pure.verdict(parsed, record, (), None, ["I consent"], ["I object"])["Verdict"] == (
+        "confirmed"
+    )
+    parsed = read(answer(replies=shown), transcript=f"{NOTICE}\nAna Silva")
+    judged = pure.verdict(parsed, record, (), None, ["I consent"], ["I object"])
+    assert judged["Verdict"] == "not_visible" and judged["MissingParticipants"] == ["Ana Silva"]
+
+
+def test_a_reply_phrase_that_is_only_in_the_notice_does_not_confirm_the_record() -> None:
+    # The notice asks people to reply "I object"; the image shows the notice
+    # alone, and the answer lists Bo Chen's objection, which the record holds.
+    record = [chat("Bo Chen", "objection")]
+    shown = [{"name": "Bo Chen", "text": "I object", "decision": "objection"}]
+    phrases = (["I consent"], ["I object"])
+    for transcript in (NOTICE, f"{NOTICE}\nBo Chen"):
+        parsed = read(answer(replies=shown), transcript=transcript)
+        judged = pure.verdict(parsed, record, (), None, *phrases)
+        assert judged["Verdict"] == "not_visible", transcript
+        assert judged["MissingParticipants"] == ["Bo Chen"]
+    # The same reply written under Bo's name, besides the notice, does.
+    parsed = read(answer(replies=shown), transcript=f"{NOTICE}\nBo Chen\nI object")
+    assert pure.verdict(parsed, record, (), None, *phrases)["Verdict"] == "confirmed"
+
+
+def test_a_reply_confirms_the_record_only_under_its_senders_name() -> None:
+    record = [chat("Ana Silva")]
+    shown = [{"name": "Ana Silva", "text": "LMA, I consent", "decision": "consent"}]
+    phrases = (["I consent"], ["I object"])
+    parsed = read(answer(replies=shown), transcript=f"{NOTICE}\nLMA, I consent")
+    assert pure.verdict(parsed, record, (), None, *phrases)["Verdict"] == "not_visible"
+    parsed = read(answer(replies=shown), transcript=f"{NOTICE}\nSilva, Ana (Guest)\nLMA, I consent")
+    assert pure.verdict(parsed, record, (), None, *phrases)["Verdict"] == "confirmed"
+
+
+def test_without_notices_keeps_the_text_around_a_notice_in_view() -> None:
+    assert pure.without_notices(None, [NOTICE]) is None
+    assert pure.without_notices(f"{NOTICE}\nBo Chen\nI object", [NOTICE]) == "bo chen i object"
+    # A notice that is not in view (fewer than MIN_NOTICE_WORDS of its words)
+    # takes nothing out, so a reply sharing a few of its words is still read.
+    assert pure.without_notices("Bo Chen\nreply I object in the chat", [NOTICE]) == (
+        "bo chen reply i object in the chat"
+    )
+
+
+def test_a_reply_confirms_the_record_only_when_its_quoted_words_say_the_same() -> None:
+    record = [chat("Ana Silva")]
+    phrases = (["I consent"], ["I object"])
+    shown = [{"name": "Ana Silva", "text": "LMA, I consent", "decision": "consent"}]
+    parsed = read(answer(replies=shown))
+    assert pure.verdict(parsed, record, (), None, *phrases)["Verdict"] == "confirmed"
+    for text in ("", "Sounds good", None):
+        labelled = [{"name": "Ana Silva", "text": text, "decision": "consent"}]
+        parsed = read(answer(replies=labelled))
+        judged = pure.verdict(parsed, record, (), None, *phrases)
+        assert judged["Verdict"] == "not_visible", text
+        assert judged["MissingParticipants"] == ["Ana Silva"]
+
+
+def test_a_caption_line_confirms_only_when_its_quoted_words_say_the_reply() -> None:
+    phrases = (["I consent"], ["I object"])
+    said = caption_answer([{"name": "Bo Chen", "text": "LMA, I consent.", "decision": "consent"}])
+    assert pure.caption_verdict(said, SPOKEN, "e1", *phrases)["Verdict"] == "confirmed"
+    vague = caption_answer([{"name": "Bo Chen", "text": "Sure, fine.", "decision": "consent"}])
+    assert pure.caption_verdict(vague, SPOKEN, "e1", *phrases)["Verdict"] == "not_visible"
+
+
+def test_the_prompt_example_claims_nothing() -> None:
+    """The answer template holds placeholders, never a value the model could copy as its answer."""
+    for prompt in (
+        pure.build_prompt(NOTICE, "notify", ["Bo Chen"], ["I consent"], ["I object"]),
+        pure.build_caption_prompt("notify", ["Bo Chen"], ["I consent"], ["I object"]),
+    ):
+        example = prompt.split("in this form", 1)[1].split("\n\n", 1)[0]
+        assert "true," not in example and "0.9" not in example
+        assert '"decision": "consent"' not in example
+        assert re.search(r"confidence (is )?0[ .]", prompt), (
+            "a blank image is to be answered with 0"
+        )
+    # The transcription prompt carries nothing about the meeting.
+    assert "{" not in pure.TRANSCRIBE_PROMPT and "LMA" not in pure.TRANSCRIBE_PROMPT
+
+
+def _image(width, height, text="LMA, I consent", fmt="PNG"):
+    import io
+
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGB", (width, height), (255, 255, 255))
+    if text:
+        ImageDraw.Draw(image).text((5, 5), text, fill=(0, 0, 0))
+    out = io.BytesIO()
+    image.save(out, format=fmt)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("fmt", ["PNG", "JPEG", "GIF", "WEBP"])
+def test_an_image_with_text_is_sent_to_the_model(fmt) -> None:
+    assert pure.inspect_image(_image(400, 120, fmt=fmt)) is None
+
+
+@pytest.mark.parametrize(
+    "data,problem",
+    [
+        (b"", pure.IMAGE_UNREADABLE),
+        (b"GIF89a" + b"\x00" * 40, pure.IMAGE_UNREADABLE),
+        (_image(400, 120)[:200], pure.IMAGE_UNREADABLE),
+        (_image(1, 1, text=""), pure.IMAGE_TOO_SMALL),
+        (_image(400, pure.MIN_IMAGE_SIDE - 1), pure.IMAGE_TOO_SMALL),
+        (_image(1280, 720, text=""), pure.IMAGE_BLANK),
+        (_image(1280, 720, text="", fmt="JPEG"), pure.IMAGE_BLANK),
+    ],
+    ids=["empty", "header-only", "truncated", "one-pixel", "too-short", "blank-png", "blank-jpeg"],
+)
+def test_unreadable_too_small_or_blank_image_is_not_sent_to_the_model(data, problem) -> None:
+    assert pure.inspect_image(data) == problem
+    judged = pure.unchecked_image(problem)
+    assert judged["Verdict"] == pure.VERDICT_NOT_VISIBLE and judged["Explanation"]
+    assert judged["NoticeVisible"] is False and judged["Replies"] == []
+
+
+def test_an_image_with_more_pixels_than_the_check_decodes_is_not_sent(monkeypatch) -> None:
+    monkeypatch.setattr(pure, "MAX_IMAGE_PIXELS", 100 * 100)
+    assert pure.inspect_image(_image(200, 200)) == pure.IMAGE_TOO_LARGE
+
+
+def test_an_image_past_pillows_own_pixel_limit_is_too_large(monkeypatch) -> None:
+    def bomb(*_args, **_kwargs):
+        raise pure.Image.DecompressionBombError("too many pixels")
+
+    monkeypatch.setattr(pure.Image, "open", bomb)
+    assert pure.inspect_image(_image(400, 120)) == pure.IMAGE_TOO_LARGE
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1920, 1080), (3840, 2160)])
+@pytest.mark.parametrize("fmt", ["PNG", "JPEG"])
+def test_one_short_line_on_a_large_screenshot_is_not_blank(size, fmt) -> None:
+    assert pure.inspect_image(_image(*size, text="LMA ok", fmt=fmt)) is None
+
+
+@pytest.mark.parametrize("text", ["LMA consent", "LMA, object", "lma no consent."])
+def test_the_vps_built_in_replies_confirm_the_record(text) -> None:
+    decision = "consent" if text == "LMA consent" else "objection"
+    record = [chat("Ana Silva", decision)]
+    shown = [{"name": "Ana Silva", "text": text, "decision": decision}]
+    parsed = read(answer(replies=shown), transcript=f"{NOTICE}\nAna Silva\n{text}")
+    judged = pure.verdict(parsed, record, (), None, ["I consent", "I agree"], ["I object"])
+    assert judged["Verdict"] == "confirmed", judged
+
+
+def test_the_built_in_replies_match_the_virtual_participants() -> None:
+    source = (
+        HERE.parents[3] / "lma-virtual-participant-stack" / "backend" / "src" / "consent-matcher.ts"
+    ).read_text(encoding="utf-8")
+
+    def declared(name):
+        match = re.search(rf"{name}: readonly string\[\] = \[([^\]]*)\]", source)
+        assert match, name
+        return tuple(re.findall(r"'([^']*)'", match.group(1)))
+
+    assert declared("BUILT_IN_CONSENT_PHRASES") == pure.BUILT_IN_CONSENT_PHRASES
+    assert declared("BUILT_IN_OBJECTION_PHRASES") == pure.BUILT_IN_OBJECTION_PHRASES

@@ -6789,9 +6789,10 @@ Resources:
         attestation, evidence and the capture gate
       MemorySize: 256
       # Most operations are one read and one write. verifyMeetingConsentEvidence
-      # waits for the verifier's model call; AppSync stops waiting at 30
-      # seconds, and a slower check still stores its result within this.
-      Timeout: 90
+      # waits for the verifier's two model calls (up to 85 seconds); AppSync
+      # stops waiting at 30 seconds, and a slower check still stores its result
+      # within this.
+      Timeout: 120
       Tracing: Active
       Environment:
         Variables:
@@ -6992,8 +6993,11 @@ Resources:
       CodeUri: ../source/lambda_functions/consent_evidence_verifier
       Description: Checks a consent evidence screenshot with a vision model
       MemorySize: 512
-      # One model call on one image, which the resolver waits for.
-      Timeout: 60
+      # Two model calls in a row on one image (its text, then its reading),
+      # which the resolver waits for. Each attempt of a call waits up to 45
+      # seconds and is retried within this limit; a check still running at
+      # this limit stores nothing and can be checked again.
+      Timeout: 80
       Tracing: Active
       Environment:
         Variables:
