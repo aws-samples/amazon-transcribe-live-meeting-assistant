@@ -172,7 +172,8 @@ def test_an_ai_stack_template_change_runs_the_resource_budget_and_cfn_lint(path:
     ],
 )
 def test_the_browser_extension_runs_alone(path: str) -> None:
-    assert ran([path]) == {"browser_extension"}
+    # With the ARN partition check, which reads its TypeScript (and costs seconds).
+    assert ran([path]) - {"arn_partitions"} == {"browser_extension"}
 
 
 @pytest.mark.parametrize(
@@ -185,6 +186,29 @@ def test_the_browser_extension_runs_alone(path: str) -> None:
 def test_the_extension_e2e_python_is_linted(path: str) -> None:
     # PYTHON_LINT_PATHS in the Makefile includes lma-browser-extension-stack/e2e.
     assert {"browser_extension", "python_lint"} <= ran([path])
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "lma-main.yaml",
+        "lma-cognito-stack/deployment/lma-cognito-stack.yaml",
+        "lma-chat-button-config-stack/deployment/chat-button-config.yaml",
+        "lma-ai-stack/source/lambda_functions/mcp_api_key_authorizer/index.py",
+        "lma-virtual-participant-stack/lambda_functions/microvm_launcher/index.py",
+        "lma-asr-microvm-stack/lambda_functions/asr_launcher/index.py",
+        "lma-virtual-participant-stack/backend/src/lma-api.ts",
+        "lib/lma_sdk/lma_sdk/operations/virtual_participant.py",
+        "scripts/local/api_server.py",
+    ],
+)
+def test_a_template_or_code_change_runs_the_arn_partition_check(path: str) -> None:
+    assert "arn_partitions" in ran([path])
+
+
+def test_a_readme_change_does_not_run_the_arn_partition_check() -> None:
+    # README.md is read by the VP template tests, but not by the partition check.
+    assert "arn_partitions" not in ran(["README.md", "docs/configuration-guide.md"])
 
 
 def test_the_extension_manifest_also_runs_the_sdk_publish_tests() -> None:
@@ -296,7 +320,11 @@ def test_the_docs_site_build_is_not_documentation(path: str) -> None:
 
 
 def test_a_load_simulator_change_runs_its_tests_and_the_static_scan_of_utilities() -> None:
-    assert ran(["utilities/load-simulator/lma_load/cli.py"]) == {"load_simulator", "ai_stack"}
+    assert ran(["utilities/load-simulator/lma_load/cli.py"]) == {
+        "load_simulator",
+        "ai_stack",
+        "arn_partitions",
+    }
 
 
 def test_a_rename_out_of_an_area_counts_against_both_areas() -> None:

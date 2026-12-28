@@ -51,11 +51,25 @@ Every template change MUST follow these rules:
 
 1. **ARN partition**: Use
    `!Sub "arn:${AWS::Partition}:service:${AWS::Region}:${AWS::AccountId}:resource"`
-   - Never hardcode `arn:aws:` — it breaks in GovCloud (`arn:aws-us-gov:`)
-   - **Exception**: `AllowedPattern` regexes in parameters can include
-     `arn:aws:` literals (e.g.
-     `"^(|arn:aws:lambda:.*)$"` in `lma-main.yaml:360`) — these are
-     existing string-validation patterns and are not flagged
+   - Never hardcode `arn:aws:` — it breaks in GovCloud (`arn:aws-us-gov:`).
+     That includes AWS managed policy ARNs
+     (`!Sub "arn:${AWS::Partition}:iam::aws:policy/..."`), EventBridge
+     Scheduler universal targets, and ARNs built in inline `ZipFile` code
+     (take the partition from an ARN the function is given).
+   - `AllowedPattern` regexes accept any partition: `arn:aws[a-zA-Z-]*:`
+     (e.g. `"^(|arn:aws[a-zA-Z-]*:lambda:.*)$"`).
+   - Example ARNs in `Description` / `ConstraintDescription` text are fine.
+   - Console links in Outputs use the `ConsoleDomain` mapping:
+     `https://${AWS::Region}.${Domain}/...` with
+     `Domain: !FindInMap [ConsoleDomain, !Ref "AWS::Partition", Domain]`.
+   - A Cognito identity pool role also trusts the GovCloud principals
+     (`cognito-identity-us-gov.amazonaws.com`,
+     `cognito-identity.us-gov-east-1.amazonaws.com`) behind
+     `IsGovCloudPartition`, so the commercial trust policy is unchanged (see
+     `lma-cognito-stack/deployment/lma-cognito-stack.yaml`).
+   - `make check-arn-partitions` (`scripts/ci/check_arn_partitions.py`) enforces
+     these in every template and in non-test Python/TypeScript; CI runs it. A
+     legitimate exception goes in its `ALLOWLIST` with a reason.
 
 2. **Service endpoints**: Use `!Sub "service.${AWS::URLSuffix}"`
    - Never hardcode `amazonaws.com` — China uses `amazonaws.com.cn`
@@ -74,7 +88,7 @@ Every template change MUST follow these rules:
      - !Ref AWS::NoValue
    ```
 
-4. **Verify**: `make lint-cfn-lint`, `make lint-yamllint`,
+4. **Verify**: `make check-arn-partitions`, `make lint-cfn-lint`, `make lint-yamllint`,
    `make lint-validate` (in `lma-ai-stack/`).
 
 ## Canonical Lambda Resource Pattern

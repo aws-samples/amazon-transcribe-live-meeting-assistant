@@ -103,6 +103,10 @@ AREAS: dict[str, str] = {
         "the remote runner (scripts/remote_run.py, its build script and template, "
         "and its tests in scripts/ci, which the always-run CI tooling step runs)"
     ),
+    "partition_code": (
+        "code the ARN partition check reads whose primary area it does not otherwise "
+        "need (the Virtual Participant's Lambda functions)"
+    ),
     "python_tooling": "Python generators the AI stack static tests run",
     "ai_stack_tests": "AI stack static tests (lma-ai-stack/test)",
     "ai_stack_inputs": "files elsewhere that the AI stack static tests scan wholesale",
@@ -368,6 +372,10 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
 #: reading a file that belongs to another area, so a change to that file must run the
 #: reading suite too. Each line names the reader.
 EXTRA_RULES: tuple[Rule, ...] = _rules(
+    # The ARN partition check reads the VP's Lambda functions. Their primary area
+    # (vp_template) also takes cross-reads such as README.md, which the check does
+    # not read, so the functions get an area of their own for it.
+    (f"{VP}/lambda_functions/**", "partition_code"),
     # The transcriber's tests compare its key-frame detector with the VP's copy and
     # read the consent defaults and schema it mirrors.
     (f"{VP}/backend/src/keyframe-detector.ts", "transcriber"),
@@ -686,6 +694,36 @@ def _step(title: str, *areas: str) -> Step:
 STEPS: dict[str, Step] = {
     "cfn_lint": _step(
         "Lint CloudFormation templates", "templates", "config_stacks", "remote_runner"
+    ),
+    # Seconds. Every template and every non-test Python, TypeScript and JavaScript
+    # file (scripts/ci/check_arn_partitions.py), so it runs for a change to any of
+    # them; the checker's own tests are in scripts/ci, which the always-run CI
+    # tooling step runs.
+    "arn_partitions": _step(
+        "Check ARN partitions",
+        "templates",
+        "config_stacks",
+        "remote_runner",
+        "security_tests",
+        "lambdas",
+        "layers",
+        "api_definition",
+        "ui",
+        "vp",
+        "partition_code",
+        "asr",
+        "transcriber",
+        "browser_extension",
+        "extension_e2e_python",
+        "websocket_client",
+        "load_simulator",
+        "sdk_cli",
+        "local_mode",
+        "demo_recorder",
+        "python_tooling",
+        "release_tooling",
+        "pr_review",
+        "solution_profile_check",
     ),
     "python_lint": _step(
         "Lint Python (ruff)",

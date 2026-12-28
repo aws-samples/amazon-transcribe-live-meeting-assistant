@@ -577,7 +577,7 @@ Average CPU utilization that WebSocket transcriber auto scaling aims to hold. Ke
 Console label: *Lambda Hook Function ARN for Custom Transcript Segment Processing (existing)*
 
 - **Default:** (empty)
-- **Allowed values:** Matches `^(|arn:aws:lambda:.*)$`
+- **Allowed values:** Matches `^(|arn:aws[a-zA-Z-]*:lambda:.*)$`
 - **Kind:** Resource. Grants the meeting event processor permission to invoke the named function.
 
 (Optional) If present, the specified Lambda function is invoked by the LMA Call Event Processor Lambda function for each completed (non-partial) transcript segment. The function can capture and/or modify the text of the transcript, for example to implement custom redaction logic, profanity filtering, or custom rules to highlight patterns in the transcript.
@@ -597,7 +597,7 @@ Set to enable call summarization by a Large Language Model. Currently only BEDRO
 Console label: *Lambda Hook Function ARN for Custom End of Call Processing (existing)*
 
 - **Default:** (empty)
-- **Allowed values:** Matches `^(|arn:aws:lambda:.*)$`
+- **Allowed values:** Matches `^(|arn:aws[a-zA-Z-]*:lambda:.*)$`
 - **Kind:** Resource. Grants the summary functions permission to invoke the named function.
 
 (Optional) If 'End Of Call Transcript Summary' is LAMBDA, provide ARN for a Lambda function. The specified Lambda function is invoked by the LMA Call Event Processor Lambda function for end of call event. The function is passed en event with CallId as input. This function can implement custom logic that is relevant to end of call processing, for example, creating a call summary.
@@ -607,7 +607,7 @@ Console label: *Lambda Hook Function ARN for Custom End of Call Processing (exis
 Console label: *Lambda Hook Function ARN for Custom Start of Call Processing (existing)*
 
 - **Default:** (empty)
-- **Allowed values:** Matches `^(|arn:aws:lambda:.*)$`
+- **Allowed values:** Matches `^(|arn:aws[a-zA-Z-]*:lambda:.*)$`
 - **Kind:** Resource. Grants the meeting event processor permission to invoke the named function.
 
 (Optional) The specified Lambda function is invoked by the LMA Call Event Processor Lambda function for beginning or start of call event. This function can implement custom logic that is relevant to beginning of call processing, for example, retrieving call summary details logged into a case in a CRM. It is invoked once when a meeting starts, and once more each time the meeting's owner or an Admin rejoins it with its Virtual Participant, or continues it from the Desktop Capture App, and that session starts. Those later invocations carry the same CallId as the first, plus a SessionNumber (2 for the first rejoin or continuation, and so on).
@@ -617,7 +617,7 @@ Console label: *Lambda Hook Function ARN for Custom Start of Call Processing (ex
 Console label: *Lambda Hook Function ARN for Custom Post Processing, after the Call Transcript Summary is processed (existing)*
 
 - **Default:** (empty)
-- **Allowed values:** Matches `^(|arn:aws:lambda:.*)$`
+- **Allowed values:** Matches `^(|arn:aws[a-zA-Z-]*:lambda:.*)$`
 - **Kind:** Resource. Grants the meeting event processor permission to invoke the named function.
 
 (Optional) The specified Lambda function is invoked by the LMA Call Event Processor Lambda function after the call summary is processed. This function can implement custom logic that is relevant to post processing, for example, updating the call summary to a CRM system. For a meeting whose transcript has been deleted by the Retention settings, the payload also carries TranscriptDeletedAt.

@@ -321,8 +321,8 @@ setup-npm: check-node ## Install npm dependencies for UI, WebSocket, and Virtual
 	@echo -e "$(GREEN)✅ npm dependencies installed!$(NC)"
 
 ##@ Code Quality
-lint: lint-cfn lint-python lint-ui ## Run all linting (cfn, python, UI)
-fastlint: lint-cfn lint-python ## Quick lint (skip UI checks)
+lint: lint-cfn check-arn-partitions lint-python lint-ui ## Run all linting (cfn, ARN partitions, python, UI)
+fastlint: lint-cfn check-arn-partitions lint-python ## Quick lint (skip UI checks)
 
 lint-cfn: ## Validate CloudFormation templates with cfn-lint
 	@echo "Running cfn-lint on CloudFormation templates..."
@@ -345,6 +345,13 @@ lint-cfn: ## Validate CloudFormation templates with cfn-lint
 		echo -e "$(RED)❌ Some CloudFormation templates have cfn-lint errors$(NC)"; \
 		exit 1; \
 	fi
+
+# ARNs, console links and Cognito identity pool principals that name one AWS
+# partition, in every CloudFormation template and in non-test Python, TypeScript
+# and JavaScript (scripts/ci/check_arn_partitions.py; its allowlist names each
+# legitimate exception with a reason). Seconds; no AWS.
+check-arn-partitions: ## Check templates and code for ARNs that name one AWS partition
+	@$(PYTHON) scripts/ci/check_arn_partitions.py
 
 # Runs from AI_STACK_DIR so that lma-ai-stack/pyproject.toml supplies the ruff
 # configuration. lint-python rewrites files in place; lint-python-check is the

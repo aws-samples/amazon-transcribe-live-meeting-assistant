@@ -234,8 +234,11 @@ MAX_DURATION_SECONDS = 28800
 # ALL_INGRESS is Lambda-managed and exposes the VM's ports via its dedicated
 # HTTPS endpoint (needed for noVNC on 5901), so its ARN is well-known.
 _REGION = os.environ.get("AWS_REGION", "us-east-1")
-_CONNECTOR = "arn:aws:lambda:{}:aws:network-connector:aws-network-connector:{}"
-INGRESS_CONNECTOR = _CONNECTOR.format(_REGION, "ALL_INGRESS")
+# The partition (aws, aws-us-gov, aws-cn) comes from the Region, so the ARN is
+# valid wherever the function runs.
+_PARTITION = boto3.session.Session().get_partition_for_region(_REGION)
+_CONNECTOR = "arn:{}:lambda:{}:aws:network-connector:aws-network-connector:{}"
+INGRESS_CONNECTOR = _CONNECTOR.format(_PARTITION, _REGION, "ALL_INGRESS")
 
 # Egress goes through a customer-owned VPC connector so the VP leaves via the
 # VPC's NAT Elastic IP -- the same source address the ECS launch types use, which
@@ -246,7 +249,7 @@ INGRESS_CONNECTOR = _CONNECTOR.format(_REGION, "ALL_INGRESS")
 # the Lambda-managed pool so a partially-updated stack still launches rather than
 # failing the meeting outright.
 EGRESS_CONNECTOR = os.environ.get("EGRESS_CONNECTOR_ARN") or _CONNECTOR.format(
-    _REGION, "INTERNET_EGRESS"
+    _PARTITION, _REGION, "INTERNET_EGRESS"
 )
 
 

@@ -299,12 +299,13 @@ def handler(event, context):
 
 def allow_policy(method_arn, context):
     arn_parts = method_arn.split(":")
+    partition = arn_parts[1]
     region = arn_parts[3]
     account_id = arn_parts[4]
     api_gw_arn = arn_parts[5].split("/")
     api_id = api_gw_arn[0]
     stage = api_gw_arn[1]
-    resource_arn = f"arn:aws:execute-api:{region}:{account_id}:{api_id}/{stage}/*"
+    resource_arn = f"arn:{partition}:execute-api:{region}:{account_id}:{api_id}/{stage}/*"
 
     return {
         "principalId": context["userId"],
