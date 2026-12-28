@@ -20,15 +20,14 @@ the right flags differ in each:
   can attach as docs/virtual-participant-local-dev.md describes.
 
 These are shell branches, so the tests below actually RUN the relevant section of
-the script with stub ``x11vnc`` and ``aws`` executables on PATH and inspect the
-arguments each received. A static substring check would not catch a branch that
+the script with stub ``x11vnc`` and ``node`` executables on PATH and inspect the
+arguments (and, for ``node``, the standard input) each received. A static substring check would not catch a branch that
 selects the wrong array.
 """
 
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 from pathlib import Path
 
@@ -49,8 +48,9 @@ fi
 printf '%s\\n' "$@" > "$X11VNC_ARGS"
 """
 
-STUB_AWS = """#!/bin/bash
-printf '%s\\n' "$@" > "$AWS_ARGS"
+STUB_NODE = """#!/bin/bash
+printf '%s\\n' "$@" > "$NODE_ARGS"
+cat > "$NODE_STDIN"
 """
 
 
@@ -74,13 +74,14 @@ def run_startup_fixture(tmp_path: Path):
     """Run the snippet with the given environment; return the recorded arguments."""
     stub_dir = tmp_path / "bin"
     stub_dir.mkdir()
-    for name, source in (("x11vnc", STUB_X11VNC), ("aws", STUB_AWS)):
+    for name, source in (("x11vnc", STUB_X11VNC), ("node", STUB_NODE)):
         stub = stub_dir / name
         stub.write_text(source, encoding="utf-8")
         stub.chmod(0o755)
 
     x11vnc_args = tmp_path / "x11vnc.args"
-    aws_args = tmp_path / "aws.args"
+    node_args = tmp_path / "node.args"
+    node_stdin = tmp_path / "node.stdin"
     script = tmp_path / "snippet.sh"
     script.write_text(vnc_startup_snippet(), encoding="utf-8")
 
@@ -89,7 +90,8 @@ def run_startup_fixture(tmp_path: Path):
             "PATH": f"{stub_dir}:{os.environ['PATH']}",
             "HOME": str(tmp_path),
             "X11VNC_ARGS": str(x11vnc_args),
-            "AWS_ARGS": str(aws_args),
+            "NODE_ARGS": str(node_args),
+            "NODE_STDIN": str(node_stdin),
             "AWS_REGION": "us-east-1",
         }
         env.update({k: v for k, v in env_overrides.items() if v is not None})
@@ -101,12 +103,16 @@ def run_startup_fixture(tmp_path: Path):
             check=True,
             cwd=tmp_path,
         )
-        return {
+        recorded = {
             "x11vnc": x11vnc_args.read_text().split() if x11vnc_args.exists() else [],
-            "aws": aws_args.read_text().splitlines() if aws_args.exists() else [],
+            "node": node_args.read_text().splitlines() if node_args.exists() else [],
+            "published": node_stdin.read_text() if node_stdin.exists() else "",
             "stdout": result.stdout,
             "stderr": result.stderr,
         }
+        for path in (x11vnc_args, node_args, node_stdin):
+            path.unlink(missing_ok=True)
+        return recorded
 
     return run
 
@@ -139,28 +145,26 @@ def test_ecs_task_binds_the_loopback_interface(run_startup) -> None:
 
 
 def test_ecs_credential_is_published_on_this_tasks_own_record(run_startup) -> None:
+    """The bundled SDK helper writes it; the record is named by the task's environment."""
     recorded = run_startup(**DEPLOYED_ECS)
-    aws_args = recorded["aws"]
-    assert aws_args, "the credential must be published for viewers to obtain it"
-    assert "update-item" in aws_args
-    assert "vp-table" in aws_args
-    joined = " ".join(aws_args)
-    assert "vncPassword" in joined
-    assert "vp-test-1" in joined, "the credential belongs to one VP record, not a shared one"
+    assert recorded["node"] == ["/srv/dist/vp-record.js", "vnc-credential"], (
+        "the credential must be published for viewers to obtain it"
+    )
+    assert recorded["published"], "the credential is passed on standard input"
 
 
 def test_ecs_credential_is_published_before_x11vnc_starts_serving(run_startup) -> None:
     """Otherwise a viewer can meet a server whose credential the record lacks."""
     snippet = vnc_startup_snippet()
-    assert snippet.index("update-item") < snippet.index("-rfbport"), (
+    assert snippet.index("vp-record.js vnc-credential") < snippet.index("-rfbport"), (
         "publish the credential before launching x11vnc"
     )
     run_startup(**DEPLOYED_ECS)  # and the ordering really is reachable
 
 
 def test_ecs_credential_is_randomly_generated_per_boot(run_startup) -> None:
-    first = run_startup(**DEPLOYED_ECS)["aws"]
-    second = run_startup(**DEPLOYED_ECS)["aws"]
+    first = run_startup(**DEPLOYED_ECS)["published"]
+    second = run_startup(**DEPLOYED_ECS)["published"]
     assert first != second, "each boot must generate its own credential"
 
 
@@ -170,19 +174,22 @@ def test_ecs_credential_fits_the_classic_rfb_scheme(run_startup) -> None:
     A longer string would be silently cut, and the viewer would present the full
     value and never connect.
     """
-    published = " ".join(run_startup(**DEPLOYED_ECS)["aws"])
-    match = re.search(r'":p":\{"S":"([^"]*)"\}', published)
-    assert match, f"expected a vncPassword value in: {published}"
-    assert len(match.group(1)) == 8
-    assert match.group(1).isalnum()
+    published = run_startup(**DEPLOYED_ECS)["published"]
+    assert len(published) == 8
+    assert published.isalnum()
+
+
+def test_the_credential_is_not_a_command_argument(run_startup) -> None:
+    recorded = run_startup(**DEPLOYED_ECS)
+    secret = recorded["published"]
+    assert secret
+    assert all(secret not in arg for arg in recorded["node"])
 
 
 def test_the_credential_is_not_echoed_to_the_task_log(run_startup) -> None:
     recorded = run_startup(**DEPLOYED_ECS)
-    published = " ".join(recorded["aws"])
-    match = re.search(r'":p":\{"S":"([^"]*)"\}', published)
-    assert match
-    secret = match.group(1)
+    secret = recorded["published"]
+    assert secret
     assert secret not in recorded["stdout"]
     assert secret not in recorded["stderr"]
 
@@ -200,14 +207,15 @@ def test_x11vnc_still_starts_if_the_credential_cannot_be_published(
     The task's own logs say what happened; the meeting itself does not depend on
     the live view.
     """
-    failing_aws = tmp_path / "bin" / "aws"
+    failing_node = tmp_path / "bin" / "node"
     recorded = run_startup(**DEPLOYED_ECS)
     assert recorded["x11vnc"], "x11vnc must be launched"
-    failing_aws.write_text("#!/bin/bash\nexit 1\n", encoding="utf-8")
-    failing_aws.chmod(0o755)
+    failing_node.write_text("#!/bin/bash\ncat > /dev/null\nexit 1\n", encoding="utf-8")
+    failing_node.chmod(0o755)
     recorded = run_startup(**DEPLOYED_ECS)
     assert "-rfbport" in recorded["x11vnc"]
     assert "5900" in recorded["x11vnc"]
+    assert "Could not publish the VNC credential" in recorded["stderr"]
 
 
 # --------------------------------------------------------------------------
@@ -223,7 +231,7 @@ def test_presnapshot_stack_stays_loopback_only(run_startup) -> None:
     """
     recorded = run_startup(STACK_ONLY="true", VP_LAUNCH_TYPE="MICROVM")
     assert "-localhost" in recorded["x11vnc"]
-    assert recorded["aws"] == [], "there is no per-meeting record at image-build time"
+    assert recorded["node"] == [], "there is no per-meeting record at image-build time"
 
 
 def test_presnapshot_stack_does_not_bake_a_credential_into_the_image(run_startup) -> None:
@@ -246,7 +254,7 @@ def test_local_test_leaves_the_published_port_reachable(run_startup) -> None:
     recorded = run_startup(LOCAL_TEST="true", **DEPLOYED_ECS)
     assert "-localhost" not in recorded["x11vnc"]
     assert "-nopw" in recorded["x11vnc"]
-    assert recorded["aws"] == []
+    assert recorded["node"] == []
 
 
 # --------------------------------------------------------------------------

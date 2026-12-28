@@ -41,21 +41,14 @@ unset VNC_VIEWER_KEY
 # Conditional on the row not having reached a terminal status: a VP cancelled or
 # ended while its task was still being placed has an outcome already, and this
 # write would otherwise put it back to booting. Same guard the state machine and
-# the task reaper use. A conditional-check failure is a normal outcome here, and
-# is swallowed along with every other failure of this best-effort write.
+# the task reaper use. A refused condition is a normal outcome here, and is
+# ignored along with every other failure of this best-effort write. The write is
+# made with the AWS SDK for JavaScript (dist/vp-record.js); the image has no AWS CLI.
 push_booting_status() {
     if [ -z "$VIRTUAL_PARTICIPANT_ID" ] || [ -z "$VP_TABLE_NAME" ]; then
         return 0
     fi
-    aws dynamodb update-item \
-        --table-name "$VP_TABLE_NAME" \
-        --key "{\"id\":{\"S\":\"$VIRTUAL_PARTICIPANT_ID\"}}" \
-        --update-expression "SET #s = :s, updatedAt = :u" \
-        --condition-expression "attribute_exists(id) AND NOT (#s IN (:failed, :completed, :ended, :cancelled))" \
-        --expression-attribute-names '{"#s":"status"}' \
-        --expression-attribute-values "{\":s\":{\"S\":\"BOOTING\"},\":u\":{\"S\":\"$(date -u +%Y-%m-%dT%H:%M:%S.000Z)\"},\":failed\":{\"S\":\"FAILED\"},\":completed\":{\"S\":\"COMPLETED\"},\":ended\":{\"S\":\"ENDED\"},\":cancelled\":{\"S\":\"CANCELLED\"}}" \
-        --region "${AWS_REGION:-us-west-2}" \
-        > /dev/null 2>&1 || true
+    node /srv/dist/vp-record.js booting > /dev/null 2>&1 || true
 }
 push_booting_status &
 
@@ -129,13 +122,9 @@ elif [ "$STACK_ONLY" != "true" ] && [ -n "$VIRTUAL_PARTICIPANT_ID" ] && [ -n "$V
         VNC_AUTH_ARGS=(-rfbauth "$VNC_SECRET_FILE")
         # Publish before x11vnc starts serving, so a viewer never meets a server
         # asking for a credential the VP record does not carry yet.
-        aws dynamodb update-item \
-            --table-name "$VP_TABLE_NAME" \
-            --key "{\"id\":{\"S\":\"$VIRTUAL_PARTICIPANT_ID\"}}" \
-            --update-expression "SET vncPassword = :p" \
-            --expression-attribute-values "{\":p\":{\"S\":\"$VNC_SECRET\"}}" \
-            --region "${AWS_REGION:-us-west-2}" \
-            > /dev/null 2>&1 \
+        # Written with the AWS SDK for JavaScript (dist/vp-record.js), which reads
+        # the credential from standard input so it is never a command argument.
+        printf '%s' "$VNC_SECRET" | node /srv/dist/vp-record.js vnc-credential > /dev/null 2>&1 \
             && echo "✓ VNC credential generated and published for this task" \
             || echo "⚠️  Could not publish the VNC credential; the live view will not connect" >&2
     else
