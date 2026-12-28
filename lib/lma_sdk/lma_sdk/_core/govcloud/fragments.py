@@ -166,9 +166,10 @@ WebUIProxyRole:
           Principal:
             Service: !Sub "apigateway.${{AWS::URLSuffix}}"
           Action: sts:AssumeRole
-          Condition:
-            StringEquals:
-              aws:SourceAccount: !Ref AWS::AccountId
+          # No aws:SourceAccount condition: API Gateway does not set it when it
+          # assumes an integration's credentials role (measured by the IDP
+          # accelerator: every request then fails to assume the role). The role
+          # can only read objects of the web UI's bucket.
     PermissionsBoundary: !If [HasPermissionsBoundary, !Ref PermissionsBoundaryArn, !Ref AWS::NoValue]
     Policies:
       - PolicyName: ReadWebUI
