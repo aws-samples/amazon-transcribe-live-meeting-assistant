@@ -27,7 +27,10 @@ sockets of this server. Everything else -- authorization, validation, the
 resolvers, projection, publishing, the journal -- is the deployed code.
 
 Requests from a browser must come from an allowed origin, and every request
-must name this server as its ``Host``.
+must name this server as its ``Host``. This module starts no server: whatever
+serves ``make_app`` keeps it reachable from this machine only, and points
+``LocalApi``'s DynamoDB client at a local DynamoDB, not at an AWS account's
+tables.
 """
 
 from __future__ import annotations

@@ -48,6 +48,8 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/ruff check .
 ```
 
+**`scripts/local`** (the local API server's parts): `make test-local` runs their unit tests (no AWS).
+
 **Virtual Participant** (in `lma-virtual-participant-stack/backend/`):
 ```bash
 npm install && npm run build   # TypeScript build

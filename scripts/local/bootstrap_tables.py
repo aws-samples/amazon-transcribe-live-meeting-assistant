@@ -6,7 +6,8 @@
 Every ``AWS::DynamoDB::Table`` the stacks declare is created as
 ``<prefix>-<LogicalId>`` (keys, attribute definitions, secondary indexes and
 time-to-live as in the template; on-demand billing). Existing tables are left
-as they are, so running it twice is harmless.
+as they are, so running it twice is harmless. The caller chooses the endpoint:
+pass a client for a local DynamoDB, not one for an AWS account.
 """
 
 from __future__ import annotations
