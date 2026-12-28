@@ -203,7 +203,7 @@ transcriber uses them for every call it makes, including its calls to the local 
 and to the server's stream endpoint; those stay on your machine, but they are signed
 with your credentials.
 
-`LMA_LOCAL_AWS=off` starts the deployment without credentials and without the check.
+`LMA_LOCAL_AWS=off` starts the deployment with no credentials, and `up` then skips its AWS step.
 It is meant for tests only, such as the GitHub workflow, which has no AWS credentials:
 the transcript, the meeting pages, configuration and the MCP server work, and every AI
 feature fails at its first Amazon Bedrock request.

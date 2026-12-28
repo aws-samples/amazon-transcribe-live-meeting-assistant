@@ -212,7 +212,9 @@ def answer(
     return result["statusCode"], out, payload.encode("utf-8") if isinstance(payload, str) else b""
 
 
-def add_routes(app: Any, deployment: Any, refused: Callable[[Any], Any]) -> None:
+def add_routes(
+    app: Any, deployment: Any, refused: Callable[[Any], Any], security_headers: dict | None = None
+) -> None:
     """``/mcp`` and every path under it, before the web UI's catch-all route.
 
     ``refused`` is the server's Host and Origin check: MCP clients send no
@@ -243,6 +245,8 @@ def add_routes(app: Any, deployment: Any, refused: Callable[[Any], Any]) -> None
         )
         headers["Cache-Control"] = "no-store"
         headers.setdefault("X-Content-Type-Options", "nosniff")
+        for name, value in (security_headers or {}).items():
+            headers.setdefault(name, value)
         content_type = headers.pop("Content-Type", None) or headers.pop("content-type", None)
         response = web.Response(status=status, body=payload, headers=headers)
         if content_type:

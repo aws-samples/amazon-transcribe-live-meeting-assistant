@@ -223,7 +223,7 @@ case "$command" in
         docker_compose_ok
         prepare
         say "Building the local deployment (the first build takes several minutes)..."
-        compose build
+        compose build "$@"
         check_aws "not starting: "
         [ "$AWS_STATE" = "off" ] && say "LMA_LOCAL_AWS=off: starting without Amazon Bedrock, so with no AI features (for tests only)."
         compose up -d --remove-orphans "$@"

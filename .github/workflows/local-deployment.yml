@@ -5,11 +5,14 @@
 # The local deployment (docs/local-deployment.md): builds its images and runs its
 # end-to-end smoke test (./lma-local up, then ./lma-local smoke) on Linux x86_64
 # and on Linux arm64, the architecture of Apple silicon's Docker Desktop. Amazon
-# Bedrock is off here (no AWS credentials), so the smoke test checks the
-# transcript path only: sign-in, the WebSocket transcriber, the local ASR
-# engine, the call event processor and the realtime WebSocket. The Virtual
-# Participant smoke then launches a VP, as the web UI does, into a Teams meeting
-# that does not exist, follows it to the meeting's join page, and ends it.
+# Bedrock is off here (LMA_LOCAL_AWS=off: no AWS credentials), so the smoke
+# test checks the transcript path (sign-in, the WebSocket transcriber, the local
+# ASR engine, the call event processor and the realtime WebSocket) and the MCP
+# server (an MCP API key and an MCP client); its AI-feature steps need
+# credentials and run where it is run with them.
+# The Virtual Participant smoke then launches a VP, as the web UI does, into a
+# Teams meeting that does not exist, follows it to the meeting's join page, and
+# ends it; and the consent check records a meeting's consent through its clients.
 name: Local deployment
 
 on:

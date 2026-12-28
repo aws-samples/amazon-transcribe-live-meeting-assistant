@@ -566,6 +566,12 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # (scripts/local/test_local_deployment.py), the meeting assistant's included.
     ("lma-meetingassist-setup-stack/template.yaml", "local_mode"),
     ("lma-cognito-stack/deployment/lma-cognito-stack.yaml", "local_mode"),
+    # The local deployment's MCP server builds the events the MCP authorizer and
+    # server functions read, and its scripted meeting is checked against speaker
+    # naming's rules (scripts/local/test_local_ai_mcp.py).
+    (f"{FUNCTIONS}/mcp_api_key_authorizer/**", "local_mode"),
+    (f"{FUNCTIONS}/mcp_analytics/**", "local_mode"),
+    (f"{FUNCTIONS}/speaker_name_resolver/**", "local_mode"),
     (f"{LAYERS}/configuration_layer/lma_channels/__init__.py", "demo_recorder"),
     (f"{TRANSCRIBER}/source/app/src/calleventdata/eventtypes.ts", "demo_recorder"),
     # ...and its cleanup to the partitions the meeting delete removes.

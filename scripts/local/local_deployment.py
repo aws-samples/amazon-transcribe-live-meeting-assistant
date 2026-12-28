@@ -687,7 +687,7 @@ def make_public_app(deployment: Deployment) -> Any:
     app.router.add_post("/local/sign-out", signin_route(sign_out))
     app.router.add_get("/local/health", health)
     # Before the web UI's catch-all route.
-    local_mcp.add_routes(app, deployment, refused)
+    local_mcp.add_routes(app, deployment, refused, SECURITY_HEADERS)
     import local_vp  # noqa: PLC0415
 
     # Consent evidence images, by the links the meeting page is given (local_vp).
