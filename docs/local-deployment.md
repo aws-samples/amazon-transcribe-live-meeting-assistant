@@ -160,10 +160,10 @@ restarts. The UI says **(local)** in its title bar while signed in to a local de
 ## AWS credentials
 
 The AI features need Amazon Bedrock, so `./lma-local up` needs AWS credentials, or an
-Amazon Bedrock API key instead (see [Amazon Bedrock API key](#amazon-bedrock-api-key)). It gives
-the `lma` container your `~/.aws` directory, mounted read-only, and `AWS_PROFILE` or the
-`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN` variables if they
-are set in your shell.
+Amazon Bedrock API key instead (see [Amazon Bedrock API key](#amazon-bedrock-api-key)).
+It gives the `lma` container your `~/.aws` directory, mounted read-only, and
+`AWS_PROFILE` or the `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and
+`AWS_SESSION_TOKEN` variables if they are set in your shell.
 
 Before it starts anything, `up` checks them in a one-off container of the server's
 image, with exactly what the server would get, so your computer needs nothing but
@@ -287,9 +287,10 @@ use your credentials for Amazon Bedrock, run `unset AWS_BEARER_TOKEN_BEDROCK` an
 
 The key is passed from your shell to the `lma` container only, as the AWS key variables
 are. It is not given to the transcriber or the Virtual Participant, and it is not written
-to a file: `up` refuses a `.lma-local/config.env` that sets it. The launcher and the check
-never print it, and every log handler of the server and of the functions it runs
-replaces a key in a log line or a logged error with `<redacted Amazon Bedrock API key>`. The server's guard (`scripts/local/aws_guard.py`)
+to a file: `up` refuses a `.lma-local/config.env` that sets it. The launcher and the
+check never print it, and every log handler of the server and of the functions it
+runs replaces a key in a log line, a logged error or a logged field with
+`<redacted Amazon Bedrock API key>`. The server's guard (`scripts/local/aws_guard.py`)
 decides where a call goes from its service and operation, before the AWS SDK
 authenticates the request, so a request made with the key is routed in the same way as
 one signed with credentials, and only Amazon Bedrock requests reach AWS. As with exported

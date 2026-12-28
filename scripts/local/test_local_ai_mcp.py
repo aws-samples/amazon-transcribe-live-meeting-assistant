@@ -380,6 +380,26 @@ def test_the_log_filter_redacts_the_key_from_messages_and_tracebacks(monkeypatch
     assert aws_check.aws_guard.REDACTED in formatted
 
 
+def test_the_log_filter_redacts_the_stack_and_extra_fields(monkeypatch) -> None:
+    import logging  # noqa: PLC0415
+
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", KEY)
+    record = logging.LogRecord("t", logging.INFO, __file__, 1, "plain", (), None, sinfo=KEY)
+    record.header = f"Bearer {KEY}"
+    aws_check.aws_guard.RedactingFilter().filter(record)
+    assert KEY not in record.stack_info
+    assert KEY not in record.header
+
+
+def test_the_log_filter_leaves_a_malformed_record_to_the_handler(monkeypatch) -> None:
+    import logging  # noqa: PLC0415
+
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", KEY)
+    # More arguments than the format takes: logging reports it, it does not raise.
+    record = logging.LogRecord("t", logging.INFO, __file__, 1, "one %s", ("a", "b"), None)
+    assert aws_check.aws_guard.RedactingFilter().filter(record) is True
+
+
 def test_a_function_logger_with_its_own_handler_is_redacted_too(tmp_path) -> None:
     # As AWS Lambda Powertools' Logger: a handler of its own, made after the
     # server set up its logging, and no propagation to the root logger.

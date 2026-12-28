@@ -123,6 +123,14 @@ class RedactingFilter(logging.Filter):
     itself (as AWS Lambda Powertools' does) has none left to print."""
 
     def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            self._redact(record)
+        except Exception:  # noqa: BLE001 - a malformed record is the handler's to report
+            pass
+        return True
+
+    @staticmethod
+    def _redact(record: logging.LogRecord) -> None:
         message = record.getMessage()
         cleaned = redact(message)
         traceback_text = record.exc_text or ""
@@ -133,7 +141,13 @@ class RedactingFilter(logging.Filter):
             record.exc_info, record.exc_text = None, None
         if cleaned != message:
             record.msg, record.args = cleaned, None
-        return True
+        # The stack (stack_info=True) and any string given with extra=, which a
+        # structured formatter such as Powertools' writes beside the message.
+        for name, value in list(vars(record).items()):
+            if name != "msg" and isinstance(value, str):
+                redacted = redact(value)
+                if redacted != value:
+                    setattr(record, name, redacted)
 
 
 def _add_filter(handler: logging.Handler) -> None:
