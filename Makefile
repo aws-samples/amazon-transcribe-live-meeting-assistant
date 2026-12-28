@@ -627,8 +627,7 @@ test-ux-recorder: ## Unit tests for the product demo recorder, its session helpe
 	$(PYTHON) -m pytest scripts/tests -q
 	@echo -e "$(GREEN)✅ Demo recorder tests passed!$(NC)"
 
-# The local API server's parts (scripts/local), which the local deployment
-# builds on: unit tests, no AWS.
+# The local API server's parts (scripts/local): unit tests, no AWS.
 test-local: ## Unit tests of the local API server's parts in scripts/local (no AWS)
 	@echo "Running scripts/local tests..."
 	$(PIP) install -q -r scripts/local/requirements.txt

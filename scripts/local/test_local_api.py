@@ -1,8 +1,7 @@
 # Copyright (c) 2025 Amazon.com
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
-"""Unit tests of the local API server's parts (scripts/local), which the local
-deployment builds on: the dev tokens, the IAM route's signature check, the
+"""Unit tests of the local API server's parts (scripts/local): the dev tokens, the IAM route's signature check, the
 template reader, the local invoker and the server's Host and Origin checks.
 No AWS."""
 

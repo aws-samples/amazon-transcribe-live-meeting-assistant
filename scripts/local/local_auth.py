@@ -4,9 +4,10 @@
 """How the local API server checks who is calling.
 
 ``POST /op/{field}`` and ``GET /ws`` take an ID token, checked by the API's own
-authorizer (``api_authorizer``) with one of two key sets:
+authorizer (``api_authorizer``) with one of two key sets, as ``LocalApi`` is
+configured:
 
-* ``cognito`` (the default): the user pool's published keys, so the token is
+* ``cognito``: the user pool's published keys, so the token is
   one Cognito issued to a real sign-in, exactly as on a deployed stack.
 * ``dev``: a key generated on this machine and kept in
   ``~/.lma-local/dev-signing-key.pem`` (mode 0600), and tokens minted with it

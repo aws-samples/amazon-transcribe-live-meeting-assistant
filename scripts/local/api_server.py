@@ -2,9 +2,8 @@
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
 """The LMA API in one process: the REST routes and the realtime WebSocket,
-served by the same code as a deployed stack, against local tables. The local
-deployment (``local_deployment.py``) builds its server from ``LocalApi`` and
-``make_app``.
+served by the same code as a deployed stack, against local tables
+(``LocalApi``, and ``make_app`` for its HTTP and WebSocket routes).
 
 What ``make_app`` serves:
 
@@ -23,10 +22,9 @@ What ``make_app`` serves:
 
 The handler modules are imported from ``lma-ai-stack/source/lambda_functions``
 and their module-level wiring is replaced by local parts: resolver functions
-run in process (``local_invoker.LocalInvoker``, or the invoker the caller
-passes) and realtime frames go to the sockets of this server. Everything
-else -- authorization, validation, the resolvers, projection, publishing, the
-journal -- is the deployed code.
+run in process (``local_invoker.LocalInvoker``) and realtime frames go to the
+sockets of this server. Everything else -- authorization, validation, the
+resolvers, projection, publishing, the journal -- is the deployed code.
 
 Requests from a browser must come from an allowed origin, and every request
 must name this server as its ``Host``.
