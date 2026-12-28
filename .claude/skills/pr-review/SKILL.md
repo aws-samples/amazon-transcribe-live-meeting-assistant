@@ -195,7 +195,8 @@ for stack-specific conventions.
   Console links in Outputs use the `ConsoleDomain` mapping, and a Cognito
   identity pool role also trusts the GovCloud principals behind
   `IsGovCloudPartition` (see `infrastructure/SKILL.md`). `make
-  check-arn-partitions` checks all of this in CI
+  check-arn-partitions` checks all of this, and CI runs it for any change to a
+  template or to code.
 - **GovCloud-friendly endpoints**: new code uses `${AWS::URLSuffix}` — flag
   any new hardcoded `amazonaws.com` literal
 - IAM policies scoped — flag new `Resource: "*"` or wildcard ARNs without

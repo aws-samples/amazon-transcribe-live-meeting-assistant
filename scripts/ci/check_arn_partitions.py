@@ -23,8 +23,8 @@ It checks three kinds of file:
   use ``!FindInMap [ConsoleDomain, !Ref "AWS::Partition", Domain]``. A template that
   trusts the Amazon Cognito identity pool principal
   (``cognito-identity.amazonaws.com``) must also list the AWS GovCloud (US)
-  principal, as ``lma-cognito-stack.yaml`` does, because that principal differs
-  there.
+  principals in the same resource, as ``lma-cognito-stack.yaml`` does, because
+  that principal differs there.
 * **Python**, read with the parser so that docstrings and ``#`` comments are not
   findings (they are documentation).
 * **TypeScript and JavaScript**, line by line; ``//`` and block comments are not
@@ -60,7 +60,11 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 NEEDLE = "arn:aws:"
 CONSOLE_HOST = "console.aws.amazon.com"
 COGNITO_PRINCIPAL = "cognito-identity.amazonaws.com"
-COGNITO_GOVCLOUD_PRINCIPAL = "cognito-identity-us-gov.amazonaws.com"
+#: The identity pool principals of the AWS GovCloud (US) Regions (us-gov-west-1,
+#: us-gov-east-1), which a role trusting the commercial one must also trust.
+COGNITO_GOVCLOUD_PRINCIPALS = frozenset(
+    {"cognito-identity-us-gov.amazonaws.com", "cognito-identity.us-gov-east-1.amazonaws.com"}
+)
 
 #: Template keys whose string values are text for people, not values CloudFormation
 #: resolves into a resource, so an example ARN in them is documentation.
@@ -221,8 +225,10 @@ def scan_template(path: str, text: str) -> list[Finding]:
         return []
     lines = text.splitlines()
     findings: list[Finding] = []
-    has_cognito = has_cognito_govcloud = False
-    cognito_line = 0
+    # Per resource: the line of its commercial Cognito principal, and the GovCloud
+    # principals it also trusts.
+    cognito_lines: dict[tuple[str, ...], int] = {}
+    cognito_govcloud: dict[tuple[str, ...], set[str]] = {}
     for node, keys in _walk(root, ()):
         value = node.value
         if not isinstance(value, str):
@@ -234,15 +240,15 @@ def scan_template(path: str, text: str) -> list[Finding]:
         if CONSOLE_HOST in value and not prose and "ConsoleDomain" not in keys:
             for n in _value_lines(lines, node, CONSOLE_HOST):
                 findings.append(Finding(path, n, lines[n - 1].strip(), "console"))
-        if value == COGNITO_PRINCIPAL and keys[-1:] == ("Federated",):
-            has_cognito = True
-            cognito_line = cognito_line or node.start_mark.line + 1
-        if value == COGNITO_GOVCLOUD_PRINCIPAL and keys[-1:] == ("Federated",):
-            has_cognito_govcloud = True
-    if has_cognito and not has_cognito_govcloud:
-        findings.append(
-            Finding(path, cognito_line, lines[cognito_line - 1].strip(), "cognito-principal")
-        )
+        if keys[-1:] == ("Federated",):
+            resource = keys[:2]
+            if value == COGNITO_PRINCIPAL:
+                cognito_lines.setdefault(resource, node.start_mark.line + 1)
+            elif value in COGNITO_GOVCLOUD_PRINCIPALS:
+                cognito_govcloud.setdefault(resource, set()).add(value)
+    for resource, line in cognito_lines.items():
+        if cognito_govcloud.get(resource, set()) != COGNITO_GOVCLOUD_PRINCIPALS:
+            findings.append(Finding(path, line, lines[line - 1].strip(), "cognito-principal"))
     return findings
 
 

@@ -159,16 +159,46 @@ def test_a_cognito_identity_pool_role_without_the_govcloud_principal_is_a_findin
     assert kinds(cap.scan_template("t.yaml", text)) == [(9, "cognito-principal")]
 
 
-def test_a_cognito_identity_pool_role_with_the_govcloud_principal_is_not_a_finding() -> None:
-    extra = """\
+GOVCLOUD_STATEMENTS = """\
           - !If
             - IsGovCloudPartition
             - Effect: Allow
               Principal:
                 Federated: cognito-identity-us-gov.amazonaws.com
+            - !Ref AWS::NoValue
+          - !If
+            - IsGovCloudPartition
+            - Effect: Allow
+              Principal:
+                Federated: cognito-identity.us-gov-east-1.amazonaws.com
             - !Ref AWS::NoValue"""
-    text = template(COGNITO_ROLE.format(extra=extra))
+
+
+def test_a_cognito_identity_pool_role_with_the_govcloud_principals_is_not_a_finding() -> None:
+    text = template(COGNITO_ROLE.format(extra=GOVCLOUD_STATEMENTS))
     assert cap.scan_template("t.yaml", text) == []
+
+
+def test_a_cognito_identity_pool_role_with_one_of_the_govcloud_principals_is_a_finding() -> None:
+    extra = GOVCLOUD_STATEMENTS.split("          - !If")[1]
+    text = template(COGNITO_ROLE.format(extra="          - !If" + extra.rstrip()))
+    assert kinds(cap.scan_template("t.yaml", text)) == [(9, "cognito-principal")]
+
+
+def test_each_cognito_identity_pool_role_is_checked_on_its_own() -> None:
+    compliant = COGNITO_ROLE.format(extra=GOVCLOUD_STATEMENTS)
+    second = """\
+  Other:
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - Principal:
+              Federated: cognito-identity.amazonaws.com
+"""
+    text = template(compliant + second)
+    findings = cap.scan_template("t.yaml", text)
+    assert [f.kind for f in findings] == ["cognito-principal"]
+    assert findings[0].line > 20
 
 
 def test_service_principals_and_hosts_are_not_findings() -> None:

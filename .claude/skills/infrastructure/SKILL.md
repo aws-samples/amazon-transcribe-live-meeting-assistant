@@ -259,7 +259,9 @@ still in the parent.
 
 ## Common Red Flags
 
-- New hardcoded `arn:aws:` outside of an `AllowedPattern` regex
+- New hardcoded `arn:aws:`, in a value or an `AllowedPattern` (rule 1)
+- A console link without the `ConsoleDomain` mapping, or a Cognito identity
+  pool role without the GovCloud principals (rule 1)
 - New hardcoded `amazonaws.com`
 - New IAM role missing the `PermissionsBoundary` `!If` block
 - New Lambda without a dedicated `LogGroup` + `LoggingConfig.LogGroup`
