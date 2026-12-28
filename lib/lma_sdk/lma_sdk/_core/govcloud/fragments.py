@@ -591,7 +591,10 @@ VncViewerKeyFunction:
 #: The state that asks the key function for the participant's key, and the one
 #: that carries on without it, inserted ahead of RunTask in the state machine's
 #: ECS dispatch states. A launch whose key cannot be obtained still starts the
-#: Virtual Participant; its live view refuses every viewer.
+#: Virtual Participant; its live view refuses every viewer. The Catch covers a
+#: failed invocation; ResultSelector's ``$.Payload.key`` relies on the key
+#: function returning ``key`` on every path it does not raise from (a missing
+#: field would be a States.Runtime error, which no Catch takes).
 VNC_VIEWER_KEY_STATES = (
     '"DeriveVncViewerKey": { '
     '"Type": "Task", '

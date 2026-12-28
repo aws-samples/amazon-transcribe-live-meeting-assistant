@@ -177,10 +177,25 @@ def test_entrypoint_checks_tokens_in_the_task_only_when_the_check_is_configured(
     assert "--token-plugin lma_vnc_token.SignedViewerToken" in block
     # Without the check the proxy targets the local VNC server directly, as before.
     assert "WEBSOCKIFY_TARGET=(localhost:5900)" in block
-    assert "umask 077" in block
+    assert "umask 077" in _key_capture_block()
     # The task is given its own participant's key, never the deployment secret.
     assert "VNC_TOKEN_SIGNING_SECRET_ARN" not in ENTRYPOINT.read_text()
     assert "secretsmanager" not in block
+
+
+def _key_capture_block() -> str:
+    script = ENTRYPOINT.read_text()
+    start = script.index("# This participant's own live view key")
+    end = script.index("unset VNC_VIEWER_KEY\n", start) + len("unset VNC_VIEWER_KEY\n")
+    return script[start:end]
+
+
+def test_entrypoint_drops_the_key_from_the_environment_before_starting_any_process():
+    script = ENTRYPOINT.read_text()
+    capture = script.index("# This participant's own live view key")
+    unset = script.index("unset VNC_VIEWER_KEY", capture)
+    for started in ("push_booting_status &", "Xvfb :99", "x11vnc \\\n", "websockify \\\n", "node dist/index.js"):
+        assert unset < script.index(started), started
 
 
 def _run_token_block(tmp_path, **env):
@@ -188,7 +203,7 @@ def _run_token_block(tmp_path, **env):
     import subprocess
 
     key_file = tmp_path / "viewer-key"
-    block = _token_block().replace("/tmp/.vnc_token_secret", str(key_file))
+    block = (_key_capture_block() + _token_block()).replace("/tmp/.vnc_token_secret", str(key_file))
     script = block + 'echo "KEY_AFTER=${VNC_VIEWER_KEY-unset}"\necho "ARGS=${WEBSOCKIFY_TOKEN_ARGS[*]}"\n'
     result = subprocess.run(
         ["bash", "-c", script],
@@ -213,6 +228,7 @@ def test_entrypoint_without_a_key_leaves_the_file_empty_so_every_viewer_is_refus
     result, key_file = _run_token_block(tmp_path, VNC_VIEWER_TOKEN_CHECK="true")
     assert key_file.read_text() == ""
     assert "--token-plugin" in result.stdout
+    assert "refuse every viewer" in result.stderr
 
 
 def test_entrypoint_without_the_check_uses_no_plugin_and_drops_a_stray_key(tmp_path):
