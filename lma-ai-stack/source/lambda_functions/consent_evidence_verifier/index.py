@@ -48,17 +48,18 @@ MAX_IMAGE_BYTES = 3_750_000
 MAX_OUTPUT_TOKENS = 1500
 #: The transcription call writes out every line of the image, which for a busy
 #: chat panel runs longer than the JSON answer.
-MAX_TRANSCRIPT_TOKENS = 4000
+MAX_TRANSCRIPT_TOKENS = 2000
 
 S3 = boto3.client("s3", config=Config(retries={"mode": "adaptive", "max_attempts": 3}))
 BEDROCK = boto3.client(
     "bedrock-runtime",
     region_name=BEDROCK_REGION or None,
-    # Two calls share the function's 80-second timeout, so one slow call is
-    # given up on well within it; a check that still runs past the timeout
+    # Each attempt waits up to 45 seconds for its whole answer (the calls are
+    # not streamed); a throttled or timed-out attempt is retried while the
+    # function's 80-second limit lasts, and a check still running at that limit
     # stores nothing and can be checked again.
     config=Config(
-        connect_timeout=5, read_timeout=30, retries={"mode": "adaptive", "max_attempts": 50}
+        connect_timeout=5, read_timeout=45, retries={"mode": "adaptive", "max_attempts": 50}
     ),
 )
 # Each model call of a check (two, or none for an image rejected before the

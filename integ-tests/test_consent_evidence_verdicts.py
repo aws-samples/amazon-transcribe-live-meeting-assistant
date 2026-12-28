@@ -48,8 +48,9 @@ Each case uploads one small synthetic image under a synthetic meeting's
 evidence folder, which no meeting record names, invokes the verifier function
 directly with the payload the meeting consent resolver sends (the
 deployment's **Evidence check model** included), and removes every
-version of the image afterwards. Each check is one model call, metered against
-the synthetic meeting (metering records expire on their own).
+version of the image afterwards. Each check is two model calls (none for the
+blank, one-pixel and corrupt images, which are rejected before the model),
+metered against the synthetic meeting (metering records expire on their own).
 
 Opt-in, with the other consent tests: it runs only with ``LMA_TEST_CONSENT=1``
 because it calls Amazon Bedrock, and needs Pillow (``pip install -r

@@ -767,3 +767,33 @@ def test_an_image_past_pillows_own_pixel_limit_is_too_large(monkeypatch) -> None
 
     monkeypatch.setattr(pure.Image, "open", bomb)
     assert pure.inspect_image(_image(400, 120)) == pure.IMAGE_TOO_LARGE
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1920, 1080), (3840, 2160)])
+@pytest.mark.parametrize("fmt", ["PNG", "JPEG"])
+def test_one_short_line_on_a_large_screenshot_is_not_blank(size, fmt) -> None:
+    assert pure.inspect_image(_image(*size, text="LMA ok", fmt=fmt)) is None
+
+
+@pytest.mark.parametrize("text", ["LMA consent", "LMA, object", "lma no consent."])
+def test_the_vps_built_in_replies_confirm_the_record(text) -> None:
+    decision = "consent" if text == "LMA consent" else "objection"
+    record = [chat("Ana Silva", decision)]
+    shown = [{"name": "Ana Silva", "text": text, "decision": decision}]
+    parsed = read(answer(replies=shown), transcript=f"{NOTICE}\nAna Silva\n{text}")
+    judged = pure.verdict(parsed, record, (), None, ["I consent", "I agree"], ["I object"])
+    assert judged["Verdict"] == "confirmed", judged
+
+
+def test_the_built_in_replies_match_the_virtual_participants() -> None:
+    source = (
+        HERE.parents[3] / "lma-virtual-participant-stack" / "backend" / "src" / "consent-matcher.ts"
+    ).read_text(encoding="utf-8")
+
+    def declared(name):
+        match = re.search(rf"{name}: readonly string\[\] = \[([^\]]*)\]", source)
+        assert match, name
+        return tuple(re.findall(r"'([^']*)'", match.group(1)))
+
+    assert declared("BUILT_IN_CONSENT_PHRASES") == pure.BUILT_IN_CONSENT_PHRASES
+    assert declared("BUILT_IN_OBJECTION_PHRASES") == pure.BUILT_IN_OBJECTION_PHRASES

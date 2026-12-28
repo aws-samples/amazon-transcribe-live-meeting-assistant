@@ -26,7 +26,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 
 # pylint: disable=import-error
 from lma_consent import rules  # configuration layer
-from PIL import Image, ImageStat
+from PIL import Image
 
 # pylint: enable=import-error
 
@@ -73,8 +73,12 @@ MIN_IMAGE_SIDE = 40
 #: 4K screen has about 8.3 million).
 MAX_IMAGE_PIXELS = 40_000_000
 #: An image whose brightness varies by less than this standard deviation, on
-#: the 0-255 scale, is one flat colour with no text on it: blank.
-BLANK_STDDEV = 2.0
+#: An image with fewer than MIN_INK_PIXELS pixels whose brightness differs
+#: from its most common shade by more than INK_CONTRAST (on the 0-255 scale)
+#: is blank: one flat colour with no text on it. A count, not a share, so a
+#: short line of text on a large screenshot is not blank.
+INK_CONTRAST = 24
+MIN_INK_PIXELS = 40
 
 #: Why an image was not sent to the model.
 IMAGE_UNREADABLE = "unreadable"
@@ -259,7 +263,7 @@ def inspect_image(data: bytes) -> Optional[str]:
     The image is decoded in full before any model call: one that does not
     decode is ``unreadable``; one under MIN_IMAGE_SIDE pixels on a side is
     ``too_small``; one with more than MAX_IMAGE_PIXELS is ``too_large``; and
-    one whose brightness barely varies (one flat colour) is ``blank``. Only an
+    one with almost no pixels apart from its background shade is ``blank``. Only an
     image the model could read text from is sent to it.
     """
     if image_format(data) is None:
@@ -275,12 +279,14 @@ def inspect_image(data: bytes) -> Optional[str]:
             if min(width, height) < MIN_IMAGE_SIDE:
                 return IMAGE_TOO_SMALL
             grey = image.convert("L")
-            spread = ImageStat.Stat(grey).stddev[0]
+            counts = grey.histogram()
+            shade = max(range(len(counts)), key=counts.__getitem__)
+            ink = sum(n for level, n in enumerate(counts) if abs(level - shade) > INK_CONTRAST)
     except Image.DecompressionBombError:
         return IMAGE_TOO_LARGE
     except Exception:  # noqa: BLE001 - any decoding failure means the image is unreadable
         return IMAGE_UNREADABLE
-    if spread < BLANK_STDDEV:
+    if ink < MIN_INK_PIXELS:
         return IMAGE_BLANK
     return None
 
@@ -340,6 +346,15 @@ def text_in_transcript(text: Any, transcript: Any) -> bool:
     return _covered(expected, seen, 2) >= MIN_REPLY_SHARE * len(expected)
 
 
+#: The replies the Virtual Participant always reads, addressed to LMA, besides
+#: the configured phrases (BUILT_IN_CONSENT_PHRASES and
+#: BUILT_IN_OBJECTION_PHRASES in
+#: lma-virtual-participant-stack/backend/src/consent-matcher.ts, which
+#: test_pure.py holds these to).
+BUILT_IN_CONSENT_PHRASES = ("consent",)
+BUILT_IN_OBJECTION_PHRASES = ("no consent", "object")
+
+
 def reply_supports(
     reply: Mapping[str, Any],
     decision: Any,
@@ -351,7 +366,9 @@ def reply_supports(
 
     Its text must be there; with the deployment's phrases given, it is read
     with the same rule the record's replies are read with
-    (``rules.classify_reply``), so a reply confirms the record only when its
+    (``rules.classify_reply``), with the Virtual Participant's built-in
+    replies ("LMA consent", "LMA object", "LMA no consent") besides, so a
+    reply confirms the record only when its
     words do, whatever decision the model gave it; and with the image's
     ``transcript`` given, the transcript must hold those words.
     """
@@ -362,7 +379,14 @@ def reply_supports(
         return False
     if not consent_phrases and not objection_phrases:
         return True
-    return rules.classify_reply(text, consent_phrases, objection_phrases) == decision
+    return (
+        rules.classify_reply(
+            text,
+            [*consent_phrases, *(f"lma {p}" for p in BUILT_IN_CONSENT_PHRASES)],
+            [*objection_phrases, *(f"lma {p}" for p in BUILT_IN_OBJECTION_PHRASES)],
+        )
+        == decision
+    )
 
 
 def _other_lma_messages(notice: Optional[str], lma_messages: Sequence[str]) -> List[str]:

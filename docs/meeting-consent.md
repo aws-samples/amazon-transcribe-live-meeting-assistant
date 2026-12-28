@@ -2648,7 +2648,8 @@ for exactly what a `confirmed` result rests on.
 The image is first decoded by the check itself, before any model call. An
 image that does not decode as a JPEG, PNG, GIF or WebP image, that is smaller
 than 40 pixels on either side, that has more than 40 million pixels, or that
-is blank (one flat colour, with no text on it) is not sent to the model: its
+is blank (fewer than 40 pixels stand out from its background shade, so no
+text is on it) is not sent to the model: its
 result is `not_visible`, with a sentence saying which of these it is, and its
 `Details` name no model and no tokens.
 
@@ -2753,7 +2754,9 @@ from the image itself, never on the model's say-so alone:
 - **A typed reply.** The reply the record holds must be listed under its
   sender's name, its words must be in the transcript (at least 80% of them, in
   runs of 2 or more), and those words, read with the same consent and objection
-  phrases the record's replies are read with, must say what the record holds.
+  phrases the record's replies are read with (and the replies the Virtual
+  Participant always reads: *"LMA consent"*, *"LMA object"* and *"LMA no
+  consent"*), must say what the record holds.
   A reply the model labels as consent whose words contain no consent phrase
   does not confirm a consent.
 - **A caption line.** The same rule as a typed reply, for the caption line's
@@ -2842,7 +2845,8 @@ calls on the image (the transcript, then the reading of the replies), each
 recorded against the meeting as **Consent evidence check** in its
 [cost estimate](meeting-cost-estimate.md); `InputTokens` and `OutputTokens` in
 `Details` are the two calls' totals. An image rejected before the model is
-called costs nothing.
+called costs nothing; a check whose second call fails stores no result but has
+already recorded its first.
 
 Measured on four synthetic screenshots of a meeting with a chat panel (1568 ×
 882 JPEG), each checked three times per model at temperature 0: every
@@ -2905,8 +2909,10 @@ more text take longer, since the first call writes all of it out. The REST API
 answers a request within 29 seconds; a check that takes longer still stores
 its result, but the request returns an error and no `onUpdateMeetingConsent`
 message is sent, so the result is seen on the next read of the record. Each
-model call gives up after 30 seconds, and a check that runs past the
-verifier's 80-second limit stores nothing and can be checked again.
+attempt of a model call waits up to 45 seconds for its whole answer, and a
+throttled or timed-out attempt is retried while the verifier's 80-second limit
+lasts; a check still running at that limit stores nothing and can be checked
+again.
 
 ## Who can do what
 

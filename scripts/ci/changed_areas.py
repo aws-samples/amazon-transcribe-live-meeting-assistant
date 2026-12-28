@@ -395,6 +395,9 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # The call event processor's tests hold its list of chat attachment types to
     # the VP's.
     (f"{VP}/backend/src/chat-attachments.ts", "lambdas"),
+    # The consent evidence verifier's tests hold its built-in reply phrases to
+    # the VP's consent matcher.
+    (f"{VP}/backend/src/consent-matcher.ts", "lambdas"),
     (f"{FUNCTIONS}/configuration_seeder/defaults/**", ("transcriber", "vp")),
     # The VP's video recording rule holds its default to the shipped one
     # (video-recording-rule.test.ts).

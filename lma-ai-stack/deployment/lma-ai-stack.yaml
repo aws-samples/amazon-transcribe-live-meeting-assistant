@@ -6446,8 +6446,9 @@ Resources:
       Description: Checks a consent evidence screenshot with a vision model
       MemorySize: 512
       # Two model calls in a row on one image (its text, then its reading),
-      # which the resolver waits for. Each call gives up after 30 seconds; a
-      # check that runs past this stores nothing and can be checked again.
+      # which the resolver waits for. Each attempt of a call waits up to 45
+      # seconds and is retried within this limit; a check still running at
+      # this limit stores nothing and can be checked again.
       Timeout: 80
       Tracing: Active
       Environment:
