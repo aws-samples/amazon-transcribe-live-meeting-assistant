@@ -147,7 +147,9 @@ Rule = Callable[[TemplateEdit, TransformOptions], None]
 _GROUP = "AWS GovCloud (US) endpoints"
 
 _HOSTNAME_PATTERN = r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
-_CERTIFICATE_PATTERN = r"^arn:aws-us-gov:acm:[a-z0-9-]+:[0-9]{12}:certificate/[A-Za-z0-9-]+$"
+_CERTIFICATE_PATTERN = (
+    r"^arn:aws-us-gov:acm:[a-z0-9-]+:[0-9]{12}:certificate/[A-Za-z0-9-]+$"
+)
 _CIDR_PATTERN = r"^([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])$"
 
 GOVCLOUD_PARAMETERS: Dict[str, Dict[str, Any]] = {
@@ -212,7 +214,9 @@ _LABELS = {
 }
 
 
-def _add_govcloud_parameters(edit: TemplateEdit, names: List[str], *, nested: bool) -> None:
+def _add_govcloud_parameters(
+    edit: TemplateEdit, names: List[str], *, nested: bool
+) -> None:
     for name in names:
         body = copy.deepcopy(GOVCLOUD_PARAMETERS[name])
         if nested:
@@ -220,7 +224,10 @@ def _add_govcloud_parameters(edit: TemplateEdit, names: List[str], *, nested: bo
             if name == "PublicIngressCidr":
                 body["Default"] = "0.0.0.0/0"
         edit.add_parameter(
-            name, body, group=None if nested else _GROUP, label=None if nested else _LABELS[name]
+            name,
+            body,
+            group=None if nested else _GROUP,
+            label=None if nested else _LABELS[name],
         )
 
 
@@ -240,7 +247,9 @@ def _is_cloudfront_statement(statement: Dict[str, Any]) -> bool:
     """A statement about CloudFront: its actions, or its service principal."""
     actions = statement.get("Action")
     actions = actions if isinstance(actions, list) else [actions]
-    if actions and all(isinstance(a, str) and a.startswith("cloudfront:") for a in actions):
+    if actions and all(
+        isinstance(a, str) and a.startswith("cloudfront:") for a in actions
+    ):
         return True
     principal = statement.get("Principal")
     if isinstance(principal, dict):
@@ -260,7 +269,10 @@ _VP_LAUNCH_TYPE_DESCRIPTION = (
 
 def _restrict_vp_launch_type(edit: TemplateEdit) -> None:
     edit.restrict_parameter(
-        "VPLaunchType", drop=["MICROVM"], default="EC2", reason="Lambda MicroVMs are not offered"
+        "VPLaunchType",
+        drop=["MICROVM"],
+        default="EC2",
+        reason="Lambda MicroVMs are not offered",
     )
     edit.parameters["VPLaunchType"]["Description"] = _VP_LAUNCH_TYPE_DESCRIPTION
 
@@ -296,7 +308,9 @@ def main(edit: TemplateEdit, options: TransformOptions) -> None:
     edit.pin_parameter("EnableAwsContext", "false", "not offered in GovCloud")
     _restrict_vp_launch_type(edit)
     edit.set_parameter_default(
-        "MCPServerCallbackURLs", GOVCLOUD_MCP_CALLBACK_URLS, "Amazon Quick in AWS GovCloud (US-West)"
+        "MCPServerCallbackURLs",
+        GOVCLOUD_MCP_CALLBACK_URLS,
+        "Amazon Quick in AWS GovCloud (US-West)",
     )
 
     # The CloudFront distribution's settings and its custom domain (whose
@@ -307,16 +321,27 @@ def main(edit: TemplateEdit, options: TransformOptions) -> None:
         "WebAppCustomDomainName",
         "WebAppCustomDomainCertificateArn",
     ]
-    _drop_stack_parameters(edit, "AISTACK", cloudfront_parameters + ["WebAppOriginAccessControlId"])
+    _drop_stack_parameters(
+        edit, "AISTACK", cloudfront_parameters + ["WebAppOriginAccessControlId"]
+    )
     _drop_stack_parameters(edit, "WEBSOCKETTRANSCRIBERSTACK", ["CloudFrontPriceClass"])
     edit.remove_resources(["WebAppOriginAccessControl"], "CloudFront is not offered")
     edit.remove_parameters(cloudfront_parameters, "CloudFront is not offered")
 
     ai = _stack_parameters(edit, "AISTACK")
-    for name in ("TranscriberDomainName", "VncDomainName", "VncCertificateArn", "PublicIngressCidr"):
+    for name in (
+        "TranscriberDomainName",
+        "VncDomainName",
+        "VncCertificateArn",
+        "PublicIngressCidr",
+    ):
         ai[name] = {"Ref": name}
     transcriber = _stack_parameters(edit, "WEBSOCKETTRANSCRIBERSTACK")
-    for name in ("TranscriberDomainName", "TranscriberCertificateArn", "PublicIngressCidr"):
+    for name in (
+        "TranscriberDomainName",
+        "TranscriberCertificateArn",
+        "PublicIngressCidr",
+    ):
         transcriber[name] = {"Ref": name}
 
     # The AI stack has no distribution id to give, and no origin-verify secret:
@@ -328,12 +353,16 @@ def main(edit: TemplateEdit, options: TransformOptions) -> None:
     vp = _stack_parameters(edit, "VIRTUALPARTICIPANTSTACK")
     # The Virtual Participant publishes its live view on wss://<this>/vnc/<id>.
     vp["CloudFrontDomainName"] = {"Ref": "VncDomainName"}
-    vp["VncTokenSigningSecretArn"] = {"Fn::GetAtt": ["AISTACK", "Outputs.VncTokenSigningSecretArn"]}
+    vp["VncTokenSigningSecretArn"] = {
+        "Fn::GetAtt": ["AISTACK", "Outputs.VncTokenSigningSecretArn"]
+    }
 
     # The models every deployment calls, as ValidateParameters checks them.
     models = edit.properties("ValidateParameters").get("BedrockModelIds")
     if not isinstance(models, list):
-        raise TransformError(f"{edit.name}: ValidateParameters has no BedrockModelIds list")
+        raise TransformError(
+            f"{edit.name}: ValidateParameters has no BedrockModelIds list"
+        )
     edit.properties("ValidateParameters")["BedrockModelIds"] = [
         GOVCLOUD_MODELS.get(m, m) for m in models
     ]
@@ -347,7 +376,12 @@ def main(edit: TemplateEdit, options: TransformOptions) -> None:
         {
             "TranscriberLoadBalancerDNSName": {
                 "Description": "Create the DNS record for TranscriberDomainName pointing at this name.",
-                "Value": {"Fn::GetAtt": ["WEBSOCKETTRANSCRIBERSTACK", "Outputs.TranscriberLoadBalancerDNSName"]},
+                "Value": {
+                    "Fn::GetAtt": [
+                        "WEBSOCKETTRANSCRIBERSTACK",
+                        "Outputs.TranscriberLoadBalancerDNSName",
+                    ]
+                },
             },
             "VncLoadBalancerDNSName": {
                 "Description": "Create the DNS record for VncDomainName pointing at this name.",
@@ -424,14 +458,14 @@ def _govcloud_csp(edit: TemplateEdit) -> Dict[str, Any]:
         .get("ContentSecurityPolicy")
     )
     if not (isinstance(csp, dict) and isinstance(csp.get("Fn::Sub"), list)):
-        raise TransformError(f"{edit.name}: SecurityHeadersPolicy's CSP is not the Fn::Sub it was")
+        raise TransformError(
+            f"{edit.name}: SecurityHeadersPolicy's CSP is not the Fn::Sub it was"
+        )
     text, variables = csp["Fn::Sub"][0], dict(csp["Fn::Sub"][1])
     replacements = {
-        "wss://*.cloudfront.net wss://*.lambda-microvm.${AWS::Region}.on.aws":
-            "wss://${TranscriberDomainName} wss://${VncDomainName}",
-        "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}":
-            "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix} "
-            "https://cognito-idp-fips.${AWS::Region}.${AWS::URLSuffix}",
+        "wss://*.cloudfront.net wss://*.lambda-microvm.${AWS::Region}.on.aws": "wss://${TranscriberDomainName} wss://${VncDomainName}",
+        "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}": "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix} "
+        "https://cognito-idp-fips.${AWS::Region}.${AWS::URLSuffix}",
     }
     for old, new in replacements.items():
         if old not in text:
@@ -442,13 +476,21 @@ def _govcloud_csp(edit: TemplateEdit) -> Dict[str, Any]:
 
 def ai(edit: TemplateEdit, options: TransformOptions) -> None:
     edit.pin_parameter("WebAppCustomDomainName", "", "CloudFront is not offered")
-    edit.pin_parameter("WebAppCustomDomainCertificateArn", "", "CloudFront is not offered")
+    edit.pin_parameter(
+        "WebAppCustomDomainCertificateArn", "", "CloudFront is not offered"
+    )
     edit.pin_parameter("CloudFrontAllowedGeos", "", "CloudFront is not offered")
     edit.pin_parameter("EnableVoiceEnrollment", "false", "needs the ASR MicroVM engine")
     edit.pin_parameter("EnableAwsContext", "false", "not offered in GovCloud")
     _restrict_vp_launch_type(edit)
     _add_govcloud_parameters(
-        edit, ["TranscriberDomainName", "VncDomainName", "VncCertificateArn", "PublicIngressCidr"],
+        edit,
+        [
+            "TranscriberDomainName",
+            "VncDomainName",
+            "VncCertificateArn",
+            "PublicIngressCidr",
+        ],
         nested=True,
     )
     # Resolve the custom domain conditions before rewriting what they choose between.
@@ -463,8 +505,12 @@ def ai(edit: TemplateEdit, options: TransformOptions) -> None:
     api["WebUIBucketName"] = {"Ref": "WebAppBucket"}
     api["WebUIContentSecurityPolicy"] = csp
     api["WebUIFrameOptions"] = {"Fn::If": ["ShouldAllowEmbedOrigins", "", "DENY"]}
-    if not edit.replace_getatt("WebAppCloudFrontDistribution", "DomainName", _web_ui_location()):
-        raise TransformError(f"{edit.name}: nothing reads WebAppCloudFrontDistribution.DomainName")
+    if not edit.replace_getatt(
+        "WebAppCloudFrontDistribution", "DomainName", _web_ui_location()
+    ):
+        raise TransformError(
+            f"{edit.name}: nothing reads WebAppCloudFrontDistribution.DomainName"
+        )
     deployment = edit.properties("WebUIDeployment")
     deployment["DistributionId"] = ""
     runtime = deployment.get("RuntimeConfig") or {}
@@ -474,15 +520,23 @@ def ai(edit: TemplateEdit, options: TransformOptions) -> None:
         key = deployment.get("AssetsKey")
         text = key.get("Fn::Sub") if isinstance(key, dict) else None
         if not isinstance(text, str) or not re.search(r"ui-[^/]*\.zip$", text):
-            raise TransformError(f"{edit.name}: WebUIDeployment's AssetsKey is not the UI zip it was")
-        deployment["AssetsKey"] = {"Fn::Sub": re.sub(r"ui-[^/]*\.zip$", options.ui_bundle, text)}
-        edit.report.notes.append(f"web UI bundle built for /{API_STAGE}/: {options.ui_bundle}")
+            raise TransformError(
+                f"{edit.name}: WebUIDeployment's AssetsKey is not the UI zip it was"
+            )
+        deployment["AssetsKey"] = {
+            "Fn::Sub": re.sub(r"ui-[^/]*\.zip$", options.ui_bundle, text)
+        }
+        edit.report.notes.append(
+            f"web UI bundle built for /{API_STAGE}/: {options.ui_bundle}"
+        )
 
     # The live view's load balancer: HTTPS on the operator's DNS name and
     # certificate, from PublicIngressCidr, with no origin-verify header (nothing
     # in front of it adds one).
     sg = edit.properties("ALBSecurityGroup")
-    sg["GroupDescription"] = "Security group for the Virtual Participant live view load balancer"
+    sg["GroupDescription"] = (
+        "Security group for the Virtual Participant live view load balancer"
+    )
     sg["SecurityGroupIngress"] = [
         {
             "IpProtocol": "tcp",
@@ -502,7 +556,9 @@ def ai(edit: TemplateEdit, options: TransformOptions) -> None:
         }
     )
     rule = edit.properties("VNCALBListenerRule")
-    rule["Conditions"] = [c for c in rule.get("Conditions", []) if c.get("Field") != "http-header"]
+    rule["Conditions"] = [
+        c for c in rule.get("Conditions", []) if c.get("Field") != "http-header"
+    ]
 
     edit.remove_resources(_AI_REMOVED, "not offered in GovCloud")
     edit.remove_parameters(
@@ -555,8 +611,13 @@ def ai_api(edit: TemplateEdit, options: TransformOptions) -> None:
     edit.add_resources(fragments.web_ui_proxy_resources())
     # With every media type binary, a MOCK integration's empty body is
     # converted unless it is declared text (the preflight answered 500 in IDP).
-    edit.properties("OpOptionsMethod")["Integration"]["ContentHandling"] = "CONVERT_TO_TEXT"
-    for deployment in ("RestApiDeploymentRegional94af7570", "RestApiDeploymentPrivate5d3290e3"):
+    edit.properties("OpOptionsMethod")["Integration"]["ContentHandling"] = (
+        "CONVERT_TO_TEXT"
+    )
+    for deployment in (
+        "RestApiDeploymentRegional94af7570",
+        "RestApiDeploymentPrivate5d3290e3",
+    ):
         body = edit.resource(deployment)
         deps = body.get("DependsOn") or []
         deps = [deps] if isinstance(deps, str) else list(deps)
@@ -581,17 +642,25 @@ _TRANSCRIBER_REMOVED = [
 
 def transcriber(edit: TemplateEdit, options: TransformOptions) -> None:
     _add_govcloud_parameters(
-        edit, ["TranscriberDomainName", "TranscriberCertificateArn", "PublicIngressCidr"], nested=True
+        edit,
+        ["TranscriberDomainName", "TranscriberCertificateArn", "PublicIngressCidr"],
+        nested=True,
     )
     endpoint = {"Fn::Sub": "wss://${TranscriberDomainName}/api/v1/ws"}
     edit.outputs["WebSocketEndpoint"]["Value"] = endpoint
-    settings = edit.properties("UpdateLMASettingsWithWSEndpoint").get("LCASettingsKeyValuePairs")
+    settings = edit.properties("UpdateLMASettingsWithWSEndpoint").get(
+        "LCASettingsKeyValuePairs"
+    )
     if not isinstance(settings, dict) or "WSEndpoint" not in settings:
-        raise TransformError(f"{edit.name}: UpdateLMASettingsWithWSEndpoint has no WSEndpoint")
+        raise TransformError(
+            f"{edit.name}: UpdateLMASettingsWithWSEndpoint has no WSEndpoint"
+        )
     settings["WSEndpoint"] = endpoint
 
     sg = edit.properties("TranscribingWebsocketLoadBalancerSecurityGroup")
-    sg["GroupDescription"] = "Security group for the WebSocket transcriber load balancer"
+    sg["GroupDescription"] = (
+        "Security group for the WebSocket transcriber load balancer"
+    )
     sg["SecurityGroupIngress"] = [
         {
             "IpProtocol": "tcp",
@@ -609,12 +678,18 @@ def transcriber(edit: TemplateEdit, options: TransformOptions) -> None:
             "Certificates": [{"CertificateArn": {"Ref": "TranscriberCertificateArn"}}],
         }
     )
-    host = {"Field": "host-header", "HostHeaderConfig": {"Values": [{"Ref": "TranscriberDomainName"}]}}
-    for name in ("TranscribingWebsocketLoadBalancerListenerRule1",
-                 "TranscribingWebsocketLoadBalancerListenerRule2"):
+    host = {
+        "Field": "host-header",
+        "HostHeaderConfig": {"Values": [{"Ref": "TranscriberDomainName"}]},
+    }
+    for name in (
+        "TranscribingWebsocketLoadBalancerListenerRule1",
+        "TranscribingWebsocketLoadBalancerListenerRule2",
+    ):
         props = edit.properties(name)
         conditions = [
-            c for c in props.get("Conditions", [])
+            c
+            for c in props.get("Conditions", [])
             if c.get("Field") not in ("host-header", "http-header")
         ]
         props["Conditions"] = [copy.deepcopy(host)] + conditions
@@ -624,7 +699,9 @@ def transcriber(edit: TemplateEdit, options: TransformOptions) -> None:
         {
             "TranscriberLoadBalancerDNSName": {
                 "Description": "DNS name of the transcriber's load balancer",
-                "Value": {"Fn::GetAtt": ["TranscribingWebsocketLoadBalancer", "DNSName"]},
+                "Value": {
+                    "Fn::GetAtt": ["TranscribingWebsocketLoadBalancer", "DNSName"]
+                },
             }
         }
     )
@@ -662,15 +739,25 @@ def vp(edit: TemplateEdit, options: TransformOptions) -> None:
             if variable.get("Name") == "BEDROCK_DOM_RESOLVER_MODEL_ID":
                 value = variable.get("Value")
                 if value not in GOVCLOUD_MODELS:
-                    raise TransformError(f"{edit.name}: BEDROCK_DOM_RESOLVER_MODEL_ID is {value!r}")
+                    raise TransformError(
+                        f"{edit.name}: BEDROCK_DOM_RESOLVER_MODEL_ID is {value!r}"
+                    )
                 variable["Value"] = GOVCLOUD_MODELS[value]
                 replaced = True
-        if any(v.get("Name") == "ALB_LISTENER_ARN" for v in container.get("Environment", [])):
+        if any(
+            v.get("Name") == "ALB_LISTENER_ARN"
+            for v in container.get("Environment", [])
+        ):
             container["Environment"].append(
-                {"Name": "VNC_TOKEN_SIGNING_SECRET_ARN", "Value": {"Ref": "VncTokenSigningSecretArn"}}
+                {
+                    "Name": "VNC_TOKEN_SIGNING_SECRET_ARN",
+                    "Value": {"Ref": "VncTokenSigningSecretArn"},
+                }
             )
     if not replaced:
-        raise TransformError(f"{edit.name}: TaskDefinition sets no BEDROCK_DOM_RESOLVER_MODEL_ID")
+        raise TransformError(
+            f"{edit.name}: TaskDefinition sets no BEDROCK_DOM_RESOLVER_MODEL_ID"
+        )
     policies = edit.properties("TaskRole").setdefault("Policies", [])
     policies.append(
         {
@@ -738,8 +825,12 @@ def kb(edit: TemplateEdit, options: TransformOptions) -> None:
         kept.append(policy)
     role["Policies"] = kept
     knowledge_base = edit.properties("KnowledgeBaseS3Vectors")
-    knowledge_base["StorageConfiguration"] = fragments.opensearch_storage_configuration()
-    knowledge_base["Description"] = "LMA Bedrock Knowledge Base with OpenSearch Serverless"
+    knowledge_base["StorageConfiguration"] = (
+        fragments.opensearch_storage_configuration()
+    )
+    knowledge_base["Description"] = (
+        "LMA Bedrock Knowledge Base with OpenSearch Serverless"
+    )
     knowledge_base["Name"] = {"Fn::Sub": "${AWS::StackName}-OpenSearchServerless"}
     edit.resource("KnowledgeBaseS3Vectors").pop("Metadata", None)
     edit.resource("KnowledgeBaseS3Vectors")["DependsOn"] = ["OSSIndex"]
@@ -755,7 +846,9 @@ def kb(edit: TemplateEdit, options: TransformOptions) -> None:
         ],
         "S3 Vectors is not offered in GovCloud",
     )
-    edit.remove_parameters(["pS3VectorBucketName", "pS3VectorIndexName"], "S3 Vectors is not offered")
+    edit.remove_parameters(
+        ["pS3VectorBucketName", "pS3VectorIndexName"], "S3 Vectors is not offered"
+    )
     edit.add_outputs(
         {
             "OpenSearchCollectionArn": {
@@ -771,13 +864,21 @@ def kb(edit: TemplateEdit, options: TransformOptions) -> None:
 
 def bedrockagent(edit: TemplateEdit, options: TransformOptions) -> None:
     parameter = next(
-        (n for n, p in edit.parameters.items() if isinstance(p, dict) and p.get("Default") in GOVCLOUD_MODELS),
+        (
+            n
+            for n, p in edit.parameters.items()
+            if isinstance(p, dict) and p.get("Default") in GOVCLOUD_MODELS
+        ),
         None,
     )
     if parameter is None:
-        raise TransformError(f"{edit.name}: no parameter defaults to a global. model id")
+        raise TransformError(
+            f"{edit.name}: no parameter defaults to a global. model id"
+        )
     edit.set_parameter_default(
-        parameter, GOVCLOUD_MODELS[edit.parameters[parameter]["Default"]], "us-gov. inference profile"
+        parameter,
+        GOVCLOUD_MODELS[edit.parameters[parameter]["Default"]],
+        "us-gov. inference profile",
     )
 
 
@@ -816,7 +917,9 @@ def common(edit: TemplateEdit, options: TransformOptions) -> None:
     """The changes every template gets, after its own rule."""
     edit.apply_static_conditions()
     # CloudFront invalidations and its service principal: nothing to name.
-    edit.drop_statements(_is_cloudfront_statement, "CloudFront is not offered in GovCloud")
+    edit.drop_statements(
+        _is_cloudfront_statement, "CloudFront is not offered in GovCloud"
+    )
     # Cognito's hosted UI is on the FIPS endpoint in GovCloud.
     edit.rewrite_strings(
         r"\.auth\.\$\{AWS::Region\}\.amazoncognito\.com",

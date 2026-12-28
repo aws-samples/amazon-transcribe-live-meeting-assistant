@@ -193,6 +193,14 @@ def _resolve_govcloud_deploy(govcloud, region, from_code, template_url, template
     govcloud = bool(govcloud) or in_govcloud
     if not govcloud:
         return False, False
+    if not in_govcloud:
+        # Refused before anything is built: the template's GovCloudRegion rule
+        # would refuse it at the end anyway. `lma publish --govcloud` builds and
+        # checks the GovCloud templates from a commercial account.
+        raise click.ClickException(
+            f"--govcloud deploys in {govcloud_rules.SUPPORTED_REGION} only, not {region}. To build "
+            "and check the GovCloud templates from a commercial account, use lma publish --govcloud."
+        )
     if template_url or template_file:
         name = os.path.basename(str(template_url or template_file).split("?", 1)[0])
         if "govcloud" not in name:

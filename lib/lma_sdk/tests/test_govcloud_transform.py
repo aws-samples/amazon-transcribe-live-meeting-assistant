@@ -16,7 +16,11 @@ from pathlib import Path
 import pytest
 
 from lma_sdk._core.govcloud import cfn_yaml, rules
-from lma_sdk._core.govcloud.engine import TemplateEdit, TransformError, evaluate_condition
+from lma_sdk._core.govcloud.engine import (
+    TemplateEdit,
+    TransformError,
+    evaluate_condition,
+)
 from lma_sdk._core.govcloud.transform import (
     TreeResult,
     check_tree,
@@ -82,8 +86,24 @@ def _template(**sections):
         ({"Fn::Equals": [{"Ref": "Mode"}, "EC2"]}, None),
         ({"Fn::Not": [{"Fn::Equals": [{"Ref": "Mode"}, "MICROVM"]}]}, True),
         ({"Fn::Equals": [{"Ref": "Pinned"}, "x"]}, True),
-        ({"Fn::And": [{"Fn::Equals": [{"Ref": "Pinned"}, "x"]}, {"Condition": "Unknown"}]}, None),
-        ({"Fn::Or": [{"Fn::Equals": [{"Ref": "Pinned"}, "x"]}, {"Condition": "Unknown"}]}, True),
+        (
+            {
+                "Fn::And": [
+                    {"Fn::Equals": [{"Ref": "Pinned"}, "x"]},
+                    {"Condition": "Unknown"},
+                ]
+            },
+            None,
+        ),
+        (
+            {
+                "Fn::Or": [
+                    {"Fn::Equals": [{"Ref": "Pinned"}, "x"]},
+                    {"Condition": "Unknown"},
+                ]
+            },
+            True,
+        ),
         ({"Fn::Equals": [{"Ref": "Free"}, ""]}, None),
     ],
 )
@@ -102,11 +122,22 @@ def test_static_conditions_remove_collapse_and_cascade():
     edit = TemplateEdit(
         "t",
         {
-            "Parameters": {"Engine": {"Type": "String", "AllowedValues": ["a", "b"], "Default": "a"}},
+            "Parameters": {
+                "Engine": {
+                    "Type": "String",
+                    "AllowedValues": ["a", "b"],
+                    "Default": "a",
+                }
+            },
             "Conditions": {
-                "IsCommercialRegion": {"Fn::Equals": [{"Ref": "AWS::Region"}, "us-east-1"]},
+                "IsCommercialRegion": {
+                    "Fn::Equals": [{"Ref": "AWS::Region"}, "us-east-1"]
+                },
                 "UseEngine": {
-                    "Fn::And": [{"Fn::Equals": [{"Ref": "Engine"}, "a"]}, {"Condition": "IsCommercialRegion"}]
+                    "Fn::And": [
+                        {"Fn::Equals": [{"Ref": "Engine"}, "a"]},
+                        {"Condition": "IsCommercialRegion"},
+                    ]
                 },
                 "Other": {"Fn::Equals": [{"Ref": "Engine"}, "a"]},
             },
@@ -115,13 +146,25 @@ def test_static_conditions_remove_collapse_and_cascade():
                 "Kept": {
                     "Type": "AWS::SNS::Topic",
                     "Properties": {
-                        "TopicName": {"Fn::If": ["UseEngine", {"Ref": "Gone"}, "plain"]},
-                        "Tags": [{"Fn::If": ["UseEngine", {"Key": "k", "Value": "v"}, {"Ref": "AWS::NoValue"}]}],
+                        "TopicName": {
+                            "Fn::If": ["UseEngine", {"Ref": "Gone"}, "plain"]
+                        },
+                        "Tags": [
+                            {
+                                "Fn::If": [
+                                    "UseEngine",
+                                    {"Key": "k", "Value": "v"},
+                                    {"Ref": "AWS::NoValue"},
+                                ]
+                            }
+                        ],
                     },
                 },
                 "StillConditional": {"Type": "AWS::SNS::Topic", "Condition": "Other"},
             },
-            "Outputs": {"GoneOut": {"Condition": "UseEngine", "Value": {"Ref": "Gone"}}},
+            "Outputs": {
+                "GoneOut": {"Condition": "UseEngine", "Value": {"Ref": "Gone"}}
+            },
         },
     )
     edit.apply_static_conditions()
@@ -141,7 +184,11 @@ def test_static_conditions_remove_collapse_and_cascade():
 def _role(statements, name="P"):
     return {
         "Type": "AWS::IAM::Role",
-        "Properties": {"Policies": [{"PolicyName": name, "PolicyDocument": {"Statement": statements}}]},
+        "Properties": {
+            "Policies": [
+                {"PolicyName": name, "PolicyDocument": {"Statement": statements}}
+            ]
+        },
     }
 
 
@@ -158,7 +205,11 @@ def test_removal_prunes_what_only_served_the_resource():
                 "Other": {"Type": "AWS::SNS::Topic"},
                 "Caller": _role(
                     [
-                        {"Effect": "Allow", "Action": "lambda:InvokeFunction", "Resource": {"Fn::GetAtt": ["Fn", "Arn"]}},
+                        {
+                            "Effect": "Allow",
+                            "Action": "lambda:InvokeFunction",
+                            "Resource": {"Fn::GetAtt": ["Fn", "Arn"]},
+                        },
                         {
                             "Effect": "Allow",
                             "Action": "sns:Publish",
@@ -166,7 +217,9 @@ def test_removal_prunes_what_only_served_the_resource():
                         },
                     ]
                 ),
-                "OnlyFn": _role([{"Effect": "Allow", "Action": "x:Y", "Resource": {"Ref": "Fn"}}]),
+                "OnlyFn": _role(
+                    [{"Effect": "Allow", "Action": "x:Y", "Resource": {"Ref": "Fn"}}]
+                ),
                 "Waiter": {"Type": "AWS::SNS::Topic", "DependsOn": ["Fn", "Other"]},
                 "Conditional": {
                     "Type": "AWS::IAM::Role",
@@ -175,8 +228,18 @@ def test_removal_prunes_what_only_served_the_resource():
                             {
                                 "Fn::If": [
                                     "C",
-                                    {"PolicyName": "Q", "PolicyDocument": {"Statement": [
-                                        {"Effect": "Allow", "Action": "x:Y", "Resource": {"Ref": "Fn"}}]}},
+                                    {
+                                        "PolicyName": "Q",
+                                        "PolicyDocument": {
+                                            "Statement": [
+                                                {
+                                                    "Effect": "Allow",
+                                                    "Action": "x:Y",
+                                                    "Resource": {"Ref": "Fn"},
+                                                }
+                                            ]
+                                        },
+                                    },
                                     {"Ref": "AWS::NoValue"},
                                 ]
                             }
@@ -185,18 +248,27 @@ def test_removal_prunes_what_only_served_the_resource():
                 },
             },
             "Conditions": {"C": {"Fn::Equals": [{"Ref": "AWS::AccountId"}, "1"]}},
-            "Outputs": {"FnArn": {"Value": {"Fn::GetAtt": ["Fn", "Arn"]}}, "OtherOut": {"Value": {"Ref": "Other"}}},
+            "Outputs": {
+                "FnArn": {"Value": {"Fn::GetAtt": ["Fn", "Arn"]}},
+                "OtherOut": {"Value": {"Ref": "Other"}},
+            },
         },
     )
     edit.remove_resources(["Fn"], "test")
     assert "FnPermission" not in edit.resources
-    caller = edit.resources["Caller"]["Properties"]["Policies"][0]["PolicyDocument"]["Statement"]
-    assert caller == [{"Effect": "Allow", "Action": "sns:Publish", "Resource": [{"Ref": "Other"}]}]
+    caller = edit.resources["Caller"]["Properties"]["Policies"][0]["PolicyDocument"][
+        "Statement"
+    ]
+    assert caller == [
+        {"Effect": "Allow", "Action": "sns:Publish", "Resource": [{"Ref": "Other"}]}
+    ]
     assert "Policies" not in edit.resources["OnlyFn"]["Properties"]
     assert edit.resources["Waiter"]["DependsOn"] == "Other"
     assert "Policies" not in edit.resources["Conditional"]["Properties"]
     assert set(edit.outputs) == {"OtherOut"}
-    removals = {(r.resource, r.removed, r.narrowed) for r in edit.report.policy_removals}
+    removals = {
+        (r.resource, r.removed, r.narrowed) for r in edit.report.policy_removals
+    }
     assert ("Caller.P", 1, 1) in removals
     assert ("OnlyFn.P", 1, 0) in removals
     assert edit.validate((), ()) == []
@@ -225,9 +297,15 @@ def test_validate_reports_denied_types_dangling_references_and_empty_statements(
                     "Type": "AWS::SNS::Topic",
                     "Condition": "Missing",
                     "DependsOn": "Ghost",
-                    "Properties": {"A": {"Fn::Sub": "${Ghost.Arn}-${AWS::Region}"}, "B": {"Fn::FindInMap": ["M", "a", "b"]}},
+                    "Properties": {
+                        "A": {"Fn::Sub": "${Ghost.Arn}-${AWS::Region}"},
+                        "B": {"Fn::FindInMap": ["M", "a", "b"]},
+                    },
                 },
-                "Empty": {"Type": "AWS::IAM::ManagedPolicy", "Properties": {"PolicyDocument": {"Statement": []}}},
+                "Empty": {
+                    "Type": "AWS::IAM::ManagedPolicy",
+                    "Properties": {"PolicyDocument": {"Statement": []}},
+                },
             }
         },
     )
@@ -248,8 +326,16 @@ def test_validate_reports_denied_types_dangling_references_and_empty_statements(
 def test_sub_variables_of_the_sub_map_are_not_references():
     edit = TemplateEdit(
         "t",
-        {"Resources": {"T": {"Type": "AWS::SNS::Topic", "Properties": {
-            "TopicName": {"Fn::Sub": ["${Name}-${!Literal}", {"Name": "x"}]}}}}},
+        {
+            "Resources": {
+                "T": {
+                    "Type": "AWS::SNS::Topic",
+                    "Properties": {
+                        "TopicName": {"Fn::Sub": ["${Name}-${!Literal}", {"Name": "x"}]}
+                    },
+                }
+            }
+        },
     )
     assert edit.validate((), ()) == []
 
@@ -272,7 +358,12 @@ def test_replace_getatt_rewrites_plain_and_sub_references():
     assert edit.replace_getatt("Cdn", "DomainName", {"Ref": "Host"}) == 2
     props = edit.resources["T"]["Properties"]
     assert props["A"] == {"Ref": "Host"}
-    assert props["B"] == {"Fn::Sub": ["https://${GovCdnDomainName}/x", {"GovCdnDomainName": {"Ref": "Host"}}]}
+    assert props["B"] == {
+        "Fn::Sub": [
+            "https://${GovCdnDomainName}/x",
+            {"GovCdnDomainName": {"Ref": "Host"}},
+        ]
+    }
 
 
 # ──────────────────────────────────────────────────────────────
@@ -305,15 +396,26 @@ def test_the_tree_holds_every_deployed_template_and_nothing_govcloud_lacks(tree)
 def test_no_cloudfront_microvm_or_edge_reference_survives(tree):
     for node in tree.nodes.values():
         text = json.dumps(node.template)
-        for word in ("cloudfront:CreateInvalidation", "edgelambda", "AWS::Lambda::Microvm",
-                     "cloudfront.${AWS::URLSuffix}"):
+        for word in (
+            "cloudfront:CreateInvalidation",
+            "edgelambda",
+            "AWS::Lambda::Microvm",
+            "cloudfront.${AWS::URLSuffix}",
+        ):
             assert word not in text, (node.location, word)
         # Parameter names (the extension stacks' WebAppCloudFrontDistribution) may
         # stay; nothing may refer to a removed resource.
         referenced = referenced_names(node.template)
-        for name in ("WebAppCloudFrontDistribution", "EdgeAuthFunction", "S3VectorIndex",
-                     "WebSocketCloudFrontDistribution", "VPMicrovmImage"):
-            assert name not in referenced or name in node.template.get("Parameters", {}), (node.location, name)
+        for name in (
+            "WebAppCloudFrontDistribution",
+            "EdgeAuthFunction",
+            "S3VectorIndex",
+            "WebSocketCloudFrontDistribution",
+            "VPMicrovmImage",
+        ):
+            assert name not in referenced or name in node.template.get(
+                "Parameters", {}
+            ), (node.location, name)
 
 
 def test_the_source_templates_are_not_modified(tree):
@@ -324,10 +426,19 @@ def test_the_source_templates_are_not_modified(tree):
 def test_main_template(tree):
     main = _template_of(tree, "main").template
     params = main["Parameters"]
-    for name in ("TranscriberDomainName", "TranscriberCertificateArn", "VncDomainName", "VncCertificateArn"):
+    for name in (
+        "TranscriberDomainName",
+        "TranscriberCertificateArn",
+        "VncDomainName",
+        "VncCertificateArn",
+    ):
         assert "Default" not in params[name], name
     assert params["PublicIngressCidr"]["Default"] == "0.0.0.0/0"
-    for name in ("CloudFrontPriceClass", "CloudFrontAllowedGeos", "WebAppCustomDomainName"):
+    for name in (
+        "CloudFrontPriceClass",
+        "CloudFrontAllowedGeos",
+        "WebAppCustomDomainName",
+    ):
         assert name not in params
     assert sorted(params["VPLaunchType"]["AllowedValues"]) == ["EC2", "FARGATE"]
     assert params["VPLaunchType"]["Default"] == "EC2"
@@ -344,17 +455,27 @@ def test_main_template(tree):
     assert main["Rules"]["GovCloudRegion"]["Assertions"][0]["Assert"] == {
         "Fn::Equals": [{"Ref": "AWS::Region"}, "us-gov-west-1"]
     }
-    assert "quicksight.amazonaws-us-gov.com" in params["MCPServerCallbackURLs"]["Default"]
-    assert {"TranscriberLoadBalancerDNSName", "VncLoadBalancerDNSName", "ApplicationCloudfrontEndpoint"} <= set(
-        main["Outputs"]
+    assert (
+        "quicksight.amazonaws-us-gov.com" in params["MCPServerCallbackURLs"]["Default"]
     )
+    assert {
+        "TranscriberLoadBalancerDNSName",
+        "VncLoadBalancerDNSName",
+        "ApplicationCloudfrontEndpoint",
+    } <= set(main["Outputs"])
 
 
 def test_ai_stack_serves_the_web_ui_from_the_rest_api(tree):
     ai = _template_of(tree, "ai").template
     resources = ai["Resources"]
-    for name in ("WebAppCloudFrontDistribution", "SecurityHeadersPolicy", "EdgeAuthFunction",
-                 "EdgeAuthDeployerFunction", "CloudFrontPrefixList", "VncOriginVerifyHeaderValueSecret"):
+    for name in (
+        "WebAppCloudFrontDistribution",
+        "SecurityHeadersPolicy",
+        "EdgeAuthFunction",
+        "EdgeAuthDeployerFunction",
+        "CloudFrontPrefixList",
+        "VncOriginVerifyHeaderValueSecret",
+    ):
         assert name not in resources
     api = resources["ApiStack"]["Properties"]["Parameters"]
     assert api["WebUIBucketName"] == {"Ref": "WebAppBucket"}
@@ -365,15 +486,26 @@ def test_ai_stack_serves_the_web_ui_from_the_rest_api(tree):
     assert "execute-api" in endpoint and "/prod" in endpoint
     listener = resources["VNCALBListener"]["Properties"]
     assert (listener["Port"], listener["Protocol"]) == (443, "HTTPS")
-    assert listener["Certificates"] == [{"CertificateArn": {"Ref": "VncCertificateArn"}}]
+    assert listener["Certificates"] == [
+        {"CertificateArn": {"Ref": "VncCertificateArn"}}
+    ]
     rule = resources["VNCALBListenerRule"]["Properties"]["Conditions"]
     assert [c["Field"] for c in rule] == ["path-pattern"]
     ingress = resources["ALBSecurityGroup"]["Properties"]["SecurityGroupIngress"]
-    assert ingress == [{"IpProtocol": "tcp", "FromPort": 443, "ToPort": 443,
-                        "CidrIp": {"Ref": "PublicIngressCidr"}, "Description": "HTTPS from PublicIngressCidr"}]
+    assert ingress == [
+        {
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "CidrIp": {"Ref": "PublicIngressCidr"},
+            "Description": "HTTPS from PublicIngressCidr",
+        }
+    ]
     runtime = resources["WebUIDeployment"]["Properties"]
     assert runtime["DistributionId"] == ""
-    assert runtime["RuntimeConfig"]["VITE_CLOUDFRONT_DOMAIN"] == {"Fn::Sub": "https://${VncDomainName}/"}
+    assert runtime["RuntimeConfig"]["VITE_CLOUDFRONT_DOMAIN"] == {
+        "Fn::Sub": "https://${VncDomainName}/"
+    }
     # Cognito's hosted UI on its FIPS endpoint.
     assert ".auth-fips.${AWS::Region}.amazoncognito.com" in json.dumps(ai)
     assert ".auth.${AWS::Region}.amazoncognito.com" not in json.dumps(ai)
@@ -384,18 +516,37 @@ def test_api_stack_adds_the_s3_proxy(tree):
     resources = api["Resources"]
     root = resources["WebUIRootMethod"]["Properties"]
     assert root["AuthorizationType"] == "NONE"
-    assert root["Integration"]["Uri"]["Fn::Sub"].endswith(":s3:path/${WebUIBucketName}/index.html")
+    assert root["Integration"]["Uri"]["Fn::Sub"].endswith(
+        ":s3:path/${WebUIBucketName}/index.html"
+    )
     proxy = resources["WebUIProxyMethod"]["Properties"]["Integration"]
-    assert proxy["RequestParameters"] == {"integration.request.path.proxy": "method.request.path.proxy"}
+    assert proxy["RequestParameters"] == {
+        "integration.request.path.proxy": "method.request.path.proxy"
+    }
     # Errors carry a fixed body, not S3's error document.
     for response in proxy["IntegrationResponses"][1:]:
         assert response["ContentHandling"] == "CONVERT_TO_TEXT"
-        assert all(not str(v).startswith("$input") for v in response["ResponseTemplates"].values())
-    policy = resources["WebUIProxyRole"]["Properties"]["Policies"][0]["PolicyDocument"]["Statement"]
-    assert policy == [{"Effect": "Allow", "Action": "s3:GetObject",
-                       "Resource": {"Fn::Sub": "arn:${AWS::Partition}:s3:::${WebUIBucketName}/*"}}]
-    for deployment in ("RestApiDeploymentRegional94af7570", "RestApiDeploymentPrivate5d3290e3"):
-        assert {"WebUIRootMethod", "WebUIProxyMethod"} <= set(resources[deployment]["DependsOn"])
+        assert all(
+            not str(v).startswith("$input")
+            for v in response["ResponseTemplates"].values()
+        )
+    policy = resources["WebUIProxyRole"]["Properties"]["Policies"][0]["PolicyDocument"][
+        "Statement"
+    ]
+    assert policy == [
+        {
+            "Effect": "Allow",
+            "Action": "s3:GetObject",
+            "Resource": {"Fn::Sub": "arn:${AWS::Partition}:s3:::${WebUIBucketName}/*"},
+        }
+    ]
+    for deployment in (
+        "RestApiDeploymentRegional94af7570",
+        "RestApiDeploymentPrivate5d3290e3",
+    ):
+        assert {"WebUIRootMethod", "WebUIProxyMethod"} <= set(
+            resources[deployment]["DependsOn"]
+        )
     realtime = _template_of(tree, "ai_realtime").template
     assert realtime["Resources"]["RestApi"]["Properties"]["BinaryMediaTypes"] == ["*/*"]
 
@@ -406,10 +557,15 @@ def test_transcriber_is_served_over_https_on_the_operators_name(tree):
     assert "WebSocketCloudFrontDistribution" not in resources
     listener = resources["TranscribingWebsocketLoadBalancerListener"]["Properties"]
     assert (listener["Port"], listener["Protocol"]) == (443, "HTTPS")
-    for rule in ("TranscribingWebsocketLoadBalancerListenerRule1", "TranscribingWebsocketLoadBalancerListenerRule2"):
+    for rule in (
+        "TranscribingWebsocketLoadBalancerListenerRule1",
+        "TranscribingWebsocketLoadBalancerListenerRule2",
+    ):
         conditions = resources[rule]["Properties"]["Conditions"]
-        assert conditions[0] == {"Field": "host-header",
-                                 "HostHeaderConfig": {"Values": [{"Ref": "TranscriberDomainName"}]}}
+        assert conditions[0] == {
+            "Field": "host-header",
+            "HostHeaderConfig": {"Values": [{"Ref": "TranscriberDomainName"}]},
+        }
         assert all(c["Field"] != "http-header" for c in conditions)
     assert transcriber["Outputs"]["WebSocketEndpoint"]["Value"] == {
         "Fn::Sub": "wss://${TranscriberDomainName}/api/v1/ws"
@@ -418,15 +574,24 @@ def test_transcriber_is_served_over_https_on_the_operators_name(tree):
 
 def test_virtual_participant_runs_on_ecs_and_checks_live_view_tokens(tree):
     vp = _template_of(tree, "vp").template
-    assert sorted(vp["Parameters"]["VPLaunchType"]["AllowedValues"]) == ["EC2", "FARGATE"]
-    assert "amazon_nova_sonic" not in vp["Parameters"]["VoiceAssistantProvider"]["AllowedValues"]
+    assert sorted(vp["Parameters"]["VPLaunchType"]["AllowedValues"]) == [
+        "EC2",
+        "FARGATE",
+    ]
+    assert (
+        "amazon_nova_sonic"
+        not in vp["Parameters"]["VoiceAssistantProvider"]["AllowedValues"]
+    )
     assert not [n for n in vp["Resources"] if n.startswith("VPMicrovm")]
     env = {
         v["Name"]: v["Value"]
         for c in vp["Resources"]["TaskDefinition"]["Properties"]["ContainerDefinitions"]
         for v in c.get("Environment", [])
     }
-    assert env["BEDROCK_DOM_RESOLVER_MODEL_ID"] == "us-gov.anthropic.claude-haiku-4-5-20251001-v1:0"
+    assert (
+        env["BEDROCK_DOM_RESOLVER_MODEL_ID"]
+        == "us-gov.anthropic.claude-haiku-4-5-20251001-v1:0"
+    )
     assert env["VNC_TOKEN_SIGNING_SECRET_ARN"] == {"Ref": "VncTokenSigningSecretArn"}
 
 
@@ -436,17 +601,30 @@ def test_knowledge_base_uses_opensearch_serverless(tree):
     assert not [n for n in resources if n.startswith(("S3Vector", "GetS3Vector"))]
     storage = resources["KnowledgeBaseS3Vectors"]["Properties"]["StorageConfiguration"]
     assert storage["Type"] == "OPENSEARCH_SERVERLESS"
-    assert storage["OpensearchServerlessConfiguration"]["CollectionArn"] == {"Fn::GetAtt": ["OSSCollection", "Arn"]}
-    assert resources["OSSIndex"]["Properties"]["IndexName"] == storage["OpensearchServerlessConfiguration"]["VectorIndexName"]
+    assert storage["OpensearchServerlessConfiguration"]["CollectionArn"] == {
+        "Fn::GetAtt": ["OSSCollection", "Arn"]
+    }
+    assert (
+        resources["OSSIndex"]["Properties"]["IndexName"]
+        == storage["OpensearchServerlessConfiguration"]["VectorIndexName"]
+    )
     role = resources["KnowledgeBaseServiceRole"]["Properties"]["Policies"]
-    assert any(p.get("PolicyName") == "opensearch-serverless-access" for p in role if isinstance(p, dict))
+    assert any(
+        p.get("PolicyName") == "opensearch-serverless-access"
+        for p in role
+        if isinstance(p, dict)
+    )
 
 
 def test_the_ui_bundle_option_points_the_deployment_at_the_govcloud_bundle():
     template = cfn_yaml.load(str(REPO / rules.SOURCE_PATHS["ai"]))
-    edit = transform_template("ai", template, rules.TransformOptions(ui_bundle="ui-0123456789abcdef.zip"))
+    edit = transform_template(
+        "ai", template, rules.TransformOptions(ui_bundle="ui-0123456789abcdef.zip")
+    )
     key = edit.resources["WebUIDeployment"]["Properties"]["AssetsKey"]
-    assert key == {"Fn::Sub": "${BootstrapS3Prefix}/${BootstrapVersion}/ui-0123456789abcdef.zip"}
+    assert key == {
+        "Fn::Sub": "${BootstrapS3Prefix}/${BootstrapVersion}/ui-0123456789abcdef.zip"
+    }
 
 
 def test_a_rule_naming_a_resource_the_template_lacks_fails():
@@ -459,24 +637,51 @@ def test_a_rule_naming_a_resource_the_template_lacks_fails():
 def test_the_tree_check_reports_parameter_and_output_mismatches(tree):
     broken = copy.deepcopy(tree)
     main = next(n for n in broken.nodes.values() if n.kind == "main")
-    main.template["Resources"]["AISTACK"]["Properties"]["Parameters"]["NotDeclared"] = "x"
-    main.template["Outputs"]["Reads"] = {"Value": {"Fn::GetAtt": ["AISTACK", "Outputs.NoSuchOutput"]}}
-    transcriber_params = main.template["Resources"]["WEBSOCKETTRANSCRIBERSTACK"]["Properties"]["Parameters"]
+    main.template["Resources"]["AISTACK"]["Properties"]["Parameters"]["NotDeclared"] = (
+        "x"
+    )
+    main.template["Outputs"]["Reads"] = {
+        "Value": {"Fn::GetAtt": ["AISTACK", "Outputs.NoSuchOutput"]}
+    }
+    transcriber_params = main.template["Resources"]["WEBSOCKETTRANSCRIBERSTACK"][
+        "Properties"
+    ]["Parameters"]
     del transcriber_params["TranscriberCertificateArn"]
     issues = "\n".join(check_tree(broken))
     assert "passes AISTACK the parameter NotDeclared" in issues
     assert "reads AISTACK.Outputs.NoSuchOutput" in issues
-    assert "does not pass WEBSOCKETTRANSCRIBERSTACK its required parameter TranscriberCertificateArn" in issues
+    assert (
+        "does not pass WEBSOCKETTRANSCRIBERSTACK its required parameter TranscriberCertificateArn"
+        in issues
+    )
 
 
 def test_an_unknown_nested_stack_fails_the_transform():
     def loader(kind, parent, resource):
         if kind == "main":
             template = cfn_yaml.load(str(REPO / rules.SOURCE_PATHS["main"]))
-            template["Resources"]["NEWSTACK"] = {"Type": "AWS::CloudFormation::Stack",
-                                                 "Properties": {"TemplateURL": "https://x"}}
+            template["Resources"]["NEWSTACK"] = {
+                "Type": "AWS::CloudFormation::Stack",
+                "Properties": {"TemplateURL": "https://x"},
+            }
             return "main", template
         return source_loader(str(REPO))(kind, parent, resource)
 
     with pytest.raises(TransformError, match="NEWSTACK is not in the GovCloud rules"):
         transform_tree(loader)
+
+
+def test_a_deny_statement_naming_a_removed_resource_fails_the_transform():
+    edit = TemplateEdit(
+        "t",
+        {
+            "Resources": {
+                "Fn": {"Type": "AWS::Lambda::Function"},
+                "Role": _role(
+                    [{"Effect": "Deny", "Action": "x:Y", "Resource": {"Ref": "Fn"}}]
+                ),
+            }
+        },
+    )
+    with pytest.raises(TransformError, match="Deny statement"):
+        edit.remove_resources(["Fn"], "test")

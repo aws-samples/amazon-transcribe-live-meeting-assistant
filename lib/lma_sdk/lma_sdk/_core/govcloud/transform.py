@@ -42,7 +42,9 @@ logger = logging.getLogger(__name__)
 #: ``loader(kind, parent_location, stack_resource)`` -> ``(location, template)``.
 #: ``parent_location`` and ``stack_resource`` are ``None`` for the root and the
 #: standalone templates.
-Loader = Callable[[str, Optional[str], Optional[Dict[str, Any]]], Tuple[str, Dict[str, Any]]]
+Loader = Callable[
+    [str, Optional[str], Optional[Dict[str, Any]]], Tuple[str, Dict[str, Any]]
+]
 
 
 @dataclass
@@ -70,7 +72,9 @@ class TreeResult:
         lines: List[str] = []
         for node in self.nodes.values():
             lines.extend(node.edit.report.summary_lines())
-        removals = [r for n in self.nodes.values() for r in n.edit.report.policy_removals]
+        removals = [
+            r for n in self.nodes.values() for r in n.edit.report.policy_removals
+        ]
         lines.append(
             f"IAM statements dropped: {sum(r.removed for r in removals)}, narrowed: "
             f"{sum(r.narrowed for r in removals)}, in {len(removals)} policy document(s)"
@@ -78,8 +82,12 @@ class TreeResult:
         return lines
 
 
-def transform_template(kind: str, template: Dict[str, Any], options: rules.TransformOptions,
-                       name: Optional[str] = None) -> TemplateEdit:
+def transform_template(
+    kind: str,
+    template: Dict[str, Any],
+    options: rules.TransformOptions,
+    name: Optional[str] = None,
+) -> TemplateEdit:
     """One template, transformed and checked on its own."""
     rule = rules.RULES.get(kind)
     if rule is None:
@@ -96,14 +104,17 @@ def transform_template(kind: str, template: Dict[str, Any], options: rules.Trans
     return edit
 
 
-def transform_tree(loader: Loader, options: Optional[rules.TransformOptions] = None,
-                   standalone: Tuple[str, ...] = ()) -> TreeResult:
+def transform_tree(
+    loader: Loader,
+    options: Optional[rules.TransformOptions] = None,
+    standalone: Tuple[str, ...] = (),
+) -> TreeResult:
     """Transform the tree under ``lma-main.yaml`` (and any standalone templates)."""
     options = options or rules.TransformOptions()
     result = TreeResult()
-    pending: List[Tuple[str, Optional[str], Optional[str], Optional[Dict[str, Any]]]] = [
-        ("main", None, None, None)
-    ] + [(kind, None, None, None) for kind in standalone]
+    pending: List[
+        Tuple[str, Optional[str], Optional[str], Optional[Dict[str, Any]]]
+    ] = [("main", None, None, None)] + [(kind, None, None, None) for kind in standalone]
     while pending:
         kind, parent, logical_id, resource = pending.pop(0)
         location, template = loader(kind, parent, resource)
@@ -123,7 +134,10 @@ def transform_tree(loader: Loader, options: Optional[rules.TransformOptions] = N
             # passes parameters the current knowledge base template no longer has).
             continue
         for child_id, body in edit.resources.items():
-            if not isinstance(body, dict) or body.get("Type") != "AWS::CloudFormation::Stack":
+            if (
+                not isinstance(body, dict)
+                or body.get("Type") != "AWS::CloudFormation::Stack"
+            ):
                 continue
             child_kind = rules.CHILD_KINDS.get((kind, child_id))
             if child_kind is None:
@@ -156,13 +170,13 @@ def _outputs_read(node: Any, stack: str) -> List[str]:
                 if key == "Fn::GetAtt":
                     name, attribute = getatt_parts(inner)
                     if name == stack and attribute.startswith("Outputs."):
-                        found.append(attribute[len("Outputs."):])
+                        found.append(attribute[len("Outputs.") :])
                 elif key == "Fn::Sub":
                     text, _ = sub_parts(inner)
                     for variable in sub_variables(text or ""):
                         name, _, attribute = variable.partition(".")
                         if name == stack and attribute.startswith("Outputs."):
-                            found.append(attribute[len("Outputs."):])
+                            found.append(attribute[len("Outputs.") :])
             for item in value.values():
                 visit(item)
         elif isinstance(value, list):
@@ -179,16 +193,24 @@ def check_tree(result: TreeResult) -> List[str]:
         parent_template = result.nodes[parent].template
         child_template = result.nodes[child].template
         resource = (parent_template.get("Resources") or {}).get(logical_id) or {}
-        passed = set(((resource.get("Properties") or {}).get("Parameters") or {}).keys())
+        passed = set(
+            ((resource.get("Properties") or {}).get("Parameters") or {}).keys()
+        )
         declared = child_template.get("Parameters") or {}
         for name in sorted(passed - set(declared)):
-            issues.append(f"{parent} passes {logical_id} the parameter {name}, which {child} does not declare")
+            issues.append(
+                f"{parent} passes {logical_id} the parameter {name}, which {child} does not declare"
+            )
         for name, body in declared.items():
             if isinstance(body, dict) and "Default" not in body and name not in passed:
-                issues.append(f"{parent} does not pass {logical_id} its required parameter {name}")
+                issues.append(
+                    f"{parent} does not pass {logical_id} its required parameter {name}"
+                )
         outputs = set(child_template.get("Outputs") or {})
         for name in sorted(set(_outputs_read(parent_template, logical_id)) - outputs):
-            issues.append(f"{parent} reads {logical_id}.Outputs.{name}, which {child} does not output")
+            issues.append(
+                f"{parent} reads {logical_id}.Outputs.{name}, which {child} does not output"
+            )
     return issues
 
 
@@ -207,14 +229,17 @@ def source_loader(project_dir: str) -> Loader:
     return load
 
 
-def transform_sources(project_dir: str, output_dir: str,
-                      options: Optional[rules.TransformOptions] = None) -> TreeResult:
+def transform_sources(
+    project_dir: str, output_dir: str, options: Optional[rules.TransformOptions] = None
+) -> TreeResult:
     """Transform the checkout's templates and write each beside its source path.
 
     ``output_dir/<source path>`` receives each transformed template, so the lint
     gate's messages name the template they are about.
     """
-    result = transform_tree(source_loader(project_dir), options, standalone=rules.STANDALONE_KINDS)
+    result = transform_tree(
+        source_loader(project_dir), options, standalone=rules.STANDALONE_KINDS
+    )
     for location, node in result.nodes.items():
         path = os.path.join(output_dir, location)
         os.makedirs(os.path.dirname(path), exist_ok=True)

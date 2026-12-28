@@ -41,11 +41,15 @@ method.response.header.X-Frame-Options: !If [HasWebUIFrameOptions, !Sub "'${WebU
 
 def _indent(text: str, spaces: int) -> str:
     pad = " " * spaces
-    return "\n".join(pad + line if line else line for line in text.strip("\n").splitlines())
+    return "\n".join(
+        pad + line if line else line for line in text.strip("\n").splitlines()
+    )
 
 
 def _header_declarations(spaces: int, extra: tuple = ()) -> str:
-    names = [line.split(":", 1)[0] for line in _UI_HEADERS.strip().splitlines()] + list(extra)
+    names = [line.split(":", 1)[0] for line in _UI_HEADERS.strip().splitlines()] + list(
+        extra
+    )
     return "\n".join(" " * spaces + f"{name}: true" for name in names)
 
 
@@ -188,10 +192,19 @@ WebUIProxyResource:
     ParentId: !Ref RestApiRootResourceId
     PathPart: "{{proxy+}}"
 WebUIProxyMethod:
-{_indent(_s3_get_method("!Ref WebUIProxyResource", "{proxy}", '''
+{
+        _indent(
+            _s3_get_method(
+                "!Ref WebUIProxyResource",
+                "{proxy}",
+                '''
 RequestParameters:
   method.request.path.proxy: true
-'''), 2)}
+''',
+            ),
+            2,
+        )
+    }
 """
     resources = cfn_yaml.loads(text)
     # The proxy method maps the path into the S3 key.
@@ -224,7 +237,7 @@ OSS_METADATA_FIELD = "AMAZON_BEDROCK_METADATA"
 #: HTTP with botocore, so the function needs no package beyond the runtime's:
 #: the data access policy that admits this role takes up to a minute to apply,
 #: so a 403 is retried.
-OSS_INDEX_FUNCTION_CODE = r'''
+OSS_INDEX_FUNCTION_CODE = r"""
 import hashlib
 import json
 import time
@@ -295,7 +308,11 @@ def handler(event, context):
         print(f"Error: {type(error).__name__}: {error}")
         cfnresponse.send(event, context, cfnresponse.FAILED, {}, physicalResourceId=physical_id,
                          reason=f"{type(error).__name__}: {error}")
-''' % {"vector": OSS_VECTOR_FIELD, "text": OSS_TEXT_FIELD, "metadata": OSS_METADATA_FIELD}
+""" % {
+    "vector": OSS_VECTOR_FIELD,
+    "text": OSS_TEXT_FIELD,
+    "metadata": OSS_METADATA_FIELD,
+}
 
 
 def opensearch_knowledge_base_resources() -> Dict[str, Any]:
@@ -420,7 +437,9 @@ OSSIndex:
     IndexName: INDEX
 """
     resources = cfn_yaml.loads(text)
-    resources["OSSIndexFunction"]["Properties"]["Code"]["ZipFile"] = OSS_INDEX_FUNCTION_CODE.lstrip("\n")
+    resources["OSSIndexFunction"]["Properties"]["Code"]["ZipFile"] = (
+        OSS_INDEX_FUNCTION_CODE.lstrip("\n")
+    )
     resources["OSSIndex"]["Properties"]["IndexName"] = OSS_INDEX_NAME
     return resources
 

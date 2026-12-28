@@ -1229,8 +1229,13 @@ sync_develop:
 #
 # Requirements, all outside this file (docs/govcloud-deployment.md#testing-in-gitlab
 # lists the owner's steps):
-#   - GOVCLOUD_CI_ROLE_ARN, a project CI/CD variable holding an arn:aws-us-gov:
-#     role ARN (not committed: it names an account). Unset, no job is created.
+#   - GOVCLOUD_CI_ENABLED=true, an unscoped project variable: without it no job is
+#     created (rules: are evaluated before an environment's scoped variables).
+#   - GOVCLOUD_CI_ROLE_ARN, scoped to the govcloud environment, holding an
+#     arn:aws-us-gov: role ARN (not committed: it names an account).
+#   - govcloud a protected environment with a required approval;
+#     govcloud_publish, the first job to use the role, is a deployment to it
+#     (action start), so it waits for that approval.
 #   - That role's trust policy allows the GovCloud runner fleet's jump role for
 #     this project (GitLab:Group and GitLab:Project principal tags), with
 #     sts:AssumeRole and sts:TagSession.
@@ -1242,7 +1247,7 @@ sync_develop:
 # Not a gate (allow_failure), and never scheduled: a schedule must be owned by
 # someone on the access list.
 .govcloud_rules_manual: &govcloud_rules_manual
-  - if: $GOVCLOUD_CI_ROLE_ARN == null || $GOVCLOUD_CI_ROLE_ARN == ""
+  - if: $GOVCLOUD_CI_ENABLED != "true"
     when: never
   - if: $CI_PIPELINE_SOURCE == "schedule"
     when: never
@@ -1255,7 +1260,7 @@ sync_develop:
   - when: never
 
 .govcloud_followup_rules: &govcloud_followup_rules
-  - if: $GOVCLOUD_CI_ROLE_ARN == null || $GOVCLOUD_CI_ROLE_ARN == ""
+  - if: $GOVCLOUD_CI_ENABLED != "true"
     when: never
   - if: $CI_PIPELINE_SOURCE == "schedule"
     when: never
@@ -1301,6 +1306,10 @@ sync_develop:
 
 govcloud_publish:
   <<: *govcloud_job
+  # A deployment to the protected environment, so its required approval
+  # applies before the first use of the GovCloud role.
+  environment:
+    name: govcloud
   needs: []
   rules: *govcloud_rules_manual
   script:
@@ -1341,7 +1350,7 @@ govcloud_teardown:
       artifacts: false
   # Runs after a failed deploy or test too, to remove a half-made stack.
   rules:
-    - if: $GOVCLOUD_CI_ROLE_ARN == null || $GOVCLOUD_CI_ROLE_ARN == ""
+    - if: $GOVCLOUD_CI_ENABLED != "true"
       when: never
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never

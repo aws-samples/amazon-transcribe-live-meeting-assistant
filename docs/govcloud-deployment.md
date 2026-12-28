@@ -160,7 +160,10 @@ meeting assistant knowledge base, to deploy without them.
 
 The load balancers use the `ELBSecurityPolicy-TLS13-1-2-FIPS-2023-04` TLS policy.
 The REST API's existing `WAFAllowedIPv4Ranges` applies to the web UI as well,
-since the same stage serves it.
+since the same stage serves it, and so does `ApiEndpointVisibility`: with
+`PRIVATE`, the web UI is reachable only through the execute-api VPC endpoints in
+`ApiVpcEndpointIds`, as the API is (in a commercial Region CloudFront serves the
+web UI whatever the API's visibility).
 
 ## The authorization boundary
 
@@ -222,7 +225,8 @@ pipeline (`.gitlab-ci.yml`, stage `govcloud`), modelled on the IDP accelerator's
 
 They are separate jobs because a GovCloud runner's credentials last one hour and
 cannot be refreshed. They are never a merge gate (`allow_failure`), never
-scheduled, and are not created at all until `GOVCLOUD_CI_ROLE_ARN` is set.
+scheduled, and are not created at all until the project variable
+`GOVCLOUD_CI_ENABLED` is `true`.
 `scripts/ci/govcloud_ci.py` runs each phase.
 
 ### Owner steps before the first run
@@ -240,10 +244,13 @@ scheduled, and are not created at all until `GOVCLOUD_CI_ROLE_ARN` is set.
    [Deployment Artifacts](deployment-artifacts.md#building-the-images-without-docker)).
 2. **The environment and the variables.** Make `govcloud` a protected
    environment (Settings → CI/CD → Protected environments) that requires an
-   approval from someone on the GovCloud access list, so a job that runs a merge
-   request's code with the GovCloud role waits for that approval. In this
-   project's CI/CD settings, scope every variable below to the `govcloud`
-   environment: `GOVCLOUD_CI_ROLE_ARN` (the role's `arn:aws-us-gov:iam::` ARN;
+   approval from someone on the GovCloud access list. `govcloud_publish`, the
+   first job to use the GovCloud role, is a deployment to that environment, so it
+   waits for the approval; the later jobs follow it and use `action: access`.
+   Confirm on the first run that the publish job waits. Set
+   `GOVCLOUD_CI_ENABLED` to `true` as an unscoped project variable (the jobs'
+   `rules:` read it, before any environment-scoped variable is available). Scope
+   every variable below to the `govcloud` environment: `GOVCLOUD_CI_ROLE_ARN` (the role's `arn:aws-us-gov:iam::` ARN;
    never committed, since it names an account), and `AWS_CREDS_TARGET_ROLE` with
    the same ARN (a project-level `AWS_CREDS_TARGET_ROLE` takes precedence over
    the job's own value otherwise). Then

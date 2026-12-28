@@ -94,17 +94,26 @@ class EditReport:
 
         add(
             "removed resources",
-            [f"{name} ({rtype})" for name, rtype in sorted(self.removed_resources.items())],
+            [
+                f"{name} ({rtype})"
+                for name, rtype in sorted(self.removed_resources.items())
+            ],
         )
         add(
             "added resources",
-            [f"{name} ({rtype})" for name, rtype in sorted(self.added_resources.items())],
+            [
+                f"{name} ({rtype})"
+                for name, rtype in sorted(self.added_resources.items())
+            ],
         )
         add("removed parameters", sorted(self.removed_parameters))
         add("added parameters", sorted(self.added_parameters))
         add(
             "changed parameters",
-            [f"{name}: {change}" for name, change in sorted(self.changed_parameters.items())],
+            [
+                f"{name}: {change}"
+                for name, change in sorted(self.changed_parameters.items())
+            ],
         )
         add("removed outputs", sorted(self.removed_outputs))
         add("added outputs", sorted(self.added_outputs))
@@ -179,7 +188,11 @@ def collect_references(node: Any, refs: Optional[References] = None) -> Referenc
                 if name:
                     refs.names.add(name)
                     refs.getatts.add((name, attribute))
-                if isinstance(value, list) and len(value) > 1 and not isinstance(value[1], str):
+                if (
+                    isinstance(value, list)
+                    and len(value) > 1
+                    and not isinstance(value[1], str)
+                ):
                     collect_references(value[1], refs)
                 return refs
             if key == "Fn::Sub":
@@ -297,7 +310,9 @@ def _static_equals(args: Any, template, pinned) -> Optional[bool]:
                 return False
             return None
     try:
-        return _static_value(left, template, pinned) == _static_value(right, template, pinned)
+        return _static_value(left, template, pinned) == _static_value(
+            right, template, pinned
+        )
     except _Unknown:
         pass
     # A parameter compared with a literal none of its allowed values equals.
@@ -309,8 +324,14 @@ def _static_equals(args: Any, template, pinned) -> Optional[bool]:
             and param_side["Ref"] not in pinned
         ):
             parameter = (template.get("Parameters") or {}).get(param_side["Ref"])
-            allowed = parameter.get("AllowedValues") if isinstance(parameter, dict) else None
-            if isinstance(allowed, list) and allowed and str(other) not in [str(a) for a in allowed]:
+            allowed = (
+                parameter.get("AllowedValues") if isinstance(parameter, dict) else None
+            )
+            if (
+                isinstance(allowed, list)
+                and allowed
+                and str(other) not in [str(a) for a in allowed]
+            ):
                 return False
     return None
 
@@ -409,7 +430,12 @@ class TemplateEdit:
         self.report.changed_parameters[name] = f"pinned to {value!r} ({reason})"
 
     def restrict_parameter(
-        self, name: str, *, drop: Iterable[str], default: Optional[str] = None, reason: str
+        self,
+        name: str,
+        *,
+        drop: Iterable[str],
+        default: Optional[str] = None,
+        reason: str,
     ) -> None:
         """Remove values from a parameter's ``AllowedValues`` (and move its default)."""
         parameter = self.parameters.get(name)
@@ -418,7 +444,9 @@ class TemplateEdit:
         dropped = set(drop)
         allowed = [v for v in parameter.get("AllowedValues") or [] if v not in dropped]
         if not allowed:
-            raise TransformError(f"{self.name}: restricting {name} leaves no allowed value")
+            raise TransformError(
+                f"{self.name}: restricting {name} leaves no allowed value"
+            )
         parameter["AllowedValues"] = allowed
         if default is not None:
             parameter["Default"] = default
@@ -443,13 +471,20 @@ class TemplateEdit:
         parameter["Default"] = value
         self.report.changed_parameters[name] = f"default {value!r} ({reason})"
 
-    def add_parameter(self, name: str, body: Dict[str, Any], group: Optional[str] = None,
-                      label: Optional[str] = None) -> None:
+    def add_parameter(
+        self,
+        name: str,
+        body: Dict[str, Any],
+        group: Optional[str] = None,
+        label: Optional[str] = None,
+    ) -> None:
         if name in self.parameters:
             raise TransformError(f"{self.name}: parameter {name} already exists")
         self.parameters[name] = body
         self.report.added_parameters.append(name)
-        interface = (self.template.get("Metadata") or {}).get("AWS::CloudFormation::Interface")
+        interface = (self.template.get("Metadata") or {}).get(
+            "AWS::CloudFormation::Interface"
+        )
         if group and isinstance(interface, dict):
             groups = interface.setdefault("ParameterGroups", [])
             for entry in groups:
@@ -482,17 +517,25 @@ class TemplateEdit:
 
     def remove_unused_parameters(self, candidates: Iterable[str], reason: str) -> None:
         """Remove those of ``candidates`` that nothing but the console metadata reads."""
-        probe = {k: v for k, v in self.template.items() if k not in ("Parameters", "Metadata")}
+        probe = {
+            k: v
+            for k, v in self.template.items()
+            if k not in ("Parameters", "Metadata")
+        }
         used = collect_references(probe).names
         self.remove_parameters([c for c in candidates if c not in used], reason)
 
     def _tidy_interface(self, removed: Set[str]) -> None:
-        interface = (self.template.get("Metadata") or {}).get("AWS::CloudFormation::Interface")
+        interface = (self.template.get("Metadata") or {}).get(
+            "AWS::CloudFormation::Interface"
+        )
         if not isinstance(interface, dict):
             return
         groups = interface.get("ParameterGroups") or []
         for group in groups:
-            group["Parameters"] = [p for p in group.get("Parameters") or [] if p not in removed]
+            group["Parameters"] = [
+                p for p in group.get("Parameters") or [] if p not in removed
+            ]
         interface["ParameterGroups"] = [g for g in groups if g.get("Parameters")]
         labels = interface.get("ParameterLabels") or {}
         for name in removed:
@@ -520,7 +563,9 @@ class TemplateEdit:
                 del self.outputs[name]
                 self.report.removed_outputs.append(name)
 
-    def remove_resources(self, names: Iterable[str], reason: str, *, required: bool = True) -> None:
+    def remove_resources(
+        self, names: Iterable[str], reason: str, *, required: bool = True
+    ) -> None:
         """Remove resources, and prune what only served them.
 
         Pruned with them: Lambda permissions on a removed function, IAM and
@@ -547,7 +592,9 @@ class TemplateEdit:
         self.removed_ids |= removed
         self._prune_references_to(removed, reason)
 
-    def remove_resources_of_type(self, prefixes: Tuple[str, ...], reason: str) -> List[str]:
+    def remove_resources_of_type(
+        self, prefixes: Tuple[str, ...], reason: str
+    ) -> List[str]:
         names = [
             name
             for name, body in self.resources.items()
@@ -617,10 +664,14 @@ class TemplateEdit:
                 body["DependsOn"] = kept_deps if len(kept_deps) > 1 else kept_deps[0]
             else:
                 del body["DependsOn"]
-        for output in [n for n, body in self.outputs.items() if references_any(body, targets)]:
+        for output in [
+            n for n, body in self.outputs.items() if references_any(body, targets)
+        ]:
             self.remove_outputs([output])
 
-    def _prune_policy_item(self, policy: Any, targets: Set[str], name: str, reason: str) -> Any:
+    def _prune_policy_item(
+        self, policy: Any, targets: Set[str], name: str, reason: str
+    ) -> Any:
         """A role's inline policy with the statements naming ``targets`` pruned.
 
         None when nothing is left of it. A policy chosen by ``Fn::If`` is pruned
@@ -632,7 +683,9 @@ class TemplateEdit:
                 branches = []
                 for branch in value[1:]:
                     pruned = self._prune_policy_item(branch, targets, name, reason)
-                    branches.append({"Ref": "AWS::NoValue"} if pruned is None else pruned)
+                    branches.append(
+                        {"Ref": "AWS::NoValue"} if pruned is None else pruned
+                    )
                 if all(b == {"Ref": "AWS::NoValue"} for b in branches):
                     return None
                 return {"Fn::If": [value[0], *branches]}
@@ -641,8 +694,12 @@ class TemplateEdit:
         if not isinstance(document, dict):
             return policy
         policy_name = policy.get("PolicyName")
-        label = f"{name}.{policy_name if isinstance(policy_name, str) else '<computed>'}"
-        return policy if self._prune_statements(document, targets, label, reason) else None
+        label = (
+            f"{name}.{policy_name if isinstance(policy_name, str) else '<computed>'}"
+        )
+        return (
+            policy if self._prune_statements(document, targets, label, reason) else None
+        )
 
     def _prune_statements(
         self, document: Dict[str, Any], removed: Set[str], label: str, reason: str
@@ -662,9 +719,18 @@ class TemplateEdit:
         kept: List[Any] = []
         narrowed = 0
         for statement in statements:
-            if not isinstance(statement, dict) or not references_any(statement, removed):
+            if not isinstance(statement, dict) or not references_any(
+                statement, removed
+            ):
                 kept.append(statement)
                 continue
+            if statement.get("Effect") == "Deny":
+                # Dropping a Deny widens what the policy allows; a rule must decide.
+                raise TransformError(
+                    f"{self.name}: {label} has a Deny statement naming a removed resource "
+                    f"({', '.join(sorted(collect_references(statement).names & removed))}); the "
+                    "GovCloud rules (lma_sdk/_core/govcloud/rules.py) must handle it explicitly"
+                )
             resource = statement.get("Resource")
             rest = {k: v for k, v in statement.items() if k != "Resource"}
             if isinstance(resource, list) and not references_any(rest, removed):
@@ -679,10 +745,14 @@ class TemplateEdit:
             self.record_policy_removal(label, reason, removed_count, narrowed)
         return bool(kept)
 
-    def record_policy_removal(self, label: str, reason: str, removed: int, narrowed: int = 0) -> None:
+    def record_policy_removal(
+        self, label: str, reason: str, removed: int, narrowed: int = 0
+    ) -> None:
         if removed <= 0 and narrowed <= 0:
             return
-        self.report.policy_removals.append(PolicyStatementRemoval(label, reason, removed, narrowed))
+        self.report.policy_removals.append(
+            PolicyStatementRemoval(label, reason, removed, narrowed)
+        )
         logger.info(
             "%s: policy %s: removed %d statement(s)%s (%s)",
             self.name,
@@ -692,7 +762,9 @@ class TemplateEdit:
             reason,
         )
 
-    def drop_statements(self, predicate: Callable[[Dict[str, Any]], bool], reason: str) -> None:
+    def drop_statements(
+        self, predicate: Callable[[Dict[str, Any]], bool], reason: str
+    ) -> None:
         """Drop every policy statement in the template for which ``predicate`` is true."""
         for name, body in list(self.resources.items()):
             if not isinstance(body, dict):
@@ -702,7 +774,9 @@ class TemplateEdit:
             if isinstance(props.get("PolicyDocument"), dict):
                 documents.append((name, props["PolicyDocument"]))
             for policy in props.get("Policies") or []:
-                if isinstance(policy, dict) and isinstance(policy.get("PolicyDocument"), dict):
+                if isinstance(policy, dict) and isinstance(
+                    policy.get("PolicyDocument"), dict
+                ):
                     policy_name = policy.get("PolicyName")
                     documents.append(
                         (
@@ -716,23 +790,32 @@ class TemplateEdit:
                     statements = [statements]
                 if not isinstance(statements, list):
                     continue
-                kept = [s for s in statements if not (isinstance(s, dict) and predicate(s))]
+                kept = [
+                    s for s in statements if not (isinstance(s, dict) and predicate(s))
+                ]
                 if len(kept) != len(statements):
                     document["Statement"] = kept
-                    self.record_policy_removal(label, reason, len(statements) - len(kept))
+                    self.record_policy_removal(
+                        label, reason, len(statements) - len(kept)
+                    )
             # A policy left empty is dropped: IAM refuses Statement: [].
             if isinstance(props.get("Policies"), list):
                 props["Policies"] = [
                     p
                     for p in props["Policies"]
-                    if not (isinstance(p, dict) and isinstance(p.get("PolicyDocument"), dict)
-                            and p["PolicyDocument"].get("Statement") == [])
+                    if not (
+                        isinstance(p, dict)
+                        and isinstance(p.get("PolicyDocument"), dict)
+                        and p["PolicyDocument"].get("Statement") == []
+                    )
                 ]
                 if not props["Policies"]:
                     del props["Policies"]
-            if body.get("Type") in ("AWS::IAM::Policy", "AWS::IAM::ManagedPolicy") and isinstance(
-                props.get("PolicyDocument"), dict
-            ) and props["PolicyDocument"].get("Statement") == []:
+            if (
+                body.get("Type") in ("AWS::IAM::Policy", "AWS::IAM::ManagedPolicy")
+                and isinstance(props.get("PolicyDocument"), dict)
+                and props["PolicyDocument"].get("Statement") == []
+            ):
                 self.remove_resources([name], f"emptied by: {reason}")
 
     # ---- conditions ----
@@ -752,22 +835,31 @@ class TemplateEdit:
                 before = dict(known)
                 for name, body in self.conditions.items():
                     if name not in known:
-                        value = evaluate_condition(body, self.template, self.pinned, known)
+                        value = evaluate_condition(
+                            body, self.template, self.pinned, known
+                        )
                         if value is not None:
                             known[name] = value
                 if known == before:
                     break
             if not known:
                 return
+
             def collapse(node: Any) -> Tuple[bool, Any]:
                 if isinstance(node, dict) and len(node) == 1 and "Fn::If" in node:
                     value = node["Fn::If"]
-                    if isinstance(value, list) and len(value) == 3 and value[0] in known:
+                    if (
+                        isinstance(value, list)
+                        and len(value) == 3
+                        and value[0] in known
+                    ):
                         return True, value[1] if known[value[0]] else value[2]
                 if isinstance(node, dict) and len(node) == 1 and "Condition" in node:
                     name = node["Condition"]
                     if isinstance(name, str) and name in known:
-                        return True, copy.deepcopy(TRUE_CONDITION if known[name] else FALSE_CONDITION)
+                        return True, copy.deepcopy(
+                            TRUE_CONDITION if known[name] else FALSE_CONDITION
+                        )
                 return False, None
 
             for key in list(self.template):
@@ -778,13 +870,17 @@ class TemplateEdit:
             for section in ("Resources", "Outputs"):
                 entries = self.template.get(section) or {}
                 for name in [
-                    n for n, body in entries.items()
+                    n
+                    for n, body in entries.items()
                     if isinstance(body, dict) and body.get("Condition") in false_
                 ]:
                     if name not in entries:
                         continue  # pruned with a resource removed before it
                     if section == "Resources":
-                        self.remove_resources([name], f"condition {entries[name]['Condition']} is false in GovCloud")
+                        self.remove_resources(
+                            [name],
+                            f"condition {entries[name]['Condition']} is false in GovCloud",
+                        )
                     else:
                         self.remove_outputs([name])
                 for body in entries.values():
@@ -858,7 +954,12 @@ class TemplateEdit:
                     count[0] += 1
                     new_vars = dict(variables)
                     new_vars[variable] = copy.deepcopy(value)
-                    return True, {"Fn::Sub": [text.replace(token, "${" + variable + "}"), new_vars]}
+                    return True, {
+                        "Fn::Sub": [
+                            text.replace(token, "${" + variable + "}"),
+                            new_vars,
+                        ]
+                    }
             return False, None
 
         for key in ("Resources", "Outputs", "Conditions"):
@@ -885,7 +986,12 @@ class TemplateEdit:
                     count[0] += 1
                     new_vars = dict(variables)
                     new_vars[variable] = copy.deepcopy(value)
-                    return True, {"Fn::Sub": [text.replace(token, "${" + variable + "}"), new_vars]}
+                    return True, {
+                        "Fn::Sub": [
+                            text.replace(token, "${" + variable + "}"),
+                            new_vars,
+                        ]
+                    }
             return False, None
 
         for key in ("Resources", "Outputs", "Conditions"):
@@ -935,7 +1041,9 @@ class TemplateEdit:
 
     # ---- validation ----
 
-    def validate(self, denied_types: Iterable[str], denied_prefixes: Tuple[str, ...]) -> List[str]:
+    def validate(
+        self, denied_types: Iterable[str], denied_prefixes: Tuple[str, ...]
+    ) -> List[str]:
         """The problems with the transformed template; empty when there are none.
 
         * a resource of a type GovCloud does not offer (the deny-list holds the
@@ -948,16 +1056,22 @@ class TemplateEdit:
         for name, body in self.resources.items():
             rtype = str(body.get("Type", "")) if isinstance(body, dict) else ""
             if rtype in denied or rtype.startswith(denied_prefixes):
-                issues.append(f"resource {name} has type {rtype}, which GovCloud does not offer")
+                issues.append(
+                    f"resource {name} has type {rtype}, which GovCloud does not offer"
+                )
         issues.extend(self.dangling_references())
         for name, body in self.resources.items():
             props = (body or {}).get("Properties") or {}
             documents = [props.get("PolicyDocument")] + [
-                p.get("PolicyDocument") for p in props.get("Policies") or [] if isinstance(p, dict)
+                p.get("PolicyDocument")
+                for p in props.get("Policies") or []
+                if isinstance(p, dict)
             ]
             for document in documents:
                 if isinstance(document, dict) and document.get("Statement") == []:
-                    issues.append(f"resource {name} has a policy with an empty Statement list")
+                    issues.append(
+                        f"resource {name} has a policy with an empty Statement list"
+                    )
         return issues
 
     def _sam_generated(self, name: str) -> bool:
@@ -969,7 +1083,8 @@ class TemplateEdit:
         if "AWS::Serverless" not in str(self.template.get("Transform", "")):
             return False
         return any(
-            name.startswith(owner) and name != owner
+            name.startswith(owner)
+            and name != owner
             and str((body or {}).get("Type", "")).startswith("AWS::Serverless::")
             for owner, body in self.resources.items()
         )
@@ -984,12 +1099,22 @@ class TemplateEdit:
             for name in sorted(refs.names - declared):
                 if self._sam_generated(name):
                     continue
-                issues.append(f"{where} refers to {name}, which the template does not declare"
-                              + (" (removed by the transform)" if name in self.removed_ids else ""))
+                issues.append(
+                    f"{where} refers to {name}, which the template does not declare"
+                    + (
+                        " (removed by the transform)"
+                        if name in self.removed_ids
+                        else ""
+                    )
+                )
             for name in sorted(refs.conditions - conditions):
-                issues.append(f"{where} uses condition {name}, which the template does not declare")
+                issues.append(
+                    f"{where} uses condition {name}, which the template does not declare"
+                )
             for name in sorted(refs.mappings - mappings):
-                issues.append(f"{where} reads mapping {name}, which the template does not declare")
+                issues.append(
+                    f"{where} reads mapping {name}, which the template does not declare"
+                )
 
         for section in ("Resources", "Outputs"):
             for name, body in (self.template.get(section) or {}).items():
@@ -998,12 +1123,16 @@ class TemplateEdit:
                 note(f"{section[:-1].lower()} {name}", collect_references(body))
                 condition = body.get("Condition")
                 if isinstance(condition, str) and condition not in conditions:
-                    issues.append(f"{section[:-1].lower()} {name} has condition {condition}, "
-                                  "which the template does not declare")
+                    issues.append(
+                        f"{section[:-1].lower()} {name} has condition {condition}, "
+                        "which the template does not declare"
+                    )
                 deps = body.get("DependsOn")
                 for dep in [deps] if isinstance(deps, str) else deps or []:
                     if dep not in self.resources:
-                        issues.append(f"resource {name} depends on {dep}, which the template does not declare")
+                        issues.append(
+                            f"resource {name} depends on {dep}, which the template does not declare"
+                        )
         for name, body in self.conditions.items():
             refs = collect_references(body)
             note(f"condition {name}", refs)

@@ -44,8 +44,12 @@ MAIN_TEMPLATE = "lma-main.yaml"
 GOVCLOUD_MAIN_TEMPLATE = "lma-main-govcloud.yaml"
 GOVCLOUD_DIR = "govcloud"
 
-_PATH_STYLE = re.compile(r"^https://s3[.-](?P<region>[a-z0-9-]+)\.amazonaws\.com/(?P<bucket>[^/]+)/(?P<key>.+)$")
-_VIRTUAL_STYLE = re.compile(r"^https://(?P<bucket>[^/]+)\.s3[.-](?P<region>[a-z0-9-]+)\.amazonaws\.com/(?P<key>.+)$")
+_PATH_STYLE = re.compile(
+    r"^https://s3[.-](?P<region>[a-z0-9-]+)\.amazonaws\.com/(?P<bucket>[^/]+)/(?P<key>.+)$"
+)
+_VIRTUAL_STYLE = re.compile(
+    r"^https://(?P<bucket>[^/]+)\.s3[.-](?P<region>[a-z0-9-]+)\.amazonaws\.com/(?P<key>.+)$"
+)
 
 
 class GovCloudPublishError(RuntimeError):
@@ -95,11 +99,14 @@ def govcloud_key(key: str, prefix: str, prefix_and_version: str) -> str:
         raise GovCloudPublishError(
             f"the nested template {key} is outside this publish's {head} prefix"
         )
-    return f"{head}{GOVCLOUD_DIR}/{key[len(head):]}"
+    return f"{head}{GOVCLOUD_DIR}/{key[len(head) :]}"
 
 
-def lint_templates(paths: List[str], region: str = LINT_REGION,
-                   run: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> LintResult:
+def lint_templates(
+    paths: List[str],
+    region: str = LINT_REGION,
+    run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+) -> LintResult:
     """cfn-lint the templates for ``region``; the result's ``errors`` are its E lines.
 
     cfn-lint is offline: it needs neither credentials nor a network. It is
@@ -137,7 +144,9 @@ def lint_templates(paths: List[str], region: str = LINT_REGION,
     # Exit codes are a bit mask: 2 errors, 4 warnings, 8 informational. Any other
     # failure (1, or a crash) with no E line still fails the gate.
     if result.returncode not in (0, 2, 4, 6, 8, 10, 12, 14) and not errors:
-        errors.append(f"cfn-lint exited with {result.returncode}: {(result.stderr or '').strip()[:500]}")
+        errors.append(
+            f"cfn-lint exited with {result.returncode}: {(result.stderr or '').strip()[:500]}"
+        )
     return LintResult(errors, warnings)
 
 
@@ -165,7 +174,9 @@ def publish_govcloud(
     def loader(kind: str, parent: Optional[str], resource: Optional[Dict[str, Any]]):
         if resource is None:
             if kind != "main":
-                raise GovCloudPublishError(f"no published copy of the standalone template {kind}")
+                raise GovCloudPublishError(
+                    f"no published copy of the standalone template {kind}"
+                )
             key = f"{prefix}/{MAIN_TEMPLATE}"
         else:
             url = (resource.get("Properties") or {}).get("TemplateURL")
@@ -182,7 +193,10 @@ def publish_govcloud(
         raise GovCloudPublishError(str(error)) from error
 
     # Point each nested stack at its parent's GovCloud copy of the child.
-    keys = {location: govcloud_key(location, prefix, prefix_and_version) for location in tree.nodes}
+    keys = {
+        location: govcloud_key(location, prefix, prefix_and_version)
+        for location in tree.nodes
+    }
     for (parent, logical_id), child in tree.edges.items():
         resource = tree.nodes[parent].template["Resources"][logical_id]
         resource["Properties"]["TemplateURL"] = (
@@ -202,7 +216,8 @@ def publish_govcloud(
         if lint_result.errors:
             raise GovCloudPublishError(
                 f"cfn-lint --region {LINT_REGION} found {len(lint_result.errors)} error(s) in the "
-                "GovCloud templates:\n" + "\n".join(f"  {e}" for e in lint_result.errors[:50])
+                "GovCloud templates:\n"
+                + "\n".join(f"  {e}" for e in lint_result.errors[:50])
             )
         uploaded: Dict[str, str] = {}
         # Children first, so a parent never names a template that is not there yet.
