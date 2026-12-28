@@ -8,17 +8,15 @@ authorizer (``api_authorizer``) with one of two key sets:
 
 * ``cognito`` (the default): the user pool's published keys, so the token is
   one Cognito issued to a real sign-in, exactly as on a deployed stack.
-* ``dev`` (``LMA_LOCAL_AUTH=dev``): a key generated on this machine and kept in
+* ``dev``: a key generated on this machine and kept in
   ``~/.lma-local/dev-signing-key.pem`` (mode 0600), and tokens minted with it
-  by ``api_server.py token``. For trying the API with no user pool at all. The
-  server accepts it only on loopback, only when every AWS endpoint it uses is
-  local, and prints a banner saying so.
+  (``mint_dev_token``), for checking the API's authorizer with no user pool.
 
 ``POST /iam/op/{field}`` takes a SigV4 signature (service ``execute-api``),
-recomputed here with the server's own AWS credentials, which in local mode
-are the AWS Emulator's keys for this run: a backend function the server runs,
-or a script with the same credentials, is admitted; a request signed with any
-other key, unsigned, or signed more than five minutes ago is refused.
+recomputed here with the server's own AWS credentials: a backend function the
+server runs, or a script with the same credentials, is admitted; a request
+signed with any other key, unsigned, or signed more than five minutes ago is
+refused.
 """
 
 from __future__ import annotations
