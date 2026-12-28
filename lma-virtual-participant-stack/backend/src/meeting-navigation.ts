@@ -98,10 +98,13 @@ export async function gotoMeetingPage(
 
 /** Host patterns per platform, including the redirect targets each one uses. */
 export const MEETING_HOST_PATTERNS = {
-    // Zoom redirects zoom.us/wc/<id>/join -> app.zoom.us/wc/<id>/join.
-    zoom: /https:\/\/([a-z0-9-]+\.)*zoom\.us\//,
-    // Teams uses teams.microsoft.com and teams.live.com (anonymous join).
-    teams: /https:\/\/teams\.(microsoft|live)\.com\//,
+    // Zoom redirects zoom.us/wc/<id>/join -> app.zoom.us/wc/<id>/join, and a
+    // ZoomGov meeting number to www.zoomgov.com (or www.zoomgov.mil).
+    zoom: /https:\/\/([a-z0-9-]+\.)*(zoom\.us|zoomgov\.com|zoomgov\.mil)\//,
+    // Teams uses teams.microsoft.com and teams.live.com (anonymous join),
+    // teams.cloud.microsoft, and gov.teams.microsoft.us (GCC High) and
+    // dod.teams.microsoft.us (DoD) on the government clouds.
+    teams: /https:\/\/(teams\.(microsoft|live)\.com|teams\.cloud\.microsoft|([a-z0-9-]+\.)*teams\.microsoft\.us)\//,
     webex: /https:\/\/([a-z0-9-]+\.)*webex\.com\//,
     chime: /https:\/\/([a-z0-9-]+\.)*chime\.aws\//,
     // Meet, and Google's cookie-consent page that some regions see before it.

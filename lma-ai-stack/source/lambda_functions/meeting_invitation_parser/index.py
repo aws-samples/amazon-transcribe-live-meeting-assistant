@@ -7,6 +7,7 @@ import logging
 import os
 import re
 from datetime import datetime, timedelta
+from urllib.parse import urlsplit
 
 import boto3
 from bedrock_compat import INVITATION_PARSER_MAX_TOKENS, build_inference_config, extract_text
@@ -104,12 +105,16 @@ CRITICAL MEETING ID AND PASSWORD RULES:
 2. For meetingPlatform, use one of: ZOOM, TEAMS, CHIME, WEBEX, GOOGLE_MEET
 3. Extract meeting ID from URLs when possible (e.g., Zoom meeting ID from zoom.us URLs)
 4. For Zoom, extract the numeric meeting ID, not the full URL. Remove any spaces from the meeting ID (e.g., "961 8750 1703" should become "96187501703")
+   - Exception: for a ZoomGov link (on zoomgov.com or zoomgov.mil, e.g.
+     https://agency.zoomgov.com/j/1601234567?pwd=...), set meetingId to the COMPLETE join URL.
 5. For Teams, extract the numeric meeting ID and the passcode separately, NOT the full URL.
    - New format URLs look like https://teams.microsoft.com/meet/MEETINGID?p=PASSCODE
      where the meetingId is ONLY the numeric part (e.g. "243574196567966") and the
      meetingPassword is the value of the "p" parameter (e.g. "ixpjsDWNj8cLxyHlQD").
    - For older "meetup-join" URLs (https://teams.microsoft.com/l/meetup-join/...) where there
      is no separate numeric ID or passcode, use the full join URL as the meetingId.
+   - Exception: for a US government Teams link (on teams.microsoft.us, gov.teams.microsoft.us or
+     dod.teams.microsoft.us), set meetingId to the COMPLETE join URL, in either format.
 6. For Webex, there are two URL styles:
    - Personal-room URLs look like https://meetXXXX.webex.com/meet/prYYYYYYYYYY. For these,
      extract ONLY the numeric meeting ID (YYYYYYYYYY) WITHOUT the "pr" prefix. For example,
@@ -334,7 +339,47 @@ def normalize_meeting_password(password, platform):
     return cleaned or None
 
 
-def validate_parsed_data(data):
+# Government-cloud meeting hosts: ZoomGov, and Teams GCC High and DoD (GCC uses
+# the commercial Teams domains). A meeting on one of these is joined on its own
+# cloud's web client, so the Virtual Participant needs the whole join link: a
+# bare meeting ID or Teams numeric ID would send it to the commercial cloud.
+_GOV_MEETING_HOSTS = (
+    ("ZOOM", ("zoomgov.com", "zoomgov.mil")),
+    ("TEAMS", ("teams.microsoft.us",)),
+)
+_LINK_IN_TEXT = re.compile(r"https?://[^\s<>\"'()\[\]{}]+", re.IGNORECASE)
+
+
+def gov_meeting_platform(value):
+    """The platform of a government-cloud meeting link (ZOOM or TEAMS), or None."""
+    text = (value or "").strip()
+    if not re.match(r"^https?://", text, re.IGNORECASE):
+        return None
+    try:
+        host = (urlsplit(text).hostname or "").lower()
+    except ValueError:
+        return None
+    for platform, suffixes in _GOV_MEETING_HOSTS:
+        if any(host == suffix or host.endswith("." + suffix) for suffix in suffixes):
+            return platform
+    return None
+
+
+def gov_meeting_link_in_text(text, platform=None):
+    """The first government-cloud meeting link in an invitation, as (platform, link), or None.
+
+    Trailing punctuation that ends a sentence is not part of the link. With a
+    platform, only a link of that platform is returned.
+    """
+    for match in _LINK_IN_TEXT.finditer(text or ""):
+        link = match.group(0).rstrip(".,;:!?")
+        found = gov_meeting_platform(link)
+        if found and (platform is None or found == platform):
+            return found, link
+    return None
+
+
+def validate_parsed_data(data, invitation_text=""):
     """Validate and clean parsed meeting data"""
     if not isinstance(data, dict):
         return data
@@ -371,8 +416,20 @@ def validate_parsed_data(data):
         else:
             data["meetingPlatform"] = "ZOOM"  # Default to Zoom
 
+    # A ZoomGov or Teams GCC High / DoD meeting keeps its whole join link as the
+    # meeting ID, even when the model reduced it to a number: the link's host is
+    # what tells the Virtual Participant which cloud to join on.
+    gov_platform = gov_meeting_platform(data.get("meetingId"))
+    if not gov_platform and data.get("meetingPlatform") in (None, "", "ZOOM", "TEAMS"):
+        found = gov_meeting_link_in_text(invitation_text, data.get("meetingPlatform") or None)
+        if found:
+            gov_platform, data["meetingId"] = found
+    if gov_platform:
+        data["meetingId"] = data["meetingId"].strip()
+        data["meetingPlatform"] = gov_platform
+
     # Clean up meeting ID for Zoom (extract numeric ID from URL)
-    if data.get("meetingPlatform") == "ZOOM" and data.get("meetingId"):
+    if data.get("meetingPlatform") == "ZOOM" and data.get("meetingId") and not gov_platform:
         meeting_id = data["meetingId"]
         # Extract numeric meeting ID from Zoom URL
         zoom_id_match = re.search(r"(\d{9,11})", meeting_id)
@@ -436,7 +493,7 @@ def validate_parsed_data(data):
     # New format: https://teams.microsoft.com/meet/243574196567966?p=ixpjsDWNj8cLxyHlQD
     #   -> meetingId="243574196567966", meetingPassword="ixpjsDWNj8cLxyHlQD"
     # Older "meetup-join" URLs have no separate numeric ID/passcode, so the full URL is kept.
-    if data.get("meetingPlatform") == "TEAMS" and data.get("meetingId"):
+    if data.get("meetingPlatform") == "TEAMS" and data.get("meetingId") and not gov_platform:
         meeting_id = data["meetingId"]
         teams_new_match = re.search(
             r"teams\.microsoft\.com/(?:v2/.*?)?meet/(\d+)", meeting_id, re.IGNORECASE
@@ -497,7 +554,7 @@ def handler(event, context):
 
         if result["success"]:
             # Validate and clean the parsed data
-            result["data"] = validate_parsed_data(result["data"])
+            result["data"] = validate_parsed_data(result["data"], invitation_text)
 
             # Reject a platform the Virtual Participant has no handler for, rather
             # than auto-filling the create form with it: the launch would fail with

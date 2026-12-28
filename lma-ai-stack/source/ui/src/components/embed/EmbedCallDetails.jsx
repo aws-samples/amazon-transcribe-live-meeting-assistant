@@ -106,7 +106,7 @@ const EmbedChatPanel = ({ item }) => {
   useChatKeyframeLinks(item.callId);
   // Note: encodeURIComponent is required because callId may contain characters like '+'
   // which URLSearchParams.get() would otherwise decode as a space.
-  const iframeSrc = `/strands-chat.html?callId=${encodeURIComponent(item.callId)}`;
+  const iframeSrc = `${import.meta.env.BASE_URL}strands-chat.html?callId=${encodeURIComponent(item.callId)}`;
 
   if (runtimeEnv.VITE_ENABLE_AGENT_ASSIST !== 'true') {
     return (

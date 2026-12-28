@@ -154,6 +154,19 @@ jobs:
         if: steps.areas.outputs.cfn_lint != 'false'
         run: make lint-cfn
 
+      # ARNs, console links and Cognito principals that name one AWS partition, in
+      # the templates and in non-test code (scripts/ci/check_arn_partitions.py).
+      - name: Check ARN partitions
+        if: steps.areas.outputs.arn_partitions != 'false'
+        run: make check-arn-partitions
+
+      # The AWS GovCloud (US) transform `lma publish --govcloud` runs, over the
+      # source templates, then cfn-lint for us-gov-west-1
+      # (scripts/ci/check_govcloud_templates.py).
+      - name: Check the AWS GovCloud (US) templates
+        if: steps.areas.outputs.govcloud_templates != 'false'
+        run: make check-govcloud-templates
+
       # ruff check + format check over the Lambda functions, the Lambda layers,
       # scripts/pr_review, scripts/ci and the demo recorder (read-only; `make lint-python`
       # is the fixing form).

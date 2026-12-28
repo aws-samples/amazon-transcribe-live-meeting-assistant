@@ -74,7 +74,7 @@ CASE_MODELS = (
 )
 
 #: Regions the catalogue has no entry for, to cover the by-rule path.
-UNLISTED_REGIONS = ("us-gov-west-1", "eu-south-2", "me-central-1")
+UNLISTED_REGIONS = ("us-gov-east-1", "eu-south-2", "me-central-1")
 
 
 def offered_models() -> List[str]:

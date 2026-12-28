@@ -736,7 +736,7 @@ const StreamAudio = ({ mode: modeProp = undefined }) => {
         DEBUG - [${new Date().toISOString()}]: Registering and adding AudioWorklet processor to capture audio
       `);
       try {
-        await audioContext.current.audioWorklet.addModule('./worklets/recording-processor.js');
+        await audioContext.current.audioWorklet.addModule(`${import.meta.env.BASE_URL}worklets/recording-processor.js`);
       } catch (error) {
         logger.debug(`
           DEBUG - [${new Date().toISOString()}]: Error registering AudioWorklet processor: ${error}

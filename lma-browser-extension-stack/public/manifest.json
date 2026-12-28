@@ -25,7 +25,9 @@
   "content_scripts": [
     {
       "matches": [
-        "https://*.zoom.us/*"
+        "https://*.zoom.us/*",
+        "https://*.zoomgov.com/*",
+        "https://*.zoomgov.mil/*"
       ],
       "js": [
         "content_scripts/mutation-summary.js",

@@ -68,7 +68,7 @@ def test_a_local_launch_job_boots_the_stack_and_app_rather_than_the_launcher(run
     assert run(_snippet(*DISPATCH), VP_LAUNCH_TYPE="FARGATE") == []
 
 
-WEBSOCKIFY = ("WEBSOCKIFY_BIND=0.0.0.0", "localhost:5900")
+WEBSOCKIFY = ("WEBSOCKIFY_BIND=0.0.0.0", "\"${WEBSOCKIFY_TARGET[@]}\"")
 
 
 def test_the_local_container_keeps_novnc_on_its_loopback_interface(run) -> None:
@@ -78,3 +78,14 @@ def test_the_local_container_keeps_novnc_on_its_loopback_interface(run) -> None:
 @pytest.mark.parametrize("launch_type", ["FARGATE", "EC2", "MICROVM", ""])
 def test_deployed_tasks_serve_novnc_on_their_own_address(run, launch_type) -> None:
     assert "0.0.0.0:5901" in run(_snippet(*WEBSOCKIFY), VP_LAUNCH_TYPE=launch_type)
+
+
+def test_a_task_with_a_signing_secret_checks_tokens_on_its_own_address(run) -> None:
+    recorded = run(
+        _snippet(*WEBSOCKIFY),
+        VP_LAUNCH_TYPE="FARGATE",
+        VNC_TOKEN_SIGNING_SECRET_ARN="arn:aws-us-gov:secretsmanager:us-gov-west-1:123456789012:secret:vnc",
+    )
+    assert "0.0.0.0:5901" in recorded
+    assert "--token-plugin" in recorded
+    assert "localhost:5900" not in recorded

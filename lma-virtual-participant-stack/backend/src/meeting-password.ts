@@ -58,12 +58,17 @@ export function zoomPasswordKind(password: string | undefined | null): ZoomPassw
 }
 
 /**
- * The Zoom web-client join URL. A link token goes on it as `pwd`, the way a
- * Zoom join link carries it; a passcode does not, because it is typed into
- * the join screen instead.
+ * The Zoom web-client join URL, on `origin`: zoom.us, or the ZoomGov domain
+ * of a ZoomGov meeting (meeting-clouds.ts). A link token goes on it as `pwd`,
+ * the way a Zoom join link carries it; a passcode does not, because it is
+ * typed into the join screen instead.
  */
-export function zoomWebJoinUrl(meetingId: string, password: string | undefined | null): string {
-    const base = `https://zoom.us/wc/${meetingId}/join`;
+export function zoomWebJoinUrl(
+    meetingId: string,
+    password: string | undefined | null,
+    origin: string | undefined | null = 'https://zoom.us',
+): string {
+    const base = `${(origin || 'https://zoom.us').replace(/\/+$/, '')}/wc/${meetingId}/join`;
     const value = (password ?? '').trim();
     if (!value || zoomPasswordKind(value) !== 'link-token') return base;
     return `${base}?pwd=${encodeURIComponent(value)}`;

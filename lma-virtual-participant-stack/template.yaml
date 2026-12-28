@@ -1061,10 +1061,10 @@ Resources:
                   - s3:Abort*
                 Resource:
                   - !Sub
-                    - "arn:aws:s3:::${bucket}"
+                    - "arn:${AWS::Partition}:s3:::${bucket}"
                     - bucket: !Ref S3BucketName
                   - !Sub
-                    - "arn:aws:s3:::${bucket}/*"
+                    - "arn:${AWS::Partition}:s3:::${bucket}/*"
                     - bucket: !Ref S3BucketName
               - Effect: Allow
                 Action:
@@ -1196,7 +1196,7 @@ Resources:
                   - "dynamodb:GetItem"
                   - "dynamodb:UpdateItem"
                 Resource:
-                  - !Sub "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${VPTaskRegistryTableName}"
+                  - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${VPTaskRegistryTableName}"
               - Effect: Allow
                 Action:
                   - "kms:Decrypt"
@@ -1233,7 +1233,7 @@ Resources:
                   - "dynamodb:UpdateItem"
                   - "dynamodb:DeleteItem"
                 Resource:
-                  - !Sub "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${DomSelectorCacheTableName}"
+                  - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${DomSelectorCacheTableName}"
               - Effect: Allow
                 Action:
                   - "kms:Decrypt"
@@ -1296,13 +1296,13 @@ Resources:
               - Effect: Allow
                 Action:
                   - s3:ListBucket
-                Resource: !Sub "arn:aws:s3:::${VPProfilesBucketName}"
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${VPProfilesBucketName}"
               - Effect: Allow
                 Action:
                   - s3:GetObject
                   - s3:PutObject
                   - s3:DeleteObject
-                Resource: !Sub "arn:aws:s3:::${VPProfilesBucketName}/profiles/*"
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${VPProfilesBucketName}/profiles/*"
               - Effect: Allow
                 Action:
                   - kms:Decrypt
@@ -1322,7 +1322,7 @@ Resources:
                   - secretsmanager:GetSecretValue
                   - secretsmanager:DescribeSecret
                 Resource:
-                  - !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${LMAStackName}/zoom-credentials/*"
+                  - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${LMAStackName}/zoom-credentials/*"
               - Effect: Allow
                 Action:
                   - kms:Decrypt
@@ -1380,7 +1380,7 @@ Resources:
                 Action:
                   - "dynamodb:GetItem"
                   - "dynamodb:Query"
-                Resource: !Sub "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/*NovaSonicConfig*"
+                Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/*NovaSonicConfig*"
               - Effect: Allow
                 Action:
                   - "kms:Decrypt"
@@ -1420,8 +1420,8 @@ Resources:
       MaxSessionDuration: 36000
       ManagedPolicyArns:
         # AWS managed policies required to allow ECS task to function properly.
-        - arn:aws:iam::aws:policy/service-role/AmazonEC2ContainerServiceEventsRole
-        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonEC2ContainerServiceEventsRole"
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
         - !GetAtt LogsPolicy.PolicyArn
       PermissionsBoundary: !If
         - HasPermissionsBoundary
@@ -1523,8 +1523,8 @@ Resources:
               Service: ec2.amazonaws.com
             Action: sts:AssumeRole
       ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AmazonEC2ContainerServiceforEC2Role
-        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonEC2ContainerServiceforEC2Role"
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
       PermissionsBoundary: !If
         - HasPermissionsBoundary
         - !Ref PermissionsBoundaryArn
@@ -3035,8 +3035,8 @@ Resources:
                   - scheduler:UpdateSchedule
                   - scheduler:DeleteSchedule
                 Resource:
-                  - arn:aws:scheduler:*:*:schedule/*
-                  - arn:aws:scheduler:*:*:schedule-group/default
+                  - !Sub "arn:${AWS::Partition}:scheduler:*:*:schedule/*"
+                  - !Sub "arn:${AWS::Partition}:scheduler:*:*:schedule-group/default"
         - PolicyName: PassRolePolicy
           PolicyDocument:
             Version: "2012-10-17"
@@ -3055,7 +3055,7 @@ Resources:
                 Action:
                   - dynamodb:UpdateItem
                   - dynamodb:GetItem
-                Resource: !Sub "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/*VirtualParticipant*"
+                Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/*VirtualParticipant*"
               # The VirtualParticipant DDB table is encrypted with the
               # customer-managed CMK. UpdateItem requires kms:Decrypt
               # and kms:GenerateDataKey on the key (DDB calls KMS via
@@ -3642,8 +3642,8 @@ Resources:
               Service: lambda.amazonaws.com
             Action: sts:AssumeRole
       ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
-        - arn:aws:iam::aws:policy/AWSXRayDaemonWriteAccess
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXRayDaemonWriteAccess"
       PermissionsBoundary: !If
         - HasPermissionsBoundary
         - !Ref PermissionsBoundaryArn
@@ -3661,8 +3661,8 @@ Resources:
                   # Moves the schedule when a scheduled VP's launch settings change.
                   - scheduler:UpdateSchedule
                 Resource: 
-                  - !Sub "arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${VPScheduleGroup}/*"
-                  - !Sub "arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule-group/${VPScheduleGroup}"
+                  - !Sub "arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${VPScheduleGroup}/*"
+                  - !Sub "arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule-group/${VPScheduleGroup}"
               - Effect: Allow
                 Action:
                   - ecs:RunTask
@@ -3854,8 +3854,11 @@ Resources:
                       })
                   }
               else:
+                  # The universal target's ARN carries the partition, which the
+                  # scheduler role's own ARN (from this template) reports.
+                  partition = os.environ['SCHEDULER_ROLE_ARN'].split(':')[1]
                   target = {
-                      'Arn': 'arn:aws:scheduler:::aws-sdk:ecs:runTask',
+                      'Arn': f'arn:{partition}:scheduler:::aws-sdk:ecs:runTask',
                       'RoleArn': os.environ['SCHEDULER_ROLE_ARN'],
                       'Input': json.dumps(_ecs_params(
                           vp_id, new_image, launch_type, meeting_time_int,
@@ -4133,7 +4136,7 @@ Resources:
               Service: lambda.amazonaws.com
             Action: sts:AssumeRole
       ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
       PermissionsBoundary: !If
         - HasPermissionsBoundary
         - !Ref PermissionsBoundaryArn
@@ -4148,14 +4151,14 @@ Resources:
                   - dynamodb:UpdateItem
                   - dynamodb:GetItem
                 Resource:
-                  - !Sub "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${VirtualParticipantTableName}"
+                  - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${VirtualParticipantTableName}"
               - Effect: Allow
                 Action:
                   - dynamodb:GetItem
                   - dynamodb:Scan
                   - dynamodb:DeleteItem
                 Resource:
-                  - !Sub "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${VPTaskRegistryTableName}"
+                  - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${VPTaskRegistryTableName}"
               - Effect: Allow
                 Action:
                   - kinesis:PutRecord

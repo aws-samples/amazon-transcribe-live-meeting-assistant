@@ -17,6 +17,7 @@ title: "Virtual Participant"
 - [Supported Platforms](#supported-platforms)
   - [Google Meet](#google-meet)
   - [Zoom passcodes and join links](#zoom-passcodes-and-join-links)
+  - [Government meeting clouds (ZoomGov, Teams GCC High and DoD)](#government-meeting-clouds-zoomgov-teams-gcc-high-and-dod)
 - [Joining a Meeting](#joining-a-meeting)
   - [Reviewing the launch settings](#reviewing-the-launch-settings)
   - [Joining the same meeting again](#joining-the-same-meeting-again)
@@ -600,8 +601,8 @@ tenant are not known yet.
 
 ## Supported Platforms
 
-- Zoom
-- Microsoft Teams (from the browser through the Teams web client by default, or through Azure Communication Services when an ACS connection string is configured, falling back to the browser when the meeting's tenant refuses ACS; see [Teams ACS SDK Join](teams-acs-sdk.md))
+- Zoom, including ZoomGov (see [Government meeting clouds](#government-meeting-clouds-zoomgov-teams-gcc-high-and-dod))
+- Microsoft Teams, including GCC, GCC High and DoD meetings (from the browser through the Teams web client by default, or through Azure Communication Services when an ACS connection string is configured, falling back to the browser when the meeting's tenant refuses ACS; see [Teams ACS SDK Join](teams-acs-sdk.md))
 - Amazon Chime
 - WebEx
 - Google Meet (see [Google Meet](#google-meet) for what the meeting's organiser has to allow)
@@ -633,7 +634,7 @@ What has been observed in live attempts, from a browser on an Amazon EC2 host an
 A Zoom meeting can be given to the VP in two ways: as the numeric meeting ID with the meeting passcode, or as the meeting's full join link.
 
 - **Meeting ID and passcode.** The passcode is the one the invitation text shows, for example `Passcode: 1234 5678`. Zoom limits a passcode to 10 characters ("By default, a passcode can only have a maximum length of 10 characters", in the `password` field of Zoom's [Create a meeting](https://developers.zoom.us/docs/api/meetings/) API reference). The VP removes the grouping spaces from a numeric passcode and types it into the passcode box on Zoom's join screen.
-- **Join link.** For Zoom, the meeting ID may be the full join link, such as `https://us05web.zoom.us/j/81234567890?pwd=...`, in the create form, `lma vp create`, the SDK, or the meeting assistant's `start_meeting_now` and `schedule_meeting` tools. The VP reads the meeting number and the link's `pwd` value from links of the forms `/j/<number>`, `/wc/<number>/join` and `/wc/join/<number>` on `zoom.us` or any of its subdomains. If a passcode is also given, the VP uses the passcode.
+- **Join link.** For Zoom, the meeting ID may be the full join link, such as `https://us05web.zoom.us/j/81234567890?pwd=...`, in the create form, `lma vp create`, the SDK, or the meeting assistant's `start_meeting_now` and `schedule_meeting` tools. The VP reads the meeting number and the link's `pwd` value from links of the forms `/j/<number>`, `/wc/<number>/join` and `/wc/join/<number>` on `zoom.us` or any of its subdomains, and on ZoomGov's `zoomgov.com` and `zoomgov.mil` (see [Government meeting clouds](#government-meeting-clouds-zoomgov-teams-gcc-high-and-dod)). If a passcode is also given, the VP uses the passcode.
 - **Personal meeting link.** A personal meeting link, `https://<name>.zoom.us/my/<room>` with or without `?pwd=...`, does not carry the meeting number, so before it joins the VP asks Zoom for the link once, without following the redirect, and takes the meeting number from the `/j/<number>` link Zoom redirects to. The `pwd` value comes from the personal link, or else from the redirect, and is used as a join link's is; a passcode given separately is used instead. Only the host and the meeting number are logged. If the request fails or Zoom does not redirect to a meeting, the join ends with `pre-join:zoom-link-unresolved` and the message *"Zoom did not resolve this personal meeting link; create the Virtual Participant with the meeting ID and passcode instead."* Zoom redirects a room name it does not know to a meeting number too, so a mistyped name is found out only on the join screen, where Zoom says the meeting does not exist and the VP stops with *"Invalid meeting ID"* (`error:meeting-not-found`). The create form lists the Zoom link forms that work under the field when a link is entered.
 
 The `pwd` value of a join link is not the passcode: it is an encoded form of it, usually 32 characters ending in `.1`, and the passcode box refuses it. A meeting password that is longer than 10 characters, or ends in a period followed by digits, is therefore treated as a link's `pwd` value. The VP's web-client join opens the meeting at `/wc/<number>/join?pwd=<value>`, as the link does, and does not type the value. If Zoom still asks for a passcode, for example because the value was cut off, the VP sets `MANUAL_ACTION_REQUIRED` with the message *"The meeting password looks like the pwd value from a Zoom link and Zoom did not accept it; enter the meeting passcode from the invitation and select Join."* Enter the passcode and select **Join** in the live view; if nobody does within five minutes, the join ends with `pre-join:passcode-not-entered`.
@@ -641,6 +642,31 @@ The `pwd` value of a join link is not the passcode: it is an encoded form of it,
 The meeting assistant's `start_meeting_now` and `schedule_meeting` tools check a Zoom meeting before creating the VP. A password longer than 10 characters is refused unless it has the shape of a whole `pwd` value (at least 30 letters and digits, then a period and digits, the shape seen on Zoom links) or the meeting ID is a join link with its own `pwd` value, and a meeting ID that is a link must be a Zoom join link of one of the forms above.
 
 The Zoom Meeting SDK join (used when Zoom Meeting SDK credentials are configured) passes the password to the SDK unchanged. Whether the SDK accepts a link's `pwd` value in place of the passcode has not been tested, so give the SDK path the passcode from the invitation.
+
+### Government meeting clouds (ZoomGov, Teams GCC High and DoD)
+
+The VP joins meetings on the US government clouds of Zoom and Microsoft Teams, each on that cloud's own web client. Give it the meeting's join link from the invitation: the link's host is what tells the VP which cloud the meeting is on. The create form, the invitation parser, `lma vp create`, the SDK and the meeting assistant's `start_meeting_now` and `schedule_meeting` tools all keep a government-cloud link whole.
+
+| Cloud | Hosts the VP recognises | Join links read | Web client the VP opens |
+|-------|-------------------------|-----------------|-------------------------|
+| Zoom | `zoom.us` and its subdomains | `/j/<number>`, `/wc/<number>/join`, `/wc/join/<number>`, `/my/<room>` | `https://zoom.us/wc/<number>/join` |
+| ZoomGov | `zoomgov.com`, `zoomgov.mil` and their subdomains | the same forms | `https://zoomgov.com/wc/<number>/join` (`zoomgov.mil` for a link on that domain) |
+| Teams (commercial, and GCC) | `teams.microsoft.com`, `teams.cloud.microsoft`, `teams.live.com` | `/meet/<id>?p=<passcode>`, `/l/meetup-join/...` | `https://teams.microsoft.com/v2/?meetingjoin=true#<route>&anon=true` |
+| Teams GCC High | `teams.microsoft.us`, `gov.teams.microsoft.us` | the same forms | the same route on `https://gov.teams.microsoft.us` |
+| Teams DoD | `dod.teams.microsoft.us` | the same forms | the same route on `https://dod.teams.microsoft.us` |
+
+The Teams web-client hosts are the ones Microsoft lists for each cloud ([GCC High endpoints](https://learn.microsoft.com/en-us/microsoft-365/enterprise/microsoft-365-u-s-government-gcc-high-endpoints), [DoD endpoints](https://learn.microsoft.com/en-us/microsoft-365/enterprise/microsoft-365-u-s-government-dod-endpoints)). Teams GCC uses the commercial Teams domains, so a GCC meeting needs nothing extra and is joined like any other Teams meeting. A GCC High link on `teams.microsoft.us` itself is opened on `gov.teams.microsoft.us`, because `teams.microsoft.us` answers HTTPS with a certificate for other names. `<route>` is the link's own path and query for a `meetup-join` link, and `/meet/<id>?p=<passcode>` for the newer form; a passcode given separately is used instead of the link's.
+
+**ZoomGov meeting numbers without a link.** ZoomGov meeting numbers look like Zoom's. `zoom.us` answers a ZoomGov meeting number with a redirect to the ZoomGov host that serves it (`www.zoomgov.com`, or `www.zoomgov.mil` for some numbers), so a bare meeting number given with its passcode still reaches a ZoomGov meeting. When the cloud matters before the join (the Zoom Meeting SDK join method, or a stored Zoom account the VP would sign in with), the VP asks `zoom.us` once, without following the redirect, which cloud the number is on.
+
+**What changes on a government cloud.**
+
+- **ZoomGov is joined as a guest with the web client.** The stored Zoom account (see [Zoom Sign-in](#zoom-sign-in)) is a `zoom.us` account and does not sign in to ZoomGov, and the deployment's Zoom Meeting SDK app is a `zoom.us` Marketplace app, so neither is used for a ZoomGov meeting. The log says so in a `[zoom]` line.
+- **Teams GCC High and DoD are joined with the browser, not Azure Communication Services.** An ACS identity is issued by an Azure resource in the commercial cloud, and the ACS join has not been tried against a government tenant, so a GCC High or DoD meeting uses the browser join whatever `MEETING_TEAMS_METHOD` says. The log says so in a `[teams]` line.
+- **The anonymous Teams client on GCC High and DoD is the full web client.** On these clouds the anonymous pre-join is the `/v2/` client's own screen (name field and **Join now**, the same `prejoin-display-name-input` and `prejoin-join-button` elements the VP reads), not the light-meetings client commercial Teams sends guests to.
+- The browser extension recognises `zoomgov.com` and `zoomgov.mil` meeting tabs as Zoom; it already recognised GCC High and DoD Teams tabs (`teams.microsoft.us` and its subdomains).
+
+**What has been observed, and what has not.** On 2026-12-28, from a browser on an Amazon EC2 host, not signed in: `zoom.us/wc/<number>/join` redirected numbers beginning `160` and `161` to `www.zoomgov.com` and one beginning `162` to `www.zoomgov.mil`; the GCC High and DoD web clients showed their pre-join screen (name field and a disabled **Join now**) for a `meetup-join` link whose meeting does not exist; and for a `/meet/<id>` meeting ID that GCC High did not know, the GCC High client opened the commercial Teams launcher in a new window and left its own page blank, so a VP given such a link ends at the pre-join step with `pre-join:no-name-input`. VPs launched the same day on a development stack, for meetings that do not exist, went as follows: a ZoomGov link and a bare ZoomGov meeting number both opened the ZoomGov web client (`zoomgov.com`, and `www.zoomgov.com` through Zoom's redirect), where ZoomGov said the meeting link is invalid and the VP ended with `error:meeting-not-found`; a GCC High `meetup-join` link opened the GCC High pre-join, where the VP typed its name, turned the microphone and camera off and pressed **Join now**, and stayed on the pre-join screen; and a GCC High `/meet/<id>` link ended with `pre-join:no-name-input`. A join into a real ZoomGov, GCC High or DoD meeting, admission from the lobby, and the in-meeting steps (chat, captions, roster) on these clouds have not been tried; they need a meeting organised in a government tenant.
 
 ## Joining a Meeting
 
@@ -1001,6 +1027,8 @@ Paste a full meeting invitation into the input field and Bedrock AI automaticall
 - Meeting password
 
 This eliminates the need to manually copy individual fields from calendar invitations.
+
+A ZoomGov link (`zoomgov.com`, `zoomgov.mil`) or a Teams GCC High or DoD link (`teams.microsoft.us`, `gov.teams.microsoft.us`, `dod.teams.microsoft.us`) is kept whole as the meeting ID, and is taken from the invitation text when the model returned only the meeting number, because the link's host is what tells the VP which cloud to join on. The create form also refuses a Zoom or Teams link entered under another platform, and says which platform to choose.
 
 ## VNC Preview
 

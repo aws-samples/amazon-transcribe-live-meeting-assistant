@@ -58,8 +58,13 @@ def _build_from_local_code(
     clean_build: bool = False,
     no_validate: bool = False,
     allow_untracked: bool = False,
+    govcloud: bool = False,
 ):
     """Build and publish LMA artifacts from local code, returning the template URL.
+
+    With ``govcloud`` the URL is the GovCloud template's, and a publish that did
+    not produce one is an error: the commercial template is never deployed in
+    its place.
 
     Returns:
         Tuple of (template_url, template_file) — one will be set.
@@ -120,6 +125,7 @@ def _build_from_local_code(
             force=clean_build,
             allow_untracked=allow_untracked,
             progress_callback=progress_callback,
+            govcloud=govcloud,
         )
     except LMAError as e:
         raise click.ClickException(f"Build failed: {e}")
@@ -134,6 +140,19 @@ def _build_from_local_code(
     console.print("[green]✓ Build complete![/green]")
     console.print()
 
+    if govcloud:
+        govcloud_url = getattr(result, "govcloud_template_url", "")
+        if not govcloud_url:
+            # Never fall back to the commercial template: it declares CloudFront,
+            # Lambda@Edge, S3 Vectors and MicroVM resources a GovCloud Region lacks.
+            raise click.ClickException(
+                "The build produced no GovCloud template (lma-main-govcloud.yaml), so there is "
+                "nothing to deploy in AWS GovCloud (US). Not deploying the commercial template."
+            )
+        for line in getattr(result, "govcloud_summary", []) or []:
+            console.print(f"[dim]{line}[/dim]")
+        return govcloud_url, None
+
     # Return template URL from publish result
     template_url = result.template_url if hasattr(result, "template_url") else None
     if template_url:
@@ -143,6 +162,61 @@ def _build_from_local_code(
     bucket_name = f"{bucket_basename}-{region}"
     template_url = f"https://s3.{region}.amazonaws.com/{bucket_name}/{resolved_prefix}/lma-main.yaml"
     return template_url, None
+
+
+def _resolve_govcloud_deploy(govcloud, region, from_code, template_url, template_file):
+    """``(govcloud, monitor_only)`` for this deployment, refusing what cannot work.
+
+    GovCloud is on in a ``us-gov-`` Region whatever was asked, and only
+    us-gov-west-1 is supported. No GovCloud template is published, so it is
+    built from source (``--from-code``); a ``--template-url`` or
+    ``--template-file`` is accepted only when it names a GovCloud build. With no
+    template source at all, ``monitor_only`` is true: the command may still
+    follow an operation in progress (``deploy --stack-name X --wait``), and
+    refuses once it finds none.
+    """
+    from lma_sdk._core.govcloud import rules as govcloud_rules
+
+    in_govcloud = region.startswith(govcloud_rules.GOVCLOUD_REGION_PREFIX)
+    if in_govcloud and region != govcloud_rules.SUPPORTED_REGION:
+        raise click.ClickException(
+            f"LMA supports AWS GovCloud (US) in {govcloud_rules.SUPPORTED_REGION} only, not {region}: "
+            f"{region} does not offer Amazon Translate, Amazon Comprehend, Amazon Transcribe "
+            "language identification and redaction, or Amazon Bedrock AgentCore. "
+            "See docs/govcloud-deployment.md."
+        )
+    if in_govcloud and govcloud is False:
+        raise click.ClickException(
+            f"--no-govcloud cannot be used in {region}: the commercial template declares "
+            "resource types AWS GovCloud (US) does not offer."
+        )
+    govcloud = bool(govcloud) or in_govcloud
+    if not govcloud:
+        return False, False
+    if not in_govcloud:
+        # Refused before anything is built: the template's GovCloudRegion rule
+        # would refuse it at the end anyway. `lma publish --govcloud` builds and
+        # checks the GovCloud templates from a commercial account.
+        raise click.ClickException(
+            f"--govcloud deploys in {govcloud_rules.SUPPORTED_REGION} only, not {region}. To build "
+            "and check the GovCloud templates from a commercial account, use lma publish --govcloud."
+        )
+    if template_url or template_file:
+        name = os.path.basename(str(template_url or template_file).split("?", 1)[0])
+        if "govcloud" not in name:
+            raise click.ClickException(
+                f"{name} is not a GovCloud template. Build one with --from-code . --govcloud "
+                "(it is lma-main-govcloud.yaml); the commercial template does not deploy in "
+                "AWS GovCloud (US)."
+            )
+        return True, False
+    return True, not from_code
+
+
+_NO_GOVCLOUD_TEMPLATE = (
+    "No GovCloud template is published: deploy in AWS GovCloud (US) with "
+    "--from-code <project root>, which builds and transforms the templates."
+)
 
 
 def _format_event_line(event) -> str:
@@ -471,6 +545,17 @@ def _prepare_microvm_image_retry(
         "debugging an image. --timeout applies to each attempt."
     ),
 )
+@click.option(
+    "--govcloud/--no-govcloud",
+    "govcloud",
+    default=None,
+    help=(
+        "Deploy the AWS GovCloud (US) templates, built by --from-code (CloudFront, "
+        "Lambda@Edge, S3 Vectors and Lambda MicroVMs removed; see "
+        "docs/govcloud-deployment.md). On by default in a us-gov- Region, where it "
+        "cannot be turned off; us-gov-west-1 only (us-gov-east-1 is refused)."
+    ),
+)
 @click.pass_context
 def deploy_cmd(
     ctx,
@@ -493,6 +578,7 @@ def deploy_cmd(
     no_validate_template,
     fail_if_unchanged,
     microvm_image_retries,
+    govcloud,
 ):
     """Deploy or update the LMA CloudFormation stack.
 
@@ -552,6 +638,10 @@ def deploy_cmd(
                 )
                 sys.exit(1)
 
+        govcloud, govcloud_monitor_only = _resolve_govcloud_deploy(
+            govcloud, region, from_code, template_url, template_file
+        )
+
         # Handle deployment from local code
         template_path = None
         if from_code:
@@ -565,12 +655,17 @@ def deploy_cmd(
                 clean_build=clean_build,
                 no_validate=no_validate_template,
                 allow_untracked=allow_untracked,
+                govcloud=govcloud,
             )
 
         # Handle local template file
         elif template_file:
             template_path = os.path.abspath(template_file)
             console.print(f"[bold]Using local template: {template_path}[/bold]")
+
+        # GovCloud with no template: only following an operation in progress.
+        elif govcloud_monitor_only:
+            pass
 
         # Default: use public template URL for the region
         elif not template_url:
@@ -629,6 +724,9 @@ def deploy_cmd(
                 _display_deployment_failure(resolved_stack_name, result, client=client)
                 sys.exit(1)
             return
+
+        if govcloud_monitor_only:
+            raise click.ClickException(_NO_GOVCLOUD_TEMPLATE)
 
         # Check if stack exists (for admin-email validation)
         stack_exists = client.stack.exists()

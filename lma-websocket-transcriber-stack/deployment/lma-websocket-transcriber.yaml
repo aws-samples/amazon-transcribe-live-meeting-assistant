@@ -674,7 +674,7 @@ Resources:
             Statement:
               - Effect: Allow
                 Resource:
-                  - !Sub "arn:aws:ecr:${AWS::Region}:${AWS::AccountId}:repository/${TranscriberECRRepository}"
+                  - !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/${TranscriberECRRepository}"
                 Action:
                   - ecr:DescribeImages
                   - ecr:ListImages
@@ -1185,10 +1185,10 @@ Resources:
             Effect: Allow
             Resource:
               - !Sub
-                - "arn:aws:s3:::${bucket}"
+                - "arn:${AWS::Partition}:s3:::${bucket}"
                 - bucket: !Ref S3BucketName
               - !Sub
-                - "arn:aws:s3:::${bucket}/*"
+                - "arn:${AWS::Partition}:s3:::${bucket}/*"
                 - bucket: !Ref S3BucketName
           - Action:
               - transcribe:DeleteTranscriptionJob

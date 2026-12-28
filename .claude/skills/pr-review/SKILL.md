@@ -190,8 +190,13 @@ for stack-specific conventions.
 - No full JWTs or session tokens logged in plaintext
 - **GovCloud-friendly ARNs**: new code uses
   `!Sub "arn:${AWS::Partition}:..."` — flag any new hardcoded `arn:aws:`
-  literal in CloudFormation/SAM templates (existing ones in `AllowedPattern`
-  regexes are fine)
+  literal in CloudFormation/SAM templates, including `AllowedPattern` regexes
+  (which accept any partition: `arn:aws[a-zA-Z-]*:`), and in non-test code.
+  Console links in Outputs use the `ConsoleDomain` mapping, and a Cognito
+  identity pool role also trusts the GovCloud principals behind
+  `IsGovCloudPartition` (see `infrastructure/SKILL.md`). `make
+  check-arn-partitions` checks all of this, and CI runs it for any change to a
+  template or to code.
 - **GovCloud-friendly endpoints**: new code uses `${AWS::URLSuffix}` — flag
   any new hardcoded `amazonaws.com` literal
 - IAM policies scoped — flag new `Resource: "*"` or wildcard ARNs without
@@ -289,8 +294,12 @@ Legend:
 
 Flag these immediately when seen in any diff:
 
-- New hardcoded `arn:aws:` in a CloudFormation / SAM template
-  (should be `!Sub "arn:${AWS::Partition}:..."`)
+- New hardcoded `arn:aws:` in a CloudFormation / SAM template, an
+  `AllowedPattern` or non-test code (should be
+  `!Sub "arn:${AWS::Partition}:..."`, `arn:aws[a-zA-Z-]*:`, or the partition of
+  an ARN or Region the code is given)
+- A console link in Outputs that names `console.aws.amazon.com` instead of the
+  `ConsoleDomain` mapping
 - New hardcoded `amazonaws.com` (should be `${AWS::URLSuffix}`)
 - New IAM policy with `Resource: "*"` and no `cfn-nag` / `checkov`
   suppression with `reason:`

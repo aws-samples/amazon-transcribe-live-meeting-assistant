@@ -298,6 +298,11 @@ setup-cli-dev: ## Install LMA SDK and CLI with dev/test dependencies
 	@# requirement line as the function (a minimum version, not a pin).
 	@echo "Installing websockets to the voice-enrollment function's requirement..."
 	$(CURDIR)/$(VENV_DIR)/bin/pip install "$$(grep -E '^websockets' $(LAMBDA_FUNCTIONS_DIR)/voice_enrollment_manager/requirements.txt)"
+	@# The consent evidence verifier decodes each image with Pillow before its
+	@# model call, and its tests build images with it. Installs the function's
+	@# own pin.
+	@echo "Installing Pillow to the consent evidence verifier's requirement..."
+	$(CURDIR)/$(VENV_DIR)/bin/pip install "$$(grep -iE '^pillow' $(LAMBDA_FUNCTIONS_DIR)/consent_evidence_verifier/requirements.txt)"
 	@echo -e "$(GREEN)✅ LMA SDK and CLI (with test deps) installed!$(NC)"
 
 .PHONY: check-node
@@ -322,8 +327,8 @@ setup-npm: check-node ## Install npm dependencies for UI, WebSocket, and Virtual
 	@echo -e "$(GREEN)✅ npm dependencies installed!$(NC)"
 
 ##@ Code Quality
-lint: lint-cfn lint-python lint-ui ## Run all linting (cfn, python, UI)
-fastlint: lint-cfn lint-python ## Quick lint (skip UI checks)
+lint: lint-cfn check-arn-partitions lint-python lint-ui ## Run all linting (cfn, ARN partitions, python, UI)
+fastlint: lint-cfn check-arn-partitions lint-python ## Quick lint (skip UI checks)
 
 lint-cfn: ## Validate CloudFormation templates with cfn-lint
 	@echo "Running cfn-lint on CloudFormation templates..."
@@ -346,6 +351,19 @@ lint-cfn: ## Validate CloudFormation templates with cfn-lint
 		echo -e "$(RED)❌ Some CloudFormation templates have cfn-lint errors$(NC)"; \
 		exit 1; \
 	fi
+
+# ARNs, console links and Cognito identity pool principals that name one AWS
+# partition, in every CloudFormation template and in non-test Python, TypeScript
+# and JavaScript (scripts/ci/check_arn_partitions.py; its allowlist names each
+# legitimate exception with a reason). Seconds; no AWS.
+check-arn-partitions: ## Check templates and code for ARNs that name one AWS partition
+	@$(PYTHON) scripts/ci/check_arn_partitions.py
+
+# The AWS GovCloud (US) transform that `lma publish --govcloud` runs, applied to the
+# source templates, then cfn-lint for us-gov-west-1 (failing on any error). No AWS.
+# SUMMARY=1 prints what it removes and adds in each template; OUT=<dir> keeps them.
+check-govcloud-templates: ## Transform the templates for AWS GovCloud (US) and lint them for us-gov-west-1
+	@PATH="$(dir $(CFN_LINT)):$$PATH" $(PYTHON) scripts/ci/check_govcloud_templates.py $(if $(SUMMARY),--summary) $(if $(OUT),--output "$(OUT)")
 
 # Runs from AI_STACK_DIR so that lma-ai-stack/pyproject.toml supplies the ruff
 # configuration. lint-python rewrites files in place; lint-python-check is the
@@ -1185,8 +1203,8 @@ srt-migrate-dsr: ## Migrate suppressions from .dsr/issues.json → .srt/issues.j
 
 ##@ Publishing & Deployment
 
-# Usage: make publish BUCKET=<bucket-basename> PREFIX=<prefix> REGION=<region> [PUBLIC=true]
-publish: ## Run publish.sh to build and upload all artifacts to S3
+# Usage: make publish BUCKET=<bucket-basename> PREFIX=<prefix> REGION=<region> [PUBLIC=true] [GOVCLOUD=true]
+publish: ## Run publish.sh to build and upload all artifacts to S3 (GOVCLOUD=1 adds the AWS GovCloud (US) templates)
 ifndef BUCKET
 	$(error BUCKET is not set. Usage: make publish BUCKET=<bucket-basename> PREFIX=<prefix> REGION=<region>)
 endif
@@ -1197,11 +1215,7 @@ ifndef REGION
 	$(error REGION is not set. Usage: make publish BUCKET=<bucket-basename> PREFIX=<prefix> REGION=<region>)
 endif
 	@echo "Publishing LMA artifacts..."
-	@if [ "$(PUBLIC)" = "true" ]; then \
-		bash publish.sh $(BUCKET) $(PREFIX) $(REGION) public; \
-	else \
-		bash publish.sh $(BUCKET) $(PREFIX) $(REGION); \
-	fi
+	@bash publish.sh $(BUCKET) $(PREFIX) $(REGION) $(if $(filter true,$(PUBLIC)),public) $(if $(filter 1 true yes,$(GOVCLOUD)),govcloud)
 
 ##@ Release
 # Usage: make release [CONFIRM=x.y.z] [PHASE=all|git|publish|post] [DRY_RUN=1] [SKIP_DOCS=1] [SKIP_BUMP=1]

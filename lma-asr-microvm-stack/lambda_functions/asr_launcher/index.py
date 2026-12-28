@@ -32,6 +32,8 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import boto3
+
 from microvm_client import MicrovmClient, MicrovmError
 
 logger = logging.getLogger()
@@ -62,10 +64,13 @@ except ValueError:
     MICROVM_MEMORY_MIB = 0
 
 _REGION = os.environ.get("AWS_REGION", "us-east-1")
-_CONNECTOR = "arn:aws:lambda:{}:aws:network-connector:aws-network-connector:{}"
-INGRESS_CONNECTOR = _CONNECTOR.format(_REGION, "ALL_INGRESS")
+# The partition (aws, aws-us-gov, aws-cn) comes from the Region, so the ARN is
+# valid wherever the function runs.
+_PARTITION = boto3.session.Session().get_partition_for_region(_REGION)
+_CONNECTOR = "arn:{}:lambda:{}:aws:network-connector:aws-network-connector:{}"
+INGRESS_CONNECTOR = _CONNECTOR.format(_PARTITION, _REGION, "ALL_INGRESS")
 EGRESS_CONNECTOR = os.environ.get("EGRESS_CONNECTOR_ARN") or _CONNECTOR.format(
-    _REGION, "INTERNET_EGRESS"
+    _PARTITION, _REGION, "INTERNET_EGRESS"
 )
 
 

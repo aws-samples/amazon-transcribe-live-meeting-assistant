@@ -1,5 +1,5 @@
 {
-  "description": "Where each Amazon Bedrock model LMA offers can run, by the region it is called from. profilePrefixes names each inference-profile prefix and where it runs inference. geographies maps a region (an exact name, or a prefix ending in '-') to its geography's profile prefixes, narrowest first; the first entry that matches wins, and a region no entry matches has no geography profile. regions lists, for each region checked, the non-global inference profiles and the on-demand in-region model ids Amazon Bedrock offers there for those models. Regenerate regions and models with scripts/bedrock_inference_catalog.py; edit profilePrefixes and geographies by hand.",
+  "description": "Where each Amazon Bedrock model LMA offers can run, by the region it is called from. profilePrefixes names each inference-profile prefix and where it runs inference. geographies maps a region (an exact name, or a prefix ending in '-') to its geography's profile prefixes, narrowest first; the first entry that matches wins, and a region no entry matches has no geography profile. regions lists, for each region checked, the non-global inference profiles and the on-demand in-region model ids Amazon Bedrock offers there for those models. Regenerate regions and models with scripts/bedrock_inference_catalog.py; edit profilePrefixes and geographies by hand. Entries for the AWS GovCloud (US) Regions are listed with credentials in that partition (scripts/bedrock_inference_catalog.py --regions us-gov-west-1); a run in a commercial partition keeps them.",
   "listedOn": "2026-11-06",
   "profilePrefixes": {
     "global": "any commercial AWS Region",
@@ -317,6 +317,19 @@
       ],
       "inRegion": [
         "amazon.nova-lite-v1:0"
+      ]
+    },
+    "us-gov-west-1": {
+      "profiles": [
+        "us-gov.anthropic.claude-haiku-4-5-20251001-v1:0",
+        "us-gov.anthropic.claude-haiku-5-5",
+        "us-gov.anthropic.claude-opus-5-5",
+        "us-gov.anthropic.claude-sonnet-5-5"
+      ],
+      "inRegion": [
+        "amazon.nova-lite-v1:0",
+        "amazon.nova-micro-v1:0",
+        "amazon.nova-pro-v1:0"
       ]
     },
     "us-west-1": {

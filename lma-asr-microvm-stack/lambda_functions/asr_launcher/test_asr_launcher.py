@@ -397,3 +397,23 @@ def test_an_unset_log_group_still_acquires(monkeypatch: pytest.MonkeyPatch) -> N
 
     assert result["ok"] is True
     assert client.run_microvm.call_args.kwargs["logging"] is None
+
+
+@pytest.mark.parametrize(
+    ("region", "expected"),
+    [
+        ("us-east-1", "arn:aws:lambda:us-east-1:aws:network-connector:aws-network-connector:ALL_INGRESS"),
+        (
+            "us-gov-west-1",
+            "arn:aws-us-gov:lambda:us-gov-west-1:aws:network-connector:aws-network-connector:ALL_INGRESS",
+        ),
+    ],
+)
+def test_the_managed_connector_arns_take_the_regions_partition(region: str, expected: str) -> None:
+    try:
+        with mock.patch.dict(os.environ, {"AWS_REGION": region, "EGRESS_CONNECTOR_ARN": ""}):
+            importlib.reload(index)
+            assert index.INGRESS_CONNECTOR == expected
+            assert index.EGRESS_CONNECTOR == expected.replace("ALL_INGRESS", "INTERNET_EGRESS")
+    finally:
+        importlib.reload(index)
