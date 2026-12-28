@@ -68,7 +68,8 @@ Every template change MUST follow these rules:
      `IsGovCloudPartition`, so the commercial trust policy is unchanged (see
      `lma-cognito-stack/deployment/lma-cognito-stack.yaml`).
    - `make check-arn-partitions` (`scripts/ci/check_arn_partitions.py`) enforces
-     these in every template and in non-test Python/TypeScript; CI runs it. A
+     these in every template and in non-test Python, TypeScript and JavaScript; CI
+     runs it. A
      legitimate exception goes in its `ALLOWLIST` with a reason.
 
 2. **Service endpoints**: Use `!Sub "service.${AWS::URLSuffix}"`

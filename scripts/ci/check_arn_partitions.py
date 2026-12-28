@@ -261,7 +261,12 @@ def scan_state_machine(path: str, text: str) -> list[Finding]:
 
 
 def _python_comment_start(line: str) -> int:
-    """Index of the ``#`` that starts a comment on ``line``, or -1."""
+    """Index of the ``#`` that starts a comment on ``line``, or -1.
+
+    Quote state is tracked within the one line, so on a line that continues a
+    multi-line string (other than a docstring, which is skipped whole) a ``#`` in
+    the string can be read as a comment and hide an ARN after it on that line.
+    """
     in_single = in_double = escaped = False
     for i, ch in enumerate(line):
         if escaped:

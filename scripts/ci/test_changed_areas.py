@@ -200,10 +200,27 @@ def test_the_extension_e2e_python_is_linted(path: str) -> None:
         "lma-virtual-participant-stack/backend/src/lma-api.ts",
         "lib/lma_sdk/lma_sdk/operations/virtual_participant.py",
         "scripts/local/api_server.py",
+        # Code in an area no other step reads is still checked.
+        "scripts/coverage_report.py",
+        "scripts/srt/run.py",
+        "utilities/some-new-tool/main.py",
+        "lma-ai-stack/source/lambda_functions/backfill_gsi_attributes/statemachine.asl.json",
+        "lma-asr-microvm-stack/template.yaml",
+        "lma-desktop-capture-app-stack/template.yaml",
+        "iam-roles/cloudformation-management/LMA-Cloudformation-Service-Role.yaml",
+        "scripts/security/continuum/continuum-proxy.yml",
+        "scripts/pr_review/cfn/github-oidc-review-role.yaml",
+        "scripts/ci/cfn/remote-runner.yml",
     ],
 )
 def test_a_template_or_code_change_runs_the_arn_partition_check(path: str) -> None:
     assert "arn_partitions" in ran([path])
+
+
+def test_the_selection_reads_the_code_suffixes_the_partition_check_reads() -> None:
+    import check_arn_partitions as cap
+
+    assert set(ca.PARTITION_CODE_SUFFIXES) == set(cap.PYTHON_SUFFIXES + cap.SCRIPT_SUFFIXES)
 
 
 def test_a_readme_change_does_not_run_the_arn_partition_check() -> None:
@@ -295,7 +312,8 @@ def test_files_no_step_covers_run_nothing() -> None:
 
 
 def test_utilities_run_only_the_static_tests_that_scan_them() -> None:
-    assert ran(["utilities/websocket-server-mock/x.py"]) == {"ai_stack"}
+    # ...and the ARN partition check, which reads every Python file.
+    assert ran(["utilities/websocket-server-mock/x.py"]) == {"ai_stack", "arn_partitions"}
 
 
 @pytest.mark.parametrize(
@@ -951,7 +969,7 @@ def test_an_unreadable_profile_runs_the_profile_step_for_everything(tmp_path) ->
 
 def test_the_release_script_is_linted_and_its_tests_run() -> None:
     """scripts/release.py is ruff-clean and scripts/tests/test_release.py runs for it."""
-    assert set(ca.areas_for("scripts/release.py")) == {"release_tooling"}
+    assert set(ca.areas_for("scripts/release.py")) - {"partition_code"} == {"release_tooling"}
     assert {"python_lint", "demo_recorder"} <= ran(["scripts/release.py"])
     assert "demo_recorder" in ran(["scripts/solution_profile/check.py"])
     # The release tests read the sidebar, whose area runs every step.
@@ -967,7 +985,7 @@ def test_the_security_tooling_is_linted_and_tested_by_the_plumbing_step() -> Non
         "scripts/security/tests/test_zap_scan.py",
     )
     for path in paths:
-        assert set(ca.areas_for(path)) == {"security_tests"}, path
+        assert set(ca.areas_for(path)) - {"partition_code"} == {"security_tests"}, path
         assert {"python_lint", "integ_plumbing"} <= ran([path]), path
     makefile = (REPO_ROOT / "Makefile").read_text()
     assert "$(CURDIR)/scripts/security \\" in makefile
