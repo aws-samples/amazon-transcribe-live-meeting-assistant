@@ -12,15 +12,15 @@
    (a shipped fixture) faster than real time, and sends END;
 4. requires final transcript segments with text to arrive over the realtime
    WebSocket, and the meeting to be readable with ``getCall``;
-4b. creates an MCP API key as the MCP Servers page does (``generateMCPApiKey``),
+5. creates an MCP API key as the MCP Servers page does (``generateMCPApiKey``),
    connects to ``/mcp`` with an MCP client (the ``mcp`` package's streamable
    HTTP client), lists the tools, calls ``list_meetings`` and requires the
    meeting in its answer; requires a request with no key, a wrong key or a
    browser page's other origin to be refused; then revokes the key;
-5. with ``--assistant`` (Amazon Bedrock on), asks the meeting assistant a
+6. with ``--assistant`` (Amazon Bedrock on), asks the meeting assistant a
    question (``sendChatMessage``) and requires a complete answer over
    ``onAddChatToken``, then requires the end-of-meeting summary;
-6. with ``--assistant`` and ``--stream-url`` (the server's internal stream
+7. with ``--assistant`` and ``--stream-url`` (the server's internal stream
    endpoint), writes a scripted meeting into the call data stream and requires
    each AI feature a local deployment turns on to have done its work
    (``ai_smoke``): the wake phrase, live guidance, whiteboards, the agenda,
@@ -97,7 +97,7 @@ def mcp_client_transport(url: str, headers: dict) -> Any:
 async def check_mcp(
     http: Any, post: Callable, base_url: str, headers: dict, id_token: str, call_id: str
 ) -> dict:
-    """Step 4b: an MCP client on the local MCP server, with a key made for it."""
+    """Step 5: an MCP client on the local MCP server, with a key made for it."""
     from mcp import ClientSession  # noqa: PLC0415
 
     url = f"{base_url}/mcp"
@@ -143,11 +143,14 @@ async def check_mcp(
         check(call_id in text, f"list_meetings does not list {call_id}: {text[:300]}")
         info = getattr(hello, "server_info", None) or getattr(hello, "serverInfo", None)
         result.update(server=getattr(info, "name", ""), tools=len(names), listedMeeting=True)
-    finally:
-        status, revoked = await post(
-            "/op/revokeMCPApiKey", {"arguments": {"keyPrefix": prefix}}, id_token
-        )
-        check(status == 200 and revoked is True, f"revokeMCPApiKey: HTTP {status} {revoked}")
+    except BaseException:
+        # The key is revoked either way; the first failure is the one reported.
+        await post("/op/revokeMCPApiKey", {"arguments": {"keyPrefix": prefix}}, id_token)
+        raise
+    status, revoked = await post(
+        "/op/revokeMCPApiKey", {"arguments": {"keyPrefix": prefix}}, id_token
+    )
+    check(status == 200 and revoked is True, f"revokeMCPApiKey: HTTP {status} {revoked}")
     async with http.post(url, json=ping, headers={**headers, "x-api-key": key}) as response:
         check(response.status == 403, f"a revoked key is refused with 403, not {response.status}")
     return result
@@ -313,13 +316,13 @@ async def run(args: argparse.Namespace) -> dict:
         summary["meetingStatus"] = call.get("Status")
         summary["checks"].append("getCall reads the meeting")
 
-        # 4b. the MCP server, with an MCP API key and an MCP client
+        # 5. the MCP server, with an MCP API key and an MCP client
         summary["mcp"] = await check_mcp(http, post, args.base_url, headers, id_token, call_id)
         summary["checks"].append(
             "MCP: " + (summary["mcp"].get("skipped") or "a client listed the tools and the meeting")
         )
 
-        # 5. the meeting assistant
+        # 6. the meeting assistant
         if args.assistant:
             status, sent = await post(
                 "/op/sendChatMessage",
@@ -386,7 +389,7 @@ async def run(args: argparse.Namespace) -> dict:
             )
             summary["checks"].append("the meeting summary was generated")
 
-        # 6. every AI feature, on a scripted meeting written into the stream
+        # 7. every AI feature, on a scripted meeting written into the stream
         if args.assistant and args.stream_url:
             import ai_smoke  # noqa: PLC0415
 

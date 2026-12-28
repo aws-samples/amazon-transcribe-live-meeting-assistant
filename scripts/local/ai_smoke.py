@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Amazon.com
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
-"""The AI features of a running local deployment, end to end (step 6 of
+"""The AI features of a running local deployment, end to end (step 7 of
 ``deployment_smoke.py``, with Amazon Bedrock on).
 
 A recording long enough for every feature would make the smoke test slow, so

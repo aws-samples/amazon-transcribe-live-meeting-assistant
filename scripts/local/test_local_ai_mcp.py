@@ -516,13 +516,14 @@ def test_the_scripted_meeting_is_a_start_finished_segments_and_an_end() -> None:
 
 def test_the_scripted_meeting_is_long_enough_for_every_feature() -> None:
     shipped = json.loads(aws_check.SETTING_DEFAULTS.read_text())
-    text = json.dumps(shipped)
+    agenda_after = shipped["meeting_agenda"]["autoDeriveAfterSeconds"]["default"]
+    guidance = shipped["meeting_assist"]["guidance"]["default"]
+    whiteboards = shipped["meeting_assist"]["whiteboards"]["default"]
     segments = _scripted_records()[1:-1]
     # Past the agenda's derivation threshold, and more finished segments than
     # live guidance and whiteboards wait for.
-    assert segments[-1]["EndTime"] > 300
-    assert len(segments) > 15
-    assert "autoDeriveAfterSeconds" in text
+    assert segments[-1]["EndTime"] > agenda_after
+    assert len(segments) > max(guidance["minNewSegments"], whiteboards["minNewSegments"])
 
 
 def test_the_scripted_meeting_says_the_shipped_wake_phrase() -> None:
