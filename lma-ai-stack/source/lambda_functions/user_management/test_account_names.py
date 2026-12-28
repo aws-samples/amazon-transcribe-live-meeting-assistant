@@ -106,8 +106,8 @@ class FakeCognito:
 
     def admin_get_user(self, UserPoolId, Username):  # noqa: N803
         assert UserPoolId == index.USER_POOL_ID
-        if "%" in Username or len(Username) > 128:
-            raise InvalidParameterException("InvalidParameterException")
+        if re.search(r"\s", Username) or len(Username) > 128:
+            raise AssertionError("a username the pool refuses reached AdminGetUser")
         if Username not in self.users:
             raise UserNotFoundException()
         return self._as_get(self.users[Username])

@@ -106,6 +106,11 @@ EMAIL_PATTERN = re.compile(r"^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$"
 # ---------------------------------------------------------------------------
 
 
+#: A username the user pool accepts: 1 to 128 characters, none of them white
+#: space or a control character (Cognito's username pattern).
+USERNAME = re.compile(r"[^\s\x00-\x1f\x7f]{1,128}")
+
+
 class UnauthorizedError(Exception):
     """A refusal returned to the caller: the REST API answers it with 403 (its status
     follows the class name); the message keeps its ``Unauthorized:`` prefix."""
@@ -589,13 +594,13 @@ def set_user_account_names(event, args):
     if not username:
         raise ValidationError("username is required")
     names = _clean_names(payload) or ("", [])
+    if not USERNAME.fullmatch(username):
+        # A username the user pool refuses (its length or characters) names nobody;
+        # checked here so that any other Cognito parameter error stays a server error.
+        raise ValidationError(f"User {username} not found")
     try:
         resp = cognito.admin_get_user(UserPoolId=USER_POOL_ID, Username=username)
-    except (
-        cognito.exceptions.UserNotFoundException,
-        # A username the user pool refuses (its length or characters) names nobody.
-        cognito.exceptions.InvalidParameterException,
-    ) as exc:
+    except cognito.exceptions.UserNotFoundException as exc:
         raise ValidationError(f"User {username} not found") from exc
     email = (_attr(resp, "email") or "").strip()
     if not email:

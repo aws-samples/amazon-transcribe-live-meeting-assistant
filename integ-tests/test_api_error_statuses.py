@@ -81,8 +81,8 @@ def _call(admin, field: str, arguments: dict) -> tuple[int, dict]:
         ("reopenMeeting", {"input": {"CallId": UNKNOWN}}, 404),
         ("createVncEdgeToken", {"vpId": UNKNOWN}, 404),
         ("endVirtualParticipant", {"input": {"id": UNKNOWN, "endReason": "integ test"}}, 404),
-        ("getCall", {"CallId": "x" * 600}, 400),
-        ("getMeetingWhiteboard", {"CallId": "x" * 600, "WhiteboardId": "w"}, 400),
+        ("getCall", {"CallId": "x" * 1000}, 400),
+        ("getMeetingWhiteboard", {"CallId": "x" * 1000, "WhiteboardId": "w"}, 400),
         ("setUserAccountNames", {"input": {"username": "not a username %1!s", "displayName": "N"}}, 400),
     ],
 )

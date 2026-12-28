@@ -27,7 +27,7 @@ from typing import Any, Callable, Mapping
 
 from lma_access import can_read_meeting, is_admin, shared_with_entries
 from lma_api import errors, specs
-from lma_api.validation import validate_arguments
+from lma_api.validation import MAX_ID_BYTES, validate_arguments
 
 from .filters import SEPARATORS
 
@@ -39,7 +39,7 @@ TYPE = "Subscription"
 #: meeting row (``c#<CallId>``) and the subscription's back-reference
 #: (``s#<field>#<subscription id>#m#<CallId>``) put the CallId in one, and the
 #: bound leaves room for the longest field name and a 64-character id.
-MAX_ARGUMENT_BYTES = 512  # as lma_api.validation.MAX_ID_BYTES, which ID arguments meet first
+MAX_ARGUMENT_BYTES = MAX_ID_BYTES
 
 
 def plan(field: str) -> dict:

@@ -120,11 +120,13 @@ def _error(path: str, reason: str) -> _Invalid:
     return _Invalid(f"argument '{path}' {reason}")
 
 
-#: The longest ID argument (UTF-8 bytes). Every id LMA issues is far shorter; the
-#: bound keeps an id within the sort keys DynamoDB allows (1,024 bytes) once a
-#: resolver builds a key from it, so a longer one is refused as invalid input
-#: rather than failing in the table.
-MAX_ID_BYTES = 512
+#: The longest ID argument (UTF-8 bytes). The tightest key a resolver builds from
+#: one is the realtime subscription's back-reference sort key,
+#: ``s#<field>#<subscription id>#m#<CallId>`` (lma_realtime.keys), which DynamoDB
+#: holds to 1,024 bytes; 900 leaves room for the longest field name and a
+#: 64-character subscription id. Meeting ids are made from meeting titles, so
+#: the bound is kept well above any title a client would send.
+MAX_ID_BYTES = 900
 #: The longest key field (PK, SK, ListPK, ListSK), which embeds an id and a
 #: prefix: DynamoDB's sort key limit.
 MAX_KEY_BYTES = 1024
