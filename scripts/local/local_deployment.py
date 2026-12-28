@@ -668,7 +668,7 @@ def make_public_app(deployment: Deployment) -> Any:
     app.router.add_post("/local/sign-out", signin_route(sign_out))
     app.router.add_get("/local/health", health)
     # Before the web UI's catch-all route.
-    local_mcp.add_routes(app, deployment, refused)
+    local_mcp.add_routes(app, deployment, refused, SECURITY_HEADERS)
     app.router.add_get("/", static)
     app.router.add_get("/{path:.*}", static)
     mimetypes.add_type("application/javascript", ".js")

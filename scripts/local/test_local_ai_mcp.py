@@ -446,7 +446,7 @@ def _mcp_app(answer_status: int = 200):
 
     deployment = SimpleNamespace(pool=SimpleNamespace(invoke=invoke), region="us-east-1")
     app = web.Application()
-    local_mcp.add_routes(app, deployment, refused)
+    local_mcp.add_routes(app, deployment, refused, local_deployment.SECURITY_HEADERS)
     return app
 
 
@@ -461,6 +461,8 @@ def test_mcp_clients_without_an_origin_reach_mcp_and_its_subpaths() -> None:
                 response = await client.post(path, data=b"{}", headers={"Host": "127.0.0.1:8787"})
                 statuses.append(response.status)
                 assert response.headers["Cache-Control"] == "no-store"
+                for name, value in local_deployment.SECURITY_HEADERS.items():
+                    assert response.headers[name] == value
             response = await client.get("/mcp", headers={"Host": "127.0.0.1:8787"})
             statuses.append(response.status)
             return statuses
