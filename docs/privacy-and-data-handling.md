@@ -1,5 +1,6 @@
 ---
 title: "Privacy and Data Handling Controls"
+deployment: [cloud, local]
 ---
 
 <!-- Copyright (c) 2025 Amazon.com. This file is licensed under the MIT-0 License. -->
@@ -279,6 +280,15 @@ first that no one relies on the Stream Audio embed or an older browser extension
 
 ## What LMA stores, and for how long
 
+:::local
+In a local deployment, everything is kept in Docker volumes on your computer, and
+transcript text and prompts go to Amazon Bedrock in the account of your credentials
+for the AI features. The tables are created with the same time-to-live attributes;
+whether DynamoDB Local removes expired items, and when, has not been verified, and
+the retention limits set by stack parameters do not apply. `./lma-local reset`
+deletes all of it. See [Local Deployment › Where the data is](local-deployment.md#where-the-data-is).
+:::
+
 ### Retention controls
 
 Six stack parameters set how long meeting data is kept, each defaulting to 90
@@ -550,6 +560,11 @@ meeting record only. Summary files written while a knowledge base was deployed
 stay until their lifecycle rule removes them.
 
 ## Deleting data
+
+:::local
+In a local deployment, transcripts are not deleted after the summary: the deletion
+function is not part of it. Audio and video are not recorded there.
+:::
 
 ### Transcript deletion after the summary
 

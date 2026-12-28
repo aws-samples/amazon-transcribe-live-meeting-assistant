@@ -1,5 +1,6 @@
 ---
 title: "Transcript and Recording Deletion After the Summary"
+deployment: [cloud]
 ---
 
 <!-- Copyright (c) 2025 Amazon.com. This file is licensed under the MIT-0 License. -->
@@ -43,6 +44,12 @@ and the deletion controls.
 - [When the meeting itself is deleted](#when-the-meeting-itself-is-deleted)
 - [Copies outside LMA's stores](#copies-outside-lmas-stores)
 - [Limitations](#limitations)
+
+:::local
+In a local deployment, this deletion does not happen: the deletion function is not
+part of it, and audio and video are not recorded there. Delete a local deployment's
+data with `./lma-local reset`.
+:::
 
 ## Turning it on
 

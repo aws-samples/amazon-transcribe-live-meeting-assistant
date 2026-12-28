@@ -1,5 +1,6 @@
 ---
 title: "Remote Runner"
+deployment: [cloud]
 ---
 
 <!--

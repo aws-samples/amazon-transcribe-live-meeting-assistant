@@ -1,5 +1,6 @@
 ---
 title: "LMA Documentation"
+deployment: [cloud, local]
 ---
 
 # LMA Documentation
@@ -16,7 +17,9 @@ title: "LMA Documentation"
 
 ### Getting Started
 
-- [Prerequisites & Deployment](prerequisites-and-deployment.md) — AWS account setup, Bedrock model access, CloudFormation deployment, initial login
+- [Choose How to Run LMA](deployment-options.md) — The two ways to run LMA, the cloud deployment (a CloudFormation stack) and the local deployment (Docker on one computer): who each suits, prerequisites and cost, a feature-by-feature comparison, and moving from local to cloud
+- [Local Deployment](local-deployment.md) — `make local-up`: all of LMA on your computer in Docker, for one user, with no stack; local speech recognition, and Amazon Bedrock with your own credentials
+- [Prerequisites & Deployment](prerequisites-and-deployment.md) — Cloud deployment: AWS account setup, Bedrock model access, CloudFormation deployment, initial login
 - [Quick Start Guide](quick-start-guide.md) — Your first meeting in 5 minutes using Stream Audio/Video or Virtual Participant
 - [Demo Videos](demo-videos.md) — Recorded walkthroughs of LMA features, and how to record and publish a new one
 - [LMA in Action](lma-in-action.md) — An illustrated one-page tour of what LMA does and what sets it apart
@@ -114,7 +117,6 @@ title: "LMA Documentation"
 
 - [Developer Guide](developer-guide.md) — Building from source, LMA CLI, local UI development, contributing
 - [Deployment Artifacts](deployment-artifacts.md) — What the publish builds, and what a stack does with it at deployment
-- [Local Deployment](local-deployment.md) — `make local-up`: all of LMA on your computer in Docker, for one user, with no stack; local speech recognition, and Amazon Bedrock with your own credentials
 - [Local Mode](local-mode.md) — `make local-api`: the LMA REST and realtime APIs on `127.0.0.1` against the AWS Emulator, with the web UI from `vite`, for development without a deployed API
 - [Release Runbook](release-runbook.md) — For maintainers: what a release consists of, the order of `make release`'s steps (merge, tag, publish to every release Region, verify, GitHub Release, docs, next development version), and how to recover when one fails
 - [Remote Runner](remote-runner.md) — Running test suites, lint, Docker and SAM builds, and whole `lma deploy --from-code` and publish runs on AWS CodeBuild in a development account instead of on a shared host (`make remote`, `make remote-deploy`): setup, exit codes, what is uploaded, the deploy role's breadth, and measured times and costs

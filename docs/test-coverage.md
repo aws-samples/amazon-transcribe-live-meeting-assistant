@@ -1,5 +1,6 @@
 ---
 title: "Test Coverage"
+deployment: [cloud]
 ---
 
 <!--

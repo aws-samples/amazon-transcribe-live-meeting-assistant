@@ -1,5 +1,6 @@
 ---
 title: "Lambda Hook Functions"
+deployment: [cloud]
 ---
 
 # Lambda Hook Functions

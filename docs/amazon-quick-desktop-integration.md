@@ -1,5 +1,6 @@
 ---
 title: "Amazon Quick Desktop: LMA Workflows"
+deployment: [cloud, local]
 ---
 
 # Amazon Quick Desktop: LMA Workflows

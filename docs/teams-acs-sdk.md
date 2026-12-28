@@ -1,6 +1,7 @@
 ---
 title: "Teams ACS SDK Join"
 sidebar_label: Teams ACS SDK
+deployment: [cloud]
 ---
 
 # Microsoft Teams ACS SDK Join

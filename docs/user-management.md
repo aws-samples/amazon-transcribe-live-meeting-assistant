@@ -1,10 +1,18 @@
 ---
 title: "User Management"
+deployment: [cloud, local]
 ---
 
 # User Management
 
 LMA ships with a built-in **User Management** page that lets administrators create and delete users, and choose each user's role, directly from the Web UI, without having to log into the AWS console. The feature is **admin-only** and is enforced at three layers for defense in depth.
+
+:::local
+In a local deployment, there is one user, `admin`, an Admin, signed in with a
+password the deployment generates (`./lma-local password`) or one you set. User
+management (adding users, changing roles and invitations) is not available. See
+[Local Deployment › Sign-in](local-deployment.md#sign-in).
+:::
 
 ## Table of Contents
 

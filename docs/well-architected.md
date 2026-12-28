@@ -1,5 +1,6 @@
 ---
 title: "AWS Well-Architected Framework Assessment"
+deployment: [cloud]
 ---
 
 Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.

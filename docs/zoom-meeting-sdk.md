@@ -1,6 +1,7 @@
 ---
 title: "Zoom Meeting SDK Join"
 sidebar_label: Zoom Meeting SDK
+deployment: [cloud]
 ---
 
 # Zoom Meeting SDK Join

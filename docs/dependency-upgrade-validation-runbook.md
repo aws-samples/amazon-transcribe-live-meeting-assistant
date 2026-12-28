@@ -1,5 +1,6 @@
 ---
 title: "Dependency Upgrade Validation Runbook (PR #400)"
+deployment: [cloud]
 ---
 
 # Dependency Upgrade Validation Runbook (PR #400)

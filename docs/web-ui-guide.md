@@ -1,5 +1,6 @@
 ---
 title: "Web UI Guide"
+deployment: [cloud, local]
 ---
 
 # Web UI Guide

@@ -2,12 +2,17 @@ import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 import remarkGithubVideo from "./plugins/remark-github-video.mjs";
 import remarkRewriteDocsLinks from "./plugins/remark-rewrite-docs-links.mjs";
+import remarkDeploymentNotes from "./plugins/remark-deployment-notes.mjs";
+
+// Applies the deployment chosen with the sidebar switch (src/components/DeploymentSwitch.astro)
+// before the page is painted, so the sidebar does not flash unfiltered.
+const APPLY_STORED_DEPLOYMENT = `try{var m=localStorage.getItem("lma-docs-deployment");if(m==="cloud"||m==="local")document.documentElement.dataset.lmaDeployment=m}catch(e){}`;
 
 export default defineConfig({
   site: "https://aws-samples.github.io",
   base: "/amazon-transcribe-live-meeting-assistant",
   markdown: {
-    remarkPlugins: [remarkGithubVideo, remarkRewriteDocsLinks],
+    remarkPlugins: [remarkGithubVideo, remarkRewriteDocsLinks, remarkDeploymentNotes],
   },
   integrations: [
     starlight({
@@ -27,6 +32,15 @@ export default defineConfig({
         },
       ],
       customCss: ["./src/styles/custom.css"],
+      head: [{ tag: "script", content: APPLY_STORED_DEPLOYMENT }],
+      // The deployment mode: each sidebar link is marked with its page's
+      // `deployment` frontmatter, the sidebar has the Cloud | Local | All switch,
+      // and each page shows which deployments it applies to.
+      routeMiddleware: "./src/routeData.ts",
+      components: {
+        Sidebar: "./src/components/Sidebar.astro",
+        PageTitle: "./src/components/PageTitle.astro",
+      },
       sidebar: [
         {
           label: "Overview",
@@ -42,10 +56,12 @@ export default defineConfig({
         {
           label: "Getting Started",
           items: [
+            { label: "Choose How to Run LMA", slug: "deployment-options" },
             {
-              label: "Prerequisites & Deployment",
+              label: "Cloud: Prerequisites & Deployment",
               slug: "prerequisites-and-deployment",
             },
+            { label: "Local Deployment (Docker)", slug: "local-deployment" },
             { label: "Quick Start Guide", slug: "quick-start-guide" },
             { label: "Demo Videos", slug: "demo-videos" },
           ],
@@ -240,7 +256,6 @@ export default defineConfig({
           items: [
             { label: "Developer Guide", slug: "developer-guide" },
             { label: "Deployment Artifacts", slug: "deployment-artifacts" },
-            { label: "Local Deployment", slug: "local-deployment" },
             { label: "Local Mode", slug: "local-mode" },
             { label: "LMA CLI Reference", slug: "lma-cli" },
             { label: "LMA SDK Reference", slug: "lma-sdk" },

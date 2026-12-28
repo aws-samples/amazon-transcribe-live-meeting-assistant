@@ -199,8 +199,11 @@ unrelated accounts and will fail with `AccessDenied`.
   ```markdown
   ---
   title: "Feature Title"
+  deployment: [cloud]   # or [local], or [cloud, local]
   ---
   ```
+  A page for both deployments says where a local deployment differs in a
+  `:::local` ... `:::` note (see `docs/deployment-options.md`).
 - [ ] License/copyright line below the frontmatter
 - [ ] New doc linked from `docs/INDEX.md` where appropriate
 - [ ] Public Python functions/classes have docstrings

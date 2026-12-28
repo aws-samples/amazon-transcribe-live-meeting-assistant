@@ -1,5 +1,6 @@
 ---
 title: "Upload Audio"
+deployment: [cloud]
 ---
 
 # Upload Audio

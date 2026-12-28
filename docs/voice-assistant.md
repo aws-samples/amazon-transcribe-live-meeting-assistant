@@ -1,5 +1,6 @@
 ---
 title: "Voice Assistant"
+deployment: [cloud]
 ---
 
 # Voice Assistant

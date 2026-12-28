@@ -1,5 +1,6 @@
 ---
 title: "DeepWiki MCP Server Setup Guide"
+deployment: [cloud]
 ---
 
 # DeepWiki MCP Server Setup Guide

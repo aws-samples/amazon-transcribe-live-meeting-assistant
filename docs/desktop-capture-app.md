@@ -1,5 +1,6 @@
 ---
 title: "Desktop Capture App"
+deployment: [cloud]
 ---
 
 # Desktop Capture App

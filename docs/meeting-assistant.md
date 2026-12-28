@@ -1,8 +1,18 @@
 ---
 title: "Meeting Assistant"
+deployment: [cloud, local]
 ---
 
 # Meeting Assistant
+
+:::local
+In a local deployment, the assistant panel and the wake phrase work as described
+here, with Amazon Bedrock called with your own AWS credentials. The tools that need
+other AWS services are not available: document search and meeting history (Amazon
+Bedrock Knowledge Bases), web search, external MCP servers and AWS context, and
+Bedrock Guardrails are not applied. Files cannot be attached to the chat, because
+attachments are uploaded to Amazon S3. See [Local Deployment](local-deployment.md#ai-features).
+:::
 
 ## Table of Contents
 

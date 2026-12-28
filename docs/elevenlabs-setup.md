@@ -1,5 +1,6 @@
 ---
 title: "ElevenLabs Voice Assistant Setup Guide"
+deployment: [cloud]
 ---
 
 # ElevenLabs Voice Assistant Setup Guide

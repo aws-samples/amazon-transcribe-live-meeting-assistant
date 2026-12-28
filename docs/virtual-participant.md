@@ -1,8 +1,19 @@
 ---
 title: "Virtual Participant"
+deployment: [cloud, local]
 ---
 
 # Virtual Participant
+
+:::local
+In a local deployment, the Virtual Participant runs in a container on your computer
+and joins Zoom, Teams and Google Meet meetings as a guest with its browser, one meeting
+at a time unless you set `LMA_LOCAL_VP_SLOTS`. There is no live view of its screen,
+no voice assistant or avatar, no video recording, no stored Zoom account and no Zoom
+Meeting SDK join, and it works with the local speech engine only. Meeting platforms
+see it as coming from your computer's network. See
+[Local Deployment › Virtual Participant](local-deployment.md#virtual-participant).
+:::
 
 ## Table of Contents
 

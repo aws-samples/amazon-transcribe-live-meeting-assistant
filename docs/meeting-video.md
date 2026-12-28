@@ -1,5 +1,6 @@
 ---
 title: "Meeting Video and Key Frames"
+deployment: [cloud]
 ---
 
 <!-- Copyright (c) 2025 Amazon.com. This file is licensed under the MIT-0 License. -->

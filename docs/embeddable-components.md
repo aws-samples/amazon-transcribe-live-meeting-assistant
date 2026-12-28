@@ -1,5 +1,6 @@
 ---
 title: "Embedding LMA Components in Your Application"
+deployment: [cloud]
 ---
 
 # Embedding LMA Components in Your Application

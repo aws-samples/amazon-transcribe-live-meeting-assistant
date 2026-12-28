@@ -1,5 +1,6 @@
 ---
 title: "On-demand ASR & Speaker Diarization (MicroVM)"
+deployment: [cloud, local]
 ---
 
 <!-- Copyright (c) 2025 Amazon.com. This file is licensed under the MIT-0 License. -->
@@ -40,6 +41,14 @@ title: "On-demand ASR & Speaker Diarization (MicroVM)"
 > CloudFormation question, the model bundle ships with its diarization operating
 > point already measured, and the only runtime settings are three switches in the
 > Transcription Engine section of the Configuration page.
+
+:::local
+In a local deployment, the same speech recognition server runs as an ordinary
+container on your computer, not on Lambda MicroVMs, and it is the default engine for
+every meeting. Choose a model bundle with `LMA_LOCAL_ASR_BUNDLE` (the default is
+`fastconformer-titanet-small`, English only). See
+[Local Deployment › Speech engines](local-deployment.md#speech-engines).
+:::
 
 ## Table of Contents
 

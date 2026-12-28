@@ -1,8 +1,18 @@
 ---
 title: "Transcription & Translation"
+deployment: [cloud, local]
 ---
 
 # Transcription & Translation
+
+:::local
+In a local deployment, meetings are transcribed on your computer by LMA's own speech
+recognition server (the one [ASR MicroVMs](microvm-asr.md) run), whose default model
+bundle transcribes English only; set `LMA_LOCAL_SPEECH=transcribe` to use Amazon
+Transcribe with your own AWS credentials instead. Live translation, sentiment analysis
+and audio recording are not available. See
+[Local Deployment › Speech engines](local-deployment.md#speech-engines).
+:::
 
 ## Table of Contents
 

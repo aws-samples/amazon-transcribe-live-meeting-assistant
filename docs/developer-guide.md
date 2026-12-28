@@ -1,5 +1,6 @@
 ---
 title: "Developer Guide"
+deployment: [cloud]
 ---
 
 # Developer Guide

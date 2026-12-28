@@ -2,15 +2,16 @@
 title: Live Meeting Assistant
 description: Real-time meeting transcription, AI-powered meeting assistance, and virtual meeting participation built on AWS
 template: splash
+deployment: [cloud, local]
 hero:
-  tagline: Real-time meeting transcription, AI-powered meeting assistance, and virtual meeting participation — built on Amazon Transcribe, Amazon Bedrock, and the Strands Agents SDK. Deploy in minutes with CloudFormation.
+  tagline: Real-time meeting transcription, AI-powered meeting assistance, and virtual meeting participation — built on Amazon Transcribe, Amazon Bedrock, and the Strands Agents SDK. Run it in your AWS account with CloudFormation, or on your own computer with Docker.
   actions:
     - text: See LMA in Action
       link: /amazon-transcribe-live-meeting-assistant/lma-in-action.html
       icon: right-arrow
       variant: primary
-    - text: Get Started
-      link: ./prerequisites-and-deployment/
+    - text: Choose How to Run LMA
+      link: ./deployment-options/
       icon: rocket
       variant: secondary
     - text: Quick Start
@@ -23,6 +24,24 @@ hero:
 ---
 
 import { Card, CardGrid, LinkCard } from "@astrojs/starlight/components";
+
+## Two ways to run LMA
+
+<CardGrid>
+  <LinkCard
+    title="Cloud deployment"
+    description="A CloudFormation stack in your AWS account: every feature, many users, reachable over HTTPS. Also for AWS GovCloud (US)."
+    href="./prerequisites-and-deployment/"
+  />
+  <LinkCard
+    title="Local deployment"
+    description="Docker on your own computer, for one person, with no stack: make local-up. Local speech recognition, and Amazon Bedrock with your credentials."
+    href="./local-deployment/"
+  />
+</CardGrid>
+
+[Choose how to run LMA](./deployment-options/) compares the two feature by feature. The
+**Show the docs for** switch in the sidebar lists the pages for the one you choose.
 
 ## See it in action
 

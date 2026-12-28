@@ -1,5 +1,6 @@
 ---
 title: "Security Testing"
+deployment: [cloud]
 ---
 
 <!--

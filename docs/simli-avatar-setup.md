@@ -1,5 +1,6 @@
 ---
 title: "Simli Avatar Setup Guide"
+deployment: [cloud]
 ---
 
 # Simli Avatar Setup Guide

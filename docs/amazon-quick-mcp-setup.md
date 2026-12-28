@@ -1,5 +1,6 @@
 ---
 title: "Amazon Quick MCP Setup"
+deployment: [cloud]
 ---
 
 # Amazon Quick MCP Setup

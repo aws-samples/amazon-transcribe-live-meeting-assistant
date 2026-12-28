@@ -1,5 +1,6 @@
 ---
 title: "AWS Nova Sonic 2 Voice Assistant Setup Guide"
+deployment: [cloud]
 ---
 
 # AWS Nova Sonic 2 Voice Assistant Setup Guide

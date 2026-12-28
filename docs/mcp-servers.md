@@ -1,8 +1,18 @@
 ---
 title: "MCP Servers"
+deployment: [cloud, local]
 ---
 
 # MCP Servers
+
+:::local
+In a local deployment, LMA's own MCP server is served at `http://127.0.0.1:8787/mcp`
+for AI agents on the same computer, with personal API keys from the **Hosted MCP
+Access** tab; there is no OAuth endpoint, and only `POST` requests are answered. The
+**External MCP Servers** tab, which adds MCP servers for the meeting assistant, is not
+available, because installing a server needs AWS CodeBuild and AWS KMS. See
+[Local Deployment › MCP server](local-deployment.md#mcp-server).
+:::
 
 ## Table of Contents
 

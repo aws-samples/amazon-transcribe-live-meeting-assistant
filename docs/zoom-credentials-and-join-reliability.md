@@ -1,6 +1,7 @@
 ---
 title: Zoom Sign-in & Join Reliability
 sidebar_label: Zoom Sign-in
+deployment: [cloud]
 ---
 
 # Zoom Sign-in & Join Reliability
