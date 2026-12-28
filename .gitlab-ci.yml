@@ -1207,6 +1207,117 @@ sync_develop:
     - PUSH_URL=$(echo "$CI_REPOSITORY_URL" | sed -E "s#//[^@]*@#//oauth2:${DEVELOP_SYNC_TOKEN}@#")
     - python3 scripts/ci/sync_develop.py --push-url "$PUSH_URL"
 
+# ── local_deployment_nightly: the local deployment with Amazon Bedrock on ──
+# The local deployment (docs/local-deployment.md) runs in Docker on the user's
+# computer. The GitHub workflow "Local deployment" builds and smoke-tests it on
+# every pull request, with Amazon Bedrock off because GitHub's runners have no
+# AWS credentials. This job runs the same steps with Bedrock on, so the AI
+# features are tested as well: the meeting assistant, the summary, the wake
+# phrase, live guidance, whiteboards, the agenda and speaker naming, together with
+# the transcript path, the MCP server, a Virtual Participant to Teams' join page
+# and the meeting consent record (scripts/ci/local_deployment_nightly.py).
+#
+# These runners cannot run Docker (see nightly_publish), so the run is handed to
+# the remote runner's privileged CodeBuild project `lma-remote-runner-deploy`, as
+# nightly_publish's is, in the account of the vended credentials. Its build has a
+# Docker daemon and its service role's credentials (the role allows bedrock:*),
+# which the script exports to the local deployment's server. The job uploads the
+# commit, streams the build's log and downloads the JUnit report. Its commit must
+# be on a branch of the public repository (gitlab_remote_run.sh).
+#
+# Runs from its own pipeline schedule on `staging_local_dep`, with
+# LOCAL_DEP_NIGHTLY = "true" and no other variable, so no other nightly job joins
+# that pipeline; or from a pipeline started by hand (Run pipeline, or the API)
+# with the same variable, which never posts to Slack. Setup:
+# docs/scheduled-integration-tests.md#the-local-deployment-nightly.
+#
+# The same timing rule as the other nightly jobs: below the one-hour credential
+# ceiling, with the script stopped first so the after_script still reports.
+local_deployment_nightly:
+  stage: scheduled_integration
+  needs: []
+  image: public.ecr.aws/docker/library/python:3.13-bookworm
+  timeout: 58m
+  interruptible: false
+  resource_group: local-deployment-nightly
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $LOCAL_DEP_NIGHTLY == "true"
+    - if: ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api") && $LOCAL_DEP_NIGHTLY == "true"
+    - when: never
+  variables:
+    # The remote runner's Region (the stack nightly_publish uses or creates).
+    AWS_DEFAULT_REGION: us-west-2
+    # The Region the local deployment asks Amazon Bedrock in: its documented default.
+    LMA_LOCAL_NIGHTLY_BEDROCK_REGION: us-east-1
+    RUNNER_SCRIPT_TIMEOUT: 52m
+    # The build's own limit, inside the script's: the client's setup, the upload
+    # and CodeBuild's queue take the rest.
+    LMA_LOCAL_NIGHTLY_BUILD_MINUTES: "45"
+  before_script:
+    - apt-get update -y
+    - apt-get install -y make git curl
+    - make setup-python
+    - make setup-cli
+    - |
+      if [ -z "$AWS_CREDS_TARGET_ROLE" ]; then
+        echo "AWS_CREDS_TARGET_ROLE is not set, so the runner vended no AWS credentials." >&2
+        echo "See docs/scheduled-integration-tests.md" >&2
+        exit 1
+      fi
+    - >
+      .venv/bin/python -c "import boto3;
+      print(boto3.client('sts').get_caller_identity()['Arn'])"
+  script:
+    - |
+      set -o pipefail
+      scripts/ci/gitlab_remote_run.sh deploy \
+        --timeout-minutes "$LMA_LOCAL_NIGHTLY_BUILD_MINUTES" \
+        --env "LMA_LOCAL_AWS_REGION=$LMA_LOCAL_NIGHTLY_BEDROCK_REGION" \
+        -- python3 scripts/ci/local_deployment_nightly.py --buildkit-container \
+        --report /lma-remote/results/local-deployment-report.xml \
+        --logs /lma-remote/results/local-deployment-logs 2>&1 | tee local-deployment-output.log
+  after_script:
+    # The build's results are downloaded to scratch/remote-runs/<run id>/.
+    - |
+      found=$(ls -t scratch/remote-runs/*/local-deployment-report.xml 2>/dev/null | head -n 1)
+      if [ -n "$found" ]; then
+        cp "$found" local-deployment-report.xml
+        rm -rf local-deployment-logs
+        cp -R "$(dirname "$found")/local-deployment-logs" local-deployment-logs 2>/dev/null || true
+      fi
+    - >
+      python3 integ-tests/junit_summary.py
+      --report local-deployment-report.xml
+      --status "$CI_JOB_STATUS"
+      --title "LMA local deployment nightly"
+      --ran "unit tests, build, AWS check, smoke with Amazon Bedrock, Virtual Participant, consent"
+      --job-url "$CI_JOB_URL"
+      --pipeline-url "$CI_PIPELINE_URL"
+      --commit "$CI_COMMIT_SHA"
+      --branch "$CI_COMMIT_REF_NAME"
+      --started "$CI_PIPELINE_CREATED_AT" > slack-payload.json
+    - |
+      if [ -z "$SLACK_WEBHOOK_URL" ]; then
+        echo "ℹ️ SLACK_WEBHOOK_URL not set — skipping the Slack post"
+      elif [ "$CI_PIPELINE_SOURCE" != "schedule" ]; then
+        echo "ℹ️ Not the scheduled run (source=$CI_PIPELINE_SOURCE) — skipping the Slack post"
+      elif curl -sS --fail -X POST -H 'Content-type: application/json' \
+           --data @slack-payload.json "$SLACK_WEBHOOK_URL" >/dev/null; then
+        echo "💬 Local deployment nightly result posted to Slack"
+      else
+        echo "⚠️ Slack post failed; the job's result above is unaffected."
+      fi
+  artifacts:
+    when: always
+    reports:
+      junit: local-deployment-report.xml
+    paths:
+      - local-deployment-report.xml
+      - local-deployment-logs/
+      - local-deployment-output.log
+      - slack-payload.json
+    expire_in: 1 month
+
 # ── govcloud: the --govcloud deploy test, in an AWS GovCloud (US) account ──
 #
 # Modelled on the IDP accelerator's govcloud_deploy / govcloud_test /

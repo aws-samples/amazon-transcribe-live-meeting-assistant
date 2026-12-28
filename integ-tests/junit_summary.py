@@ -97,6 +97,11 @@ _DEPLOY_STAGE = "deploy"
 _TESTS_STAGE = "tests"
 STAGES = (_PUBLISH_STAGE, _DEPLOY_STAGE, _TESTS_STAGE)
 
+#: The headline's name for the run. Another scheduled run that reports in the same
+#: shape (the local deployment's, scripts/ci/local_deployment_nightly.py) names
+#: itself with --title, and says what it ran with --ran.
+DEFAULT_TITLE = "LMA nightly"
+
 
 @dataclass
 class _Failure:
@@ -487,8 +492,16 @@ def _log_cause_line(lines: list[str]) -> str | None:
 _STACK_STATE = re.compile(r"Stack is ([A-Z_]+)")
 
 
-def _ran_line(report: _Report, stage: str, cause: str | None) -> str:
-    """What ran and what was skipped, in one line."""
+def _ran_line(report: _Report, stage: str, cause: str | None, ran: str | None = None) -> str:
+    """What ran and what was skipped, in one line.
+
+    ``ran`` names the steps of a run that is not the integration nightly; its
+    skips are then steps left out after an earlier one failed.
+    """
+    if ran and stage == _TESTS_STAGE:
+        if report.problem:
+            return f"Ran: {ran} · no test report to count skips from"
+        return f"Ran: {ran}" + (f" · Not run: {report.skipped}" if report.skipped else "")
     if stage == _PUBLISH_STAGE:
         return "Ran: publish (failed) · Not run: deploy, tests (the stack is unchanged)"
     if stage == _DEPLOY_STAGE:
@@ -531,6 +544,8 @@ def build_message(
     note: str | None = None,
     started: str | None = None,
     now: datetime | None = None,
+    title: str = DEFAULT_TITLE,
+    ran: str | None = None,
 ) -> tuple[str, list[str], bool]:
     """The headline, the lines under it, and whether this is a failure post.
 
@@ -551,7 +566,7 @@ def build_message(
         # report exists, and its absence is not the news.
         verb = "canceled" if canceled else "failed"
         icon = "⚠️" if canceled else "❌"
-        headline = f"{icon} LMA nightly {verb} at {stage} — {where} · no tests ran"
+        headline = f"{icon} {title} {verb} at {stage} — {where} · no tests ran"
         lines = [line for line in (_cause_line(cause, None), note_line) if line]
         return headline, lines + [_ran_line(report, stage, cause)], True
 
@@ -565,8 +580,9 @@ def build_message(
     if clean:
         took = _elapsed(started, now)
         duration = _duration(took if took is not None else report.duration)
-        headline = f"✅ LMA nightly passed — {where} · {report.passed} passed · {duration}"
-        return headline, [line for line in (_ran_line(report, stage, None), note_line) if line], False
+        headline = f"✅ {title} passed — {where} · {report.passed} passed · {duration}"
+        ran_line = _ran_line(report, stage, None, ran)
+        return headline, [line for line in (ran_line, note_line) if line], False
 
     if report.problem:
         counts = "no test results"
@@ -579,12 +595,12 @@ def build_message(
     ):
         counts += " (run setup or meeting platform only)"
     if canceled:
-        headline = f"⚠️ LMA nightly canceled at {_failed_where(report, stage)} — {where} · {counts}"
+        headline = f"⚠️ {title} canceled at {_failed_where(report, stage)} — {where} · {counts}"
     elif normalised == "success":
         # The job and its report disagree; say so rather than post green.
-        headline = f"⚠️ LMA nightly passed, but its report does not — {where} · {counts}"
+        headline = f"⚠️ {title} passed, but its report does not — {where} · {counts}"
     else:
-        headline = f"❌ LMA nightly failed at {_failed_where(report, stage)} — {where} · {counts}"
+        headline = f"❌ {title} failed at {_failed_where(report, stage)} — {where} · {counts}"
 
     if report.problem:
         bullets = ["• no test report from any shard (the jobs ended before pytest wrote one)"]
@@ -596,7 +612,7 @@ def build_message(
     lines = bullets + [
         line for line in (_cause_line(None, agent_report), note_line) if line
     ]
-    return headline, lines + [_ran_line(report, stage, None)], True
+    return headline, lines + [_ran_line(report, stage, None, ran)], True
 
 
 def build_summary(report: _Report, **kwargs) -> str:
@@ -623,6 +639,8 @@ def build_payload(
     started: str | None = None,
     now: datetime | None = None,
     max_chars: int = _DEFAULT_MAX_CHARS,
+    title: str = DEFAULT_TITLE,
+    ran: str | None = None,
 ) -> dict[str, str]:
     """Build the flat, all-string object a Workflow Builder trigger accepts.
 
@@ -642,6 +660,8 @@ def build_payload(
         note=note,
         started=started,
         now=now,
+        title=title,
+        ran=ran,
     )
     if not pipeline_url or stage != _TESTS_STAGE:
         link = job_url or pipeline_url
@@ -732,6 +752,19 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     args_parser.add_argument(
+        "--title",
+        default=DEFAULT_TITLE,
+        help=f"The run's name in the headline (default: {DEFAULT_TITLE!r}).",
+    )
+    args_parser.add_argument(
+        "--ran",
+        default=None,
+        help=(
+            "What a run other than the integration nightly ran, for the line under "
+            "the headline, e.g. 'build, smoke, Virtual Participant'."
+        ),
+    )
+    args_parser.add_argument(
         "--max-chars",
         type=int,
         default=_DEFAULT_MAX_CHARS,
@@ -753,6 +786,8 @@ def main(argv: list[str] | None = None) -> int:
         note=_read_optional(args.note),
         started=args.started or None,
         max_chars=args.max_chars,
+        title=args.title,
+        ran=args.ran,
     )
     json.dump(payload, sys.stdout)
     # The same thing in readable form, on stderr so it cannot contaminate the

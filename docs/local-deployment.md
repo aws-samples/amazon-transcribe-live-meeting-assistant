@@ -507,7 +507,15 @@ test-local-mode`; no Docker and no AWS). The VP's own launcher is tested by its 
 test` (`src/local-launcher.test.ts`). The GitHub workflow **Local deployment** runs the
 smoke test, `./lma-local vp-smoke` and `./lma-local vp-consent-check` on Linux x86_64 and
 Linux arm64,
-with `LMA_LOCAL_AWS=off`, so steps 6 and 7 run only where you run it with credentials.
+with `LMA_LOCAL_AWS=off`, on pull requests and nightly. The GitLab job
+`local_deployment_nightly` runs them nightly with Amazon Bedrock on, steps 6 and 7
+included, in AWS CodeBuild (see
+[Scheduled Integration Tests](scheduled-integration-tests.md#the-local-deployment-nightly)).
+On your own computer, the project skill `.claude/skills/local-deployment-test/SKILL.md`
+has a Claude Code session check the prerequisites, run these tests with your
+credentials, connect itself to the MCP server, and guide you through the tests that
+need a person: the web UI, the AI features as you see them, and a Virtual Participant
+in a real meeting with consent given and refused.
 
 ## Troubleshooting
 

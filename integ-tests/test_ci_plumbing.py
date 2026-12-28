@@ -3063,7 +3063,10 @@ def test_no_other_job_joins_the_develop_sync_schedule() -> None:
         for rule in job.get("rules") or []:
             condition = rule.get("if", "") if isinstance(rule, dict) else ""
             if "schedule" in condition and rule.get("when") != "never":
-                assert "NIGHTLY_INTEG" in condition or "ZAP_DAST" in condition, (name, condition)
+                assert any(
+                    variable in condition
+                    for variable in ("NIGHTLY_INTEG", "ZAP_DAST", "LOCAL_DEP_NIGHTLY")
+                ), (name, condition)
 
 
 # ── meeting events probe ──────────────────────────────────────────────────

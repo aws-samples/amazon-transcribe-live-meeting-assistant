@@ -1044,6 +1044,23 @@ def test_the_remote_runner_is_linted_and_does_not_run_everything(path: str) -> N
     assert {"python_lint", "cfn_lint"} <= ran([path])
 
 
+@pytest.mark.parametrize(
+    "path",
+    ["scripts/ci/local_deployment_nightly.py", "scripts/ci/test_local_deployment_nightly.py"],
+)
+def test_the_local_deployment_nightly_is_linted_and_does_not_run_everything(path: str) -> None:
+    selection = ca.select([path])
+    assert not selection.full, selection.reason
+    assert ca.primary_area(path) == ("local_nightly",)
+    assert "python_lint" in ran([path])
+
+
+def test_the_local_deployment_test_skill_is_an_instruction_file() -> None:
+    path = ".claude/skills/local-deployment-test/SKILL.md"
+    assert ca.primary_area(path) == ("agent_instructions",)
+    assert not ca.select([path]).full
+
+
 def test_the_remote_runner_template_runs_the_ai_stack_template_checks() -> None:
     assert "ai_stack" in ran(["scripts/ci/cfn/remote-runner.yml"])
 
