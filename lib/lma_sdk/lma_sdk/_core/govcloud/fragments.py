@@ -521,6 +521,8 @@ VncViewerKeyFunctionRole:
           Principal:
             Service: !Sub "lambda.${AWS::URLSuffix}"
           Action: sts:AssumeRole
+    ManagedPolicyArns:
+      - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXRayDaemonWriteAccess"
     PermissionsBoundary: !If
       - HasPermissionsBoundary
       - !Ref PermissionsBoundaryArn
@@ -575,6 +577,8 @@ VncViewerKeyFunction:
     Role: !GetAtt VncViewerKeyFunctionRole.Arn
     LoggingConfig:
       LogGroup: !Ref VncViewerKeyFunctionLogGroup
+    TracingConfig:
+      Mode: Active
     Environment:
       Variables:
         SIGNING_SECRET_ARN: !Ref VncTokenSigningSecretArn
@@ -591,8 +595,8 @@ VncViewerKeyFunction:
 #: The state that asks the key function for the participant's key, and the one
 #: that carries on without it, inserted ahead of RunTask in the state machine's
 #: ECS dispatch states. A launch whose key cannot be obtained still starts the
-#: Virtual Participant; its live view refuses every viewer. The Catch covers a
-#: failed invocation; ResultSelector's ``$.Payload.key`` relies on the key
+#: Virtual Participant; its live view refuses every viewer. Transient Lambda
+#: errors are retried first, and the Catch covers an invocation that still fails; ResultSelector's ``$.Payload.key`` relies on the key
 #: function returning ``key`` on every path it does not raise from (a missing
 #: field would be a States.Runtime error, which no Catch takes).
 VNC_VIEWER_KEY_STATES = (
@@ -604,6 +608,9 @@ VNC_VIEWER_KEY_STATES = (
     '"Payload": { "virtualParticipantId.$": "$.data.virtualParticipantId" } }, '
     '"ResultSelector": { "key.$": "$.Payload.key" }, '
     '"ResultPath": "$.vncViewerKey", '
+    '"Retry": [ { "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException", '
+    '"Lambda.SdkClientException", "Lambda.AWSLambdaException"], '
+    '"IntervalSeconds": 1, "MaxAttempts": 3, "BackoffRate": 2 } ], '
     '"Catch": [ { "ErrorEquals": ["States.ALL"], "ResultPath": null, "Next": "NoVncViewerKey" } ], '
     '"Next": "RunTask" }, '
     '"NoVncViewerKey": { '

@@ -663,6 +663,10 @@ def test_the_ecs_dispatch_states_parse_as_json_after_the_insert(tree):
     parsed = json.loads("{" + text.rstrip().rstrip(",") + "}")
     assert parsed["DeriveVncViewerKey"]["Next"] == "RunTask"
     assert parsed["DeriveVncViewerKey"]["Catch"][0]["Next"] == "NoVncViewerKey"
+    assert (
+        "Lambda.TooManyRequestsException"
+        in parsed["DeriveVncViewerKey"]["Retry"][0]["ErrorEquals"]
+    )
     assert parsed["NoVncViewerKey"]["Next"] == "RunTask"
     environment = parsed["RunTask"]["Parameters"]["Overrides"]["ContainerOverrides"][0][
         "Environment"

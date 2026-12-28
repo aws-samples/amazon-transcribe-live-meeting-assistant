@@ -132,6 +132,17 @@ Removed parameters: `CloudFrontPriceClass`, `CloudFrontAllowedGeos`,
 `WebAppCustomDomainName` and `WebAppCustomDomainCertificateArn`. Removed outputs:
 `WebAppCloudFrontDomainName`.
 
+The live view key of a Virtual Participant is passed to its task in the launch
+parameters: the RunTask container override, the state machine's execution data
+(which its log group records, as it records the rest of each launch's input) and,
+for a meeting scheduled ahead, the EventBridge Scheduler schedule's target input,
+which is deleted when the schedule fires. `VncViewerKeyFunction` is the only part
+of the Virtual Participant stack that reads the signing secret. The task role has
+no read access to the signing secret, the RunTask overrides, the schedules or the
+state machine's log group. A key admits viewers to that one participant's live
+view only, and only with a viewer token that `createVncEdgeToken` issues after its
+access check.
+
 The default models that `ValidateParameters` checks at deployment are
 `us-gov.anthropic.claude-sonnet-5-5`, `us-gov.anthropic.claude-haiku-5-5`,
 `us-gov.anthropic.claude-haiku-4-5-20251001-v1:0` and
