@@ -710,3 +710,33 @@ def test_compose_names_the_stream_and_tables_the_server_creates() -> None:
     assert environment["METERING_TABLE_NAME"] == templates.table_name(
         "lma-local", "EventSourcingTable"
     )
+
+
+#: Packages a function or layer requires that the local server image need not
+#: install itself: crhelper serves a custom resource that only CloudFormation
+#: runs, and botocore and cryptography come with boto3 and pyjwt[crypto].
+NOT_INSTALLED_LOCALLY = {"crhelper", "botocore", "cryptography"}
+
+
+def _package_names(path: Path) -> set[str]:
+    names = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line and not line.startswith("-"):
+            name = line.split(";", 1)[0]
+            for mark in "[<>=~!":
+                name = name.split(mark, 1)[0]
+            names.add(name.strip().lower().replace("_", "-"))
+    return names
+
+
+def test_the_server_image_installs_every_package_the_functions_and_layers_require() -> None:
+    installed = _package_names(REPO / "local-deployment" / "lma" / "requirements.txt")
+    source = REPO / "lma-ai-stack" / "source"
+    missing = {}
+    for path in sorted(
+        [*source.glob("lambda_functions/*/requirements.txt"), *source.glob("lambda_layers/*/requirements.txt")]
+    ):
+        for name in _package_names(path) - installed - NOT_INSTALLED_LOCALLY:
+            missing.setdefault(name, []).append(path.parent.name)
+    assert not missing, f"add these to local-deployment/lma/requirements.txt: {missing}"
