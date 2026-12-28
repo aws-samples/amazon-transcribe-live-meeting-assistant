@@ -61,6 +61,8 @@ def check(
     if role not in entry["roles"]:
         raise errors.unauthorized(field, TYPE, "api-group-floor")
     args = validate_arguments(field, dict(arguments or {}))
+    # validate_arguments already holds ID arguments (CallId) to MAX_ID_BYTES;
+    # this covers the other string arguments (Channel).
     for name, value in args.items():
         if isinstance(value, str) and len(value.encode("utf-8")) > MAX_ARGUMENT_BYTES:
             raise errors.ApiError(

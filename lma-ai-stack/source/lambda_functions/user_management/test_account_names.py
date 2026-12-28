@@ -28,6 +28,7 @@ import importlib.util
 import os
 import re
 import sys
+import unicodedata
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -70,10 +71,6 @@ class UsernameExistsException(_CognitoError):
     pass
 
 
-class InvalidParameterException(_CognitoError):
-    pass
-
-
 class FakeCognito:
     """Accounts by username, each with its attributes; ListUsers filters by = and ^=."""
 
@@ -83,7 +80,6 @@ class FakeCognito:
         self.exceptions = SimpleNamespace(
             UserNotFoundException=UserNotFoundException,
             UsernameExistsException=UsernameExistsException,
-            InvalidParameterException=InvalidParameterException,
         )
 
     def add(self, email, name="", enabled=True, verified=True):
@@ -106,7 +102,7 @@ class FakeCognito:
 
     def admin_get_user(self, UserPoolId, Username):  # noqa: N803
         assert UserPoolId == index.USER_POOL_ID
-        if re.search(r"\s", Username) or len(Username) > 128:
+        if len(Username) > 128 or any(unicodedata.category(c)[0] not in "LMSNP" for c in Username):
             raise AssertionError("a username the pool refuses reached AdminGetUser")
         if Username not in self.users:
             raise UserNotFoundException()
@@ -620,7 +616,7 @@ def test_a_search_says_whether_the_name_shown_is_confirmed(aws) -> None:
     ]
 
 
-@pytest.mark.parametrize("username", ["ZAP %1!s%2!s", "x" * 200])
+@pytest.mark.parametrize("username", ["ZAP %1!s%2!s", "x" * 200, "zero\u200bwidth", "c1\x85"])
 def test_a_username_the_user_pool_refuses_is_answered_as_no_such_user(aws, username) -> None:
     with pytest.raises(index.ValidationError, match="not found"):
         index.handler(

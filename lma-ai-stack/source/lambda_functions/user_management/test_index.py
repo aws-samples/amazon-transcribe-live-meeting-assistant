@@ -140,7 +140,6 @@ class FakeCognito:
         self.exceptions = SimpleNamespace(
             UsernameExistsException=UsernameExistsException,
             UserNotFoundException=UserNotFoundException,
-            InvalidParameterException=type("InvalidParameterException", (Exception,), {}),
         )
 
     # -- bookkeeping --------------------------------------------------------
