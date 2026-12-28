@@ -591,7 +591,11 @@ def set_user_account_names(event, args):
     names = _clean_names(payload) or ("", [])
     try:
         resp = cognito.admin_get_user(UserPoolId=USER_POOL_ID, Username=username)
-    except cognito.exceptions.UserNotFoundException as exc:
+    except (
+        cognito.exceptions.UserNotFoundException,
+        # A username the user pool refuses (its length or characters) names nobody.
+        cognito.exceptions.InvalidParameterException,
+    ) as exc:
         raise ValidationError(f"User {username} not found") from exc
     email = (_attr(resp, "email") or "").strip()
     if not email:

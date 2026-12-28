@@ -70,6 +70,10 @@ class UsernameExistsException(_CognitoError):
     pass
 
 
+class InvalidParameterException(_CognitoError):
+    pass
+
+
 class FakeCognito:
     """Accounts by username, each with its attributes; ListUsers filters by = and ^=."""
 
@@ -79,6 +83,7 @@ class FakeCognito:
         self.exceptions = SimpleNamespace(
             UserNotFoundException=UserNotFoundException,
             UsernameExistsException=UsernameExistsException,
+            InvalidParameterException=InvalidParameterException,
         )
 
     def add(self, email, name="", enabled=True, verified=True):
@@ -101,6 +106,8 @@ class FakeCognito:
 
     def admin_get_user(self, UserPoolId, Username):  # noqa: N803
         assert UserPoolId == index.USER_POOL_ID
+        if "%" in Username or len(Username) > 128:
+            raise InvalidParameterException("InvalidParameterException")
         if Username not in self.users:
             raise UserNotFoundException()
         return self._as_get(self.users[Username])
@@ -611,3 +618,12 @@ def test_a_search_says_whether_the_name_shown_is_confirmed(aws) -> None:
     assert search("patr") == [
         {"name": "Patricia Lee", "email": "pat@example.com", "nameConfirmed": True}
     ]
+
+
+@pytest.mark.parametrize("username", ["ZAP %1!s%2!s", "x" * 200])
+def test_a_username_the_user_pool_refuses_is_answered_as_no_such_user(aws, username) -> None:
+    with pytest.raises(index.ValidationError, match="not found"):
+        index.handler(
+            event("setUserAccountNames", {"input": {"username": username, "displayName": "N"}}),
+            None,
+        )

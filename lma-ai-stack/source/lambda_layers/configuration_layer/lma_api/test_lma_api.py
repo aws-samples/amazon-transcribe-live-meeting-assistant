@@ -996,3 +996,12 @@ def test_a_backends_own_4xx_status_is_the_answers_status(code, status) -> None:
         payloads.vp_status_body(result, None)
     assert raised.value.status == status
     assert raised.value.error_type == "InternalError"  # unchanged, as AppSync reported it
+
+
+def test_an_id_argument_over_the_key_bound_is_refused_as_invalid() -> None:
+    from lma_api.validation import MAX_ID_BYTES, validate_arguments
+
+    assert validate_arguments("getCall", {"CallId": "é" * (MAX_ID_BYTES // 2)})["CallId"]
+    with pytest.raises(errors.ApiError) as raised:
+        validate_arguments("getCall", {"CallId": "x" * (MAX_ID_BYTES + 1)})
+    assert raised.value.status == 400

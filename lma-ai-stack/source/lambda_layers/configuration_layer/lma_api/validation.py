@@ -117,6 +117,13 @@ def _error(path: str, reason: str) -> _Invalid:
     return _Invalid(f"argument '{path}' {reason}")
 
 
+#: The longest ID argument (UTF-8 bytes). Every id LMA issues is far shorter; the
+#: bound keeps an id within the sort keys DynamoDB allows (1,024 bytes) once a
+#: resolver builds a key from it, so a longer one is refused as invalid input
+#: rather than failing in the table.
+MAX_ID_BYTES = 512
+
+
 def _coerce_named(value: Any, name: str, path: str, spec: dict) -> Any:
     scalars = spec["scalars"]
     if name in spec["enums"]:
@@ -131,7 +138,10 @@ def _coerce_named(value: Any, name: str, path: str, spec: dict) -> Any:
     if kind == "id":
         if isinstance(value, bool) or not isinstance(value, (str, int)):
             raise _error(path, "must be a string or an integer")
-        return str(value) if isinstance(value, int) else value
+        value = str(value) if isinstance(value, int) else value
+        if len(value.encode("utf-8")) > MAX_ID_BYTES:
+            raise _error(path, f"must be at most {MAX_ID_BYTES} bytes")
+        return value
     if kind == "string":
         if not isinstance(value, str):
             raise _error(path, "must be a string")
