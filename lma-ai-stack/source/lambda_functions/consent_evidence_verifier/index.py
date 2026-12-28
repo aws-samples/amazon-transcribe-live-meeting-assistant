@@ -54,7 +54,12 @@ S3 = boto3.client("s3", config=Config(retries={"mode": "adaptive", "max_attempts
 BEDROCK = boto3.client(
     "bedrock-runtime",
     region_name=BEDROCK_REGION or None,
-    config=Config(retries={"mode": "adaptive", "max_attempts": 50}),
+    # Two calls share the function's 80-second timeout, so one slow call is
+    # given up on well within it; a check that still runs past the timeout
+    # stores nothing and can be checked again.
+    config=Config(
+        connect_timeout=5, read_timeout=30, retries={"mode": "adaptive", "max_attempts": 50}
+    ),
 )
 # Each model call of a check (two, or none for an image rejected before the
 # model), billed to the meeting. Inert when METERING_TABLE_NAME is unset.

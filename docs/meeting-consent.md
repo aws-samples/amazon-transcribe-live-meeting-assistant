@@ -2896,10 +2896,17 @@ meeting's deletion or expiry to remove. If the image is deleted but
 `ImageDeletedAt` cannot be recorded, the failure is logged with the evidence
 id, and the entry goes on looking as if its image were kept.
 
-**Timing.** The check runs while the request waits. The REST API answers a
-request within 29 seconds; a check that takes longer still stores its result, but the
-request returns an error and no `onUpdateMeetingConsent` message is sent, so the
-result is seen on the next read of the record.
+**Timing.** The check runs while the request waits, and its two model calls
+run one after the other. Measured on a development stack with Amazon Nova
+Lite, on the synthetic images of the integration test, a check that called the
+model took from about 0.9 to 4.7 seconds (median about 1.4 seconds), and one
+rejected before the model about 50 milliseconds; real meeting screenshots with
+more text take longer, since the first call writes all of it out. The REST API
+answers a request within 29 seconds; a check that takes longer still stores
+its result, but the request returns an error and no `onUpdateMeetingConsent`
+message is sent, so the result is seen on the next read of the record. Each
+model call gives up after 30 seconds, and a check that runs past the
+verifier's 80-second limit stores nothing and can be checked again.
 
 ## Who can do what
 

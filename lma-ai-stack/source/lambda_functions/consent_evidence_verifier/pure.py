@@ -895,7 +895,7 @@ def verdict(
     agrees = [
         (visible.get(key) or {}).get("Decision") == e.get("Decision")
         and reply_supports(
-            visible[key],
+            visible.get(key) or {},
             e.get("Decision"),
             consent_phrases,
             objection_phrases,
@@ -1051,7 +1051,7 @@ def caption_verdict(
     elif (visible.get(rules.normalize_name(name)) or {}).get("Decision") == subject.get(
         "Decision"
     ) and reply_supports(
-        visible[rules.normalize_name(name)],
+        visible.get(rules.normalize_name(name)) or {},
         subject.get("Decision"),
         consent_phrases,
         objection_phrases,
