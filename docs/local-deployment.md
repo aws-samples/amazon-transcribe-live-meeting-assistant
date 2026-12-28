@@ -497,7 +497,8 @@ launcher's handling of it, the AI features' settings and the MCP server in
 path, its endpoint and its keys in `scripts/local/test_local_vp.py` (`make
 test-local-mode`; no Docker and no AWS). The VP's own launcher is tested by its `npm
 test` (`src/local-launcher.test.ts`). The GitHub workflow **Local deployment** runs the
-smoke test and `./lma-local vp-smoke` on Linux x86_64 and Linux arm64,
+smoke test, `./lma-local vp-smoke` and `./lma-local vp-consent-check` on Linux x86_64 and
+Linux arm64,
 with `LMA_LOCAL_AWS=off`, so steps 6 and 7 run only where you run it with credentials.
 
 ## Troubleshooting

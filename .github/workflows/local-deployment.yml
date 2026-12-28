@@ -94,6 +94,9 @@ jobs:
       - name: Launch a Virtual Participant to the meeting platform's join page
         run: ./lma-local vp-smoke --platform TEAMS
 
+      - name: Record a meeting's consent through the Virtual Participant's clients
+        run: ./lma-local vp-consent-check
+
       - name: Show the logs
         if: failure()
         run: ./lma-local logs
