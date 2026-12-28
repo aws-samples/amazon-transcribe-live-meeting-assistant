@@ -42,6 +42,7 @@
   "test_meeting_consent.py": 0,
   "test_meeting_data_point_in_time_recovery.py": 4,
   "test_meeting_deletion_files.py": 0,
+  "test_meeting_deletion_purge.py": 120,
   "test_meeting_events.py": 128,
   "test_meeting_export.py": 171,
   "test_meeting_file_names.py": 11,

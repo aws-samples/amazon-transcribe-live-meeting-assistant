@@ -89,6 +89,12 @@ def bucket(monkeypatch):
     monkeypatch.setattr(index, "s3_client", fake)
     # The meeting record is gone, as it is once its time to live removed it.
     monkeypatch.setattr(index, "_read_meeting", lambda call_id: None)
+    fake.consents_removed = []
+    monkeypatch.setattr(
+        index,
+        "delete_meeting_consents",
+        lambda call_id, expired=False: fake.consents_removed.append((call_id, expired)) or {},
+    )
     return fake
 
 
@@ -118,6 +124,18 @@ def test_an_expired_meeting_record_deletes_every_version_of_its_evidence(bucket)
         ("lma-video-keyframes/m_1/k.png", "v1"),
     }
     assert bucket.markers == set()
+
+
+def test_an_expired_meeting_record_has_its_consents_given_in_advance_removed(bucket) -> None:
+    index.handle_meeting_stream({"Records": [removal("m 1")]})
+    # Without the participant list, which went with the record.
+    assert bucket.consents_removed == [("m 1", True)]
+
+
+def test_a_meeting_written_again_keeps_its_consents_given_in_advance(bucket, monkeypatch) -> None:
+    monkeypatch.setattr(index, "_read_meeting", lambda call_id: {"PK": f"c#{call_id}"})
+    index.handle_meeting_stream({"Records": [removal("m 1")]})
+    assert bucket.consents_removed == []
 
 
 def test_a_removal_by_a_caller_leaves_the_evidence_to_the_meetings_deletion(bucket) -> None:

@@ -298,6 +298,113 @@ def test_a_knowledge_base_failure_does_not_fail_the_deletion(aws):
     assert "TranscriptDeletedAt" in _meeting(aws)
 
 
+def _syncing_error() -> ClientError:
+    """What DeleteKnowledgeBaseDocuments answers while a sync of the data source runs."""
+    return ClientError(
+        {
+            "Error": {
+                "Code": "ValidationException",
+                "Message": "There is at least one running ingestion job for this data source",
+            }
+        },
+        "DeleteKnowledgeBaseDocuments",
+    )
+
+
+def _syncing_for(aws, monkeypatch, refusals):
+    """The knowledge base refuses ``refusals`` times as syncing, then takes the removal."""
+    waits = []
+    monkeypatch.setattr(lf.time, "sleep", waits.append)
+    taken = aws.kb.delete_knowledge_base_documents
+    left = [refusals]
+
+    def syncing(**kwargs):
+        if left[0] is None or left[0] > 0:
+            if left[0] is not None:
+                left[0] -= 1
+            raise _syncing_error()
+        return taken(**kwargs)
+
+    aws.kb.delete_knowledge_base_documents = syncing
+    return waits
+
+
+def test_a_running_sync_is_waited_out_and_the_entries_removed(aws, monkeypatch):
+    waits = _syncing_for(aws, monkeypatch, refusals=2)
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    assert len(aws.kb.deleted) == 1
+    assert waits == list(lf.KNOWLEDGE_BASE_BUSY_WAITS[:2])
+
+
+def test_a_sync_still_running_after_the_wait_does_not_fail_the_transcript_deletion(
+    aws, monkeypatch
+):
+    waits = _syncing_for(aws, monkeypatch, refusals=None)
+    outcome = lf.handler({"CallId": CALL_ID, "Trigger": "scheduled"}, CONTEXT)
+    # The transcript is deleted and recorded; the check once more after it,
+    # scheduled as usual, removes the entries.
+    assert outcome["action"] == "deleted"
+    assert "TranscriptDeletedAt" in _meeting(aws)
+    assert aws.kb.deleted == []
+    assert waits == list(lf.KNOWLEDGE_BASE_BUSY_WAITS)
+    assert any(
+        json.loads(d["Target"]["Input"]).get("Sweep") for d in aws.scheduler.schedules.values()
+    )
+
+
+def test_the_check_once_more_removes_entries_whose_files_are_already_gone(aws):
+    name = lf.posixify_filename(CALL_ID)
+    for key in list(aws.s3.versions):
+        del aws.s3.versions[key]
+    lf.handler({"CallId": CALL_ID, "Trigger": "scheduled", "Sweep": True}, CONTEXT)
+    ((_kb, _source, documents),) = aws.kb.deleted
+    assert f"s3://{BUCKET}/lma-transcripts/{name}-TRANSCRIPT.txt" in {
+        d["s3"]["uri"] for d in documents
+    }
+
+
+# ── a deleted meeting ───────────────────────────────────────────────────────
+
+
+def test_a_deleted_meeting_has_its_transcript_and_summary_entries_removed(aws, monkeypatch):
+    monkeypatch.setattr(lf, "current_delay", lambda: pytest.fail("no setting is read"))
+    before = {key: dict(item) for key, item in aws.table.items.items()}
+    outcome = lf.handler({"CallId": CALL_ID, "Trigger": "meeting-deleted"}, CONTEXT)
+    assert outcome == {"action": "removed-from-knowledge-base", "dataSources": 1}
+    ((kb_id, data_source, documents),) = aws.kb.deleted
+    name = lf.posixify_filename(CALL_ID)
+    assert (kb_id, data_source) == ("KB12345678", "DS1")
+    assert sorted(d["s3"]["uri"] for d in documents) == [
+        f"s3://{BUCKET}/lma-transcripts/{CALL_ID}.transcribe.json",
+        f"s3://{BUCKET}/lma-transcripts/{name}-SUMMARY.txt",
+        f"s3://{BUCKET}/lma-transcripts/{name}-TRANSCRIPT.txt",
+    ]
+    # Nothing else: no record written, no file deleted, no schedule made.
+    assert aws.table.items == before
+    assert aws.scheduler.schedules == {}
+    assert f"lma-transcripts/{name}-SUMMARY.txt" in aws.s3.versions
+
+
+def test_a_deleted_meeting_is_tried_again_while_the_knowledge_base_keeps_syncing(aws, monkeypatch):
+    _syncing_for(aws, monkeypatch, refusals=None)
+    with pytest.raises(lf.KnowledgeBaseBusy):
+        lf.handler({"CallId": CALL_ID, "Trigger": "meeting-deleted"}, CONTEXT)
+
+
+def test_a_deleted_meeting_waits_out_a_sync(aws, monkeypatch):
+    _syncing_for(aws, monkeypatch, refusals=1)
+    outcome = lf.handler({"CallId": CALL_ID, "Trigger": "meeting-deleted"}, CONTEXT)
+    assert outcome["dataSources"] == 1 and len(aws.kb.deleted) == 1
+
+
+def test_a_deleted_meeting_on_a_deployment_without_a_knowledge_base_removes_nothing(
+    aws, monkeypatch
+):
+    monkeypatch.setattr(lf, "TRANSCRIPT_KB_ID", "")
+    outcome = lf.handler({"CallId": CALL_ID, "Trigger": "meeting-deleted"}, CONTEXT)
+    assert outcome["dataSources"] == 0 and aws.kb.deleted == []
+
+
 CHECKLIST = [
     {
         "ItemId": "q1",

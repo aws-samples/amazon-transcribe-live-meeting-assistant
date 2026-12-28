@@ -40,6 +40,7 @@ and the deletion controls.
   and [the recordings](#the-recordings)
 - [What users see](#what-users-see)
 - [How it is carried out](#how-it-is-carried-out)
+- [When the meeting itself is deleted](#when-the-meeting-itself-is-deleted)
 - [Copies outside LMA's stores](#copies-outside-lmas-stores)
 - [Limitations](#limitations)
 
@@ -211,7 +212,11 @@ everything drawn from it**:
   meeting, the Amazon Transcribe output file. Every version of each file is
   deleted, not only the current one;
 - those files' entries in the transcript knowledge base, when the deployment
-  has one;
+  has one. The knowledge base takes no removal while a sync of it is running,
+  so the deletion waits for the sync, for up to about two minutes; if the sync
+  is still running then, the check ten minutes later removes the entries, and
+  the knowledge base's next sync, within 15 minutes, would remove them in any
+  case, because their files are gone;
 - the platform participant id on each consent reply linked to its speaker by
   that id (a chat reply on Teams through Azure Communication Services or the
   Zoom Meeting SDK); the link keeps its basis and when it was made, and no
@@ -445,7 +450,9 @@ once a meeting's recordings have been deleted, the page offers none, and the
 A `meeting-ended` or `summary-written` message on the queue may be for either
 kind of deletion, because those events act on both settings; the function's
 log line for the failure names the kind (`the transcript deletion of …` or `the
-recordings deletion of …`). Run again only the kind that failed. A `scheduled`
+recordings deletion of …`). Run again only the kind that failed. A `meeting-deleted` message is the removal
+of a deleted meeting's knowledge base entries; running it again removes nothing
+else. A `scheduled`
 run deletes whatever the setting says now, so running a transcript deletion for
 a meeting whose recordings failed would delete a transcript the settings keep.
 The alarm's description says the same.
@@ -454,6 +461,35 @@ As a backstop, while deletion is on each transcript segment and meeting
 assistant answer is also written with a DynamoDB time to live of at most two
 days. Key frames keep their usual expiry. If a deletion never ran at
 all, DynamoDB still removes the segments, on its own schedule.
+
+## When the meeting itself is deleted
+
+Deleting a meeting, from the meetings list, the meeting page, `lma meetings
+delete` or the MCP server's `delete_meeting` tool, removes all of it whatever
+these settings say, the summary included; [Deleting a
+meeting](privacy-and-data-handling.md#deleting-a-meeting) lists every part. Two
+of those parts are kept apart from the meeting's own items:
+
+- **Its entries in the transcript knowledge base**, for both the transcript and
+  the summary files. Once the files are deleted, the meeting deletion invokes
+  the transcript deletion function with the trigger `meeting-deleted`, which
+  removes the entries, usually within a minute, and does nothing else. It waits
+  for a sync of the knowledge base that is running, as above, and raises if the
+  sync is still running after that, so that Lambda runs it again, twice. A
+  removal that still fails is kept on the dead-letter queue below; the next sync
+  removes the entries within 15 minutes all the same.
+- **The consents given in advance to that one meeting**, and each request to be
+  added to its participant list with the pointer to it, which are kept under
+  each person's address. They are deleted before the meeting record. A
+  person's consent for an organizer's meetings or for every meeting is theirs
+  and is kept, without the meeting among the meetings that counted it.
+
+The expiry of a meeting record deletes the consents given in advance to it and
+its requests to be added in the same way. The transcript and summary files
+follow `TranscriptionExpirationInDays` instead, and the knowledge base's next
+sync after the lifecycle rule removes them, within 15 minutes, removes their
+entries. See [Deleting a meeting](privacy-and-data-handling.md#deleting-a-meeting)
+for what an expiry finds without the meeting's participant list.
 
 ## Copies outside LMA's stores
 

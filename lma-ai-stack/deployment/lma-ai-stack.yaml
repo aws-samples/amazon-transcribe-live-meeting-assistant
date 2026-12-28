@@ -4186,6 +4186,11 @@ Resources:
           VP_TABLE_NAME: !Ref VirtualParticipantTable
           VP_TASK_REGISTRY_TABLE_NAME: !Ref VPTaskRegistry
           KINESIS_STREAM_NAME: !Ref CallDataStream
+          # Deleting a meeting has its entries removed from the transcript
+          # knowledge base, when there is one, by the transcript deletion
+          # function (its meeting-deleted trigger), once its files are gone.
+          TRANSCRIPT_KB_ID: !Ref BedrockKnowledgeBaseID
+          TRANSCRIPT_DELETION_FUNCTION_ARN: !GetAtt TranscriptDeletionFunction.Arn
 
       LoggingConfig:
         LogGroup:
@@ -4300,6 +4305,18 @@ Resources:
                   - dynamodb:UpdateItem
                   - dynamodb:DeleteItem
                 Resource: !GetAtt EventSourcingTable.Arn
+              # Deleting a meeting finds the consents given in advance that name
+              # it (by CallId) in the index that lists them all.
+              - Effect: Allow
+                Action:
+                  - dynamodb:Query
+                Resource: !Sub "${EventSourcingTable.Arn}/index/TypeDateIndex"
+              # Deleting a meeting asks the transcript deletion function to
+              # remove its entries from the transcript knowledge base.
+              - Effect: Allow
+                Action:
+                  - lambda:InvokeFunction
+                Resource: !GetAtt TranscriptDeletionFunction.Arn
               # Meeting Sharing shares with a listed address under its account's
               # own username; read-only, and of this user pool alone.
               - Effect: Allow
