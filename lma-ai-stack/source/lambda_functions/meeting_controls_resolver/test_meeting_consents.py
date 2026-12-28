@@ -123,6 +123,8 @@ def table():
             },
             # Dee's own standing consent is kept.
             consent("dee@example.com", "7", "deployment"),
+            # Off the list, but the meeting's consent record says it counted this one.
+            consent("gus@example.com", "9", "deployment", AppliedAt={CALL: "t"}),
             # The meeting's own record and another meeting's with an id that extends it.
             {"PK": f"c#{CALL}", "SK": f"c#{CALL}"},
             consent("fay@example.com", "8", "meeting", CallId=f"{CALL}0"),
@@ -130,14 +132,23 @@ def table():
     )
 
 
-MEETING = {"Participants": [{"name": "Ann", "email": "Ann@Example.com"}]}
+MEETING = {
+    "Participants": [{"name": "Ann", "email": "Ann@Example.com"}],
+    "Consent": {
+        "Events": [
+            {"EventId": "e1", "Source": "pre_meeting", "PreMeeting": {"ConsentId": "9"}},
+            {"EventId": "e2", "Source": "chat"},
+        ]
+    },
+}
 VPS = [{"id": VP, "CallId": CALL, "participants": [{"name": "Bob", "email": "bob@example.com"}]}]
 
 
 def test_the_meetings_consents_and_requests_go_and_the_persons_own_are_kept(table) -> None:
     counts = meeting_consents.delete_meeting_consents(table, CALL, MEETING, VPS)
-    assert counts == {"requests": 2, "consents": 3, "standingConsentsUntied": 1}
+    assert counts == {"requests": 2, "consents": 3, "standingConsentsUntied": 2}
     assert table.keys() == {
+        ("pmc#gus@example.com", "ac#9"),
         ("pmc#ann@example.com", "ac#2"),
         ("pmc#ann@example.com", "ac#3"),
         ("pmc#ann@example.com", "account-names"),
@@ -150,6 +161,8 @@ def test_the_meetings_consents_and_requests_go_and_the_persons_own_are_kept(tabl
     }
     # The standing consent no longer names the deleted meeting among those it counted in.
     assert table.items[("pmc#ann@example.com", "ac#3")]["AppliedAt"] == {"Another meeting": "x"}
+    # Found through the meeting's consent record alone.
+    assert table.items[("pmc#gus@example.com", "ac#9")]["AppliedAt"] == {}
 
 
 def test_an_expired_meeting_without_its_list_still_loses_the_consents_naming_it(table) -> None:
@@ -160,8 +173,11 @@ def test_an_expired_meeting_without_its_list_still_loses_the_consents_naming_it(
     assert ("pmc#cy@example.com", "ac#6") not in table.items
     assert (f"pmr#c#{CALL}", "dee@example.com") not in table.items
     assert ("pmc#dee@example.com", f"pmr#c#{CALL}") not in table.items
-    # Ann was found through her consent, so her standing consent is untied too.
+    # Ann was found through her consent, so her standing consent is untied too;
+    # Gus, whom only the expired record named, keeps the meeting in AppliedAt
+    # until his consent expires (docs/privacy-and-data-handling.md).
     assert counts["standingConsentsUntied"] == 1
+    assert table.items[("pmc#gus@example.com", "ac#9")]["AppliedAt"] == {CALL: "t"}
     assert table.index_queries >= 1
 
 
@@ -171,6 +187,20 @@ def test_running_it_again_changes_nothing_more(table) -> None:
     counts = meeting_consents.delete_meeting_consents(table, CALL, MEETING, VPS)
     assert counts == {"requests": 0, "consents": 0, "standingConsentsUntied": 0}
     assert table.items == after
+
+
+@pytest.mark.parametrize(
+    ("record", "expected"),
+    [
+        ({"Events": [{"PreMeeting": {"ConsentId": "a"}}, {"PreMeeting": {}}, "x"]}, {"a"}),
+        ('{"Events": [{"PreMeeting": {"ConsentId": "b"}}]}', {"b"}),
+        ("not json", set()),
+        ({"Events": None}, set()),
+        (None, set()),
+    ],
+)
+def test_the_consents_a_meeting_counted_are_read_from_its_record(record, expected) -> None:
+    assert meeting_consents.counted_consent_ids({"Consent": record}) == expected
 
 
 @pytest.mark.parametrize(

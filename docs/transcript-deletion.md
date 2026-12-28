@@ -482,10 +482,13 @@ of those parts are kept apart from the meeting's own items:
   added to its participant list with the pointer to it, which are kept under
   each person's address. They are deleted before the meeting record. A
   person's consent for an organizer's meetings or for every meeting is theirs
-  and is kept, without the meeting among the meetings that counted it.
+  and is kept, and the meeting is taken off the meetings it records having
+  counted it.
 
 The expiry of a meeting record deletes the consents given in advance to it and
-its requests to be added in the same way. The transcript and summary files
+its requests to be added in the same way, as far as they can be found without
+the record; a consent for an organizer's meetings or for every meeting may then
+keep the meeting's ID among those it counted in until it expires itself. The transcript and summary files
 follow `TranscriptionExpirationInDays` instead, and the knowledge base's next
 sync after the lifecycle rule removes them, within 15 minutes, removes their
 entries. See [Deleting a meeting](privacy-and-data-handling.md#deleting-a-meeting)

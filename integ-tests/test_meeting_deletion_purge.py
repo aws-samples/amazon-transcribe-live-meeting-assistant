@@ -11,7 +11,11 @@ scheduled sync. Beside it, written to the meetings table as the advance consent
 resolver writes them: a person's consent to the meeting, another person's
 request to be added to its participant list with the pointer under their
 address, and a third person's consent for every meeting, which the meeting
-counted. The meeting is then deleted with the meeting controls function's
+counted: the consent names the meeting in ``AppliedAt``, and the meeting's
+consent record has the event a Virtual Participant records for it
+(``PreMeeting.ConsentId``), as meeting_consent_resolver writes them. The third
+person is on no list and made no request, so the record is the only way to
+them. The meeting is then deleted with the meeting controls function's
 ``deleteMeetings``, as the meetings list deletes it (meeting_cleanup.py), and
 the test reads back:
 
@@ -244,6 +248,34 @@ def test_deleting_a_meeting_removes_its_knowledge_base_entry_and_consents_given_
         _store_meeting(stack, stream, call_id, recording)
         for row in rows.values():
             dynamodb.put_item(TableName=stack.event_table, Item=row)
+        counted = rows["standing consent"]["ConsentId"]["S"]
+        dynamodb.update_item(
+            TableName=stack.event_table,
+            Key={"PK": {"S": f"c#{call_id}"}, "SK": {"S": f"c#{call_id}"}},
+            UpdateExpression="SET #c = :c",
+            ExpressionAttributeNames={"#c": "Consent"},
+            ExpressionAttributeValues={
+                ":c": {
+                    "M": {
+                        "Events": {
+                            "L": [
+                                {
+                                    "M": {
+                                        "EventId": {"S": tag},
+                                        "ParticipantName": {"S": "Retention probe"},
+                                        "Decision": {"S": "consent"},
+                                        "Source": {"S": "pre_meeting"},
+                                        "PreMeeting": {
+                                            "M": {"ConsentId": {"S": counted}}
+                                        },
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            },
+        )
 
         _kb_call(
             agent.ingest_knowledge_base_documents,

@@ -23,20 +23,26 @@ keeps, for a meeting:
 delete_meeting_consents deletes the first two and takes the meeting off the
 third. The people are found by the meeting's participant list (the meeting
 record's and each of its Virtual Participants'), by the requests themselves,
-and by the meetings table's TypeDateIndex, which lists every consent given in
-advance with its CallId. The names a person goes by in meetings, their
-consents for an organizer's meetings or for every meeting, and the daily count
-of their requests are the person's and are kept.
+by the meetings table's TypeDateIndex, which lists every consent given in
+advance with its CallId, and by the consents the meeting's consent record
+says it counted (``PreMeeting.ConsentId`` on its events), whose keys
+TypeDateIndex also gives (its sort key is the consent's ``SK``). Once the
+record has expired, only the first three that remain can be read. The names a
+person goes by in meetings, their consents for an organizer's meetings or for
+every meeting, and the daily count of their requests are the person's and are
+kept.
 
 Only counts are logged: the addresses are personal data.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any, Iterable, Iterator, Mapping
 
 from boto3.dynamodb.conditions import Attr, Key
+from botocore.exceptions import ClientError
 
 LOGGER = logging.getLogger(__name__)
 
@@ -117,6 +123,40 @@ def consent_givers(table: Any, call_id: str) -> set[str]:
     return people
 
 
+def counted_consent_ids(meeting: Mapping[str, Any] | None) -> set[str]:
+    """The consents given in advance the meeting's consent record says it counted."""
+    record = (meeting or {}).get("Consent")
+    if isinstance(record, str):
+        try:
+            record = json.loads(record)
+        except ValueError:
+            return set()
+    events = record.get("Events") if isinstance(record, Mapping) else None
+    ids = set()
+    for event in events if isinstance(events, list) else []:
+        pre = event.get("PreMeeting") if isinstance(event, Mapping) else None
+        consent_id = pre.get("ConsentId") if isinstance(pre, Mapping) else None
+        if isinstance(consent_id, str) and consent_id:
+            ids.add(consent_id)
+    return ids
+
+
+def consent_holders(table: Any, consent_ids: Iterable[str]) -> set[str]:
+    """The addresses that hold the consents with these ids, from TypeDateIndex."""
+    people = set()
+    for consent_id in sorted(consent_ids):
+        for item in _pages(
+            table.query,
+            IndexName=INDEX_NAME,
+            KeyConditionExpression=Key("ItemType").eq(ITEM_TYPE) & Key("SK").eq(f"ac#{consent_id}"),
+            ProjectionExpression="PK",
+        ):
+            pk = item.get("PK") or ""
+            if pk.startswith(PERSON_PREFIX) and len(pk) > len(PERSON_PREFIX):
+                people.add(pk[len(PERSON_PREFIX) :])
+    return people
+
+
 def is_for_meeting(consent: Mapping[str, Any], call_id: str, vp_ids: set[str]) -> bool:
     """Whether a consent is a consent to this one meeting."""
     if consent.get("Scope") != SCOPE_MEETING:
@@ -154,10 +194,9 @@ def clear_person(table: Any, address: str, call_id: str, vp_ids: set[str]) -> tu
                     ExpressionAttributeNames={"#c": call_id},
                 )
                 untied += 1
-            except Exception as error:  # noqa: BLE001 - only a removed item is passed over
-                if getattr(error, "response", {}).get("Error", {}).get("Code") != (
-                    "ConditionalCheckFailedException"
-                ):
+            except ClientError as error:
+                # Only a consent removed meanwhile is passed over.
+                if error.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
                     raise
     return deleted, untied
 
@@ -178,6 +217,7 @@ def delete_meeting_consents(
     for vp in vps:
         people |= listed_addresses(vp.get("participants"))
     people |= consent_givers(table, call_id)
+    people |= consent_holders(table, counted_consent_ids(meeting))
     consents = untied = 0
     for address in sorted(people):
         deleted, taken_off = clear_person(table, address, call_id, vp_ids)

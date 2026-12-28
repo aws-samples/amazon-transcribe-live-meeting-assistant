@@ -63,7 +63,9 @@ S3_ASSISTANT_ATTACHMENTS_PREFIX = environ.get(
 S3_VIDEO_RECORDINGS_PREFIX = environ.get("S3_VIDEO_RECORDINGS_PREFIX", "lma-video-recordings/")
 S3_VIDEO_CHUNKS_PREFIX = environ.get("S3_VIDEO_CHUNKS_PREFIX", "lma-video-chunks/")
 # The RecordingDeletionTrigger a meeting's deletion records (transcript_deletion
-# records its own triggers in the same attribute).
+# records its own triggers in the same attribute), and the Trigger the
+# transcript deletion function is invoked with to remove a deleted meeting's
+# knowledge base entries.
 MEETING_DELETED_TRIGGER = "meeting-deleted"
 VP_TABLE_NAME = environ.get("VP_TABLE_NAME")
 VP_TASK_REGISTRY_TABLE_NAME = environ.get("VP_TASK_REGISTRY_TABLE_NAME")
@@ -859,7 +861,7 @@ def request_knowledge_base_removal(callid):
     lambda_client.invoke(
         FunctionName=TRANSCRIPT_DELETION_FUNCTION_ARN,
         InvocationType="Event",
-        Payload=json.dumps({"CallId": callid, "Trigger": "meeting-deleted"}).encode("utf-8"),
+        Payload=json.dumps({"CallId": callid, "Trigger": MEETING_DELETED_TRIGGER}).encode("utf-8"),
     )
     return True
 
@@ -1956,7 +1958,11 @@ def handle_expired_meetings(records, deadline: float | None = None) -> list:
             logger.info("Meeting record %s expired; %d evidence image(s) deleted", call_id, images)
             delete_meeting_consents(call_id, expired=True)
         except Exception:  # noqa: BLE001 - reported for retry, the batch goes on
-            logger.exception("Could not delete the consent evidence of expired meeting %s", call_id)
+            logger.exception(
+                "Could not delete the consent evidence or the consents given in advance "
+                "of expired meeting %s",
+                call_id,
+            )
             failures.append(
                 {"itemIdentifier": (record.get("dynamodb") or {}).get("SequenceNumber", "")}
             )
