@@ -505,17 +505,24 @@ def test_status_writing_states_declare_no_unused_expression_values(
 def test_booting_status_write_carries_the_terminal_status_guard() -> None:
     """The container's own first status write is guarded the same way.
 
-    entrypoint.sh writes BOOTING before Node starts, with the AWS CLI rather
-    than the SDK, and swallows every failure — so a conditional-check failure
-    there is simply a no-op, which is the intent for a VP that was cancelled
-    while its task was still being placed.
+    entrypoint.sh writes BOOTING before Node starts, through backend/src/vp-record.ts,
+    and ignores every failure, so a refused condition there is simply a no-op,
+    which is the intent for a VP that was cancelled while its task was still
+    being placed.
     """
     entrypoint = (TEMPLATE.parent / "backend" / "entrypoint.sh").read_text()
-    booting = entrypoint[entrypoint.index("push_booting_status() {"):]
+    booting = entrypoint[entrypoint.index("push_booting_status() {") :]
     booting = booting[: booting.index("\n}")]
-    assert f'--condition-expression "{TERMINAL_STATUS_GUARD}"' in booting
-    for value in (":failed", ":completed", ":ended", ":cancelled"):
-        assert f'\\"{value}\\"' in booting, f"{value} is used but never declared"
+    assert "node /srv/dist/vp-record.js booting" in booting
+    helper = (TEMPLATE.parent / "backend" / "src" / "vp-record.ts").read_text()
+    assert f"'{TERMINAL_STATUS_GUARD}'" in helper
+    for value, status in (
+        (":failed", "FAILED"),
+        (":completed", "COMPLETED"),
+        (":ended", "ENDED"),
+        (":cancelled", "CANCELLED"),
+    ):
+        assert f"'{value}': {{ S: '{status}' }}" in helper, f"{value} is used but never declared"
 
 
 def test_scheduled_ecs_target_is_unchanged(template: dict) -> None:
