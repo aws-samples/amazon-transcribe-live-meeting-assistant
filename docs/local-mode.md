@@ -4,6 +4,9 @@ title: "Local Mode"
 
 # Local Mode: the LMA API on your machine
 
+To run all of LMA on your computer for one user, with no stack, see
+[Local Deployment](local-deployment.md) instead.
+
 Local mode runs the LMA API — the REST routes and the realtime WebSocket described in
 [LMA API: REST and Realtime WebSocket](api-and-realtime.md) — as one process on your
 machine, against local tables. It is for developing and testing the API, its resolvers and

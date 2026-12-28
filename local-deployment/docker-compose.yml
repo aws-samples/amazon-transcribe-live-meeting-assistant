@@ -1,0 +1,115 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+#
+# The local deployment of LMA (docs/local-deployment.md). Start it with
+# `./lma-local up` (or `make local-up`) from the repository root, which sets the
+# variables below; `docker compose` alone works too, with the defaults shown.
+#
+# Only two ports are published, both on the host's 127.0.0.1: the web UI and API
+# (LMA_LOCAL_PORT) and the WebSocket transcriber (LMA_LOCAL_TRANSCRIBER_PORT).
+# Everything else (DynamoDB Local, the ASR server, the server's internal Kinesis
+# endpoint) is reached only on this deployment's own network and publishes
+# nothing. scripts/local/test_local_deployment.py checks both rules.
+name: lma-local
+
+x-region: &region ${LMA_LOCAL_AWS_REGION:-us-east-1}
+
+services:
+  dynamodb:
+    build:
+      context: ./dynamodb
+    image: lma-local-dynamodb:latest
+    volumes:
+      - tables:/home/dynamodblocal/data
+    restart: unless-stopped
+
+  asr:
+    profiles: ["asr"]
+    build:
+      context: ..
+      dockerfile: local-deployment/asr/Dockerfile
+      args:
+        ASR_BUNDLE: ${LMA_LOCAL_ASR_BUNDLE:-fastconformer-titanet-small}
+    image: lma-local-asr:${LMA_LOCAL_ASR_BUNDLE:-fastconformer-titanet-small}
+    environment:
+      ASR_NUM_THREADS: ${LMA_LOCAL_ASR_THREADS:-4}
+    restart: unless-stopped
+
+  lma:
+    build:
+      context: ..
+      dockerfile: local-deployment/lma/Dockerfile
+    image: lma-local-server:latest
+    depends_on:
+      - dynamodb
+    ports:
+      - "127.0.0.1:${LMA_LOCAL_PORT:-8787}:8787"
+    environment:
+      LMA_LOCAL_BIND: 0.0.0.0
+      LMA_LOCAL_BROWSER_PORT: ${LMA_LOCAL_PORT:-8787}
+      LMA_LOCAL_TRANSCRIBER_URL: ws://127.0.0.1:${LMA_LOCAL_TRANSCRIBER_PORT:-8081}/api/v1/ws
+      LMA_LOCAL_SPEECH: ${LMA_LOCAL_SPEECH:-asr}
+      LMA_LOCAL_AWS: ${LMA_LOCAL_AWS:-off}
+      LMA_LOCAL_PASSWORD: ${LMA_LOCAL_PASSWORD:-}
+      LMA_LOCAL_UID: ${LMA_LOCAL_UID:-1000}
+      LMA_LOCAL_GID: ${LMA_LOCAL_GID:-1000}
+      AWS_REGION: *region
+      AWS_ENDPOINT_URL_DYNAMODB: http://dynamodb:8000
+      AWS_EC2_METADATA_DISABLED: "true"
+    volumes:
+      - state:/data/state
+      - public:/data/public
+    restart: unless-stopped
+
+  transcriber:
+    build:
+      context: ../lma-websocket-transcriber-stack/source/app
+    image: lma-local-transcriber:latest
+    depends_on:
+      lma:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${LMA_LOCAL_TRANSCRIBER_PORT:-8081}:8080"
+    environment:
+      SERVERHOST: 0.0.0.0
+      SERVERPORT: "8080"
+      AWS_REGION: *region
+      # The local tables, and the server's stand-in for the call data stream.
+      AWS_ENDPOINT_URL_DYNAMODB: http://dynamodb:8000
+      AWS_ENDPOINT_URL_KINESIS: http://lma:8788
+      AWS_EC2_METADATA_DISABLED: "true"
+      # Signs requests to the local endpoints only. With LMA_LOCAL_SPEECH=transcribe
+      # the aws overlay (docker-compose.aws.yml) gives it your credentials instead.
+      AWS_ACCESS_KEY_ID: lmalocal
+      AWS_SECRET_ACCESS_KEY: lmalocal
+      KINESIS_STREAM_NAME: lma-local-call-data
+      CONFIGURATION_TABLE_NAME: lma-local-ConfigurationTable
+      METERING_TABLE_NAME: lma-local-EventSourcingTable
+      METERING_EXPIRATION_DAYS: "90"
+      # The local user's access tokens, checked against the key the server
+      # publishes (local_signin.py), not a user pool.
+      USERPOOL_CLIENT_IDS: lma-local-ui
+      LMA_LOCAL_ISSUER: https://lma-local.invalid/local-user
+      LMA_LOCAL_JWKS_FILE: /run/lma-local/jwks.json
+      # The speech engine: the local ASR server unless LMA_LOCAL_SPEECH=transcribe.
+      ASR_DIRECT_ENDPOINT: ${LMA_LOCAL_ASR_ENDPOINT:-ws://asr:8080}
+      ASR_ENGINE_DEFAULT: ${LMA_LOCAL_ASR_ENGINE_DEFAULT:-microvm}
+      ASR_FALLBACK_TO_TRANSCRIBE: ${LMA_LOCAL_ASR_FALLBACK:-false}
+      SHOULD_RECORD_CALL: "false"
+      ENABLE_VIDEO_RECORDING: "false"
+      SAVE_PARTIAL_TRANSCRIPTS: "true"
+      SHOW_SPEAKER_LABEL: "true"
+      TRANSCRIBE_LANGUAGE_CODE: en-US
+      LOG_FORMAT: pretty
+      WS_LOG_LEVEL: info
+    volumes:
+      - public:/run/lma-local:ro
+    restart: unless-stopped
+
+volumes:
+  # DynamoDB Local's tables: the meetings, transcripts and configuration.
+  tables:
+  # The server's own: the sign-in password and the token-signing key.
+  state:
+  # What the server publishes to the transcriber: the signing key's public half.
+  public:

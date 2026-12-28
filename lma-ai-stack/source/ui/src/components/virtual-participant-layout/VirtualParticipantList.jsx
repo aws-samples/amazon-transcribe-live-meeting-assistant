@@ -4,7 +4,6 @@
  * See the LICENSE file in the project root for full license information.
  */
 import { ConsoleLogger } from 'aws-amplify/utils';
-import { fetchUserAttributes } from 'aws-amplify/auth';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -24,6 +23,7 @@ import {
   TextFilter,
 } from '@cloudscape-design/components';
 import { useCollection } from '@cloudscape-design/collection-hooks';
+import { fetchUserAttributes } from '../../auth';
 import { generateClient } from '../../api/client-shim';
 
 import useAppContext from '../../contexts/app';

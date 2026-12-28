@@ -1,0 +1,22 @@
+# The server image's build context is the repository root; send only what it copies.
+*
+!VERSION
+!scripts/local/
+!lma-ai-stack/source/lambda_functions/
+!lma-ai-stack/source/lambda_layers/
+!lma-ai-stack/deployment/
+!lma-ai-stack/source/ui/
+!lma-cognito-stack/deployment/lma-cognito-stack.yaml
+!lma-chat-button-config-stack/deployment/chat-button-config.yaml
+!lma-llm-template-setup-stack/deployment/llm-template-setup.yaml
+!lma-nova-sonic-config-stack/deployment/nova-sonic-config.yaml
+!lma-meetingassist-setup-stack/template.yaml
+!lma-meetingassist-setup-stack/src/
+!local-deployment/lma/
+**/node_modules
+**/build
+**/dist
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.coverage

@@ -11,6 +11,8 @@ import { Authenticator } from '@aws-amplify/ui-react';
 import { LOGIN_PATH, LOGOUT_PATH, REDIRECT_URL_PARAM } from './constants';
 import OAuthCallback from '../components/mcp-servers/OAuthCallback';
 import runtimeEnv from '../runtime-env';
+import { isLocalMode } from '../auth/local-mode';
+import LocalSignIn from '../auth/LocalSignIn';
 
 // Set at deploy time from the AllowedSignUpEmailDomain CloudFormation parameter.
 const VITE_SHOULD_HIDE_SIGN_UP = runtimeEnv.VITE_SHOULD_HIDE_SIGN_UP ?? 'true';
@@ -37,7 +39,7 @@ const AuthPanel = () => (
 const UnauthRoutes = ({ location }) => (
   <Routes>
     <Route path="/oauth/callback" element={<OAuthCallback />} />
-    <Route path={LOGIN_PATH} element={<AuthPanel />} />
+    <Route path={LOGIN_PATH} element={isLocalMode() ? <LocalSignIn /> : <AuthPanel />} />
     <Route path={LOGOUT_PATH} element={<Navigate to={LOGIN_PATH} replace />} />
     <Route
       path="*"

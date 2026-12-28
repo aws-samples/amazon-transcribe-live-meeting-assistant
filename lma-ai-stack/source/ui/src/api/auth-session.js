@@ -18,7 +18,7 @@
  * concurrent identical refreshes race at Cognito, where the loser is refused.
  */
 
-import { fetchAuthSession } from 'aws-amplify/auth';
+import { fetchAuthSession } from '../auth';
 
 /** The name of the error getIdToken throws when there is no signed-in user. */
 export const NO_SIGNED_IN_USER = 'NoSignedInUser';

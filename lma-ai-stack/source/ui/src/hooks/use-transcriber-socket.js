@@ -5,8 +5,8 @@
  */
 import { useCallback, useEffect, useRef } from 'react';
 import * as ReactUseWebSocket from 'react-use-websocket';
-import { fetchAuthSession } from 'aws-amplify/auth';
 import { ConsoleLogger } from 'aws-amplify/utils';
+import { fetchAuthSession } from '../auth';
 
 import { createTranscriberStream } from '../components/stream-audio/transcriber-stream';
 

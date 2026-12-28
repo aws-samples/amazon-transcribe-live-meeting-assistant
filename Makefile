@@ -85,6 +85,7 @@ PYTHON_LINT_PATHS := \
 	$(CURDIR)/scripts/tests \
 	$(CURDIR)/scripts/testing \
 	$(CURDIR)/scripts/local \
+	$(CURDIR)/local-deployment \
 	$(CURDIR)/scripts/solution_profile \
 	$(CURDIR)/lma-browser-extension-stack/e2e
 
@@ -626,6 +627,36 @@ local-bootstrap: ## Create local mode's tables, buckets and secret in the local 
 
 local-api: local-bootstrap ## Serve the LMA API on 127.0.0.1:$(LOCAL_PORT) against the local AWS endpoint (see docs/local-mode.md)
 	$(PYTHON) scripts/local/api_server.py serve --port $(LOCAL_PORT) --prefix $(LOCAL_PREFIX)
+
+# The local deployment (docs/local-deployment.md): all of LMA on this machine in
+# Docker, for one user, with no stack. These wrap ./lma-local, which takes its
+# settings from the environment (LMA_LOCAL_PORT, LMA_LOCAL_SPEECH, LMA_LOCAL_AWS, ...).
+LOCAL_COMPOSE := docker compose --project-directory local-deployment -f local-deployment/docker-compose.yml
+local-up: ## Build and start the local deployment (Docker; prints the URL and sign-in password)
+	./lma-local up
+
+local-down: ## Stop the local deployment, keeping its meetings and settings
+	./lma-local down
+
+local-reset: ## Stop the local deployment and delete its data (meetings, settings, password)
+	./lma-local reset
+
+local-password: ## Print the local deployment's sign-in password
+	./lma-local password
+
+local-smoke: ## Start the local deployment and stream a recording through it end to end (Docker)
+	./lma-local up
+	./lma-local smoke
+	@# Asked from the host with curl, to check the port as published on 127.0.0.1.
+	@# The port is the one ./lma-local resolved, from the shell or .lma-local/config.env.
+	@port=$$(./lma-local settings | sed -n 's/^LMA_LOCAL_PORT=//p'); \
+		curl -fsS -o /dev/null "http://127.0.0.1:$$port/" && echo "The web UI answers on 127.0.0.1:$$port."
+
+local-compose-check: ## Validate the local deployment's compose files in each combination ./lma-local uses (docker compose)
+	$(LOCAL_COMPOSE) --profile asr config -q
+	$(LOCAL_COMPOSE) -f local-deployment/docker-compose.aws.yml --profile asr config -q
+	$(LOCAL_COMPOSE) -f local-deployment/docker-compose.aws.yml -f local-deployment/docker-compose.transcribe.yml config -q
+	@echo -e "$(GREEN)✅ Local deployment compose files are valid!$(NC)"
 
 # Run one review locally and PRINT it rather than posting. Usage:
 #   make ai-pr-review PR=800

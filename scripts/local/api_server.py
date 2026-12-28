@@ -178,6 +178,8 @@ class LocalApi:
         session: Any = None,
         dev_jwks: dict | None = None,
         user_pool_id: str = "",
+        invoker: Any = None,
+        names: dict | None = None,
     ) -> None:
         import boto3  # noqa: PLC0415
 
@@ -224,10 +226,11 @@ class LocalApi:
         dynamodb = self.dispatcher_module._DYNAMODB  # noqa: SLF001 - the handler's own client
         self.store = DynamoStore(dynamodb, tables["RealtimeTable"])
         self.sender = LocalSender()
-        names = local_names(prefix, self.api_url, tables, buckets, self.region)
+        names = dict(names or local_names(prefix, self.api_url, tables, buckets, self.region))
         if user_pool_id:
             names["UserPoolId"] = user_pool_id
-        self.invoker = LocalInvoker(names)
+        self.names = names
+        self.invoker = invoker if invoker is not None else LocalInvoker(names)
         self.dispatcher = Dispatcher(
             invoker=self.invoker,
             runtime=Runtime(
@@ -339,6 +342,21 @@ class LocalApi:
         event = self.rest_event("/iam/op/{field}", field, headers, body, {"identity": identity})
         return self._answer(self.dispatcher_module.handler(event, None))
 
+    def serve_backend(self, field: str, body: bytes) -> tuple:
+        """The IAM route for a function this server runs, which reaches it
+        through its own process's pipe (``workers``) rather than over HTTP: the
+        pipe identifies it, so there is no signature to check."""
+        identity = {
+            "userArn": LOCAL_BACKEND_ARN,
+            "accountId": LOCAL_ACCOUNT,
+            "user": "lma-local-backend",
+            "caller": "lma-local-backend",
+            "sourceIp": "127.0.0.1",
+        }
+        headers = {"content-type": "application/json"}
+        event = self.rest_event("/iam/op/{field}", field, headers, body, {"identity": identity})
+        return self._answer(self.dispatcher_module.handler(event, None))
+
     @staticmethod
     def _answer(answer: dict) -> tuple:
         body = answer.get("body") or ""
@@ -379,7 +397,7 @@ class LocalApi:
 # ── HTTP and WebSocket ──────────────────────────────────────────────────────
 
 
-def make_app(api: LocalApi, host_names: Callable[[], set]) -> Any:
+def make_app(api: LocalApi, host_names: Callable[[], set], *, iam_route: bool = True) -> Any:
     from aiohttp import WSMsgType, web  # noqa: PLC0415
 
     def cors(origin: str | None) -> dict:
@@ -513,8 +531,9 @@ def make_app(api: LocalApi, host_names: Callable[[], set]) -> Any:
     app.router.add_route("OPTIONS", f"/{REST_STAGE}/op/{{field}}", preflight)
     app.router.add_post("/op/{field}", rest)
     app.router.add_post(f"/{REST_STAGE}/op/{{field}}", rest)
-    app.router.add_post("/iam/op/{field}", iam)
-    app.router.add_post(f"/{REST_STAGE}/iam/op/{{field}}", iam)
+    if iam_route:
+        app.router.add_post("/iam/op/{field}", iam)
+        app.router.add_post(f"/{REST_STAGE}/iam/op/{{field}}", iam)
     app.router.add_get("/ws", websocket)
     return app
 

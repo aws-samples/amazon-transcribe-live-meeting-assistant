@@ -15,8 +15,8 @@
  * than going on without updates. It runs once per page.
  */
 
-import { signOut } from 'aws-amplify/auth';
 import { ConsoleLogger } from 'aws-amplify/utils';
+import { signOut } from '../auth';
 import { clearChatConversations } from '../components/common/chat-conversation';
 
 const logger = new ConsoleLogger('session-ended');

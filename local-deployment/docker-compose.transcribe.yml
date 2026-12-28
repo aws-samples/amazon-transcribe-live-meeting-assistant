@@ -1,0 +1,21 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+#
+# Amazon Transcribe instead of the local ASR engine (LMA_LOCAL_SPEECH=transcribe),
+# with your AWS credentials (docs/local-deployment.md). Added by ./lma-local with
+# docker-compose.aws.yml.
+services:
+  transcriber:
+    user: "${LMA_LOCAL_UID:-1000}:${LMA_LOCAL_GID:-1000}"
+    environment:
+      # Your keys when they are set in the shell, else empty, so the SDK takes
+      # your profile instead of the local placeholders.
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+      AWS_PROFILE: ${AWS_PROFILE:-}
+      HOME: /home/node
+      ASR_DIRECT_ENDPOINT: ""
+      ASR_ENGINE_DEFAULT: transcribe
+    volumes:
+      - ${LMA_LOCAL_AWS_DIR:-~/.aws}:/home/node/.aws:ro

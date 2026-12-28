@@ -4,7 +4,8 @@
  * See the LICENSE file in the project root for full license information.
  */
 import { FastifyRequest, FastifyReply } from 'fastify';
-import { CognitoJwtVerifier } from 'aws-jwt-verify';
+import { readFileSync } from 'node:fs';
+import { CognitoJwtVerifier, JwtVerifier } from 'aws-jwt-verify';
 import type { Jwks } from 'aws-jwt-verify/jwk';
 import dotenv from 'dotenv';
 import { normalizeErrorForLogging } from './common';
@@ -102,10 +103,71 @@ export const createAccessTokenVerifier = (
     return async (accessToken) => (await verifier.verify(accessToken)) as unknown as Record<string, unknown>;
 };
 
-const verifyWithUserPool: AccessTokenVerifier = createAccessTokenVerifier(
-    USERPOOL_ID,
-    allowedClientIds(process.env['USERPOOL_CLIENT_IDS'])
-);
+/**
+ * The only issuer a local deployment's tokens may name (docs/local-deployment.md).
+ * Names under `.invalid` cannot resolve, so the local verifier can never be
+ * pointed at an identity provider on the network.
+ */
+export const LOCAL_ISSUER_PREFIX = 'https://lma-local.invalid/';
+
+/**
+ * A verifier for access tokens of a local deployment of LMA, which has one
+ * local user and no user pool: tokens issued by `issuer` (under
+ * LOCAL_ISSUER_PREFIX), signed with a key of `jwks`, with `token_use` access and
+ * a `client_id` among `clientIds`. The keys are given, never fetched.
+ */
+export const createLocalAccessTokenVerifier = (
+    issuer: string,
+    clientIds: readonly string[],
+    jwks: Jwks
+): AccessTokenVerifier => {
+    if (!issuer.startsWith(LOCAL_ISSUER_PREFIX)) {
+        throw new Error(`A local deployment's issuer must start with ${LOCAL_ISSUER_PREFIX}`);
+    }
+    if (clientIds.length === 0) {
+        return async () => {
+            throw new Error('No app client is configured for the transcriber (USERPOOL_CLIENT_IDS).');
+        };
+    }
+    const verifier = JwtVerifier.create({
+        issuer,
+        audience: null,
+        // Never contacted: the keys are cached below, and a token naming another
+        // key is rejected when this name does not resolve.
+        jwksUri: `${LOCAL_ISSUER_PREFIX}jwks.json`,
+        customJwtCheck: ({ payload }) => {
+            if (payload['token_use'] !== 'access') {
+                throw new Error('Not an access token.');
+            }
+            if (!clientIds.includes(String(payload['client_id']))) {
+                throw new Error('Not issued to an allowed client.');
+            }
+        },
+    });
+    verifier.cacheJwks(jwks);
+    return async (accessToken) => (await verifier.verify(accessToken)) as unknown as Record<string, unknown>;
+};
+
+/**
+ * The verifier this server uses: the user pool's, or, when LMA_LOCAL_JWKS_FILE
+ * and LMA_LOCAL_ISSUER are both set (only the local deployment's compose file
+ * sets them), the local deployment's.
+ */
+export const configuredVerifier = (environ: NodeJS.ProcessEnv = process.env): AccessTokenVerifier => {
+    const clientIds = allowedClientIds(environ['USERPOOL_CLIENT_IDS']);
+    const jwksFile = environ['LMA_LOCAL_JWKS_FILE'] || '';
+    const issuer = environ['LMA_LOCAL_ISSUER'] || '';
+    if (jwksFile || issuer) {
+        if (!jwksFile || !issuer) {
+            throw new Error('LMA_LOCAL_JWKS_FILE and LMA_LOCAL_ISSUER are set together or not at all.');
+        }
+        const jwks = JSON.parse(readFileSync(jwksFile, 'utf-8')) as Jwks;
+        return createLocalAccessTokenVerifier(issuer, clientIds, jwks);
+    }
+    return createAccessTokenVerifier(environ['USERPOOL_ID'] || USERPOOL_ID, clientIds);
+};
+
+const verifyWithUserPool: AccessTokenVerifier = configuredVerifier();
 
 /** The result of checking an `authorization` value: the verified caller, or why it was not admitted. */
 export type BearerCheck =

@@ -5,7 +5,7 @@
  */
 import { useEffect } from 'react';
 import { ConsoleLogger } from 'aws-amplify/utils';
-import { signOut } from 'aws-amplify/auth';
+import { signOut } from '../auth';
 import { clearChatConversations } from '../components/common/chat-conversation';
 
 const logger = new ConsoleLogger('SignOutRedirect');

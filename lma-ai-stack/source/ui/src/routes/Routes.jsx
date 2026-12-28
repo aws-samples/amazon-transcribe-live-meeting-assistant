@@ -6,7 +6,7 @@
 import { ConsoleLogger } from 'aws-amplify/utils';
 import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { useAuthenticator } from '@aws-amplify/ui-react';
+import { useAuthenticator } from '../auth';
 
 import UnauthRoutes from './UnauthRoutes';
 import AuthRoutes from './AuthRoutes';

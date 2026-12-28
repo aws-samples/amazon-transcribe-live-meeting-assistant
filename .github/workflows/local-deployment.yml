@@ -1,0 +1,96 @@
+---
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+#
+# The local deployment (docs/local-deployment.md): builds its images and runs its
+# end-to-end smoke test (./lma-local up, then ./lma-local smoke) on Linux x86_64
+# and on Linux arm64, the architecture of Apple silicon's Docker Desktop. Amazon
+# Bedrock is off here (no AWS credentials), so the smoke test checks the
+# transcript path only: sign-in, the WebSocket transcriber, the local ASR
+# engine, the call event processor and the realtime WebSocket.
+name: Local deployment
+
+on:
+  pull_request:
+    branches:
+      - develop
+      - main
+      - staging
+      - staging_local_dep
+    paths:
+      - "local-deployment/**"
+      - "lma-local"
+      - "scripts/local/**"
+      - "lma-websocket-transcriber-stack/source/app/**"
+      - "lma-asr-microvm-stack/source/**"
+      # The local ASR image copies the model resolver from here.
+      - "lma-asr-microvm-stack/lambda_functions/asr_image_source/**"
+      - "lma-ai-stack/source/ui/**"
+      - "lma-ai-stack/source/lambda_functions/**"
+      - "lma-ai-stack/source/lambda_layers/**"
+      # The server reads the functions and tables from these templates.
+      - "lma-ai-stack/deployment/**"
+      - "lma-meetingassist-setup-stack/**"
+      - "lma-cognito-stack/deployment/**"
+      - "lma-chat-button-config-stack/deployment/**"
+      - "lma-llm-template-setup-stack/deployment/**"
+      - "lma-nova-sonic-config-stack/deployment/**"
+      - "VERSION"
+      - "Makefile"
+      - "utilities/load-simulator/lma_load/fixtures/stereo-demo-call.wav"
+      - ".github/workflows/local-deployment.yml"
+  push:
+    branches:
+      - staging_local_dep
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-deployment-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Local deployment smoke (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    env:
+      LMA_LOCAL_AWS: "off"
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Validate the compose files
+        run: make local-compose-check
+
+      - name: Build and start the local deployment
+        run: ./lma-local up
+
+      - name: Check that only loopback ports are published
+        run: |
+          ss -ltn | tee listeners.txt
+          if docker ps --format '{{.Ports}}' | tr ',' '\n' | grep -- '->' | grep -v '127\.0\.0\.1:'; then
+            echo "A container port is published beyond 127.0.0.1" >&2
+            exit 1
+          fi
+
+      - name: Stream a recording through it
+        run: make local-smoke
+
+      - name: Show the logs
+        if: failure()
+        run: ./lma-local logs
+
+      - name: Remove it
+        if: always()
+        run: ./lma-local reset

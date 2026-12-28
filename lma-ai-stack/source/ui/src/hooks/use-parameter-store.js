@@ -9,6 +9,7 @@ import { SSMClient, GetParameterCommand } from '@aws-sdk/client-ssm';
 // import { useState, useEffect } from 'react';
 import awsExports from '../aws-exports';
 import runtimeEnv from '../runtime-env';
+import { isLocalMode, localSettings } from '../auth/local-mode';
 
 const LCA_PARAMETER_NAME = runtimeEnv.VITE_SETTINGS_PARAMETER;
 
@@ -17,6 +18,12 @@ const useParameterStore = (creds) => {
 
   const refreshSettings = async (credentials) => {
     let lcaSettings = {};
+
+    // A local deployment's settings come with its runtime-config.json.
+    if (isLocalMode()) {
+      setSettings(localSettings());
+      return;
+    }
 
     if (credentials) {
       const ssmClient = new SSMClient({ credentials, region: awsExports.aws_project_region });
