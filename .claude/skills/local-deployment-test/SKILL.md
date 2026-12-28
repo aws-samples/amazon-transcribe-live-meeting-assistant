@@ -106,16 +106,16 @@ comfortable. Re-run P2 and P4 afterwards.
   `export AWS_PROFILE=<p>`. A `credential_process` or an instance profile does not
   reach the container; export them first with
   `eval "$(aws configure export-credentials --format env)"`.
-- **An Amazon Bedrock API key**, in `AWS_BEARER_TOKEN_BEDROCK`, when this checkout
-  supports it: check with `./lma-local help | grep -c AWS_BEARER_TOKEN_BEDROCK` (1 or
+- **An Amazon Bedrock API key**, in `AWS_BEARER_TOKEN_BEDROCK`, only on a checkout
+  that has the Bedrock API key change (pull request 1708, not yet on every branch):
+  check with `./lma-local help | grep -c AWS_BEARER_TOKEN_BEDROCK` (1 or
   more means it does). A short-term key is bound to the Region it was made in, so make
   it in `LMA_LOCAL_AWS_REGION`. If the checkout does not support it, use credentials.
 
 Then run `./lma-local check-aws` (it builds the server image the first time, a few
 minutes). It must end with `Your AWS credentials can use Amazon Bedrock.` On failure it
 prints what to do (the table in `docs/local-deployment.md#aws-credentials`); help the
-user fix it and run it again. Optionally record the two negative checks from the old
-checklist: with an SSO profile after `aws sso logout` it refuses and says to run
+user fix it and run it again. Optionally record two negative checks: with an SSO profile after `aws sso logout` it refuses and says to run
 `aws sso login`; `AWS_PROFILE=no-such-profile ./lma-local check-aws` refuses and names
 the profile.
 
@@ -129,7 +129,7 @@ names.
 |---|---|---|
 | A1 | `make setup-python setup-cli-dev` (once per checkout; a few minutes), then `make test-local-mode` | The pytest summary has no failures |
 | A2 | `make local-compose-check` | Ends with `Local deployment compose files are valid!` |
-| A3 | `time ./lma-local up` | Ends with `LMA is running on this machine only.` and a line `Speech: asr    Amazon Bedrock: on ...    Virtual Participant: on (1 at a time)` (a checkout that takes a Bedrock API key adds `(AWS credentials)` or `(Amazon Bedrock API key)` after `on`). Record the time (first build: about ten minutes on a recent laptop) |
+| A3 | `time ./lma-local up` | Ends with `LMA is running on this machine only.` and a line `Speech: asr    Amazon Bedrock: on ...    Virtual Participant: on (1 at a time)` (a checkout with the Bedrock API key change adds `(AWS credentials)` or `(Amazon Bedrock API key)` after `on`). Record the time (first build: about ten minutes on a recent laptop) |
 | A4 | `time ./lma-local up` again | Finishes in well under a minute (nothing to build) |
 | A5 | `./lma-local status` | Five containers `Up` (`lma`, `transcriber`, `asr`, `vp`, `dynamodb`) and a health answer |
 | A6 | `docker ps --format '{{.Names}} {{.Ports}}'` | Every published port starts `127.0.0.1:`; none is `0.0.0.0:` or `[::]:` |
@@ -154,11 +154,12 @@ Notes:
   `make setup-python setup-cli-dev` first (as both CIs run it): `setup-python` alone
   makes the venv without pytest, and the tests then stop at `No module named pytest`.
 
-### 2b. With an Amazon Bedrock API key instead of credentials (when supported)
+### 2b. With an Amazon Bedrock API key instead of credentials (pull request 1708 only)
 
-Run this only when the checkout supports a key (P8: `./lma-local help` mentions
-`AWS_BEARER_TOKEN_BEDROCK`) and the user wants it tested; otherwise record K1 to K9 as
-skipped. It needs a **short-term** key (valid up to 12 hours), never a long-term one.
+This section belongs to the Bedrock API key change (pull request 1708). Run it only
+when the checkout has that change (P8: `./lma-local help` mentions
+`AWS_BEARER_TOKEN_BEDROCK`) and the user wants it tested; on any other checkout record
+K1 to K9 as skipped with the note "no Bedrock API key support in this checkout". It needs a **short-term** key (valid up to 12 hours), never a long-term one.
 Do it in a separate shell, so the user's credentials are untouched, and do not print
 the key.
 
@@ -228,6 +229,7 @@ through a headless child session that loads the server from a file, and also add
 for the user's later sessions:
 
 ```bash
+umask 077   # the file holds the key; again here in case this is a new shell
 python3 - "$BASE" > .lma-local/mcp.json <<'EOF'
 import json, sys
 key = open(".lma-local/mcp-key").read().strip()

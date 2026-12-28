@@ -49,11 +49,12 @@ on:
   push:
     branches:
       - staging_local_dep
-  # Nightly. GitHub starts a schedule only from the default branch's copy of a
-  # workflow, so while this file is only on staging_local_dep the nightly run is
-  # a workflow_dispatch on that branch, sent by the default branch's scheduled
-  # dispatcher (docs/scheduled-integration-tests.md#the-local-deployment-nightly).
-  # The run with Amazon Bedrock on is the GitLab job local_deployment_nightly.
+  # Nightly, once this file is on the default branch: GitHub starts a schedule
+  # only from the default branch's copy of a workflow, so while the file is only
+  # on staging_local_dep this trigger starts nothing, and a nightly run needs a
+  # workflow_dispatch on that branch sent from the default branch
+  # (docs/scheduled-integration-tests.md#the-github-nightly). The run with Amazon
+  # Bedrock on is the GitLab job local_deployment_nightly.
   schedule:
     - cron: "17 6 * * *"
   workflow_dispatch:

@@ -900,11 +900,13 @@ GitHub starts a scheduled workflow only from the default branch's copy of it, an
 into `develop`. Its `schedule:` trigger therefore starts nothing yet; the nightly run
 is a `workflow_dispatch` of the workflow on `staging_local_dep`, which GitHub accepts
 from the API for a workflow file on any branch. Something on the default branch has to
-send it: the small workflow `.github/workflows/scheduled-dispatch.yml`, proposed for
-`develop` in #1711, sends it nightly with the repository's own `GITHUB_TOKEN`. Until
-that is merged there is no GitHub nightly, only the runs on pull requests and pushes;
-once `local-deployment.yml` is on `develop`, its own schedule runs it and the
-dispatcher's entry can be removed. To dispatch it by hand:
+send it, and until something does there is no GitHub nightly, only the runs on pull
+requests and pushes. A small workflow on `develop` that runs
+`gh workflow run local-deployment.yml --ref staging_local_dep` on a schedule, with the
+repository's own `GITHUB_TOKEN` and `actions: write`, would send it; one is proposed in
+[pull request 1711](https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant/pull/1711).
+Once `local-deployment.yml` is on `develop`, its own schedule runs it. To dispatch it
+by hand:
 
 ```bash
 gh workflow run local-deployment.yml --ref staging_local_dep

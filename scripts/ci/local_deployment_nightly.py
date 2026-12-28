@@ -124,6 +124,17 @@ class Run:
     env: dict[str, str]
     logs: Path | None
     results: list[Result] = field(default_factory=list)
+    #: ``time.monotonic()`` by which the steps must be done (``--budget-minutes``),
+    #: or None for no limit.
+    deadline: float | None = None
+
+    def time_left(self, clock: Callable[[], float] = time.monotonic) -> float | None:
+        return None if self.deadline is None else self.deadline - clock()
+
+
+#: The shortest time a step is started with; less than this is left for the logs
+#: and ``./lma-local reset``.
+_MIN_STEP_SECONDS = 60.0
 
 
 def redact(text: str) -> str:
@@ -439,6 +450,9 @@ def run_step(
     failed_needs = [r.name for r in run.results if r.name in step.needs and r.status != "passed"]
     if failed_needs:
         return Result(step.name, "skipped", message=f"not run: {failed_needs[0]} did not pass")
+    left = run.time_left(clock)
+    if left is not None and left < _MIN_STEP_SECONDS:
+        return Result(step.name, "skipped", message="not run: the run's time budget was used up")
     started = clock()
     _log(run, step.name, f"\n===== {step.name}")
     try:
@@ -460,7 +474,9 @@ def run_step(
         attempts = step.retries + 1
         code, out = 1, ""
         for attempt in range(1, attempts + 1):
-            code, out = run_command(run, step.name, step.command, step.timeout)
+            left = run.time_left(clock)
+            timeout = step.timeout if left is None else max(1.0, min(step.timeout, left))
+            code, out = run_command(run, step.name, step.command, timeout)
             if code == 0:
                 break
             if attempt < attempts:
@@ -541,6 +557,15 @@ def main(argv: list[str] | None = None, resolve: Callable[[], dict[str, str]] | 
         help=f"build the images in a docker-container BuildKit builder ({BUILDER_NAME})",
     )
     parser.add_argument(
+        "--budget-minutes",
+        type=float,
+        default=None,
+        help=(
+            "stop starting steps after this long, and cut a running step's timeout to it, "
+            "so a build's own time limit never ends the run before its report says why"
+        ),
+    )
+    parser.add_argument(
         "--keep", action="store_true", help="leave the deployment running (no ./lma-local reset)"
     )
     args = parser.parse_args(argv)
@@ -549,6 +574,8 @@ def main(argv: list[str] | None = None, resolve: Callable[[], dict[str, str]] | 
     env = dict(os.environ)
     env["LMA_LOCAL_AWS"] = "on"
     run = Run(env=env, logs=args.logs)
+    if args.budget_minutes:
+        run.deadline = time.monotonic() + args.budget_minutes * 60
 
     # Only a machine without Compose gets a step for it (the remote runner).
     if not compose_available(env):

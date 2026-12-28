@@ -246,6 +246,10 @@ def test_the_gitlab_job_hands_the_run_to_codebuild_and_stops_before_its_timeout(
     assert int(job["variables"]["LMA_LOCAL_NIGHTLY_BUILD_MINUTES"]) < _minutes(
         job["variables"]["RUNNER_SCRIPT_TIMEOUT"]
     )
+    assert "--budget-minutes" in script
+    assert int(job["variables"]["LMA_LOCAL_NIGHTLY_STEP_MINUTES"]) <= (
+        int(job["variables"]["LMA_LOCAL_NIGHTLY_BUILD_MINUTES"]) - 5
+    ), "the build's setup, the logs and the reset need time after the steps"
 
 
 def test_the_gitlab_job_posts_to_slack_only_from_its_schedule() -> None:
@@ -312,3 +316,24 @@ def test_a_missing_report_is_named_as_the_runs_not_a_shards(tmp_path: Path) -> N
     )
     assert "no report from the run" in payload["summary"]
     assert "shard" not in payload["summary"]
+
+
+def test_steps_past_the_time_budget_are_not_started_and_a_running_one_is_cut(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    timeouts: list[float] = []
+
+    def fake(run_, name, command, timeout):
+        timeouts.append(timeout)
+        return 0, "ok"
+
+    monkeypatch.setattr(nightly, "run_command", fake)
+    run = _run(tmp_path)
+    now = {"t": 1000.0}
+    run.deadline = 1000.0 + 300
+    step = nightly.Step("up", ["./lma-local", "up"], timeout=1500)
+    assert nightly.run_step(run, step, resolve=dict, clock=lambda: now["t"]).status == "passed"
+    assert timeouts == [300.0]
+    now["t"] = 1000.0 + 250
+    late = nightly.run_step(run, step, resolve=dict, clock=lambda: now["t"])
+    assert late.status == "skipped" and "time budget" in late.message

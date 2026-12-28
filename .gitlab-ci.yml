@@ -1253,6 +1253,10 @@ local_deployment_nightly:
     # The build's own limit, inside the script's: the client's setup, the upload
     # and CodeBuild's queue take the rest.
     LMA_LOCAL_NIGHTLY_BUILD_MINUTES: "45"
+    # The steps' own budget, inside the build's: the build's setup (about 2
+    # minutes), the logs and ./lma-local reset take the rest, so a slow run is
+    # reported step by step rather than cut off by CodeBuild.
+    LMA_LOCAL_NIGHTLY_STEP_MINUTES: "38"
   before_script:
     - apt-get update -y
     - apt-get install -y make git curl
@@ -1274,6 +1278,7 @@ local_deployment_nightly:
         --timeout-minutes "$LMA_LOCAL_NIGHTLY_BUILD_MINUTES" \
         --env "LMA_LOCAL_AWS_REGION=$LMA_LOCAL_NIGHTLY_BEDROCK_REGION" \
         -- python3 scripts/ci/local_deployment_nightly.py --buildkit-container \
+        --budget-minutes "$LMA_LOCAL_NIGHTLY_STEP_MINUTES" \
         --report /lma-remote/results/local-deployment-report.xml \
         --logs /lma-remote/results/local-deployment-logs 2>&1 | tee local-deployment-output.log
   after_script:
