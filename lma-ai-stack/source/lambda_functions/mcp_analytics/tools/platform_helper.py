@@ -76,7 +76,9 @@ ZOOM_PASSCODE_MAX_LENGTH = 10
 # without the ending, may have been cut off.
 _ZOOM_LINK_TOKEN = re.compile(r"^[A-Za-z0-9]{30,}\.\d+$")
 
-_ZOOM_HOST = re.compile(r"^([a-z0-9-]+\.)*zoom\.us$", re.IGNORECASE)
+# zoom.us and its subdomains, and ZoomGov's zoomgov.com and zoomgov.mil and
+# theirs (meeting-clouds.ts in the Virtual Participant).
+_ZOOM_HOST = re.compile(r"^([a-z0-9-]+\.)*(zoom\.us|zoomgov\.com|zoomgov\.mil)$", re.IGNORECASE)
 # /j/<number> (the invitation link), and /wc/<number>/join and
 # /wc/join/<number> (the web client). The Virtual Participant reads the same
 # forms (zoom-join-link.ts).
@@ -95,8 +97,8 @@ ZOOM_PASSWORD_LOOKS_LIKE_LINK_VALUE = (
     "passcode shown in the invitation text, or the full join link as meetingId."
 )
 ZOOM_LINK_NOT_READ = (
-    "For Zoom, meetingId must be the numeric meeting ID, a full zoom.us join link "
-    "(https://<name>.zoom.us/j/<number>?pwd=...), or a personal meeting link "
+    "For Zoom, meetingId must be the numeric meeting ID, a full zoom.us or zoomgov.com join "
+    "link (https://<name>.zoom.us/j/<number>?pwd=...), or a personal meeting link "
     "(https://<name>.zoom.us/my/<room>); otherwise pass the meeting ID and passcode "
     "from the invitation."
 )
@@ -138,7 +140,7 @@ def zoom_personal_link_pwd(meeting_id: Optional[str]) -> Optional[Tuple[str, Opt
 def check_zoom_meeting(meeting_id: str, meeting_password: Optional[str]) -> None:
     """Refuse a Zoom meeting ID or password the Virtual Participant cannot join with.
 
-    A meeting ID that is a link must be a zoom.us join link the Virtual
+    A meeting ID that is a link must be a zoom.us or ZoomGov join link the Virtual
     Participant reads, or a personal meeting link, which it resolves to the
     meeting number before joining. A password is accepted when it is a passcode (at most
     ZOOM_PASSCODE_MAX_LENGTH characters, measured as the Virtual Participant

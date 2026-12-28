@@ -8,6 +8,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { normalizeChatText } from './chat-text.js';
 import { addressingVpHandle } from './vp-handle.js';
 import { normalizeMeetingPassword } from './meeting-password.js';
+import { parseTeamsMeetingLink, zoomWebOriginForHost } from './meeting-clouds.js';
 import { parseZoomJoinLink, parseZoomPersonalLink, resolveZoomMeeting, type ZoomPersonalLink } from './zoom-join-link.js';
 import { registerSecretValue } from './logger.js';
 import { lmaApiTarget } from './lma-api.js';
@@ -29,6 +30,11 @@ export interface MeetingInvite {
    * `resolveZoomPersonalLink`), and replace meetingId with that number.
    */
   zoomPersonalLink?: ZoomPersonalLink;
+  /**
+   * The origin the Zoom web client is opened on: zoom.us (the default when
+   * absent), or the ZoomGov domain of a ZoomGov meeting (meeting-clouds.ts).
+   */
+  zoomWebOrigin?: string;
 }
 
 export interface Speaker {
@@ -153,6 +159,7 @@ class DetailsManager {
     );
     registerSecretValue(meetingPassword);
     let zoomPersonalLink: ZoomPersonalLink | undefined;
+    let zoomWebOrigin: string | undefined;
     // A Zoom join link given as the meeting ID: its meeting number, and its
     // pwd value unless a passcode was given too (zoom-join-link.ts). The pwd
     // value came in MEETING_ID, which the logger does not treat as a secret.
@@ -162,9 +169,20 @@ class DetailsManager {
       const personalLink = parseZoomPersonalLink(meetingId);
       const linkPwd = parseZoomJoinLink(meetingId)?.pwd ?? personalLink?.pwd;
       if (linkPwd) registerSecretValue(linkPwd);
-      ({ meetingId, meetingPassword } = resolveZoomMeeting(meetingId, meetingPassword));
+      let webOrigin: string | undefined;
+      ({ meetingId, meetingPassword, webOrigin } = resolveZoomMeeting(meetingId, meetingPassword));
+      // A link's host says which Zoom cloud the meeting is on; a personal
+      // meeting link's host does too, until its redirect says it exactly.
+      zoomWebOrigin = webOrigin ?? (personalLink ? zoomWebOriginForHost(personalLink.host) ?? undefined : undefined);
       registerSecretValue(meetingPassword);
       if (personalLink) zoomPersonalLink = personalLink;
+    }
+    // A Teams /meet/<id>?p=<passcode> link given as the meeting ID (a GCC High
+    // or DoD meeting keeps its link: meeting-clouds.ts): its passcode is a
+    // secret like a separately given one, and goes on the join URL.
+    if (meetingPlatform.toUpperCase() === 'TEAMS') {
+      const teamsLinkPasscode = parseTeamsMeetingLink(meetingId)?.passcode;
+      if (teamsLinkPasscode) registerSecretValue(teamsLinkPasscode);
     }
     const meetingName = process.env.MEETING_NAME || 'LMA Meeting';
     const meetingTime = parseInt(process.env.MEETING_TIME || '0');
@@ -218,6 +236,7 @@ class DetailsManager {
         userName,
         virtualParticipantId,
         ...(zoomPersonalLink ? { zoomPersonalLink } : {}),
+        ...(zoomWebOrigin ? { zoomWebOrigin } : {}),
       },
 
       zoomMethod,

@@ -202,3 +202,33 @@ class TestCheckZoomMeeting(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestZoomGovLinks(unittest.TestCase):
+    """ZoomGov join links are read like zoom.us ones (zoomgov.com, zoomgov.mil)."""
+
+    def test_zoomgov_join_links_give_number_and_pwd(self):
+        token = "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0.1"
+        self.assertEqual(
+            zoom_link_parts(f"https://agency.zoomgov.com/j/1601234567?pwd={token}"),
+            ("1601234567", token),
+        )
+        self.assertEqual(
+            zoom_link_parts("https://www.zoomgov.com/wc/1601234567/join"), ("1601234567", None)
+        )
+        self.assertEqual(
+            zoom_link_parts("https://www.zoomgov.mil/j/1621234567"), ("1621234567", None)
+        )
+        self.assertEqual(
+            zoom_personal_link_pwd("https://agency.zoomgov.com/my/someone"), ("", None)
+        )
+
+    def test_lookalike_hosts_are_not_zoomgov(self):
+        self.assertIsNone(zoom_link_parts("https://zoomgov.com.example.com/j/1601234567"))
+        with self.assertRaises(ValueError):
+            check_zoom_meeting("https://notzoomgov.com/j/1601234567", None)
+
+    def test_zoomgov_link_is_accepted_as_a_meeting_id(self):
+        check_zoom_meeting(
+            "https://agency.zoomgov.com/j/1601234567?pwd=Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0.1", None
+        )

@@ -55,6 +55,12 @@ const SESSION_AUTH_COOKIE_HOSTS = [
     'teams.microsoft.com',
     'microsoft.com',
     'microsoftonline.com',
+    // Government clouds: ZoomGov, and the Teams GCC High / DoD web clients
+    // with their identity host (login.microsoftonline.us).
+    'zoomgov.com',
+    'zoomgov.mil',
+    'teams.microsoft.us',
+    'microsoftonline.us',
     'live.com',
     'office.com',
 ];
