@@ -324,7 +324,7 @@ Resources:
               StringEquals:
                 aws:SourceAccount: !Sub ${AWS::AccountId}
               ArnLike:
-                aws:SourceArn: !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:knowledge-base/*
+                aws:SourceArn: !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:knowledge-base/*
       Policies:
         - PolicyName: bedrock-invoke-model
           PolicyDocument:
@@ -334,7 +334,7 @@ Resources:
                 Effect: Allow
                 Action:
                   - bedrock:InvokeModel
-                Resource: !Sub arn:aws:bedrock:${AWS::Region}::foundation-model/*
+                Resource: !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/*
         - PolicyName: s3-vectors-access
           PolicyDocument:
             Version: "2012-10-17"
@@ -359,14 +359,14 @@ Resources:
                   Action:
                     - s3:ListBucket
                   Resource:
-                    - !Sub "arn:aws:s3:::${pKnowledgeBaseBucketName}"
+                    - !Sub "arn:${AWS::Partition}:s3:::${pKnowledgeBaseBucketName}"
                     - !GetAtt S3VectorBucket.VectorBucketArn
                 - Sid: S3GetObject
                   Effect: Allow
                   Action:
                     - s3:GetObject
                   Resource:
-                    - !Sub "arn:aws:s3:::${pKnowledgeBaseBucketName}/*"
+                    - !Sub "arn:${AWS::Partition}:s3:::${pKnowledgeBaseBucketName}/*"
                     - !Sub "${S3VectorBucket.VectorBucketArn}/*"
           - !Ref "AWS::NoValue"
         # The transcript knowledge base reads the recordings bucket, whose
@@ -408,7 +408,7 @@ Resources:
       KnowledgeBaseConfiguration:
         Type: VECTOR
         VectorKnowledgeBaseConfiguration:
-          EmbeddingModelArn: !Sub "arn:aws:bedrock:${AWS::Region}::foundation-model/${pEmbedModel}"
+          EmbeddingModelArn: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${pEmbedModel}"
       StorageConfiguration:
         Type: S3_VECTORS
         S3VectorsConfiguration:
@@ -426,7 +426,7 @@ Resources:
         Type: S3
         S3Configuration:
           BucketArn:
-            Fn::Sub: arn:aws:s3:::${pKnowledgeBaseBucketName}
+            Fn::Sub: arn:${AWS::Partition}:s3:::${pKnowledgeBaseBucketName}
           InclusionPrefixes:
             Fn::If:
               - HasInputDocumentUploadFolderPrefix
@@ -539,7 +539,7 @@ Resources:
       ScheduleExpressionTimezone: "UTC"
       State: "ENABLED"
       Target:
-        Arn: "arn:aws:scheduler:::aws-sdk:bedrockagent:startIngestionJob"
+        Arn: !Sub "arn:${AWS::Partition}:scheduler:::aws-sdk:bedrockagent:startIngestionJob"
         RoleArn: !GetAtt KBDataSourceSchedulerRole.Arn
         Input: !Sub |
               {

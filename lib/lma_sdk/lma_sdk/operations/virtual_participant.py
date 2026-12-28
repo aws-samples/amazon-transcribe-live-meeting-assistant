@@ -219,16 +219,20 @@ class VirtualParticipantOperations:
         # Fall back to convention-based construction.
         sts = self._client.session.client("sts")
         try:
-            account_id = sts.get_caller_identity()["Account"]
+            identity = sts.get_caller_identity()
         except Exception as err:  # noqa: BLE001
             raise LMAConfigurationError(
                 f"Could not determine AWS account ID for scheduler ARN: {err}"
             ) from err
+        account_id = identity["Account"]
+        # The caller's own ARN names the partition (aws, aws-us-gov, aws-cn).
+        caller_arn = (identity.get("Arn") or "").split(":")
+        partition = caller_arn[1] if len(caller_arn) > 1 and caller_arn[1] else "aws"
 
         region = self._client.region
         stack_name = self._client._require_stack()
         arn = (
-            f"arn:aws:states:{region}:{account_id}:stateMachine:"
+            f"arn:{partition}:states:{region}:{account_id}:stateMachine:"
             f"{stack_name}-LMAVirtualParticipantScheduler"
         )
 

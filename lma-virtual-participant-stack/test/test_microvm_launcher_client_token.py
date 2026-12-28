@@ -88,3 +88,21 @@ def test_a_blank_launch_token_falls_back_to_the_id(module, monkeypatch, blank):
         module, monkeypatch, {"virtualParticipantId": "vp-1", "launchToken": blank}
     )
     assert token == "vp-1"
+
+
+@pytest.mark.parametrize(
+    ("region", "partition"),
+    [("us-west-2", "aws"), ("us-gov-west-1", "aws-us-gov")],
+)
+def test_the_ingress_connector_arn_takes_the_regions_partition(
+    module, monkeypatch: pytest.MonkeyPatch, region: str, partition: str
+) -> None:
+    monkeypatch.setenv("AWS_REGION", region)
+    monkeypatch.setenv("AWS_DEFAULT_REGION", region)
+    reloaded = _load("microvm_launcher_partition_under_test", LAUNCHER_DIR / "index.py")
+    try:
+        assert reloaded.INGRESS_CONNECTOR == (
+            f"arn:{partition}:lambda:{region}:aws:network-connector:aws-network-connector:ALL_INGRESS"
+        )
+    finally:
+        sys.modules.pop("microvm_launcher_partition_under_test", None)

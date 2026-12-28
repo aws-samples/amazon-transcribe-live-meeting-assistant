@@ -61,8 +61,9 @@ These come up often enough to surface here, even though they're also in
 the skill files:
 
 - **Hardcoded `arn:aws:`** in CloudFormation breaks GovCloud — use
-  `!Sub "arn:${AWS::Partition}:..."`. (Existing `AllowedPattern` regex
-  literals like `^(|arn:aws:lambda:.*)$` are exempt.)
+  `!Sub "arn:${AWS::Partition}:..."`, and an `AllowedPattern` accepts any
+  partition (`^(|arn:aws[a-zA-Z-]*:lambda:.*)$`). `make check-arn-partitions`
+  checks this.
 - **Hardcoded `amazonaws.com`** breaks China regions — use
   `${AWS::URLSuffix}`.
 - **New Lambda without a dedicated `AWS::Logs::LogGroup`** (referenced via

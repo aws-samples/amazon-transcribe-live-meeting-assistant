@@ -367,3 +367,39 @@ class TestExtractUserPoolId:
 
     def test_missing(self):
         assert _extract_user_pool_id({}) is None
+
+
+class TestSchedulerArnPartition:
+    """The convention-built scheduler ARN takes the caller's partition."""
+
+    @pytest.mark.parametrize(
+        ("caller_arn", "region", "expected_prefix"),
+        [
+            ("arn:aws:sts::111:assumed-role/r/s", "us-east-1", "arn:aws:states:us-east-1:"),
+            (
+                "arn:aws-us-gov:sts::111:assumed-role/r/s",
+                "us-gov-west-1",
+                "arn:aws-us-gov:states:us-gov-west-1:",
+            ),
+            ("", "us-east-1", "arn:aws:states:us-east-1:"),
+        ],
+    )
+    def test_built_arn_uses_the_callers_partition(
+        self, mock_session, stack_name, caller_arn, region, expected_prefix
+    ):
+        from lma_sdk import LMAClient
+
+        sts = MagicMock(name="sts")
+        sts.get_caller_identity.return_value = {"Account": "111", "Arn": caller_arn}
+        sfn = MagicMock(name="stepfunctions")
+        mock_session.client.side_effect = lambda name, **kw: {"sts": sts, "stepfunctions": sfn}[name]
+        mock_session.region_name = region
+        client = LMAClient(stack_name=stack_name, region=region, session=mock_session)
+        stack = MagicMock(name="stack")
+        stack.outputs.return_value = {}
+        client._stack_ops = stack
+
+        arn = client.vp.scheduler_state_machine_arn
+
+        assert arn == f"{expected_prefix}111:stateMachine:{stack_name}-LMAVirtualParticipantScheduler"
+        sfn.describe_state_machine.assert_called_once_with(stateMachineArn=arn)

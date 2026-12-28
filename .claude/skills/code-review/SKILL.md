@@ -158,10 +158,10 @@ unrelated accounts and will fail with `AccessDenied`.
 ## Infrastructure Review (CloudFormation / SAM)
 
 ### GovCloud & Partition Compatibility
-- [ ] No new hardcoded `arn:aws:` literals — use
-      `!Sub "arn:${AWS::Partition}:..."` (existing `AllowedPattern` regex
-      strings like `^(|arn:aws:lambda:.*)$` in parameter validation are
-      acceptable and unchanged)
+- [ ] No hardcoded `arn:aws:` literals — use
+      `!Sub "arn:${AWS::Partition}:..."`; an `AllowedPattern` accepts any
+      partition (`^(|arn:aws[a-zA-Z-]*:lambda:.*)$`); run
+      `make check-arn-partitions`
 - [ ] No new hardcoded `amazonaws.com` — use `${AWS::URLSuffix}` (e.g.
       `!Sub "states.${AWS::URLSuffix}"`)
 - [ ] `make lint-cfn-lint` and `make lint-yamllint` pass

@@ -103,6 +103,10 @@ AREAS: dict[str, str] = {
         "the remote runner (scripts/remote_run.py, its build script and template, "
         "and its tests in scripts/ci, which the always-run CI tooling step runs)"
     ),
+    "partition_code": (
+        "Python, TypeScript and JavaScript files and Step Functions definitions, "
+        "which the ARN partition check reads wherever they are"
+    ),
     "python_tooling": "Python generators the AI stack static tests run",
     "ai_stack_tests": "AI stack static tests (lma-ai-stack/test)",
     "ai_stack_inputs": "files elsewhere that the AI stack static tests scan wholesale",
@@ -197,6 +201,11 @@ def _rules(*entries: tuple[str, str | tuple[str, ...]]) -> tuple[Rule, ...]:
         for pattern, areas in entries
     )
 
+
+#: The code suffixes the ARN partition check reads (``SCRIPT_SUFFIXES`` and
+#: ``PYTHON_SUFFIXES`` in check_arn_partitions.py; test_changed_areas.py holds the two
+#: equal).
+PARTITION_CODE_SUFFIXES = (".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
 
 UI = "lma-ai-stack/source/ui"
 FUNCTIONS = "lma-ai-stack/source/lambda_functions"
@@ -368,6 +377,12 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
 #: reading a file that belongs to another area, so a change to that file must run the
 #: reading suite too. Each line names the reader.
 EXTRA_RULES: tuple[Rule, ...] = _rules(
+    # The ARN partition check (scripts/ci/check_arn_partitions.py) reads every
+    # Python, TypeScript and JavaScript file and every Step Functions definition,
+    # whatever its primary area: test files cost it a skip, and a file in an area no
+    # other step reads (no_ci_coverage) is still checked.
+    *((f"**/*{suffix}", "partition_code") for suffix in PARTITION_CODE_SUFFIXES),
+    ("**/*.asl.json", "partition_code"),
     # The transcriber's tests compare its key-frame detector with the VP's copy and
     # read the consent defaults and schema it mirrors.
     (f"{VP}/backend/src/keyframe-detector.ts", "transcriber"),
@@ -686,6 +701,20 @@ def _step(title: str, *areas: str) -> Step:
 STEPS: dict[str, Step] = {
     "cfn_lint": _step(
         "Lint CloudFormation templates", "templates", "config_stacks", "remote_runner"
+    ),
+    # Seconds. Every template and every non-test Python, TypeScript and JavaScript
+    # file (scripts/ci/check_arn_partitions.py), so it runs for a change to any of
+    # them; the checker's own tests are in scripts/ci, which the always-run CI
+    # tooling step runs.
+    # Templates are in these areas (the continuum proxy's through EXTRA_RULES, the
+    # review role's in pr_review); code is in partition_code wherever it sits.
+    "arn_partitions": _step(
+        "Check ARN partitions",
+        "templates",
+        "config_stacks",
+        "remote_runner",
+        "pr_review",
+        "partition_code",
     ),
     "python_lint": _step(
         "Lint Python (ruff)",

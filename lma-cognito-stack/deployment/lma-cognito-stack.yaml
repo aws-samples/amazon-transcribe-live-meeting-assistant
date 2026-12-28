@@ -182,6 +182,7 @@ Conditions:
   ShouldAllowSignUpEmailDomain:
     !Not [!Equals [!Ref AllowedSignUpEmailDomain, ""]]
   HasPermissionsBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, ""]]
+  IsGovCloudPartition: !Equals [!Ref "AWS::Partition", "aws-us-gov"]
   ShouldRetainDataOnDelete: !Equals [!Ref EnableDataRetentionOnDelete, "true"]
   HasMeetingDataPointInTimeRecovery: !Not [!Equals [!Ref MeetingDataPointInTimeRecoveryDays, "0"]]
 
@@ -478,6 +479,14 @@ Resources:
       Description: Identity pool role for the Participant role; grants transcript translation only
       AssumeRolePolicyDocument:
         Version: 2012-10-17
+        # Amazon Cognito's federated principal, and the namespace of its
+        # condition keys, differ per Region in AWS GovCloud (US):
+        # cognito-identity-us-gov.amazonaws.com in us-gov-west-1 and
+        # cognito-identity.us-gov-east-1.amazonaws.com in us-gov-east-1. STS
+        # only matches the statement naming the caller's principal, so one
+        # statement per known principal is listed. The GovCloud statements are
+        # gated on IsGovCloudPartition, so the commercial trust policy renders
+        # exactly as before and a commercial update does not rewrite it.
         Statement:
           - Effect: Allow
             Principal:
@@ -489,6 +498,32 @@ Resources:
                 "cognito-identity.amazonaws.com:aud": !Ref IdentityPool
               "ForAnyValue:StringLike":
                 "cognito-identity.amazonaws.com:amr": authenticated
+          - !If
+            - IsGovCloudPartition
+            - Effect: Allow
+              Principal:
+                Federated: cognito-identity-us-gov.amazonaws.com
+              Action:
+                - sts:AssumeRoleWithWebIdentity
+              Condition:
+                StringEquals:
+                  "cognito-identity-us-gov.amazonaws.com:aud": !Ref IdentityPool
+                "ForAnyValue:StringLike":
+                  "cognito-identity-us-gov.amazonaws.com:amr": authenticated
+            - !Ref "AWS::NoValue"
+          - !If
+            - IsGovCloudPartition
+            - Effect: Allow
+              Principal:
+                Federated: cognito-identity.us-gov-east-1.amazonaws.com
+              Action:
+                - sts:AssumeRoleWithWebIdentity
+              Condition:
+                StringEquals:
+                  "cognito-identity.us-gov-east-1.amazonaws.com:aud": !Ref IdentityPool
+                "ForAnyValue:StringLike":
+                  "cognito-identity.us-gov-east-1.amazonaws.com:amr": authenticated
+            - !Ref "AWS::NoValue"
       PermissionsBoundary: !If
         - HasPermissionsBoundary
         - !Ref PermissionsBoundaryArn
@@ -516,6 +551,8 @@ Resources:
     Properties:
       AssumeRolePolicyDocument:
         Version: 2012-10-17
+        # One statement per Cognito federated principal, as in
+        # CognitoParticipantRole above.
         Statement:
           - Effect: Allow
             Principal:
@@ -527,6 +564,32 @@ Resources:
                 "cognito-identity.amazonaws.com:aud": !Ref IdentityPool
               "ForAnyValue:StringLike":
                 "cognito-identity.amazonaws.com:amr": authenticated
+          - !If
+            - IsGovCloudPartition
+            - Effect: Allow
+              Principal:
+                Federated: cognito-identity-us-gov.amazonaws.com
+              Action:
+                - sts:AssumeRoleWithWebIdentity
+              Condition:
+                StringEquals:
+                  "cognito-identity-us-gov.amazonaws.com:aud": !Ref IdentityPool
+                "ForAnyValue:StringLike":
+                  "cognito-identity-us-gov.amazonaws.com:amr": authenticated
+            - !Ref "AWS::NoValue"
+          - !If
+            - IsGovCloudPartition
+            - Effect: Allow
+              Principal:
+                Federated: cognito-identity.us-gov-east-1.amazonaws.com
+              Action:
+                - sts:AssumeRoleWithWebIdentity
+              Condition:
+                StringEquals:
+                  "cognito-identity.us-gov-east-1.amazonaws.com:aud": !Ref IdentityPool
+                "ForAnyValue:StringLike":
+                  "cognito-identity.us-gov-east-1.amazonaws.com:amr": authenticated
+            - !Ref "AWS::NoValue"
       # Matches the other two roles in this template, so a deployment that sets
       # PermissionsBoundaryArn has the boundary on all three roles this stack
       # creates. lma-main.yaml passes the parameter down to this stack.

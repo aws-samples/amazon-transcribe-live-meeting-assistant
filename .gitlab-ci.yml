@@ -130,6 +130,9 @@ code_checks:
     - make test-ci-tooling
     # CloudFormation lint (no AWS).
     - if ci_run CFN_LINT; then make lint-cfn; fi
+    # ARNs, console links and Cognito principals that name one AWS partition, in
+    # the templates and in non-test code (scripts/ci/check_arn_partitions.py).
+    - if ci_run ARN_PARTITIONS; then make check-arn-partitions; fi
     # ruff check + format check over the Lambda functions, the Lambda layers,
     # scripts/pr_review, scripts/ci and the demo recorder (read-only; `make
     # lint-python` is the fixing form).
