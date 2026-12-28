@@ -23,6 +23,8 @@ const BOTH = "cloud local";
 let deploymentsById: Promise<Map<string, string>> | undefined;
 
 function loadDeployments(): Promise<Map<string, string>> {
+  // Read once per build; under `astro dev`, on every request, so a frontmatter edit shows.
+  if (import.meta.env.DEV) deploymentsById = undefined;
   deploymentsById ??= getCollection("docs").then(
     (entries) => new Map(entries.map((entry) => [entry.id, (entry.data.deployment ?? []).join(" ")])),
   );

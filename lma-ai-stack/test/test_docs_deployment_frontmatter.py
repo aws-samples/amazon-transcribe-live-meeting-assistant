@@ -52,8 +52,9 @@ EXPECTED = {
 }
 
 FRONTMATTER = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
-#: A container directive's opening line (`:::name`) or its closing line (`:::`).
-DIRECTIVE = re.compile(r"^:::(\w*)\s*$")
+#: A container directive's opening line (`:::name`) or its closing line (`:::`), indented
+#: or not (a note inside a list item is indented).
+DIRECTIVE = re.compile(r"^\s*:::(\w*)\s*$")
 FENCE = re.compile(r"^\s*(```|~~~)")
 
 
@@ -108,7 +109,7 @@ def test_the_pages_the_site_starts_from_declare_the_expected_deployments() -> No
 def test_each_deployment_has_pages() -> None:
     declared = [_frontmatter(path).get("deployment") or [] for path in _pages()]
     for mode in DEPLOYMENTS:
-        assert sum(mode in modes for modes in declared) > 1, f"no pages apply to {mode}"
+        assert any(mode in modes for modes in declared), f"no pages apply to {mode}"
 
 
 @pytest.mark.parametrize("path", _pages(), ids=lambda path: path.name)
