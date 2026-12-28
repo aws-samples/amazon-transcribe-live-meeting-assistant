@@ -89,7 +89,7 @@ SCRIPT = (
     ("Speaker 1", "Thanks Daniel, talk next week."),
 )
 #: Seconds of meeting time per line: the script spans more than the agenda's
-#: shipped autoDeriveAfterSeconds (300).
+#: shipped autoDeriveAfterSeconds (test_the_scripted_meeting_is_long_enough_for_every_feature).
 SECONDS_PER_LINE = 22.0
 
 

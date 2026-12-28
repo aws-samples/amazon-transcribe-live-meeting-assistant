@@ -145,7 +145,10 @@ async def check_mcp(
         result.update(server=getattr(info, "name", ""), tools=len(names), listedMeeting=True)
     except BaseException:
         # The key is revoked either way; the first failure is the one reported.
-        await post("/op/revokeMCPApiKey", {"arguments": {"keyPrefix": prefix}}, id_token)
+        try:
+            await post("/op/revokeMCPApiKey", {"arguments": {"keyPrefix": prefix}}, id_token)
+        except Exception:  # noqa: BLE001, S110 - the failure above is the one to report
+            pass
         raise
     status, revoked = await post(
         "/op/revokeMCPApiKey", {"arguments": {"keyPrefix": prefix}}, id_token

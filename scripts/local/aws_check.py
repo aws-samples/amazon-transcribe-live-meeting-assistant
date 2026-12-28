@@ -11,8 +11,9 @@ and passes only when:
 
 1. credentials resolve: keys in the environment, or a profile in the mounted
    ``~/.aws``, including IAM Identity Center (SSO) and role profiles; and
-2. each model the shipped configuration uses (``default_models()``) answers a
-   one-token Amazon Bedrock ``Converse`` request in the Region.
+2. each model the shipped configuration uses (``default_models()``) answers an
+   Amazon Bedrock ``Converse`` request of at most ``PROBE_MAX_TOKENS`` output
+   tokens in the Region.
 
 It sends nothing but those requests and the credential lookups botocore makes
 to resolve a profile: the calls go through ``aws_guard`` with Amazon Bedrock as

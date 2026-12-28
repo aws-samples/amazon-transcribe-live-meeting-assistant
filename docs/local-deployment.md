@@ -152,7 +152,7 @@ image, with exactly what the server would get, so your computer needs nothing bu
 Docker for it (`./lma-local check-aws` runs the check alone). The check passes only when
 credentials resolve and each of the two default models, the summary model and the
 meeting assistant model of the [Configuration Guide](configuration-guide.md), answers
-a one-word Amazon Bedrock request in `LMA_LOCAL_AWS_REGION`. That costs two very small
+an Amazon Bedrock request of at most four output tokens in `LMA_LOCAL_AWS_REGION`. That costs two very small
 model requests on each `up`. If the check fails, `up` stops and says what to do:
 
 | What it says | What to do |
