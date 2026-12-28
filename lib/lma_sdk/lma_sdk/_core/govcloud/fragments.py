@@ -457,3 +457,160 @@ def opensearch_storage_configuration() -> Dict[str, Any]:
             },
         },
     }
+
+
+# ──────────────────────────────────────────────────────────────
+# The Virtual Participant's live view key
+# ──────────────────────────────────────────────────────────────
+
+#: The key function's code: one participant's live view key, HMAC-SHA256 of the
+#: participant id under the deployment's signing secret. It must derive exactly
+#: what the token minter's ``participant_key`` does
+#: (lma-ai-stack/source/lambda_functions/vnc_edge_token/index.py); a test holds
+#: the two together.
+VNC_VIEWER_KEY_FUNCTION_CODE = '''
+import hashlib
+import hmac
+import os
+
+import boto3
+
+PARTICIPANT_KEY_CONTEXT = "lma-vnc-viewer-key/v1/"
+
+_secret = []
+
+
+def participant_key(secret, vp_id):
+    return hmac.new(
+        secret.encode("utf-8"),
+        (PARTICIPANT_KEY_CONTEXT + vp_id).encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def handler(event, context):
+    """Return {"key": <hex>} for event["virtualParticipantId"]; {"key": ""} without one.
+
+    Neither the key nor the secret is logged.
+    """
+    vp_id = (event or {}).get("virtualParticipantId") if isinstance(event, dict) else None
+    secret_arn = os.environ.get("SIGNING_SECRET_ARN", "")
+    if not isinstance(vp_id, str) or not vp_id or not secret_arn:
+        return {"key": ""}
+    if not _secret:
+        response = boto3.client("secretsmanager").get_secret_value(SecretId=secret_arn)
+        _secret.append(response["SecretString"])
+    return {"key": participant_key(_secret[0], vp_id)}
+'''
+
+
+def vnc_viewer_key_resources() -> Dict[str, Any]:
+    """The function the launch path asks for one participant's live view key.
+
+    It alone in the Virtual Participant stack reads the deployment's signing
+    secret; each task is given the key of its own participant.
+    """
+    text = """
+VncViewerKeyFunctionRole:
+  Type: AWS::IAM::Role
+  Properties:
+    AssumeRolePolicyDocument:
+      Version: "2012-10-17"
+      Statement:
+        - Effect: Allow
+          Principal:
+            Service: !Sub "lambda.${AWS::URLSuffix}"
+          Action: sts:AssumeRole
+    PermissionsBoundary: !If
+      - HasPermissionsBoundary
+      - !Ref PermissionsBoundaryArn
+      - !Ref AWS::NoValue
+    Policies:
+      - PolicyName: WriteLogs
+        PolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action:
+                - logs:CreateLogStream
+                - logs:PutLogEvents
+              Resource: !GetAtt VncViewerKeyFunctionLogGroup.Arn
+      - !If
+        - HasVncTokenSigningSecret
+        - PolicyName: ReadVncTokenSigningSecret
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref VncTokenSigningSecretArn
+              - Effect: Allow
+                Action: kms:Decrypt
+                Resource: !Ref CustomerManagedEncryptionKeyArn
+                Condition:
+                  StringEquals:
+                    "kms:ViaService": !Sub "secretsmanager.${AWS::Region}.${AWS::URLSuffix}"
+        - !Ref AWS::NoValue
+VncViewerKeyFunctionLogGroup:
+  Type: AWS::Logs::LogGroup
+  Properties:
+    LogGroupName: !Sub "/${AWS::StackName}/lambda/VncViewerKey"
+    RetentionInDays: !Ref CloudWatchLogsExpirationInDays
+    KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+VncViewerKeyFunction:
+  Type: AWS::Lambda::Function
+  Metadata:
+    cfn_nag:
+      rules_to_suppress:
+        - id: W89
+          reason: "Function only calls AWS public APIs; no VPC resources"
+        - id: W92
+          reason: "Reserved concurrency not required; invoked once per launch"
+  Properties:
+    Description: The live view key of one Virtual Participant
+    Handler: index.handler
+    Runtime: python3.12
+    Timeout: 15
+    MemorySize: 128
+    Role: !GetAtt VncViewerKeyFunctionRole.Arn
+    LoggingConfig:
+      LogGroup: !Ref VncViewerKeyFunctionLogGroup
+    Environment:
+      Variables:
+        SIGNING_SECRET_ARN: !Ref VncTokenSigningSecretArn
+    Code:
+      ZipFile: CODE
+"""
+    resources = cfn_yaml.loads(text)
+    resources["VncViewerKeyFunction"]["Properties"]["Code"]["ZipFile"] = (
+        VNC_VIEWER_KEY_FUNCTION_CODE.lstrip("\n")
+    )
+    return resources
+
+
+#: The state that asks the key function for the participant's key, and the one
+#: that carries on without it, inserted ahead of RunTask in the state machine's
+#: ECS dispatch states. A launch whose key cannot be obtained still starts the
+#: Virtual Participant; its live view refuses every viewer.
+VNC_VIEWER_KEY_STATES = (
+    '"DeriveVncViewerKey": { '
+    '"Type": "Task", '
+    '"Comment": "The live view key of this participant, which RunTask passes to its task.", '
+    '"Resource": "arn:${AWS::Partition}:states:::lambda:invoke", '
+    '"Parameters": { "FunctionName": "${VncViewerKeyFunction.Arn}", '
+    '"Payload": { "virtualParticipantId.$": "$.data.virtualParticipantId" } }, '
+    '"ResultSelector": { "key.$": "$.Payload.key" }, '
+    '"ResultPath": "$.vncViewerKey", '
+    '"Catch": [ { "ErrorEquals": ["States.ALL"], "ResultPath": null, "Next": "NoVncViewerKey" } ], '
+    '"Next": "RunTask" }, '
+    '"NoVncViewerKey": { '
+    '"Type": "Pass", '
+    '"Result": { "key": "" }, '
+    '"ResultPath": "$.vncViewerKey", '
+    '"Next": "RunTask" }, '
+)
+
+#: The RunTask container override that hands the key to the task.
+VNC_VIEWER_KEY_OVERRIDE = (
+    '{ "Name": "VNC_VIEWER_KEY", "Value.$": "$.vncViewerKey.key" }'
+)

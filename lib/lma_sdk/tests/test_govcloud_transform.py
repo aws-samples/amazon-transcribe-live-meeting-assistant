@@ -540,10 +540,14 @@ def test_api_stack_adds_the_s3_proxy(tree):
             "Resource": {"Fn::Sub": "arn:${AWS::Partition}:s3:::${WebUIBucketName}/*"},
         }
     ]
-    deployments = [n for n, b in resources.items() if b["Type"] == "AWS::ApiGateway::Deployment"]
+    deployments = [
+        n for n, b in resources.items() if b["Type"] == "AWS::ApiGateway::Deployment"
+    ]
     assert len(deployments) == 2 and all("Gov" in n for n in deployments)
     for deployment in deployments:
-        assert {"WebUIRootMethod", "WebUIProxyMethod"} <= set(resources[deployment]["DependsOn"])
+        assert {"WebUIRootMethod", "WebUIProxyMethod"} <= set(
+            resources[deployment]["DependsOn"]
+        )
     stage = json.dumps(resources["RestApiStage"]["Properties"]["DeploymentId"])
     assert all(n in stage for n in deployments)
     realtime = _template_of(tree, "ai_realtime").template
@@ -591,7 +595,123 @@ def test_virtual_participant_runs_on_ecs_and_checks_live_view_tokens(tree):
         env["BEDROCK_DOM_RESOLVER_MODEL_ID"]
         == "us-gov.anthropic.claude-haiku-4-5-20251001-v1:0"
     )
-    assert env["VNC_TOKEN_SIGNING_SECRET_ARN"] == {"Ref": "VncTokenSigningSecretArn"}
+    assert env["VNC_VIEWER_TOKEN_CHECK"] == "true"
+    assert "VNC_TOKEN_SIGNING_SECRET_ARN" not in env
+
+
+def _statements(role: dict) -> list:
+    found = []
+    for policy in role["Properties"].get("Policies", []):
+        if isinstance(policy, dict) and "Fn::If" in policy:
+            policy = policy["Fn::If"][1]
+        if isinstance(policy, dict) and "PolicyDocument" in policy:
+            found.extend(policy["PolicyDocument"]["Statement"])
+    return found
+
+
+def test_only_the_key_function_reads_the_live_view_signing_secret(tree):
+    vp = _template_of(tree, "vp").template
+    readers = []
+    for name, body in vp["Resources"].items():
+        if body.get("Type") != "AWS::IAM::Role":
+            continue
+        for statement in _statements(body):
+            if '"VncTokenSigningSecretArn"' in json.dumps(statement.get("Resource")):
+                readers.append(name)
+    assert readers == ["VncViewerKeyFunctionRole"]
+    task_role = json.dumps(vp["Resources"]["TaskRole"])
+    assert "VncTokenSigningSecretArn" not in task_role
+    function = vp["Resources"]["VncViewerKeyFunction"]["Properties"]
+    assert function["Environment"]["Variables"]["SIGNING_SECRET_ARN"] == {
+        "Ref": "VncTokenSigningSecretArn"
+    }
+
+
+def test_each_launch_path_passes_the_participants_viewer_key(tree):
+    vp = _template_of(tree, "vp").template
+    resources = vp["Resources"]
+    variables = resources["LMAVirtualParticipantSchedulerStateMachine"]["Properties"][
+        "DefinitionString"
+    ]["Fn::Sub"][1]
+    states = json.dumps(variables["DispatchStates"])
+    assert "DeriveVncViewerKey" in states and "NoVncViewerKey" in states
+    assert "VncViewerKeyFunction.Arn" in states
+    assert "VNC_VIEWER_KEY" in states and "$.vncViewerKey.key" in states
+    assert "DeriveVncViewerKey" in json.dumps(variables["DispatchStateName"])
+    invoke = {"Fn::GetAtt": ["VncViewerKeyFunction", "Arn"]}
+    for role in (
+        "LMAVirtualParticipantSchedulerStateMachineRole",
+        "VirtualParticipantSchedulerRole",
+    ):
+        assert any(
+            st.get("Action") == "lambda:InvokeFunction" and st.get("Resource") == invoke
+            for st in _statements(resources[role])
+        ), role
+    scheduler = resources["VirtualParticipantSchedulerFunction"]["Properties"]
+    assert (
+        scheduler["Environment"]["Variables"]["VNC_VIEWER_KEY_FUNCTION_ARN"] == invoke
+    )
+
+
+def test_the_ecs_dispatch_states_parse_as_json_after_the_insert(tree):
+    vp = _template_of(tree, "vp").template
+    variables = vp["Resources"]["LMAVirtualParticipantSchedulerStateMachine"][
+        "Properties"
+    ]["DefinitionString"]["Fn::Sub"][1]
+    states = variables["DispatchStates"]
+    text = states["Fn::If"][2]["Fn::Sub"] if "Fn::If" in states else states["Fn::Sub"]
+    parsed = json.loads("{" + text.rstrip().rstrip(",") + "}")
+    assert parsed["DeriveVncViewerKey"]["Next"] == "RunTask"
+    assert parsed["DeriveVncViewerKey"]["Catch"][0]["Next"] == "NoVncViewerKey"
+    assert parsed["NoVncViewerKey"]["Next"] == "RunTask"
+    environment = parsed["RunTask"]["Parameters"]["Overrides"]["ContainerOverrides"][0][
+        "Environment"
+    ]
+    assert {"Name": "VNC_VIEWER_KEY", "Value.$": "$.vncViewerKey.key"} in environment
+
+
+def test_the_minter_signs_with_participant_keys_in_govcloud(tree):
+    resolvers = _template_of(tree, "ai_lambda_resolvers").template
+    variables = resolvers["Resources"]["VncEdgeTokenFunction"]["Properties"][
+        "Environment"
+    ]["Variables"]
+    assert variables["VIEWER_TOKEN_KEY_SCOPE"] == "participant"
+
+
+def test_the_key_function_derives_the_key_the_minter_signs_with(monkeypatch):
+    import importlib.util
+    import sys
+    import types
+
+    from lma_sdk._core.govcloud import fragments
+
+    class _Secrets:
+        def get_secret_value(self, SecretId):
+            assert SecretId == "arn:secret"
+            return {"SecretString": "root-secret"}
+
+    fake_boto3 = types.ModuleType("boto3")
+    fake_boto3.client = lambda service: _Secrets()
+    monkeypatch.setitem(sys.modules, "boto3", fake_boto3)
+    monkeypatch.setenv("SIGNING_SECRET_ARN", "arn:secret")
+    module = types.ModuleType("vnc_viewer_key")
+    code = compile(fragments.VNC_VIEWER_KEY_FUNCTION_CODE, "vnc_viewer_key", "exec")
+    exec(code, module.__dict__)  # noqa: S102  # nosemgrep: python.lang.security.audit.exec-detected.exec-detected
+
+    minter_path = REPO / "lma-ai-stack/source/lambda_functions/vnc_edge_token/index.py"
+    monkeypatch.syspath_prepend(str(minter_path.parent))
+    fake_boto3.client = lambda service, *a, **k: _Secrets()
+    spec = importlib.util.spec_from_file_location("vnc_edge_token_index", minter_path)
+    minter = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(minter)
+
+    key = module.handler({"virtualParticipantId": "vp-1"}, None)["key"]
+    assert key == minter.participant_key("root-secret", "vp-1")
+    assert key != module.handler({"virtualParticipantId": "vp-2"}, None)["key"]
+    assert module.handler({}, None) == {"key": ""}
+    assert module.handler({"virtualParticipantId": 7}, None) == {"key": ""}
+    monkeypatch.setenv("SIGNING_SECRET_ARN", "")
+    assert module.handler({"virtualParticipantId": "vp-1"}, None) == {"key": ""}
 
 
 def test_knowledge_base_uses_opensearch_serverless(tree):

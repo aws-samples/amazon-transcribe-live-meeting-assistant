@@ -3737,6 +3737,7 @@ Resources:
           
           scheduler_client = boto3.client('scheduler')
           dynamodb_client = boto3.client('dynamodb')
+          lambda_client = boto3.client('lambda')
 
           def _record_summary(record):
               """What is logged of a stream record: its event name, the VP id and,
@@ -3755,9 +3756,47 @@ Resources:
                   )
               return summary
 
+          def _vnc_viewer_key(vp_id):
+              """The live view key of one participant, or None where the deployment
+              issues none (VNC_VIEWER_KEY_FUNCTION_ARN unset: commercial Regions,
+              where the viewer's token is checked at the edge). Empty when the key
+              function cannot be reached; that task's live view then admits no
+              viewer, and the meeting itself is unaffected. Never logged."""
+              function_arn = os.environ.get('VNC_VIEWER_KEY_FUNCTION_ARN')
+              if not function_arn:
+                  return None
+              try:
+                  response = lambda_client.invoke(
+                      FunctionName=function_arn,
+                      Payload=json.dumps({'virtualParticipantId': vp_id}).encode('utf-8'),
+                  )
+                  result = json.loads(response['Payload'].read() or b'{}')
+                  key = result.get('key') if isinstance(result, dict) else None
+                  return key if isinstance(key, str) else ''
+              except Exception as e:
+                  logger.warning(f"No live view key for VP {vp_id}: {type(e).__name__}")
+                  return ''
+
           def _ecs_params(vp_id, new_image, launch_type, meeting_time_int,
                           user_sub, zoom_secret_name, enable_video_recording_str):
               """RunTask parameters for the EC2/FARGATE scheduled launch path."""
+              environment = [
+                  {'Name': 'VIRTUAL_PARTICIPANT_ID', 'Value': vp_id},
+                  {'Name': 'MEETING_PLATFORM', 'Value': new_image.get('meetingPlatform', {}).get('S', '')},
+                  {'Name': 'MEETING_ID', 'Value': new_image.get('meetingId', {}).get('S', '')},
+                  {'Name': 'MEETING_NAME', 'Value': new_image.get('meetingName', {}).get('S', '')},
+                  {'Name': 'MEETING_TIME', 'Value': str(meeting_time_int)},
+                  {'Name': 'LMA_USER', 'Value': new_image.get('owner', {}).get('S', '')},
+                  {'Name': 'LMA_USER_SUB', 'Value': user_sub},
+                  {'Name': 'ZOOM_CREDENTIALS_SECRET_NAME', 'Value': zoom_secret_name},
+                  {'Name': 'CALL_DATA_STREAM_NAME', 'Value': os.environ.get('CALL_DATA_STREAM_NAME', '')},
+                  {'Name': 'RECORDINGS_BUCKET_NAME', 'Value': os.environ.get('RECORDINGS_BUCKET_NAME', '')},
+                  {'Name': 'VP_TASK_REGISTRY_TABLE_NAME', 'Value': os.environ.get('VP_TASK_REGISTRY_TABLE_NAME', '')},
+                  {'Name': 'ENABLE_VIDEO_RECORDING', 'Value': enable_video_recording_str},
+              ]
+              viewer_key = _vnc_viewer_key(vp_id)
+              if viewer_key is not None:
+                  environment.append({'Name': 'VNC_VIEWER_KEY', 'Value': viewer_key})
               return {
                   'ClientToken': vp_id,
                   'TaskDefinition': os.environ['TASK_DEFINITION_ARN'],
@@ -3773,20 +3812,7 @@ Resources:
                   'Overrides': {
                       'ContainerOverrides': [{
                           'Name': os.environ['CONTAINER_NAME'],
-                          'Environment': [
-                              {'Name': 'VIRTUAL_PARTICIPANT_ID', 'Value': vp_id},
-                              {'Name': 'MEETING_PLATFORM', 'Value': new_image.get('meetingPlatform', {}).get('S', '')},
-                              {'Name': 'MEETING_ID', 'Value': new_image.get('meetingId', {}).get('S', '')},
-                              {'Name': 'MEETING_NAME', 'Value': new_image.get('meetingName', {}).get('S', '')},
-                              {'Name': 'MEETING_TIME', 'Value': str(meeting_time_int)},
-                              {'Name': 'LMA_USER', 'Value': new_image.get('owner', {}).get('S', '')},
-                              {'Name': 'LMA_USER_SUB', 'Value': user_sub},
-                              {'Name': 'ZOOM_CREDENTIALS_SECRET_NAME', 'Value': zoom_secret_name},
-                              {'Name': 'CALL_DATA_STREAM_NAME', 'Value': os.environ.get('CALL_DATA_STREAM_NAME', '')},
-                              {'Name': 'RECORDINGS_BUCKET_NAME', 'Value': os.environ.get('RECORDINGS_BUCKET_NAME', '')},
-                              {'Name': 'VP_TASK_REGISTRY_TABLE_NAME', 'Value': os.environ.get('VP_TASK_REGISTRY_TABLE_NAME', '')},
-                              {'Name': 'ENABLE_VIDEO_RECORDING', 'Value': enable_video_recording_str},
-                          ]
+                          'Environment': environment,
                       }]
                   },
                   'EnableExecuteCommand': False

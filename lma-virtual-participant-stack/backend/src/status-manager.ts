@@ -66,13 +66,13 @@ export const buildListenerRuleConditions = (
  * `task`: there is no CloudFront in front of the load balancer (AWS GovCloud
  * (US), where the load balancer serves HTTPS on the operator's own name), so
  * nothing adds a header; this task's websockify checks the viewer's token itself
- * against VNC_TOKEN_SIGNING_SECRET_ARN (backend/vnc/lma_vnc_token.py), and the
- * rule needs only the path. Chosen only when that secret is configured and no
- * origin-verify secret is, so a deployment cannot fall into it by losing one
- * variable.
+ * with this participant's own live view key (backend/vnc/lma_vnc_token.py), and
+ * the rule needs only the path. Chosen only when VNC_VIEWER_TOKEN_CHECK is true
+ * and no origin-verify secret is configured, so a deployment cannot fall into it
+ * by losing one variable.
  */
 export const liveViewCheck = (env: NodeJS.ProcessEnv = process.env): 'edge' | 'task' =>
-  env.VNC_TOKEN_SIGNING_SECRET_ARN && !env.VNC_ORIGIN_VERIFY_SECRET_ARN ? 'task' : 'edge';
+  env.VNC_VIEWER_TOKEN_CHECK === 'true' && !env.VNC_ORIGIN_VERIFY_SECRET_ARN ? 'task' : 'edge';
 
 export interface VPTaskRegistryItem {
   vpId: string;

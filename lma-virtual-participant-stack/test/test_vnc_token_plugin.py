@@ -44,13 +44,17 @@ def plugin_fixture():
     return _load(PLUGIN, "lma_vnc_token_under_test")
 
 
-@pytest.fixture(name="mint")
-def mint_fixture(monkeypatch):
+@pytest.fixture(name="minter")
+def minter_fixture(monkeypatch):
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-gov-west-1")
     monkeypatch.syspath_prepend(str(MINTER_DIR))
     sys.modules.pop("index", None)
-    module = _load(MINTER_DIR / "index.py", "vnc_edge_token_minter")
-    return module.mint_token
+    return _load(MINTER_DIR / "index.py", "vnc_edge_token_minter")
+
+
+@pytest.fixture(name="mint")
+def mint_fixture(minter):
+    return minter.mint_token
 
 
 def _b64(raw: bytes) -> str:
@@ -131,6 +135,29 @@ def test_plugin_refuses_every_viewer_when_the_secret_is_missing_or_empty(plugin,
     assert plugin.SignedViewerToken(str(empty)).lookup(token) is None
 
 
+def test_admits_a_token_signed_with_this_participants_key(plugin, minter, monkeypatch):
+    monkeypatch.setenv("VIEWER_TOKEN_KEY_SCOPE", "participant")
+    key = minter.participant_key(SECRET, VP_ID)
+    token = minter.mint_token(minter.signing_key(SECRET, VP_ID), VP_ID, int(plugin.time.time()) + 300)
+    assert plugin.verify_token(token, key, VP_ID)
+
+
+def test_rejects_a_token_signed_with_the_deployment_secret_when_holding_a_participant_key(plugin, minter):
+    key = minter.participant_key(SECRET, VP_ID)
+    token = minter.mint_token(SECRET, VP_ID, int(plugin.time.time()) + 300)
+    assert not plugin.verify_token(token, key, VP_ID)
+
+
+def test_rejects_a_token_for_this_participant_signed_with_another_participants_key(plugin, minter):
+    key = minter.participant_key(SECRET, VP_ID)
+    other_key = minter.participant_key(SECRET, "vp-other")
+    token = minter.mint_token(other_key, VP_ID, int(plugin.time.time()) + 300)
+    assert not plugin.verify_token(token, key, VP_ID)
+    # And another participant's task, holding its own key, refuses this participant's tokens.
+    own = minter.mint_token(key, VP_ID, int(plugin.time.time()) + 300)
+    assert not plugin.verify_token(own, other_key, "vp-other")
+
+
 def test_plugin_uses_the_standard_library_only():
     # websockify runs under the image's system Python, which has no boto3.
     source = PLUGIN.read_text()
@@ -139,24 +166,57 @@ def test_plugin_uses_the_standard_library_only():
     assert imports <= {"base64", "hashlib", "hmac", "json", "os", "time"}
 
 
-def test_entrypoint_checks_tokens_in_the_task_only_when_a_signing_secret_is_configured():
+def _token_block() -> str:
     script = ENTRYPOINT.read_text()
-    block = script[script.index('WEBSOCKIFY_ENV=()'):script.index("WEBSOCKIFY_PID=$!")]
-    assert 'if [ -n "$VNC_TOKEN_SIGNING_SECRET_ARN" ]' in block
+    return script[script.index("WEBSOCKIFY_ENV=()") : script.index('env "${WEBSOCKIFY_ENV[@]}" websockify')]
+
+
+def test_entrypoint_checks_tokens_in_the_task_only_when_the_check_is_configured():
+    block = _token_block()
+    assert 'if [ "$VNC_VIEWER_TOKEN_CHECK" = "true" ]' in block
     assert "--token-plugin lma_vnc_token.SignedViewerToken" in block
-    # Without the secret the proxy targets the local VNC server directly, as before.
+    # Without the check the proxy targets the local VNC server directly, as before.
     assert "WEBSOCKIFY_TARGET=(localhost:5900)" in block
-    # A secret that cannot be fetched leaves an empty file: every viewer is refused.
-    assert ': > "$VNC_TOKEN_SECRET_FILE"' in block
     assert "umask 077" in block
-    # Read with the AWS SDK for JavaScript: the image installs no AWS CLI.
-    assert 'node /srv/dist/read-secret.js "$VNC_TOKEN_SIGNING_SECRET_ARN"' in block
-    assert "aws secretsmanager" not in block
+    # The task is given its own participant's key, never the deployment secret.
+    assert "VNC_TOKEN_SIGNING_SECRET_ARN" not in ENTRYPOINT.read_text()
+    assert "secretsmanager" not in block
 
 
-def test_the_secret_reader_is_part_of_the_build():
-    backend = REPO / "lma-virtual-participant-stack" / "backend"
-    assert (backend / "src" / "read-secret.ts").is_file()
-    dockerfile = (backend / "Dockerfile").read_text()
-    # dist/ is built in the image from src/, which COPY . /srv brings in.
-    assert "COPY . /srv" in dockerfile and "npm run build" in dockerfile
+def _run_token_block(tmp_path, **env):
+    import os
+    import subprocess
+
+    key_file = tmp_path / "viewer-key"
+    block = _token_block().replace("/tmp/.vnc_token_secret", str(key_file))
+    script = block + 'echo "KEY_AFTER=${VNC_VIEWER_KEY-unset}"\necho "ARGS=${WEBSOCKIFY_TOKEN_ARGS[*]}"\n'
+    result = subprocess.run(
+        ["bash", "-c", script],
+        env={"PATH": os.environ["PATH"], **env},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return result, key_file
+
+
+def test_entrypoint_writes_the_participants_key_for_the_plugin_and_drops_it_from_the_environment(tmp_path):
+    result, key_file = _run_token_block(tmp_path, VNC_VIEWER_TOKEN_CHECK="true", VNC_VIEWER_KEY="k" * 64)
+    assert key_file.read_text() == "k" * 64
+    assert (key_file.stat().st_mode & 0o777) == 0o600
+    assert "KEY_AFTER=unset" in result.stdout
+    assert f"--token-source {key_file}" in result.stdout
+    assert "k" * 64 not in result.stdout + result.stderr
+
+
+def test_entrypoint_without_a_key_leaves_the_file_empty_so_every_viewer_is_refused(tmp_path):
+    result, key_file = _run_token_block(tmp_path, VNC_VIEWER_TOKEN_CHECK="true")
+    assert key_file.read_text() == ""
+    assert "--token-plugin" in result.stdout
+
+
+def test_entrypoint_without_the_check_uses_no_plugin_and_drops_a_stray_key(tmp_path):
+    result, key_file = _run_token_block(tmp_path, VNC_VIEWER_KEY="k" * 64)
+    assert not key_file.exists()
+    assert "ARGS=\n" in result.stdout
+    assert "KEY_AFTER=unset" in result.stdout

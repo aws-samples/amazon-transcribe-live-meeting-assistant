@@ -333,6 +333,51 @@ def test_handler_mints_for_the_owner(monkeypatch: pytest.MonkeyPatch, edge) -> N
     assert is_forwarded(edge.lambda_handler(viewer_request(result["token"]), None))
 
 
+def _verify_with(token: str, key: str) -> bool:
+    payload_b64, signature_b64 = token.split(".")
+    expected = hmac.new(key.encode(), payload_b64.encode(), hashlib.sha256).digest()
+    return hmac.compare_digest(expected, _b64decode(signature_b64))
+
+
+def _b64decode(value: str) -> bytes:
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+
+def _owner_token(monkeypatch) -> str:
+    _install_stubs(monkeypatch, {"Owner": {"S": "bob@example.com"}})
+    return minter.lambda_handler(
+        {"arguments": {"vpId": VP_ID}, "identity": {"username": "bob@example.com", "claims": {}}},
+        None,
+    )["token"]
+
+
+def test_handler_signs_with_the_deployment_secret_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("VIEWER_TOKEN_KEY_SCOPE", raising=False)
+    token = _owner_token(monkeypatch)
+    assert _verify_with(token, SECRET)
+
+
+def test_participant_scope_signs_with_the_participants_own_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("VIEWER_TOKEN_KEY_SCOPE", "participant")
+    token = _owner_token(monkeypatch)
+    assert _verify_with(token, minter.participant_key(SECRET, VP_ID))
+    assert not _verify_with(token, SECRET)
+    assert not _verify_with(token, minter.participant_key(SECRET, "vp-other"))
+
+
+def test_participant_key_is_hmac_of_the_participant_id() -> None:
+    expected = hmac.new(
+        SECRET.encode(), f"lma-vnc-viewer-key/v1/{VP_ID}".encode(), hashlib.sha256
+    ).hexdigest()
+    assert minter.participant_key(SECRET, VP_ID) == expected
+    assert minter.participant_key(SECRET, VP_ID) != minter.participant_key(SECRET, "vp-other")
+    assert minter.participant_key(SECRET, VP_ID) != minter.participant_key("x" + SECRET, VP_ID)
+
+
 def test_handler_refuses_a_caller_without_access(monkeypatch: pytest.MonkeyPatch) -> None:
     _install_stubs(monkeypatch, {"Owner": {"S": "alice@example.com"}})
     with pytest.raises(Exception, match="Not authorized"):
