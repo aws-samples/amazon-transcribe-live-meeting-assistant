@@ -48,8 +48,9 @@ function is invoked with the meeting's ``CallId`` and a ``Trigger``:
     (docs/privacy-and-data-handling.md#deleting-data). Removes the transcript
     knowledge base's entries for the meeting's transcript and summary files
     (remove_meeting_from_knowledge_base), whatever the Retention settings say,
-    and nothing else. Raises while the knowledge base is still syncing after
-    the wait, so that Lambda tries the invocation again.
+    and nothing else. Raises if any data source did not take the removal (a
+    sync still running after the wait, or any other failure), so that Lambda
+    tries the invocation again.
 
 ``meeting-ended``, ``summary-written`` and ``meeting-reopened`` act on both
 settings, each independently of the other.
@@ -210,9 +211,13 @@ TRIGGERS = (
 
 #: While a sync of the knowledge base's data source is running, the knowledge
 #: base takes no removal of documents. A sync of the transcripts takes seconds,
-#: so a removal waits for it, these many seconds between attempts (about two
-#: minutes in all, within the function's five-minute timeout).
+#: so a removal waits for it, these many seconds between attempts: about two
+#: minutes in all for a deleted meeting, whose run does nothing else, and half
+#: a minute within a transcript deletion, which shares the function's
+#: five-minute timeout with its other steps and is checked once more ten
+#: minutes later.
 KNOWLEDGE_BASE_BUSY_WAITS = (5, 10, 15, 30, 30, 30)
+KNOWLEDGE_BASE_SHORT_WAITS = (5, 10, 15)
 
 #: What a deletion removes: the transcript, or the recordings. A scheduled
 #: event names its ``Kind``; one that names none is the transcript's, as every
@@ -903,6 +908,10 @@ class KnowledgeBaseBusy(RuntimeError):
     """A sync of the knowledge base was still running after the wait; nothing was removed."""
 
 
+class KnowledgeBaseRemovalFailed(RuntimeError):
+    """The knowledge base did not take a removal, for a reason other than a sync."""
+
+
 def _syncing(error: ClientError) -> bool:
     """Whether the knowledge base refused because a sync of the data source is running.
 
@@ -917,9 +926,11 @@ def _syncing(error: ClientError) -> bool:
     )
 
 
-def _remove_documents(data_source_id: str, documents: List[Dict[str, Any]]) -> bool:
+def _remove_documents(
+    data_source_id: str, documents: List[Dict[str, Any]], waits: Iterable[int]
+) -> bool:
     """Remove the documents from one data source, waiting out a sync; False if still syncing."""
-    for wait in (*KNOWLEDGE_BASE_BUSY_WAITS, None):
+    for wait in (*waits, None):
         try:
             _client("bedrock-agent").delete_knowledge_base_documents(
                 knowledgeBaseId=TRANSCRIPT_KB_ID,
@@ -937,17 +948,20 @@ def _remove_documents(data_source_id: str, documents: List[Dict[str, Any]]) -> b
     return False
 
 
-def remove_from_knowledge_base(keys: List[str], raise_if_syncing: bool = False) -> int:
+def remove_from_knowledge_base(keys: List[str], raise_on_failure: bool = False) -> int:
     """Remove the files' entries from the transcript knowledge base; how many data sources took it.
 
     The files are deleted first, so the knowledge base's scheduled sync would
     also remove the entries on its next run; this removes them now. While a sync
     of the data source is running the knowledge base takes no removal, so this
-    waits for it (KNOWLEDGE_BASE_BUSY_WAITS). If it is still running after
-    that, KnowledgeBaseBusy is raised with ``raise_if_syncing``, for the
-    invocation to be tried again; without it, a warning is logged, and the next
-    run for the meeting (the check once more after a deletion) or the next sync
-    removes them. Any other refusal is logged: the next sync removes the entries.
+    waits for it. With ``raise_on_failure`` (a deleted meeting, whose run does
+    only this) it waits KNOWLEDGE_BASE_BUSY_WAITS, and raises once every data
+    source has been tried if any did not take the removal: KnowledgeBaseBusy
+    for a sync still running, KnowledgeBaseRemovalFailed (or the error itself,
+    when the data sources cannot be listed) for anything else, for the
+    invocation to be tried again. Without it (a transcript deletion) it waits
+    KNOWLEDGE_BASE_SHORT_WAITS and logs a warning: the check once more after
+    the deletion, or the next sync, removes the entries.
     """
     if not TRANSCRIPT_KB_ID or not keys:
         return 0
@@ -958,34 +972,43 @@ def remove_from_knowledge_base(keys: List[str], raise_if_syncing: bool = False) 
     ]
     if not documents:
         return 0
+    waits = KNOWLEDGE_BASE_BUSY_WAITS if raise_on_failure else KNOWLEDGE_BASE_SHORT_WAITS
     removed = 0
     syncing: List[str] = []
+    refused: List[str] = []
     try:
-        for data_source_id in _s3_data_sources():
-            try:
-                if _remove_documents(data_source_id, documents):
-                    removed += 1
-                else:
-                    syncing.append(data_source_id)
-            except ClientError as error:
-                LOGGER.warning(
-                    "the knowledge base did not take the deletion from data source %s (%s); "
-                    "its next sync removes the entries",
-                    data_source_id,
-                    _error_code(error),
-                )
+        sources = _s3_data_sources()
     except (ClientError, BotoCoreError):
+        if raise_on_failure:
+            raise
         LOGGER.warning(
             "could not reach the transcript knowledge base; its next sync removes the entries",
             exc_info=True,
         )
-    if syncing:
-        if raise_if_syncing:
-            raise KnowledgeBaseBusy(f"data source(s) {', '.join(syncing)} still syncing")
+        return 0
+    for data_source_id in sources:
+        try:
+            if _remove_documents(data_source_id, documents, waits):
+                removed += 1
+            else:
+                syncing.append(data_source_id)
+        except (ClientError, BotoCoreError) as error:
+            refused.append(data_source_id)
+            LOGGER.warning(
+                "the knowledge base did not take the deletion from data source %s (%s); "
+                "its next sync removes the entries",
+                data_source_id,
+                _error_code(error) if isinstance(error, ClientError) else type(error).__name__,
+            )
+    if syncing and not raise_on_failure:
         LOGGER.warning(
             "data source(s) %s still syncing; the next run or sync removes the entries",
             ", ".join(syncing),
         )
+    if raise_on_failure and refused:
+        raise KnowledgeBaseRemovalFailed(f"data source(s) {', '.join(refused)} refused")
+    if raise_on_failure and syncing:
+        raise KnowledgeBaseBusy(f"data source(s) {', '.join(syncing)} still syncing")
     return removed
 
 
@@ -1006,16 +1029,17 @@ def remove_meeting_from_knowledge_base(call_id: str) -> Dict[str, Any]:
     may already be gone. Every file name is removed, whether or not the
     knowledge base holds it: one it does not hold is answered as not found.
     """
-    sources = remove_from_knowledge_base(meeting_file_keys(call_id), raise_if_syncing=True)
-    LOGGER.info(
-        json.dumps(
-            {
-                "msg": "removed the deleted meeting from the knowledge base",
-                "callId": call_id,
-                "dataSources": sources,
-            }
+    sources = remove_from_knowledge_base(meeting_file_keys(call_id), raise_on_failure=True)
+    if sources:
+        LOGGER.info(
+            json.dumps(
+                {
+                    "msg": "removed the deleted meeting from the knowledge base",
+                    "callId": call_id,
+                    "dataSources": sources,
+                }
+            )
         )
-    )
     return {"action": "removed-from-knowledge-base", "dataSources": sources}
 
 

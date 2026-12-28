@@ -213,7 +213,7 @@ everything drawn from it**:
   deleted, not only the current one;
 - those files' entries in the transcript knowledge base, when the deployment
   has one. The knowledge base takes no removal while a sync of it is running,
-  so the deletion waits for the sync, for up to about two minutes; if the sync
+  so the deletion waits for the sync, for up to about half a minute; if the sync
   is still running then, the check ten minutes later removes the entries, and
   the knowledge base's next sync, within 15 minutes, would remove them in any
   case, because their files are gone;
@@ -474,10 +474,11 @@ of those parts are kept apart from the meeting's own items:
   the summary files. Once the files are deleted, the meeting deletion invokes
   the transcript deletion function with the trigger `meeting-deleted`, which
   removes the entries, usually within a minute, and does nothing else. It waits
-  for a sync of the knowledge base that is running, as above, and raises if the
-  sync is still running after that, so that Lambda runs it again, twice. A
-  removal that still fails is kept on the dead-letter queue below; the next sync
-  removes the entries within 15 minutes all the same.
+  for a sync of the knowledge base that is running, for up to about two
+  minutes, and raises if a data source has not taken the removal by then, for
+  that or any other reason, so that Lambda runs it again, twice. A removal that
+  still fails is kept on the dead-letter queue below; the next sync removes the
+  entries within 15 minutes all the same.
 - **The consents given in advance to that one meeting**, and each request to be
   added to its participant list with the pointer to it, which are kept under
   each person's address. They are deleted before the meeting record. A
@@ -488,7 +489,8 @@ of those parts are kept apart from the meeting's own items:
 The expiry of a meeting record deletes the consents given in advance to it and
 its requests to be added in the same way, as far as they can be found without
 the record; a consent for an organizer's meetings or for every meeting may then
-keep the meeting's ID among those it counted in until it expires itself. The transcript and summary files
+keep the meeting's ID among those it counted in until it expires itself. The
+transcript and summary files
 follow `TranscriptionExpirationInDays` instead, and the knowledge base's next
 sync after the lifecycle rule removes them, within 15 minutes, removes their
 entries. See [Deleting a meeting](privacy-and-data-handling.md#deleting-a-meeting)

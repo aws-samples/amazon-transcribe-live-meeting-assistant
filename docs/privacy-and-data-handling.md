@@ -662,8 +662,9 @@ Deleting a meeting removes, for that meeting:
   the deletion asks the transcript deletion function to remove the entries,
   which usually takes less than a minute. The knowledge base takes no removal
   while a sync of it is running, so the function waits for the sync, for up to
-  about two minutes, and Lambda runs it twice more over the next few minutes if
-  the sync is still running. A removal that still fails is kept on that
+  about two minutes. If the sync is still running then, or the removal failed
+  for any other reason, Lambda runs it twice more over the next few minutes. A
+  removal that still fails is kept on that
   function's dead-letter queue, which raises the
   `transcript-deletion-dead-letter-queue-depth` alarm, and the knowledge base's
   next sync, within 15 minutes, removes the entries, because their files are
@@ -673,7 +674,8 @@ Deleting a meeting removes, for that meeting:
   added to its participant list with its pointer. The people are found from the
   meeting's participant list, its Virtual Participants' lists, the requests,
   the index that lists every consent given in advance by the meeting it names,
-  and the consents the meeting's consent record says it counted. A person's consents for an organizer's meetings or for every meeting,
+  and the consents the meeting's consent record says it counted. A person's
+  consents for an organizer's meetings or for every meeting,
   the names they go by in meetings and their daily count of requests are theirs,
   and are kept; the meeting is taken off the meetings each of those consents
   records having counted it;
@@ -694,7 +696,8 @@ itself, so the meeting page no longer offers them, and the page, its **Details**
 tab and its download archive say they were deleted when the meeting was deleted.
 If a step fails, for
 example a file that Amazon S3 does not delete, a Virtual Participant record that
-cannot be removed or a consent that cannot be read, the meeting record is not deleted: the page reports that the
+cannot be removed or a consent that cannot be read, the meeting record is not
+deleted: the page reports that the
 deletion failed, the meeting stays in the list, and deleting it again repeats
 every step.
 
@@ -711,7 +714,8 @@ counting, the request 30 days after it was made). The consents the meeting's
 consent record said it counted cannot be read either, so a consent for an
 organizer's meetings or for every meeting keeps the meeting's ID among the
 meetings it records having counted it until the consent itself expires, unless
-its holder made a request or gave a consent to the meeting. The meeting's other items
+its holder made a request or gave a consent to the meeting. The meeting's other
+items
 follow their own retention, and its transcript and summary files the
 `lma-transcripts/` lifecycle rule, after which the knowledge base's next sync,
 within 15 minutes, removes their entries.

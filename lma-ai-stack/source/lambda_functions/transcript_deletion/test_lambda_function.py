@@ -346,7 +346,8 @@ def test_a_sync_still_running_after_the_wait_does_not_fail_the_transcript_deleti
     assert outcome["action"] == "deleted"
     assert "TranscriptDeletedAt" in _meeting(aws)
     assert aws.kb.deleted == []
-    assert waits == list(lf.KNOWLEDGE_BASE_BUSY_WAITS)
+    # The shorter wait: the run shares its timeout with the other steps.
+    assert waits == list(lf.KNOWLEDGE_BASE_SHORT_WAITS)
     assert any(
         json.loads(d["Target"]["Input"]).get("Sweep") for d in aws.scheduler.schedules.values()
     )
@@ -388,6 +389,31 @@ def test_a_deleted_meeting_has_its_transcript_and_summary_entries_removed(aws, m
 def test_a_deleted_meeting_is_tried_again_while_the_knowledge_base_keeps_syncing(aws, monkeypatch):
     _syncing_for(aws, monkeypatch, refusals=None)
     with pytest.raises(lf.KnowledgeBaseBusy):
+        lf.handler({"CallId": CALL_ID, "Trigger": "meeting-deleted"}, CONTEXT)
+
+
+def test_a_deleted_meeting_waits_the_longer_wait_before_it_is_tried_again(aws, monkeypatch):
+    waits = _syncing_for(aws, monkeypatch, refusals=None)
+    with pytest.raises(lf.KnowledgeBaseBusy):
+        lf.handler({"CallId": CALL_ID, "Trigger": "meeting-deleted"}, CONTEXT)
+    assert waits == list(lf.KNOWLEDGE_BASE_BUSY_WAITS)
+
+
+def test_a_deleted_meeting_whose_removal_is_refused_is_tried_again(aws):
+    def refuse(**_):
+        raise _conflict("AccessDeniedException")
+
+    aws.kb.delete_knowledge_base_documents = refuse
+    with pytest.raises(lf.KnowledgeBaseRemovalFailed):
+        lf.handler({"CallId": CALL_ID, "Trigger": "meeting-deleted"}, CONTEXT)
+
+
+def test_a_deleted_meeting_is_tried_again_when_the_data_sources_cannot_be_listed(aws):
+    def refuse(**_):
+        raise _conflict("ThrottlingException")
+
+    aws.kb.list_data_sources = refuse
+    with pytest.raises(ClientError):
         lf.handler({"CallId": CALL_ID, "Trigger": "meeting-deleted"}, CONTEXT)
 
 

@@ -93,7 +93,9 @@ def bucket(monkeypatch):
     monkeypatch.setattr(
         index,
         "delete_meeting_consents",
-        lambda call_id, expired=False: fake.consents_removed.append((call_id, expired)) or {},
+        lambda call_id, expired=False, lookups=None: (
+            fake.consents_removed.append((call_id, expired)) or {}
+        ),
     )
     return fake
 

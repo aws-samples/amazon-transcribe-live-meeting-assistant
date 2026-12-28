@@ -32,6 +32,11 @@ person goes by in meetings, their consents for an organizer's meetings or for
 every meeting, and the daily count of their requests are the person's and are
 kept.
 
+Finding the people reads the whole of TypeDateIndex's ``advance_consent``
+partition, and the caller scans the Virtual Participant table: a deletion of
+many meetings, or a stream batch of expired records, reads both once for the
+batch (BatchLookups) rather than once per meeting.
+
 Only counts are logged: the addresses are personal data.
 """
 
@@ -39,6 +44,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from typing import Any, Iterable, Iterator, Mapping
 
 from boto3.dynamodb.conditions import Attr, Key
@@ -157,6 +163,59 @@ def consent_holders(table: Any, consent_ids: Iterable[str]) -> set[str]:
     return people
 
 
+def givers_by_meeting(table: Any) -> dict[str, set[str]]:
+    """Every consent given in advance that names a CallId, by it: the addresses that hold them."""
+    found: dict[str, set[str]] = {}
+    for item in _pages(
+        table.query,
+        IndexName=INDEX_NAME,
+        KeyConditionExpression=Key("ItemType").eq(ITEM_TYPE),
+        FilterExpression=Attr("CallId").exists(),
+        ProjectionExpression="PK, CallId",
+    ):
+        pk = item.get("PK") or ""
+        call_id = item.get("CallId")
+        if (
+            isinstance(call_id, str)
+            and pk.startswith(PERSON_PREFIX)
+            and len(pk) > len(PERSON_PREFIX)
+        ):
+            found.setdefault(call_id, set()).add(pk[len(PERSON_PREFIX) :])
+    return found
+
+
+class BatchLookups:
+    """The two reads that find the people of many meetings, made once, when first needed.
+
+    ``read_vps`` returns every Virtual Participant record; they are grouped by
+    CallId. Safe to share between the threads of one batch.
+    """
+
+    def __init__(self, table: Any, read_vps) -> None:
+        self._table = table
+        self._read_vps = read_vps
+        self._lock = threading.Lock()
+        self._givers: dict[str, set[str]] | None = None
+        self._vps: dict[str, list] | None = None
+
+    def givers(self, call_id: str) -> set[str]:
+        with self._lock:
+            if self._givers is None:
+                self._givers = givers_by_meeting(self._table)
+            return set(self._givers.get(call_id, set()))
+
+    def vps(self, call_id: str) -> list:
+        with self._lock:
+            if self._vps is None:
+                grouped: dict[str, list] = {}
+                for vp in self._read_vps():
+                    linked = vp.get("CallId")
+                    if isinstance(linked, str) and linked:
+                        grouped.setdefault(linked, []).append(vp)
+                self._vps = grouped
+            return list(self._vps.get(call_id, []))
+
+
 def is_for_meeting(consent: Mapping[str, Any], call_id: str, vp_ids: set[str]) -> bool:
     """Whether a consent is a consent to this one meeting."""
     if consent.get("Scope") != SCOPE_MEETING:
@@ -202,13 +261,19 @@ def clear_person(table: Any, address: str, call_id: str, vp_ids: set[str]) -> tu
 
 
 def delete_meeting_consents(
-    table: Any, call_id: str, meeting: Mapping[str, Any] | None, vps: Iterable[Mapping[str, Any]]
+    table: Any,
+    call_id: str,
+    meeting: Mapping[str, Any] | None,
+    vps: Iterable[Mapping[str, Any]],
+    givers: set[str] | None = None,
 ) -> dict[str, int]:
     """Remove what consent given in advance keeps for the meeting (see the module docstring).
 
     ``meeting`` is the meeting record, or None once it has expired; ``vps`` are
-    the records of the meeting's Virtual Participants still kept. Raises on a
-    failure, after which running it again finishes the work.
+    the records of the meeting's Virtual Participants still kept; ``givers``,
+    when the batch has read them (BatchLookups), the addresses whose consents
+    name the meeting's CallId. Raises on a failure, after which running it
+    again finishes the work.
     """
     vps = list(vps)
     vp_ids = {str(vp.get("id")) for vp in vps if vp.get("id")}
@@ -216,7 +281,7 @@ def delete_meeting_consents(
     people |= listed_addresses((meeting or {}).get("Participants"))
     for vp in vps:
         people |= listed_addresses(vp.get("participants"))
-    people |= consent_givers(table, call_id)
+    people |= consent_givers(table, call_id) if givers is None else givers
     people |= consent_holders(table, counted_consent_ids(meeting))
     consents = untied = 0
     for address in sorted(people):

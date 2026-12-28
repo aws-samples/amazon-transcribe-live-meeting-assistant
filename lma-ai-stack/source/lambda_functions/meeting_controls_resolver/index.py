@@ -834,15 +834,41 @@ def delete_consent_evidence(callid):
     return images
 
 
-def delete_meeting_consents(callid, expired=False):
+def _all_virtual_participants():
+    """Every Virtual Participant record, page after page."""
+    if not VP_TABLE_NAME:
+        return
+    vp_table = ddb.Table(VP_TABLE_NAME)
+    kwargs = {}
+    while True:
+        response = vp_table.scan(**kwargs)
+        yield from response.get("Items", [])
+        last = response.get("LastEvaluatedKey")
+        if not last:
+            return
+        kwargs["ExclusiveStartKey"] = last
+
+
+def consent_lookups():
+    """The reads that find the people of many meetings, made once for a batch."""
+    return meeting_consents.BatchLookups(ddbTable, _all_virtual_participants)
+
+
+def delete_meeting_consents(callid, expired=False, lookups=None):
     """Remove what consent given in advance keeps for the meeting (meeting_consents.py).
 
     The meeting's consents to it and its requests to be added, and the meeting
     from the people's other consents. The meeting record is read for its
     participant list, which names people to look under, unless it has
-    ``expired``. Its Virtual Participants are read too, while their records exist.
+    ``expired``. Its Virtual Participants are read too, while their records
+    exist: from ``lookups`` (consent_lookups) when a batch shares them, which
+    also holds the addresses whose consents name the meeting.
     """
     meeting = None if expired else _read_meeting(callid)
+    if lookups is not None:
+        return meeting_consents.delete_meeting_consents(
+            ddbTable, callid, meeting, lookups.vps(callid), lookups.givers(callid)
+        )
     vps = list(_virtual_participants_of(ddb.Table(VP_TABLE_NAME), callid)) if VP_TABLE_NAME else []
     return meeting_consents.delete_meeting_consents(ddbTable, callid, meeting, vps)
 
@@ -910,6 +936,8 @@ def delete_meetings(calls, owner):
             return {"Result": "Meetings deleted successfully"}
 
         first_exc = None
+        # Shared by the batch's meetings: one read of each, not one per meeting.
+        lookups = consent_lookups()
         workers = max(1, min(MEETING_CONCURRENCY, len(calls)))
         logger.info("Deleting %d meetings with concurrency=%d", len(calls), workers)
         with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -922,6 +950,7 @@ def delete_meetings(calls, owner):
                     call["ListPK"],
                     call["ListSK"],
                     owner,
+                    lookups=lookups,
                 ): call["CallId"]
                 for call in calls
             }
@@ -939,13 +968,16 @@ def delete_meetings(calls, owner):
     return {"Result": "Meetings deleted successfully"}
 
 
-def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner):
+def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner, lookups=None):
     try:
         # First, while the meeting's record and its Virtual Participants'
         # records, whose participant lists name the people, are still there:
         # the consents given in advance to the meeting and its requests to be
         # added (delete_meeting_consents).
-        delete_meeting_consents(callid)
+        if lookups is None:
+            delete_meeting_consents(callid)
+        else:
+            delete_meeting_consents(callid, lookups=lookups)
         # Run the independent preparation steps in parallel:
         #  1. Virtual Participant cleanup (paginated scan + ECS/DDB writes)
         #  2. Deletion of every item of the meeting's transcript (PK trs#<CallId>)
@@ -1944,6 +1976,8 @@ def handle_expired_meetings(records, deadline: float | None = None) -> list:
     failures.
     """
     failures = []
+    # Shared by the batch's expired meetings, and read only if there is one.
+    lookups = consent_lookups()
     for record in records:
         call_id = _expired_meeting_id(record)
         if call_id is None:
@@ -1956,7 +1990,7 @@ def handle_expired_meetings(records, deadline: float | None = None) -> list:
                 continue
             images = delete_consent_evidence(call_id)
             logger.info("Meeting record %s expired; %d evidence image(s) deleted", call_id, images)
-            delete_meeting_consents(call_id, expired=True)
+            delete_meeting_consents(call_id, expired=True, lookups=lookups)
         except Exception:  # noqa: BLE001 - reported for retry, the batch goes on
             logger.exception(
                 "Could not delete the consent evidence or the consents given in advance "

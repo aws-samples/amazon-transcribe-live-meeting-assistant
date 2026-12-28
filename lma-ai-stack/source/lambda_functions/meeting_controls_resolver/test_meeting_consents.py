@@ -22,7 +22,7 @@ import types
 
 import meeting_consents
 import pytest
-from boto3.dynamodb.conditions import And, AttributeBase, BeginsWith, Equals
+from boto3.dynamodb.conditions import And, AttributeBase, AttributeExists, BeginsWith, Equals
 from test_delete_metering_records import index
 
 CALL = "Weekly sync - 2026-12-01"
@@ -32,6 +32,8 @@ VP = "vp-1"
 def _holds(condition, item) -> bool:
     if isinstance(condition, And):
         return all(_holds(part, item) for part in condition.get_expression()["values"])
+    if isinstance(condition, AttributeExists):
+        return condition.get_expression()["values"][0].name in item
     attribute, value = condition.get_expression()["values"]
     assert isinstance(attribute, AttributeBase)
     found = item.get(attribute.name)
@@ -345,3 +347,51 @@ def test_the_wrapper_reads_the_record_unless_it_expired(monkeypatch) -> None:
     index.delete_meeting_consents(CALL)
     index.delete_meeting_consents(CALL, expired=True)
     assert seen == [(CALL, MEETING, []), (CALL, None, [])]
+
+
+# ── one read for a batch ────────────────────────────────────────────────────
+
+
+def test_a_batch_reads_the_index_and_the_virtual_participants_once(table) -> None:
+    scans = []
+
+    def read_vps():
+        scans.append(1)
+        return [*VPS, {"id": "vp-9", "CallId": "Another meeting"}, {"id": "vp-0"}]
+
+    lookups = meeting_consents.BatchLookups(table, read_vps)
+    first = meeting_consents.delete_meeting_consents(
+        table, CALL, MEETING, lookups.vps(CALL), lookups.givers(CALL)
+    )
+    reads = table.index_queries
+    assert lookups.vps("Another meeting") == [{"id": "vp-9", "CallId": "Another meeting"}]
+    assert lookups.givers("Another meeting") == {"ann@example.com"}
+    assert lookups.vps("No such meeting") == [] and lookups.givers("No such meeting") == set()
+    # The second meeting's lookups read nothing more.
+    assert scans == [1]
+    assert table.index_queries == reads
+    # And the batch's answer is the one a single deletion gets.
+    assert first == {"requests": 2, "consents": 3, "standingConsentsUntied": 2}
+
+
+def test_expired_records_of_one_batch_share_their_lookups(monkeypatch) -> None:
+    seen = []
+    monkeypatch.setattr(index, "_read_meeting", lambda call_id: None)
+    monkeypatch.setattr(index, "delete_consent_evidence", lambda call_id: 0)
+    monkeypatch.setattr(
+        index,
+        "delete_meeting_consents",
+        lambda call_id, expired=False, lookups=None: seen.append((call_id, expired, lookups)),
+    )
+    ttl = {"type": "Service", "principalId": "dynamodb.amazonaws.com"}
+    records = [
+        {
+            "eventName": "REMOVE",
+            "userIdentity": ttl,
+            "dynamodb": {"Keys": {"PK": {"S": f"c#{c}"}, "SK": {"S": f"c#{c}"}}},
+        }
+        for c in ("m1", "m2")
+    ]
+    assert index.handle_expired_meetings(records) == []
+    assert [(c, e) for c, e, _ in seen] == [("m1", True), ("m2", True)]
+    assert seen[0][2] is seen[1][2] is not None
