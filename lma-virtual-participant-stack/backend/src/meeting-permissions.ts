@@ -29,6 +29,13 @@ export const MEETING_MEDIA_ORIGINS: readonly string[] = [
     'https://app.chime.aws',
     'https://teams.microsoft.com',
     'https://teams.live.com',
+    // Government clouds: ZoomGov (meeting-clouds.ts), Teams GCC High and DoD.
+    'https://zoomgov.com',
+    'https://www.zoomgov.com',
+    'https://zoomgov.mil',
+    'https://www.zoomgov.mil',
+    'https://gov.teams.microsoft.us',
+    'https://dod.teams.microsoft.us',
     'https://web.webex.com',
     'https://meet.google.com',
 ];

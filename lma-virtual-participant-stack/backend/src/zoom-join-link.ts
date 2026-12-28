@@ -5,6 +5,7 @@
  */
 
 import { zoomPasswordKind } from './meeting-password.js';
+import { isZoomHost, zoomCloudOfHost, ZOOM_DEFAULT_ORIGIN, zoomWebOriginForHost } from './meeting-clouds.js';
 import { createLogger, registerSecretValue } from './logger.js';
 
 const log = createLogger('zoom-join-link');
@@ -13,13 +14,21 @@ const log = createLogger('zoom-join-link');
 export interface ZoomJoinLink {
     meetingId: string;
     pwd?: string;
+    /** For a ZoomGov link, the ZoomGov origin its web client is opened on; absent for zoom.us. */
+    origin?: string;
 }
 
-// https://zoom.us/... or https://<subdomain>.zoom.us/..., e.g. us05web.zoom.us.
-const ZOOM_HOST = /^([a-z0-9-]+\.)*zoom\.us$/i;
+// Links are read on Zoom hosts (meeting-clouds.ts isZoomHost): zoom.us and its
+// subdomains (e.g. us05web.zoom.us), and ZoomGov's zoomgov.com and zoomgov.mil
+// and theirs.
 // /j/<number> (the invitation link), and /wc/<number>/join and
 // /wc/join/<number> (the web client).
 const ZOOM_PATHS = [/^\/j\/(\d+)\/?$/, /^\/wc\/(\d+)(?:\/join)?\/?$/, /^\/wc\/join\/(\d+)\/?$/];
+
+/** The link, with its ZoomGov origin when its host is a ZoomGov one. */
+function withGovOrigin(link: ZoomJoinLink, hostname: string): ZoomJoinLink {
+    return zoomCloudOfHost(hostname) === 'zoomgov' ? { ...link, origin: zoomWebOriginForHost(hostname) ?? undefined } : link;
+}
 
 /**
  * The meeting number and `pwd` value of a Zoom join link, or null when the
@@ -36,12 +45,12 @@ export function parseZoomJoinLink(value: string | undefined | null): ZoomJoinLin
     } catch {
         return null;
     }
-    if (!ZOOM_HOST.test(url.hostname)) return null;
+    if (!isZoomHost(url.hostname)) return null;
     for (const pattern of ZOOM_PATHS) {
         const match = pattern.exec(url.pathname);
         if (match) {
             const pwd = (url.searchParams.get('pwd') ?? '').trim();
-            return pwd ? { meetingId: match[1], pwd } : { meetingId: match[1] };
+            return withGovOrigin(pwd ? { meetingId: match[1], pwd } : { meetingId: match[1] }, url.hostname);
         }
     }
     return null;
@@ -59,10 +68,11 @@ export function parseZoomJoinLink(value: string | undefined | null): ZoomJoinLin
 export function resolveZoomMeeting(
     meetingId: string,
     meetingPassword: string,
-): { meetingId: string; meetingPassword: string } {
+): { meetingId: string; meetingPassword: string; webOrigin?: string } {
     const link = parseZoomJoinLink(meetingId);
     if (!link) return { meetingId, meetingPassword };
-    return { meetingId: link.meetingId, meetingPassword: joinPassword(meetingPassword, link.pwd) };
+    const resolved = { meetingId: link.meetingId, meetingPassword: joinPassword(meetingPassword, link.pwd) };
+    return link.origin ? { ...resolved, webOrigin: link.origin } : resolved;
 }
 
 /**
@@ -101,7 +111,7 @@ export function parseZoomPersonalLink(value: string | undefined | null): ZoomPer
     } catch {
         return null;
     }
-    if (!ZOOM_HOST.test(url.hostname)) return null;
+    if (!isZoomHost(url.hostname)) return null;
     const match = ZOOM_PERSONAL_PATH.exec(url.pathname);
     if (!match) return null;
     const pwd = (url.searchParams.get('pwd') ?? '').trim();
@@ -130,11 +140,11 @@ export function meetingFromZoomRedirect(
         return null;
     }
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
-    if (!ZOOM_HOST.test(url.hostname)) return null;
+    if (!isZoomHost(url.hostname)) return null;
     const match = /^\/j\/(\d+)\/?$/.exec(url.pathname);
     if (!match) return null;
     const pwd = (url.searchParams.get('pwd') ?? '').trim();
-    return pwd ? { meetingId: match[1], pwd } : { meetingId: match[1] };
+    return withGovOrigin(pwd ? { meetingId: match[1], pwd } : { meetingId: match[1] }, url.hostname);
 }
 
 /** One request for a URL, not following a redirect: the status and the `Location` header. */
@@ -165,6 +175,8 @@ export const requestZoomRedirect: ZoomRedirectRequest = async (url) => {
 export interface ResolvedZoomPersonalLink {
     meetingId: string;
     meetingPassword: string;
+    /** For a ZoomGov room, the ZoomGov origin Zoom redirected to; absent for zoom.us. */
+    webOrigin?: string;
     /** The `pwd` value of the redirect, which is a secret like the link's own. */
     redirectPwd?: string;
 }
@@ -199,6 +211,7 @@ export async function resolveZoomPersonalLink(
     const resolved: ResolvedZoomPersonalLink = {
         meetingId: meeting.meetingId,
         meetingPassword: joinPassword(meetingPassword, link.pwd || meeting.pwd),
+        ...(meeting.origin ? { webOrigin: meeting.origin } : {}),
     };
     return meeting.pwd ? { ...resolved, redirectPwd: meeting.pwd } : resolved;
 }
@@ -208,6 +221,8 @@ export interface ZoomInviteWithLink {
     meetingId: string;
     meetingPassword?: string;
     zoomPersonalLink?: ZoomPersonalLink;
+    /** The Zoom web origin the meeting is joined on; zoom.us when absent. */
+    zoomWebOrigin?: string;
 }
 
 /**
@@ -236,6 +251,9 @@ export async function applyZoomPersonalLink(
     registerSecretValue(result.meetingPassword);
     invite.meetingId = result.meetingId;
     invite.meetingPassword = result.meetingPassword || undefined;
+    // The cloud the redirect named, which settles the one the link's host suggested.
+    if (result.webOrigin) invite.zoomWebOrigin = result.webOrigin;
+    else delete invite.zoomWebOrigin;
     delete invite.zoomPersonalLink;
     log.info(`[zoom] The personal meeting link on ${link.host} resolved to meeting ${result.meetingId}.`);
     return true;
@@ -255,4 +273,38 @@ const ZOOM_MEETING_NOT_FOUND = [
 export function zoomSaysMeetingDoesNotExist(pageText: string | undefined | null): boolean {
     const text = (pageText ?? '').replace(/\s+/g, ' ');
     return ZOOM_MEETING_NOT_FOUND.some((pattern) => pattern.test(text));
+}
+
+/**
+ * The ZoomGov web origin a bare meeting number belongs to, found the way a
+ * browser finds it: zoom.us answers a ZoomGov meeting number on
+ * /wc/<number>/join with a redirect to the ZoomGov host that serves it
+ * (www.zoomgov.com, or www.zoomgov.mil), and a commercial one without a
+ * redirect. Null for a commercial meeting, a meeting ID that is not a number,
+ * or a request that failed, in which case the join opens zoom.us and the
+ * browser follows the same redirect itself.
+ */
+export async function zoomGovOriginOfMeetingNumber(
+    meetingId: string,
+    request: ZoomRedirectRequest = requestZoomRedirect,
+): Promise<string | null> {
+    const number = (meetingId ?? '').trim();
+    if (!/^\d+$/.test(number)) return null;
+    const url = `${ZOOM_DEFAULT_ORIGIN}/wc/${number}/join`;
+    let answer: { status: number; location: string | null };
+    try {
+        answer = await request(url);
+    } catch (err) {
+        log.warn(`[zoom] Could not ask zoom.us which cloud meeting ${number} is on: ${err instanceof Error ? err.message : String(err)}`);
+        return null;
+    }
+    if (answer.status < 300 || answer.status >= 400 || !answer.location) return null;
+    let target: URL;
+    try {
+        target = new URL(answer.location, url);
+    } catch {
+        return null;
+    }
+    if (zoomCloudOfHost(target.hostname) !== 'zoomgov') return null;
+    return zoomWebOriginForHost(target.hostname);
 }

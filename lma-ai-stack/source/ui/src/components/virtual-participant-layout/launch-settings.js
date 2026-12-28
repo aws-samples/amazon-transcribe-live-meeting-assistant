@@ -25,8 +25,9 @@ export const zoomMeetingLinkHint = (platform, meetingId) => {
   if (platform !== 'ZOOM' || !isMeetingUrl(meetingId)) return null;
   return (
     'Zoom links that work: the invitation link (…zoom.us/j/<number>?pwd=…), a web client link ' +
-    '(…zoom.us/wc/<number>/join) and a personal meeting link (…zoom.us/my/<name>). For any other ' +
-    'link, enter the meeting ID and passcode from the invitation instead.'
+    '(…zoom.us/wc/<number>/join) and a personal meeting link (…zoom.us/my/<name>), and the same ' +
+    'links on zoomgov.com for ZoomGov. For any other link, enter the meeting ID and passcode from ' +
+    'the invitation instead.'
   );
 };
 
