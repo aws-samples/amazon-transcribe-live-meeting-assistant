@@ -3,6 +3,9 @@
 # See the LICENSE file in the project root for full license information.
 
 #
+import base64
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -53,6 +56,51 @@ def model_arn():
         read_setting(LANGUAGE_MODELS.name, "summaryModelId"), region=KB_REGION
     )
     return bedrock_model_arn(model_id, KB_REGION, KB_ACCOUNT_ID)
+
+
+#: The Secrets Manager secret the chat's session ids are signed with.
+SESSION_SECRET_ARN = os.environ.get("KB_SESSION_SECRET_ARN")
+_SESSION_KEY: bytes | None = None
+
+
+def _session_key() -> bytes:
+    """The signing key, read once per container."""
+    global _SESSION_KEY  # pylint: disable=global-statement
+    if _SESSION_KEY is None:
+        if not SESSION_SECRET_ARN:
+            raise RuntimeError("KB_SESSION_SECRET_ARN is not set")
+        secret = boto3.client("secretsmanager").get_secret_value(SecretId=SESSION_SECRET_ARN)
+        _SESSION_KEY = secret["SecretString"].encode("utf-8")
+    return _SESSION_KEY
+
+
+def _signature(user_id: str, session_id: str) -> str:
+    digest = hmac.new(
+        _session_key(), f"{user_id}\n{session_id}".encode("utf-8"), hashlib.sha256
+    ).digest()
+    return base64.urlsafe_b64encode(digest).decode().rstrip("=")
+
+
+def signed_session(user_id: str, session_id: str | None) -> str | None:
+    """The session id the caller is given: the service's id and a signature for this caller."""
+    if not session_id:
+        return session_id
+    return f"{session_id}.{_signature(user_id, session_id)}"
+
+
+def caller_session(user_id: str, token: str | None) -> str | None:
+    """The service's session id from a token signed for this caller; None for any other token.
+
+    A conversation is continued only for the caller it was started for; any
+    other value starts a new conversation.
+    """
+    if not isinstance(token, str) or "." not in token:
+        return None
+    session_id, _, given = token.rpartition(".")
+    if session_id and hmac.compare_digest(_signature(user_id, session_id), given):
+        return session_id
+    LOGGER.info("Knowledge base session id not signed for this caller; starting a new session")
+    return None
 
 
 KB_CLIENT = boto3.client(
@@ -167,7 +215,17 @@ def handler(event, context):
     groups = event["identity"].get("groups")
     if groups:
         isAdminUser = "Admin" in groups
-    kb_response = get_kb_response(query, userId, isAdminUser, sessionId)
+    try:
+        # Read before any model call, so a key that cannot be read costs none and is
+        # answered as every other failure is.
+        _session_key()
+    except Exception as e:  # pylint: disable=broad-except
+        kb_response = failed_response(e)
+        kb_response["markdown"] = markdown_response(kb_response)
+        return json.dumps(kb_response)
+    kb_response = get_kb_response(query, userId, isAdminUser, caller_session(userId, sessionId))
+    if kb_response.get("sessionId"):
+        kb_response["sessionId"] = signed_session(userId, kb_response["sessionId"])
     kb_response["markdown"] = markdown_response(kb_response)
     LOGGER.debug("Returning response: %s", json.dumps(kb_response))
     return json.dumps(kb_response)

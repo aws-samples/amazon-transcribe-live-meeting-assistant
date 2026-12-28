@@ -38,7 +38,7 @@ def lambda_handler(event, context):
     identity = event.get("identity", {}) or {}
 
     if not vp_id:
-        raise Exception("vpId is required")
+        raise ValueError("vpId is required")
 
     # Ownership/sharing check shared with the /vnc/* token minter, so both
     # resolvers hand out VNC credentials to exactly the same set of callers.

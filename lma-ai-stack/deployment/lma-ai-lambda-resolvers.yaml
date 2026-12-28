@@ -266,6 +266,26 @@ Resources:
                   StringEquals:
                     "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
 
+  # The key the knowledge base chat signs each session id with, so a session is
+  # continued only for the signed-in caller it was issued to.
+  KnowledgeBaseSessionSecret:
+    Type: AWS::SecretsManager::Secret
+    # Signs only short-lived chat session ids: nothing to keep after the stack.
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    # checkov:skip=CKV_AWS_149: "Encrypted with CustomerManagedEncryptionKeyArn (KmsKeyId below)."
+    Metadata:
+      cfn_nag:
+        rules_to_suppress:
+          - id: W77
+            reason: Encrypted with the stack's customer managed key (KmsKeyId).
+    Properties:
+      Description: Signs the knowledge base chat's session ids
+      KmsKeyId: !Ref CustomerManagedEncryptionKeyArn
+      GenerateSecretString:
+        PasswordLength: 64
+        ExcludePunctuation: true
+
   QueryKnowledgeBaseResolverFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -285,6 +305,7 @@ Resources:
           KB_ACCOUNT_ID: !Ref AWS::AccountId
           KB_REGION: !Ref AWS::Region
           CONFIGURATION_TABLE_NAME: !Ref ConfigurationTable
+          KB_SESSION_SECRET_ARN: !Ref KnowledgeBaseSessionSecret
       LoggingConfig:
         LogGroup:
           Fn::Sub: /${AIStackName}/resolvers/lambda/QueryKnowledgeBaseResolverFunction
@@ -453,12 +474,18 @@ Resources:
                 Resource: !Ref ConfigurationTableArn
               - Effect: Allow
                 Action:
+                  - "secretsmanager:GetSecretValue"
+                Resource: !Ref KnowledgeBaseSessionSecret
+              - Effect: Allow
+                Action:
                   - kms:Decrypt
                   - kms:DescribeKey
                 Resource: !Ref CustomerManagedEncryptionKeyArn
                 Condition:
                   StringEquals:
-                    "kms:ViaService": !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
+                    "kms:ViaService":
+                      - !Sub "dynamodb.${AWS::Region}.${AWS::URLSuffix}"
+                      - !Sub "secretsmanager.${AWS::Region}.${AWS::URLSuffix}"
 
   UpdateChatButtonConfigResolverFunction:
     Type: AWS::Serverless::Function

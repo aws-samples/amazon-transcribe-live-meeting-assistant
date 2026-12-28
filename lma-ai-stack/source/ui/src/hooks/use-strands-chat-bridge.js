@@ -161,8 +161,9 @@ export const questionRefusal = (message) =>
 
 /**
  * The sendChatMessage input for a question: the conversation history fitted to
- * CHAT_LIMITS, and the conversation's attached files, by id and name, only when
- * it has any (at most MAX_ATTACHMENTS).
+ * CHAT_LIMITS; the conversation's id when the chat panel names it (a
+ * conversation that has had files attached); and its attached files, by id and
+ * name, only when it has any (at most MAX_ATTACHMENTS).
  */
 export const chatMessageInput = (data) => {
   const input = {
@@ -173,8 +174,10 @@ export const chatMessageInput = (data) => {
   const attachments = Array.isArray(data.attachments)
     ? data.attachments.filter((a) => a && typeof a.attachmentId === 'string' && a.attachmentId)
     : [];
-  if (attachments.length && typeof data.conversationId === 'string' && data.conversationId) {
+  if (typeof data.conversationId === 'string' && data.conversationId) {
     input.ConversationId = data.conversationId;
+  }
+  if (attachments.length && input.ConversationId) {
     input.Attachments = attachments.slice(0, MAX_ATTACHMENTS).map((a) => ({
       AttachmentId: a.attachmentId,
       FileName: String(a.fileName || '').slice(0, MAX_FILE_NAME_CHARS),

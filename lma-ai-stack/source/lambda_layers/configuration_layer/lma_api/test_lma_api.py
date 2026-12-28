@@ -379,6 +379,9 @@ def test_other_twelve_digit_numbers_are_kept() -> None:
         ("NotFoundError", 404),
         ("Refused", 403),
         ("UnauthorizedError", 403),
+        ("InvalidNames", 400),
+        ("InvalidProfileName", 400),
+        ("MeetingNotFound", 404),
         (None, 400),
     ],
 )
@@ -979,3 +982,17 @@ def test_items_still_unread_after_every_attempt_fail_the_read(monkeypatch) -> No
         dispatcher._read_items("EventSourcingTable", [{"PK": "trs#c1", "SK": "s#0"}])
     assert raised.value.status == 503
     assert len(slept) == Dispatcher.BATCH_ATTEMPTS - 1  # none after the last attempt
+
+
+@pytest.mark.parametrize(
+    "code, status", [(404, 404), (403, 403), (400, 400), (500, None), (None, None)]
+)
+def test_a_backends_own_4xx_status_is_the_answers_status(code, status) -> None:
+    from lma_api import payloads
+    from lma_api.appsync import AppSyncError
+
+    result = {"statusCode": code, "body": {"error": "Virtual Participant x not found"}}
+    with pytest.raises(AppSyncError) as raised:
+        payloads.vp_status_body(result, None)
+    assert raised.value.status == status
+    assert raised.value.error_type == "InternalError"  # unchanged, as AppSync reported it
