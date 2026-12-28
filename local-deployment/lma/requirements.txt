@@ -12,5 +12,7 @@ phonenumbers~=9.0.39
 requests>=2.34.2
 urllib3<3
 websockets>=15.0.1
+# The consent evidence verifier decodes each image before the model call.
+pillow==13.0.0
 # The meeting assistant (lma-meetingassist-setup-stack/strands_layer).
 strands-agents==1.70.0
