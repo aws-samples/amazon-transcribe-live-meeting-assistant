@@ -540,13 +540,12 @@ def test_api_stack_adds_the_s3_proxy(tree):
             "Resource": {"Fn::Sub": "arn:${AWS::Partition}:s3:::${WebUIBucketName}/*"},
         }
     ]
-    for deployment in (
-        "RestApiDeploymentRegional94af7570",
-        "RestApiDeploymentPrivate5d3290e3",
-    ):
-        assert {"WebUIRootMethod", "WebUIProxyMethod"} <= set(
-            resources[deployment]["DependsOn"]
-        )
+    deployments = [n for n, b in resources.items() if b["Type"] == "AWS::ApiGateway::Deployment"]
+    assert len(deployments) == 2 and all("Gov" in n for n in deployments)
+    for deployment in deployments:
+        assert {"WebUIRootMethod", "WebUIProxyMethod"} <= set(resources[deployment]["DependsOn"])
+    stage = json.dumps(resources["RestApiStage"]["Properties"]["DeploymentId"])
+    assert all(n in stage for n in deployments)
     realtime = _template_of(tree, "ai_realtime").template
     assert realtime["Resources"]["RestApi"]["Properties"]["BinaryMediaTypes"] == ["*/*"]
 

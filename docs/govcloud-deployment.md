@@ -163,7 +163,11 @@ The REST API's existing `WAFAllowedIPv4Ranges` applies to the web UI as well,
 since the same stage serves it, and so does `ApiEndpointVisibility`: with
 `PRIVATE`, the web UI is reachable only through the execute-api VPC endpoints in
 `ApiVpcEndpointIds`, as the API is (in a commercial Region CloudFront serves the
-web UI whatever the API's visibility).
+web UI whatever the API's visibility). The web UI's response headers are set
+when the stage is deployed: after changing `TranscriberDomainName`,
+`VncDomainName` or `AllowedEmbedOrigins` on an existing stack, deploy the REST
+API's `prod` stage again (`aws apigateway create-deployment --rest-api-id <id>
+--stage-name prod`) so the Content-Security-Policy names the new values.
 
 ## The authorization boundary
 

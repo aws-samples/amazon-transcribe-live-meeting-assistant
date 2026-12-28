@@ -1166,7 +1166,7 @@ srt-migrate-dsr: ## Migrate suppressions from .dsr/issues.json → .srt/issues.j
 
 ##@ Publishing & Deployment
 
-# Usage: make publish BUCKET=<bucket-basename> PREFIX=<prefix> REGION=<region> [PUBLIC=true] [GOVCLOUD=1]
+# Usage: make publish BUCKET=<bucket-basename> PREFIX=<prefix> REGION=<region> [PUBLIC=true] [GOVCLOUD=true]
 publish: ## Run publish.sh to build and upload all artifacts to S3 (GOVCLOUD=1 adds the AWS GovCloud (US) templates)
 ifndef BUCKET
 	$(error BUCKET is not set. Usage: make publish BUCKET=<bucket-basename> PREFIX=<prefix> REGION=<region>)
@@ -1178,7 +1178,7 @@ ifndef REGION
 	$(error REGION is not set. Usage: make publish BUCKET=<bucket-basename> PREFIX=<prefix> REGION=<region>)
 endif
 	@echo "Publishing LMA artifacts..."
-	@bash publish.sh $(BUCKET) $(PREFIX) $(REGION) $(if $(filter true,$(PUBLIC)),public) $(if $(GOVCLOUD),govcloud)
+	@bash publish.sh $(BUCKET) $(PREFIX) $(REGION) $(if $(filter true,$(PUBLIC)),public) $(if $(filter 1 true yes,$(GOVCLOUD)),govcloud)
 
 ##@ Release
 # Usage: make release [CONFIRM=x.y.z] [PHASE=all|git|publish|post] [DRY_RUN=1] [SKIP_DOCS=1] [SKIP_BUMP=1]

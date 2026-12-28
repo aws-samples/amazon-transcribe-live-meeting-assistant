@@ -18,6 +18,8 @@ for an operator; keep the two in step.
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -614,6 +616,16 @@ def ai_api(edit: TemplateEdit, options: TransformOptions) -> None:
     edit.properties("OpOptionsMethod")["Integration"]["ContentHandling"] = (
         "CONVERT_TO_TEXT"
     )
+    # A deployment snapshots the API only when it is created, so each GovCloud
+    # copy names its deployments after the hash of the methods it adds: a
+    # release that changes them deploys the stage again on an update.
+    methods = {
+        k: edit.resource(k)
+        for k in ("WebUIRootMethod", "WebUIProxyMethod", "OpOptionsMethod")
+    }
+    digest = hashlib.sha256(json.dumps(methods, sort_keys=True).encode()).hexdigest()[
+        :8
+    ]
     for deployment in (
         "RestApiDeploymentRegional94af7570",
         "RestApiDeploymentPrivate5d3290e3",
@@ -622,6 +634,13 @@ def ai_api(edit: TemplateEdit, options: TransformOptions) -> None:
         deps = body.get("DependsOn") or []
         deps = [deps] if isinstance(deps, str) else list(deps)
         body["DependsOn"] = deps + ["WebUIRootMethod", "WebUIProxyMethod"]
+        renamed = f"{deployment[:-8]}Gov{digest}"
+        edit.resources[renamed] = edit.resources.pop(deployment)
+        if not edit.replace_ref(deployment, {"Ref": renamed}):
+            raise TransformError(f"{edit.name}: nothing refers to {deployment}")
+        edit.report.notes.append(
+            f"{deployment} is {renamed} (the web UI methods' hash)"
+        )
 
 
 # ──────────────────────────────────────────────────────────────

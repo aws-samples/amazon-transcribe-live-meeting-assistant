@@ -1200,7 +1200,9 @@ class Publisher:
         console_url = (
             f"https://{region}.{console_domain}/cloudformation/home"
             f"?region={region}#/stacks/create/review"
-            f"?templateURL={govcloud_url or template_url}&stackName=LMA"
+            # The GovCloud template deploys only in a GovCloud Region.
+            f"?templateURL={govcloud_url if console_domain != 'console.aws.amazon.com' else template_url}"
+            "&stackName=LMA"
         )
         cli_command = (
             f"aws cloudformation deploy --region {region} "

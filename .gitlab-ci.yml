@@ -11,7 +11,7 @@
 #                            docs/security-scanning.md.
 #   govcloud               — a manual deploy test in an AWS GovCloud (US)
 #                            account (docs/govcloud-deployment.md). Not created
-#                            until GOVCLOUD_CI_ROLE_ARN is set.
+#                            until GOVCLOUD_CI_ENABLED is true.
 #   scheduled_integration  — the end-to-end suite against a live stack. Runs
 #                            ONLY from a pipeline schedule, never on a push or
 #                            an MR, because it needs AWS credentials and a
