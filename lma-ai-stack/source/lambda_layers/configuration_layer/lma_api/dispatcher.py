@@ -207,7 +207,7 @@ class Dispatcher:
             raise errors.ApiError(
                 error.message,
                 error.error_type,
-                status=errors.status_for(error.error_type, error.message),
+                status=error.status or errors.status_for(error.error_type, error.message),
                 data=error.data,
             ) from None
         projected = projection.project_field(

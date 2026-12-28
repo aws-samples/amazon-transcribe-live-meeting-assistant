@@ -76,6 +76,11 @@ def _call(admin, field: str, arguments: dict) -> tuple[int, dict]:
         ("getMeetingArchive", {"CallId": UNKNOWN, "ArchiveId": "../other"}, 400),
         ("getConfigurationRevision", {"Profile": UNKNOWN, "Revision": 1}, 404),
         ("meetingGuidanceStatus", {"CallId": UNKNOWN}, 403),
+        ("searchAccounts", {"text": 'abc"def'}, 400),
+        ("getConfiguration", {"Profile": "not a profile name!"}, 400),
+        ("reopenMeeting", {"input": {"CallId": UNKNOWN}}, 404),
+        ("createVncEdgeToken", {"vpId": UNKNOWN}, 404),
+        ("endVirtualParticipant", {"input": {"id": UNKNOWN, "endReason": "integ test"}}, 404),
     ],
 )
 def test_a_request_the_api_cannot_serve_as_asked_is_answered_with_a_client_error(
@@ -85,3 +90,20 @@ def test_a_request_the_api_cannot_serve_as_asked_is_answered_with_a_client_error
     errors = body.get("errors") or []
     assert status == expected, (field, status, errors[:1])
     assert errors and isinstance(errors[0].get("message"), str), (field, body)
+
+
+def test_mcp_api_key_requests_it_cannot_serve_are_client_errors(admin) -> None:
+    deployment, _ = admin
+    if not deployment.outputs.get("MCPServerApiKeyEndpoint"):
+        pytest.skip("the stack has no MCP server")
+    status, _ = _call(admin, "generateMCPApiKey", {"scope": "not-a-scope"})
+    assert status == 400
+    status, _ = _call(admin, "revokeMCPApiKey", {"keyPrefix": "lma_notakey0"})
+    assert status == 404
+    status, body = _call(admin, "generateMCPApiKey", {"scope": "read"})
+    assert status == 200, body
+    try:
+        status, _ = _call(admin, "generateMCPApiKey", {"scope": "read"})
+        assert status == 409
+    finally:
+        _call(admin, "revokeMCPApiKey", {"keyPrefix": body.get("keyPrefix")})

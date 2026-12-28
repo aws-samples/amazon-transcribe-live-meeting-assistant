@@ -53,10 +53,16 @@ BAD_REQUEST_TYPES = frozenset(
         "InvalidInput",
         # A nextToken list_calls_gsi_resolver did not issue.
         "InvalidPaginationTokenError",
+        # lma_consent's refusal of a name or search the caller typed.
+        "InvalidNames",
+        # lma_config's refusal of a configuration profile name.
+        "InvalidProfileName",
         "MissingArgument",
     }
 )
-NOT_FOUND_TYPES = frozenset({"NotFound", "NotFoundError", "ResourceNotFound", "FieldUndefined"})
+NOT_FOUND_TYPES = frozenset(
+    {"NotFound", "NotFoundError", "ResourceNotFound", "FieldUndefined", "MeetingNotFound"}
+)
 CONFLICT_TYPES = frozenset({"Conflict", "ConflictError", "SharingListChanged"})
 TIMEOUT_TYPES = frozenset({"Timeout", "ResolverTimeout"})
 

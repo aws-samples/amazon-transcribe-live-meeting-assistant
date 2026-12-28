@@ -4240,7 +4240,10 @@ def handler(event, context):
                 model=bedrock_model,
                 system_prompt=system_prompt,
                 tools=tools if tools else None,
-                hooks=[thinking_hook]  # Add hook provider to track all tool usage
+                hooks=[thinking_hook],  # Add hook provider to track all tool usage
+                # The answer is streamed with stream_async; without this the SDK's
+                # default handler also prints it to the function's log.
+                callback_handler=None,
             )
             
             logger.info(f"Agent created with {len(tools)} tools/clients and hook provider (managed integration)")

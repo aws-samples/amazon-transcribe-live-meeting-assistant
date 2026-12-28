@@ -428,7 +428,7 @@ def test_handler_requires_an_identity(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_handler_requires_a_vp_id() -> None:
-    with pytest.raises(Exception, match="vpId is required"):
+    with pytest.raises(ValueError, match="vpId is required"):
         minter.lambda_handler({"arguments": {}, "identity": {"username": "bob"}}, None)
 
 
@@ -549,3 +549,17 @@ def test_the_microvm_token_follows_the_meetings_consent(monkeypatch) -> None:
     monkeypatch.setattr(microvm, "dynamodb", _FakeTables(VP_IN_MEETING, _consent("opt_in", False)))
     with pytest.raises(Exception, match="once the meeting's consent allows"):
         microvm.lambda_handler({"arguments": {"vpId": VP_ID}, "identity": OWNER}, None)
+
+
+def test_the_refusals_are_named_for_the_status_the_api_answers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The REST API reads the status from the class name: Refused 403, NotFoundError 404."""
+    _install_stubs(monkeypatch, None)
+    for identity, kind in (
+        ({"username": "someone@example.com", "groups": []}, "Refused"),
+        ({"username": "admin@example.com", "groups": ["Admin"]}, "NotFoundError"),
+    ):
+        with pytest.raises(Exception) as refused:
+            minter.lambda_handler({"arguments": {"vpId": VP_ID}, "identity": identity}, None)
+        assert type(refused.value).__name__ == kind

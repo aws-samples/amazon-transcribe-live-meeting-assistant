@@ -96,7 +96,7 @@ def lambda_handler(event, context):
     args = event.get("arguments", {}) or {}
     vp_id = args.get("vpId")
     if not vp_id:
-        raise Exception("vpId is required")
+        raise ValueError("vpId is required")
 
     vp = authorize_vp_access(
         dynamodb,

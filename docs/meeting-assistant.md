@@ -167,7 +167,12 @@ it is attached, with a button to remove it from the conversation.
   assistant asks `getAssistantAttachment` (backend roles only) for that person's
   own file of that meeting and conversation, so a question from anyone else, even
   one that names the same ids, finds nothing. No signed-in user can read a file
-  back through the API.
+  back through the API. The answers to the questions of a conversation that has had files
+  attached, including its later questions once the files are removed or their
+  day is up, are streamed to the person who asked only and are not added to the
+  meeting's transcript, as a Participant's are not, so what they quote from a
+  file is not shown to the meeting's other readers, in its exports or to the MCP
+  tools.
 - **How long.** A file is uploaded straight to the recordings bucket, under
   `lma-assistant-attachments/`, through a link signed for its type and exact size
   that lasts five minutes. The meeting assistant stops reading it 24 hours after
@@ -184,8 +189,9 @@ it is attached, with a button to remove it from the conversation.
   [Privacy and Data Handling](privacy-and-data-handling.md#data-inventory).
 - **What it is never part of.** The files are not added to the meeting's
   transcript, summary, meeting record, exports or archives, and are not indexed by
-  any knowledge base. An answer the assistant gives from a file is stored as every
-  chat answer is.
+  any knowledge base. Nor are the answers of a conversation that has had files
+  attached: they are streamed to the person who asked and not stored with the
+  transcript (see **Who can read a file** above).
 - **Cost.** A file read for an answer is sent to the model as that answer's input
   tokens, which the answer's own `MeetingAssistant` record in the
   [meeting cost estimate](meeting-cost-estimate.md) counts. At most eight files

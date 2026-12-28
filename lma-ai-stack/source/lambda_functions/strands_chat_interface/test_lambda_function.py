@@ -209,7 +209,17 @@ def test_an_owners_attached_files_are_passed_to_the_meeting_assistant(ask_with) 
 
 
 def test_a_question_without_files_carries_none(ask_with) -> None:
-    assert "AssistantAttachments" not in ask_with(SHARED_USER, [], ConversationId=CONVERSATION)
+    assert "AssistantAttachments" not in ask_with(SHARED_USER, [])
+
+
+def test_a_later_question_of_a_conversation_with_files_names_the_conversation(ask_with) -> None:
+    """Its answer is then kept for the asker too (async_agent_assist_orchestrator)."""
+    payload = ask_with(SHARED_USER, [], ConversationId=CONVERSATION)
+    assert payload["AssistantAttachments"] == {"ConversationId": CONVERSATION, "Attachments": []}
+    # An id that is not a conversation id names nothing.
+    assert "AssistantAttachments" not in ask_with(SHARED_USER, [], ConversationId="no")
+    # A Participant's answers are kept for them already, and they attach no files.
+    assert "AssistantAttachments" not in ask_with(PAT, ["Participant"], ConversationId=CONVERSATION)
 
 
 def test_a_participant_who_names_files_is_refused(ask_with) -> None:
