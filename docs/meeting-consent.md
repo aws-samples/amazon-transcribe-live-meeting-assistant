@@ -2838,7 +2838,7 @@ result is seen on the next read of the record.
 | List the participants present (`setMeetingConsentParticipants`) | The owner, an Admin, or a backend role |
 | Record a reply (`recordMeetingConsentEvent`) | A backend role, for a reply read from the chat or the speech. A signed-in user who can read the record may record an **objection**; only the owner or an Admin may record **consent** on a participant's behalf. A signed-in user's entry is recorded as source `ui` under their own username; the meeting page's **Record an objection** makes one |
 | Attest (`attestMeetingConsent`) | The meeting's owner, or a backend role relaying the owner's attestation and naming them |
-| Add evidence (`addMeetingConsentEvidence`) | A backend role |
+| Add evidence (`addMeetingConsentEvidence`) | A backend role only: the Virtual Participant, and the WebSocket transcriber, each for an image it stored under the meeting's own evidence folder |
 | Check evidence with the vision model (`verifyMeetingConsentEvidence`) | The owner, an Admin, or a backend role. Where evidence screenshots are not kept, the check is what deletes the image |
 | Your own consents given in advance (`listMyAdvanceConsents`, `withdrawAdvanceConsent`) | Every signed-in role (Admin, User, Participant), each for the consents kept under the address the user pool holds for them only |
 | A meeting's consent page (`getAdvanceConsentInvitation`) and giving consent (`giveAdvanceConsent`) | Every signed-in role, for a meeting whose participant list has the caller's address. Anyone else is told only that they are not on the list |

@@ -273,6 +273,9 @@ class Probe:
             self.observed["read_key_context_refused"] = error and "read-write" in str(answer)
             error, answer = self.call(key, "get_meeting_transcript", {"meetingId": self.call_id, "format": "json"})
             self.observed["read_key_reads"] = not error
+            # An id over the API's bound fails the tool's backend read.
+            error, answer = self.call(key, "get_virtual_participant_status", {"virtualParticipantId": "x" * 1000})
+            self.observed["vp_status_backend_failure"] = {"error": error, "text": str(answer)}
             self._date_bounded_search(key)
         finally:
             self.revoke(prefix)

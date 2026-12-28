@@ -68,47 +68,43 @@ def execute(
     table_name = os.environ.get("CALLS_TABLE")
     table = dynamodb.Table(table_name)
 
-    try:
-        # Get meeting metadata (LMA stores with PK = SK = "c#{CallId}")
-        response = table.get_item(Key={"PK": f"c#{meeting_id}", "SK": f"c#{meeting_id}"})
+    # A failure to read the meeting is not caught here: the tool call is
+    # answered with the generic message and a reference, and the error logged.
+    # Get meeting metadata (LMA stores with PK = SK = "c#{CallId}")
+    response = table.get_item(Key={"PK": f"c#{meeting_id}", "SK": f"c#{meeting_id}"})
 
-        meeting = response.get("Item", {})
+    meeting = response.get("Item", {})
 
-        if not meeting:
-            raise ValueError(f"Meeting {meeting_id} not found")
+    if not meeting:
+        raise ValueError(f"Meeting {meeting_id} not found")
 
-        # Build response (LMA uses CallSummaryText field)
-        result = {
-            "meetingId": meeting_id,
-            "meetingName": meeting.get("MeetingTopic", meeting.get("CallId", "")),
-            "startTime": meeting.get("CreatedAt", ""),
-            "endTime": meeting.get("UpdatedAt", ""),
-            "duration": meeting.get("TotalConversationDurationMillis", 0)
-            / 1000,  # Convert to seconds
-            "participants": meeting.get("Participants", []),
-            "owner": meeting.get("Owner", meeting.get("AgentId", "")),
-            "status": meeting.get("Status", "UNKNOWN"),
-            "summary": keyframe_images_as_text(
-                meeting.get("CallSummaryText", meeting.get("Summary", "No summary available"))
-            ),
-        }
+    # Build response (LMA uses CallSummaryText field)
+    result = {
+        "meetingId": meeting_id,
+        "meetingName": meeting.get("MeetingTopic", meeting.get("CallId", "")),
+        "startTime": meeting.get("CreatedAt", ""),
+        "endTime": meeting.get("UpdatedAt", ""),
+        "duration": meeting.get("TotalConversationDurationMillis", 0) / 1000,  # Convert to seconds
+        "participants": meeting.get("Participants", []),
+        "owner": meeting.get("Owner", meeting.get("AgentId", "")),
+        "status": meeting.get("Status", "UNKNOWN"),
+        "summary": keyframe_images_as_text(
+            meeting.get("CallSummaryText", meeting.get("Summary", "No summary available"))
+        ),
+    }
 
-        # Add action items if requested
-        if include_action_items:
-            result["actionItems"] = parse_action_items(meeting)
+    # Add action items if requested
+    if include_action_items:
+        result["actionItems"] = parse_action_items(meeting)
 
-        # Add topics if requested
-        if include_topics:
-            result["topics"] = parse_topics(meeting)
+    # Add topics if requested
+    if include_topics:
+        result["topics"] = parse_topics(meeting)
 
-        result["meetingUrl"] = get_meeting_url(meeting_id)
+    result["meetingUrl"] = get_meeting_url(meeting_id)
 
-        logger.info(f"Retrieved summary for meeting {meeting_id}")
-        return result
-
-    except Exception as e:
-        logger.error(f"Error retrieving meeting summary: {e}")
-        raise ValueError(f"Failed to retrieve summary: {str(e)}")
+    logger.info(f"Retrieved summary for meeting {meeting_id}")
+    return result
 
 
 def can_access_meeting(meeting_id: str, user_id: str, is_admin: bool) -> bool:

@@ -152,6 +152,16 @@ def test_a_backend_only_field_admits_no_signed_in_role() -> None:
         assert MANIFEST["fields"][operation.split(".", 1)[1]]["cognito"] == []
 
 
+@pytest.mark.parametrize("field", ["recordMeetingConsentNotice", "addMeetingConsentEvidence"])
+def test_consent_fields_the_resolver_serves_to_backend_roles_only_admit_no_signed_in_role(
+    field: str,
+) -> None:
+    """The consent resolver answers these only to a backend role, and the API admits no one else."""
+    assert MANIFEST["fields"][field] == {"type": "Mutation", "cognito": [], "iam": True}
+    assert f"Mutation.{field}" in MATRIX["backendOnly"]["api"]
+    assert not any(f"Mutation.{field}" in c["api"] for c in MATRIX["capabilities"])
+
+
 def test_a_field_level_directive_replaces_the_types() -> None:
     """The root types carry @aws_iam; a field naming only user pool roles is
     not reachable with SigV4, as in AppSync."""
