@@ -2878,7 +2878,7 @@ where a typed consent is expected; and a strip too short to show a full line)
 gave the expected verdict on every image with Amazon Nova Lite (twice), Amazon
 Nova 2 Lite and Claude Haiku 4.5, and every case of
 `integ-tests/test_consent_evidence_verdicts.py`, run against the verifier's
-code with Amazon Nova Lite, passed. Six synthetic screenshots are a
+code with Amazon Nova Lite, passed. These synthetic screenshots are a
 small sample with clean, legible text. Real
 chat panels are smaller, busier and partly hidden, so expect more
 `not_visible` results from them, and choose a larger model if the default

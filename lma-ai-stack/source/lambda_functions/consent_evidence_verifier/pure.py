@@ -276,6 +276,8 @@ def inspect_image(data: bytes) -> Optional[str]:
                 return IMAGE_TOO_SMALL
             grey = image.convert("L")
             spread = ImageStat.Stat(grey).stddev[0]
+    except Image.DecompressionBombError:
+        return IMAGE_TOO_LARGE
     except Exception:  # noqa: BLE001 - any decoding failure means the image is unreadable
         return IMAGE_UNREADABLE
     if spread < BLANK_STDDEV:

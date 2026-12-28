@@ -6276,9 +6276,10 @@ Resources:
         attestation, evidence and the capture gate
       MemorySize: 256
       # Most operations are one read and one write. verifyMeetingConsentEvidence
-      # waits for the verifier's model call; the REST API stops waiting at 29
-      # seconds, and a slower check still stores its result within this.
-      Timeout: 90
+      # waits for the verifier's two model calls (up to 85 seconds); the REST
+      # API stops waiting at 29 seconds, and a slower check still stores its
+      # result within this.
+      Timeout: 120
       Tracing: Active
       Environment:
         Variables:
@@ -6444,8 +6445,10 @@ Resources:
           - index.handler
       Description: Checks a consent evidence screenshot with a vision model
       MemorySize: 512
-      # One model call on one image, which the resolver waits for.
-      Timeout: 60
+      # Two model calls in a row on one image (its text, then its reading),
+      # which the resolver waits for: within this, each call keeps room for
+      # Bedrock's retries.
+      Timeout: 80
       Tracing: Active
       Environment:
         Variables:

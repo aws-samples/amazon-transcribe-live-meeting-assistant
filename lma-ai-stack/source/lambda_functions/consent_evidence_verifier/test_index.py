@@ -440,3 +440,21 @@ def test_a_chat_image_is_still_checked_against_the_notice(fakes) -> None:
     index.handler(event(), None)
     prompt = bedrock.calls[0]["messages"][0]["content"][1]["text"]
     assert "<notice>" in prompt and "live captions" not in prompt
+
+
+def test_a_transcript_cut_off_at_its_token_limit_keeps_what_it_read(fakes) -> None:
+    _s3, bedrock, _metering = fakes
+    bedrock.text = json.dumps(
+        {"noticeVisible": True, "replies": [], "anyObjection": False, "confidence": 0.9}
+    )
+    original = bedrock.converse
+
+    def cut(**kwargs):
+        answer = original(**kwargs)
+        if kwargs["messages"][0]["content"][1]["text"] == index.pure.TRANSCRIBE_PROMPT:
+            assert kwargs["inferenceConfig"]["maxTokens"] == index.MAX_TRANSCRIPT_TOKENS
+            return {**answer, "stopReason": "max_tokens"}
+        return answer
+
+    bedrock.converse = cut
+    assert index.handler(event(), None)["Verification"]["Verdict"] == "confirmed"

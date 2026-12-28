@@ -9,9 +9,11 @@ Invoked synchronously by the meeting consent resolver for
 ``verifyMeetingConsentEvidence``, which has already applied the caller's access
 rule, read the meeting's consent record and found the evidence entry; it sends
 the image's key and what the model needs to judge it, and stores what this
-returns on the entry. This function reads the image, makes one model call,
-meters it against the meeting, and returns the parsed answer and verdict. It
-writes nothing to the meeting. See docs/meeting-consent.md.
+returns on the entry. This function reads and decodes the image, makes two
+model calls on it (its text, then its reading against the record) unless the
+image is rejected first, meters each call against the meeting, and returns the
+parsed answer and verdict. It writes nothing to the meeting. See
+docs/meeting-consent.md.
 """
 
 from __future__ import annotations
@@ -44,6 +46,9 @@ FALLBACK_MODEL_ID = "amazon.nova-lite-v1:0"
 #: Bedrock Converse refuses an image larger than this.
 MAX_IMAGE_BYTES = 3_750_000
 MAX_OUTPUT_TOKENS = 1500
+#: The transcription call writes out every line of the image, which for a busy
+#: chat panel runs longer than the JSON answer.
+MAX_TRANSCRIPT_TOKENS = 4000
 
 S3 = boto3.client("s3", config=Config(retries={"mode": "adaptive", "max_attempts": 3}))
 BEDROCK = boto3.client(
@@ -51,8 +56,8 @@ BEDROCK = boto3.client(
     region_name=BEDROCK_REGION or None,
     config=Config(retries={"mode": "adaptive", "max_attempts": 50}),
 )
-# One model call per check, billed to the meeting. Inert when METERING_TABLE_NAME
-# is unset.
+# Each model call of a check (two, or none for an image rejected before the
+# model), billed to the meeting. Inert when METERING_TABLE_NAME is unset.
 METERING = MeteringWriter(source="consent-evidence-verifier")
 
 
@@ -160,9 +165,17 @@ def verify(event: Dict[str, Any]) -> Dict[str, Any]:
     # the prompt; the notice, and each reply that confirms the record, must be
     # in it. The second reads the replies, with the meeting's context.
     transcript, first_usage = _converse(
-        call_id, model_id, image_format, data, pure.TRANSCRIBE_PROMPT
+        call_id,
+        model_id,
+        image_format,
+        data,
+        pure.TRANSCRIBE_PROMPT,
+        MAX_TRANSCRIPT_TOKENS,
+        # A transcript cut off at its token limit is still text read from the
+        # image, up to where it stops; only the JSON answer must be whole.
+        keep_partial=True,
     )
-    text, second_usage = _converse(call_id, model_id, image_format, data, prompt)
+    text, second_usage = _converse(call_id, model_id, image_format, data, prompt, MAX_OUTPUT_TOKENS)
     usage = {
         unit: int(first_usage.get(unit) or 0) + int(second_usage.get(unit) or 0)
         for unit in ("inputTokens", "outputTokens")
@@ -221,14 +234,21 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-def _converse(
-    call_id: str, model_id: str, image_format: str, data: bytes, prompt: str
+def _converse(  # pylint: disable=too-many-arguments
+    call_id: str,
+    model_id: str,
+    image_format: str,
+    data: bytes,
+    prompt: str,
+    max_tokens: int,
+    keep_partial: bool = False,
 ) -> Tuple[str, Dict]:
     """One model call on the image, metered against the meeting: its text, and its usage.
 
     An answer cut off at the token limit, or replaced by a content filter or a
     guardrail, is not the model's reading of the image: its text is "", which
-    confirms nothing.
+    confirms nothing. With ``keep_partial``, an answer cut off at the token
+    limit (``max_tokens``) keeps the text written before the cut.
     """
     response = BEDROCK.converse(
         modelId=model_id,
@@ -241,7 +261,7 @@ def _converse(
                 ],
             }
         ],
-        inferenceConfig={"maxTokens": MAX_OUTPUT_TOKENS, "temperature": 0},
+        inferenceConfig={"maxTokens": max_tokens, "temperature": 0},
     )
     usage = dict(response.get("usage") or {})
     METERING.record(
@@ -255,7 +275,9 @@ def _converse(
         region=BEDROCK_REGION if BEDROCK_REGION != os.environ.get("AWS_REGION") else None,
     )
     stop_reason = response.get("stopReason")
-    if stop_reason not in pure.COMPLETE_STOP_REASONS:
+    if stop_reason not in pure.COMPLETE_STOP_REASONS and not (
+        keep_partial and stop_reason == "max_tokens"
+    ):
         LOGGER.info("consent evidence model call stopped with %s", stop_reason)
         return "", usage
     text = "".join(

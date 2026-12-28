@@ -759,3 +759,11 @@ def test_unreadable_too_small_or_blank_image_is_not_sent_to_the_model(data, prob
 def test_an_image_with_more_pixels_than_the_check_decodes_is_not_sent(monkeypatch) -> None:
     monkeypatch.setattr(pure, "MAX_IMAGE_PIXELS", 100 * 100)
     assert pure.inspect_image(_image(200, 200)) == pure.IMAGE_TOO_LARGE
+
+
+def test_an_image_past_pillows_own_pixel_limit_is_too_large(monkeypatch) -> None:
+    def bomb(*_args, **_kwargs):
+        raise pure.Image.DecompressionBombError("too many pixels")
+
+    monkeypatch.setattr(pure.Image, "open", bomb)
+    assert pure.inspect_image(_image(400, 120)) == pure.IMAGE_TOO_LARGE
