@@ -2642,14 +2642,28 @@ things given up, oldest first.
 
 An evidence screenshot — typically the meeting chat after the request was
 posted — can be checked by an Amazon Bedrock vision model with
-`verifyMeetingConsentEvidence`. The model is shown the image with the notice
-that was posted, the meeting's mode, the consent and objection phrases, the
+`verifyMeetingConsentEvidence`. See [What verified means](#what-verified-means)
+for exactly what a `confirmed` result rests on.
+
+The image is first decoded by the check itself, before any model call. An
+image that does not decode as a JPEG, PNG, GIF or WebP image, that is smaller
+than 40 pixels on either side, that has more than 40 million pixels, or that
+is blank (fewer than 40 pixels stand out from its background shade, so no
+text is on it) is not sent to the model: its
+result is `not_visible`, with a sentence saying which of these it is, and its
+`Details` name no model and no tokens.
+
+Every other image is sent to the model twice. The first call asks only for the
+text written in the image, line by line, and is sent nothing about the
+meeting: not the notice, the names or the phrases. This is the image's
+**transcript**, and since nothing in it can come from the prompt, it is what
+the notice and the replies are looked for in. The second call is shown the
+image with the notice that was posted, the meeting's mode, the consent and objection phrases, the
 participants listed as present and, among them, those whose latest reply is a
 consent said aloud or entered in LMA (source `voice` or `ui`), which the chat
 cannot show, and asked to report what the picture shows:
 
-- whether the notice is visible, and whether it says the same as the notice
-  posted;
+- whether the notice is visible;
 - every visible reply to it, with the sender's name as shown, the reply's text,
   and whether it reads as consent, an objection, or neither;
 - whether anybody objected;
@@ -2683,8 +2697,8 @@ the same way whichever model answered, and comes with one sentence saying why
 | Verdict | Shown as | When |
 |---|---|---|
 | `contradicts` | Contradicts the record | The image shows something the record does not hold: a participant's latest visible reply is an objection the record holds no objection from them for; or a consent from somebody whose reply on the record is an objection and who never consented on it; or the model reported an objection it did not attribute to anybody while nobody's reply on the record is one. Reported whatever the model's confidence. |
-| `not_visible` | Not visible in the screenshot | What would confirm the record is not in the image: the answer could not be read; the model's confidence is below 0.5; a participant whose latest reply on the record was typed in the chat has no visible latest reply saying the same (they are listed as `MissingParticipants`); or no typed reply is expected and the notice is not visible. |
-| `confirmed` | Confirmed | Otherwise: every latest reply on the record that was typed in the chat is visible as its sender's latest visible reply, or, with none expected, the notice is visible; and nothing visible disagrees with the record. |
+| `not_visible` | Not visible in the screenshot | What would confirm the record is not in the image: the image was not sent to the model (see above); the answer could not be read or was incomplete; the model's confidence is below 0.5; a participant whose latest reply on the record was typed in the chat has no visible latest reply saying the same, with its words in the transcript (they are listed as `MissingParticipants`); or no typed reply is expected and the notice is not in the transcript. |
+| `confirmed` | Confirmed | Otherwise: every latest reply on the record that was typed in the chat is visible as its sender's latest visible reply, with its words in the transcript and saying the same by the deployment's phrases, or, with none expected, the notice is in the transcript and the model says it is visible; and nothing visible disagrees with the record. See [What verified means](#what-verified-means). |
 
 When the image was taken for one event (the `EventId` on its evidence entry),
 only the latest typed reply of that event's participant decides between
@@ -2722,6 +2736,46 @@ earlier objection from Ana is in view too and that the verdict follows the
 latest reply, as the record does; `LatestReplyApplied` is then true. A visible
 objection that the record also holds, but that is no longer the participant's
 latest reply (they consented aloud afterwards), does not contradict it either.
+
+### What verified means
+
+A check is `confirmed` (shown as **Confirmed**) only on positive evidence read
+from the image itself, never on the model's say-so alone:
+
+- **The notice.** When no typed reply is expected in the image, the image's
+  transcript (the first model call, which is not told the notice) must hold
+  the notice as posted: at least 8 of its words (all of them for a shorter
+  notice), in order, in runs of 3 or more, so that a notice cut off at the edge
+  of the screen still counts and other text sharing a few of its words does
+  not. The notice is matched against the notice text on the record and the
+  notices as LMA posted them. The second call must also say the notice is
+  visible. `NoticeMatches` is true when the transcript holds the notice;
+  `NoticeVisible` when, besides, the model says it is visible.
+- **A typed reply.** The reply the record holds must be listed under its
+  sender's name, its words must be in the transcript (at least 80% of them, in
+  runs of 2 or more), and those words, read with the same consent and objection
+  phrases the record's replies are read with (and the replies the Virtual
+  Participant always reads: *"LMA consent"*, *"LMA object"* and *"LMA no
+  consent"*), must say what the record holds.
+  A reply the model labels as consent whose words contain no consent phrase
+  does not confirm a consent.
+- **A caption line.** The same rule as a typed reply, for the caption line's
+  words (see [Checking an image of a caption line](#checking-an-image-of-a-caption-line)).
+
+Everything else is `not_visible`: an image that does not decode, is too small,
+too large or blank (judged before any model call); a model answer that holds
+no JSON, or that was cut off at the token limit or replaced by a content
+filter or guardrail (either call); a confidence below 0.5; and any answer that
+claims the notice or a reply without the words to show it. A model call that
+fails outright (an error from Amazon Bedrock, such as throttling or a model
+not enabled) stores no result at all: the request reports that the evidence
+could not be checked, the entry keeps whatever check it had before (none, for
+an image never checked), and **Check again** retries it. No failure of any
+kind is stored as `confirmed`.
+
+`contradicts` is not held to the same rule: a reply the model reads as an
+objection the record does not hold is reported whatever the transcript and
+the confidence, because it is the finding a person has to look at.
 
 The result is stored on the evidence entry as `Verification`: the verdict, its
 sentence, `LatestReplyApplied`, the participants missing and those not looked
@@ -2776,8 +2830,8 @@ after the image was taken:
 | Verdict | When |
 |---|---|
 | `contradicts` | The line shows an objection the record holds no objection from its speaker for, or a consent from somebody whose reply on the record is an objection and who never consented on it. Reported whatever the model's confidence. |
-| `not_visible` | The answer could not be read; the model's confidence is below 0.5; the image names no reply on the record; or no readable line from the reply's participant says what the reply says (they are listed as `MissingParticipants`). |
-| `confirmed` | A readable line from the reply's participant, matched to the record's names as chat senders are, says what the record holds for that reply. |
+| `not_visible` | The image was not sent to the model; the answer could not be read or was incomplete; the model's confidence is below 0.5; the image names no reply on the record; or no readable line from the reply's participant says what the reply says, with its words in the transcript (they are listed as `MissingParticipants`). |
+| `confirmed` | A readable line from the reply's participant, matched to the record's names as chat senders are, says what the record holds for that reply: its words are in the image's transcript and, read with the deployment's phrases, say the same. |
 
 The result is stored and shown as for a chat image. The caption check has not
 been measured across models; `integ-tests/test_consent_evidence_verdicts.py`
@@ -2786,9 +2840,13 @@ checks one synthetic caption line against the deployment's own model.
 **Model and cost.** The model is **Evidence check model** in the Meeting Consent
 settings; the shipped default is Amazon Nova Lite (`amazon.nova-lite-v1:0`), the
 same in-region model the key frame text reader uses by default, so a deployment
-that reads key frames needs no further model access. Each check is one model
-call, recorded against the meeting as **Consent evidence check** in its
-[cost estimate](meeting-cost-estimate.md).
+that reads key frames needs no further model access. Each check is two model
+calls on the image (the transcript, then the reading of the replies), each
+recorded against the meeting as **Consent evidence check** in its
+[cost estimate](meeting-cost-estimate.md); `InputTokens` and `OutputTokens` in
+`Details` are the two calls' totals. An image rejected before the model is
+called costs nothing; a check whose second call fails stores no result but has
+already recorded its first.
 
 Measured on four synthetic screenshots of a meeting with a chat panel (1568 ×
 882 JPEG), each checked three times per model at temperature 0: every
@@ -2813,9 +2871,19 @@ synthetic screenshots that `integ-tests/test_consent_evidence_verdicts.py`
 builds (Amazon Nova Lite twice each, Amazon Nova 2 Lite and Claude Haiku 4.5
 once each) found that every model gave the expected verdict and listed no
 reply that was not in the image. Nothing in the repository repeats that run
-across models; the integration test checks the six cases against the
+across models; the integration test checks its cases against the
 deployment's own model, so run it with each model to measure a prompt change.
-Six synthetic screenshots are a small sample with clean, legible text. Real
+When the transcript call was added, a one-off manual run of the verifier's
+code on eight synthetic chat images (the notice alone; the notice
+and a visible consent; the notice with a typed consent on the record out of
+view; the chat header with no messages; another participant's message without
+the notice; another LMA message without the notice; a participant's message
+where a typed consent is expected; and a strip too short to show a full line)
+gave the expected verdict on every image with Amazon Nova Lite (twice), Amazon
+Nova 2 Lite and Claude Haiku 4.5, and every case of
+`integ-tests/test_consent_evidence_verdicts.py`, run against the verifier's
+code with Amazon Nova Lite, passed. These synthetic screenshots are a
+small sample with clean, legible text. Real
 chat panels are smaller, busier and partly hidden, so expect more
 `not_visible` results from them, and choose a larger model if the default
 reads them poorly.
@@ -2832,10 +2900,19 @@ meeting's deletion or expiry to remove. If the image is deleted but
 `ImageDeletedAt` cannot be recorded, the failure is logged with the evidence
 id, and the entry goes on looking as if its image were kept.
 
-**Timing.** The check runs while the request waits. The REST API answers a
-request within 29 seconds; a check that takes longer still stores its result, but the
-request returns an error and no `onUpdateMeetingConsent` message is sent, so the
-result is seen on the next read of the record.
+**Timing.** The check runs while the request waits, and its two model calls
+run one after the other. Measured on a development stack with Amazon Nova
+Lite, on the synthetic images of the integration test, a check that called the
+model took from about 0.9 to 4.7 seconds (median about 1.4 seconds), and one
+rejected before the model about 50 milliseconds; real meeting screenshots with
+more text take longer, since the first call writes all of it out. The REST API
+answers a request within 29 seconds; a check that takes longer still stores
+its result, but the request returns an error and no `onUpdateMeetingConsent`
+message is sent, so the result is seen on the next read of the record. Each
+attempt of a model call waits up to 45 seconds for its whole answer, and a
+throttled or timed-out attempt is retried while the verifier's 80-second limit
+lasts; a check still running at that limit stores nothing and can be checked
+again.
 
 ## Who can do what
 
