@@ -197,9 +197,9 @@ def key_failure(model: str, region: str, error: Any) -> CheckFailed | None:
         return None
     code = error.response.get("Error", {}).get("Code", "")
     message = error.response.get("Error", {}).get("Message", "")
-    if code != "AccessDeniedException":
+    if code != "AccessDeniedException" and code not in CREDENTIAL_CODES:
         return None
-    if any(word in message.lower() for word in KEY_REFUSED_WORDS):
+    if code in CREDENTIAL_CODES or any(word in message.lower() for word in KEY_REFUSED_WORDS):
         return CheckFailed(
             f"Amazon Bedrock refused your API key ({message}): it has expired, is "
             "mistyped, or was made for another Region. A short-term key works only in the "

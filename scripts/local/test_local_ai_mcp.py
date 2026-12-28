@@ -380,6 +380,33 @@ def test_the_log_filter_redacts_the_key_from_messages_and_tracebacks(monkeypatch
     assert aws_check.aws_guard.REDACTED in formatted
 
 
+def test_a_function_logger_with_its_own_handler_is_redacted_too(tmp_path) -> None:
+    # As AWS Lambda Powertools' Logger: a handler of its own, made after the
+    # server set up its logging, and no propagation to the root logger.
+    script = (
+        "import sys, logging; sys.path.insert(0, sys.argv[1]);"
+        "import aws_guard;"
+        "logging.basicConfig(stream=sys.stdout, format='%(message)s');"
+        "early = logging.getLogger('early'); early.propagate = False;"
+        "early.addHandler(logging.StreamHandler(sys.stdout));"
+        "aws_guard.redact_logs();"
+        "late = logging.getLogger('service'); late.propagate = False;"
+        "late.addHandler(logging.StreamHandler(sys.stdout));"
+        "import os; key = os.environ['AWS_BEARER_TOKEN_BEDROCK'];"
+        "early.warning('early %s', key); late.warning('late %s', key);"
+        "logging.getLogger().warning('root %s', key)"
+    )
+    result = _run_with_key_only(script, tmp_path)
+    assert KEY not in result.stdout + result.stderr
+    assert result.stdout.count(aws_check.aws_guard.REDACTED) == 3
+
+
+def test_a_key_refused_with_a_credential_error_code_is_named_as_the_key() -> None:
+    session = _Session(credentials=False, call_error=_client_error("UnrecognizedClientException"))
+    with pytest.raises(aws_check.CheckFailed, match="refused your API key"):
+        aws_check.check("us-east-1", ["m"], session_factory=session, environ=KEY_ENV, out=str)
+
+
 def _run_with_key_only(script: str, tmp_path: Path) -> subprocess.CompletedProcess:
     environment = _no_credentials_environment(tmp_path)
     environment.update(KEY_ENV, AWS_DEFAULT_REGION="us-east-1")

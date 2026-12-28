@@ -93,6 +93,8 @@ LMA_LOCAL_AWS=${LMA_LOCAL_AWS:-on}
 LMA_LOCAL_AWS_DIR=${LMA_LOCAL_AWS_DIR:-${HOME:-}/.aws}
 LMA_LOCAL_VP=${LMA_LOCAL_VP:-on}
 LMA_LOCAL_VP_SLOTS=${LMA_LOCAL_VP_SLOTS:-1}
+# What Amazon Bedrock is called with; prepare() decides it.
+BEDROCK_AUTH="AWS credentials"
 
 case "$LMA_LOCAL_SPEECH" in
     asr|transcribe) ;;

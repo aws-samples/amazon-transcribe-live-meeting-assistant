@@ -287,9 +287,9 @@ use your credentials for Amazon Bedrock, run `unset AWS_BEARER_TOKEN_BEDROCK` an
 
 The key is passed from your shell to the `lma` container only, as the AWS key variables
 are. It is not given to the transcriber or the Virtual Participant, and it is not written
-to a file: `up` refuses a `.lma-local/config.env` that sets it. The launcher, the check
-and the server's log never print it; a key in a log line or an error message is replaced
-by `<redacted Amazon Bedrock API key>`. The server's guard (`scripts/local/aws_guard.py`)
+to a file: `up` refuses a `.lma-local/config.env` that sets it. The launcher and the check
+never print it, and every log handler of the server and of the functions it runs
+replaces a key in a log line or a logged error with `<redacted Amazon Bedrock API key>`. The server's guard (`scripts/local/aws_guard.py`)
 decides where a call goes from its service and operation, before the AWS SDK
 authenticates the request, so a request made with the key is routed in the same way as
 one signed with credentials, and only Amazon Bedrock requests reach AWS. As with exported

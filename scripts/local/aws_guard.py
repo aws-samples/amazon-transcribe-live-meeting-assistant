@@ -116,25 +116,52 @@ def redact(text: str, environ=os.environ) -> str:
 
 
 class RedactingFilter(logging.Filter):
-    """Redacts the Amazon Bedrock API key from each record a handler writes."""
+    """Redacts the Amazon Bedrock API key from each record a handler writes.
+
+    A traceback that holds the key is moved, redacted, into the message and the
+    record's exception dropped, so a formatter that formats the exception
+    itself (as AWS Lambda Powertools' does) has none left to print."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         message = record.getMessage()
         cleaned = redact(message)
-        if record.exc_info and not record.exc_text:
-            record.exc_text = logging.Formatter().formatException(record.exc_info)
-        if record.exc_text:
-            record.exc_text = redact(record.exc_text)
+        traceback_text = record.exc_text or ""
+        if record.exc_info and not traceback_text:
+            traceback_text = logging.Formatter().formatException(record.exc_info)
+        if traceback_text and redact(traceback_text) != traceback_text:
+            cleaned = f"{cleaned}\n{redact(traceback_text)}"
+            record.exc_info, record.exc_text = None, None
         if cleaned != message:
             record.msg, record.args = cleaned, None
         return True
 
 
-def redact_logs(logger: logging.Logger | None = None) -> None:
-    """Add ``RedactingFilter`` to every handler of ``logger`` (the root logger)."""
-    for handler in (logger or logging.getLogger()).handlers:
-        if not any(isinstance(f, RedactingFilter) for f in handler.filters):
-            handler.addFilter(RedactingFilter())
+def _add_filter(handler: logging.Handler) -> None:
+    if not any(isinstance(f, RedactingFilter) for f in handler.filters):
+        handler.addFilter(RedactingFilter())
+
+
+def redact_logs() -> None:
+    """Add ``RedactingFilter`` to every log handler of this process: those of the
+    root logger and of every logger made so far, and every handler added to any
+    logger from now on. A function's own logger (AWS Lambda Powertools' writes
+    through a handler of its own, and does not pass records to the root logger)
+    is covered as well as the root logger's."""
+    loggers = [logging.getLogger(), *logging.Logger.manager.loggerDict.values()]
+    for logger in loggers:
+        for handler in getattr(logger, "handlers", []):
+            _add_filter(handler)
+    with _LOCK:
+        if _STATE.get("log_handlers_redacted"):
+            return
+        original_add = logging.Logger.addHandler
+
+        def add_handler(self, handler):
+            _add_filter(handler)
+            original_add(self, handler)
+
+        logging.Logger.addHandler = add_handler
+        _STATE["log_handlers_redacted"] = True
 
 
 def decide(

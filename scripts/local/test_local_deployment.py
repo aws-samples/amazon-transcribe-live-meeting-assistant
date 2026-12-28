@@ -747,7 +747,10 @@ def test_the_server_image_installs_every_package_the_functions_and_layers_requir
     source = REPO / "lma-ai-stack" / "source"
     missing = {}
     for path in sorted(
-        [*source.glob("lambda_functions/*/requirements.txt"), *source.glob("lambda_layers/*/requirements.txt")]
+        [
+            *source.glob("lambda_functions/*/requirements.txt"),
+            *source.glob("lambda_layers/*/requirements.txt"),
+        ]
     ):
         for name in _package_names(path) - installed - NOT_INSTALLED_LOCALLY:
             missing.setdefault(name, []).append(path.parent.name)
