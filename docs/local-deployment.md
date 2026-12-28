@@ -32,7 +32,8 @@ on your machine against the AWS Emulator, for developing the API and the web UI.
   4 GB of memory and 10 GB of disk.
 - **git** and **make** (on macOS both come with the Xcode command line tools, which
   `git` asks to install the first time it runs). `./lma-local` itself needs only a
-  POSIX shell and Docker.
+  POSIX shell and Docker; `make local-smoke` also uses `curl`, which macOS and most
+  Linux distributions include.
 - **Optional: AWS credentials**, for the meeting assistant and summaries (Amazon
   Bedrock), or for Amazon Transcribe in place of the local speech engine. See
   [AWS credentials](#aws-credentials).
@@ -59,6 +60,8 @@ take seconds. The images are built on your machine for its own architecture,
 
 Set these in your shell before `./lma-local up`, or as `NAME=value` lines in
 `.lma-local/config.env` in the repository (that directory is never committed).
+When a variable is set in both places, the value in your shell is used, so
+`LMA_LOCAL_PORT=9000 ./lma-local up` overrides a port in the file for that run.
 `./lma-local settings` prints the settings it will start with.
 
 | Variable | Default | Meaning |
@@ -130,7 +133,8 @@ container your credentials: `~/.aws`, mounted read-only, and `AWS_PROFILE` or th
 are set in your shell. For an IAM Identity Center profile, run `aws sso login` first.
 
 The server sends only Amazon Bedrock requests to AWS, and the credential lookups they
-need (AWS STS and IAM Identity Center). Every other AWS call the functions make is
+need: AWS STS `AssumeRole` and `AssumeRoleWithWebIdentity`, and IAM Identity Center
+`GetRoleCredentials` and `CreateToken`, no other operation of those services. Every other AWS call the functions make is
 answered by the server or refused with `NotAvailableLocally` before it is signed, so a
 local deployment never reads or changes resources in your account. The server's own calls to the
 tables use fixed local credentials, never yours.
@@ -221,6 +225,10 @@ own network:
    meeting to be readable through the API;
 5. with Amazon Bedrock on, asks the meeting assistant a question and requires an answer,
    then requires the end-of-meeting summary.
+
+`make local-smoke` then fetches the web UI from the host with `curl`, which checks
+the port as it is published on `127.0.0.1`. `./lma-local smoke` runs the same test
+without that last step.
 
 The unit tests of the server, its sign-in, its stream, its process model and the compose
 files are in `scripts/local/test_local_deployment.py` (`make test-local-mode`; no Docker

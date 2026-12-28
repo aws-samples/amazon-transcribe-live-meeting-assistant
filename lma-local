@@ -16,7 +16,8 @@
 #   ./lma-local smoke      stream a test recording and check the transcript (and, with
 #                          Amazon Bedrock on, an assistant answer and summary) arrive
 #
-# Settings (environment variables, or lines in .lma-local/config.env):
+# Settings (environment variables, or lines in .lma-local/config.env; a variable
+# set in the shell wins over the same line in the file):
 #   LMA_LOCAL_PORT              the web UI's port on 127.0.0.1 (8787)
 #   LMA_LOCAL_TRANSCRIBER_PORT  the transcriber's port on 127.0.0.1 (8081)
 #   LMA_LOCAL_SPEECH            asr (the local ASR engine, default) or transcribe
@@ -36,12 +37,28 @@ COMPOSE_DIR="$ROOT/local-deployment"
 say() { printf '%s\n' "$*"; }
 fail() { printf 'lma-local: %s\n' "$*" >&2; exit 1; }
 
-# Every setting in the file is exported, so docker compose sees it too.
+# Every setting in the file is exported, so docker compose sees it too. A
+# variable already set in the environment keeps its value: the file only
+# supplies the settings the shell leaves unset.
 LMA_LOCAL_CONFIG=${LMA_LOCAL_CONFIG:-$STATE_DIR/config.env}
 if [ -f "$LMA_LOCAL_CONFIG" ]; then
+    file_names=$(sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)=.*/\2/p' "$LMA_LOCAL_CONFIG")
+    shell_names=
+    for name in $file_names; do
+        if eval "[ -n \"\${$name+set}\" ]"; then
+            eval "shell_value_$name=\$$name"
+            shell_names="$shell_names $name"
+        fi
+    done
     set -a
     . "$LMA_LOCAL_CONFIG"
     set +a
+    for name in $shell_names; do
+        eval "$name=\$shell_value_$name"
+        export "$name"
+        unset "shell_value_$name"
+    done
+    unset file_names shell_names name
 fi
 
 LMA_LOCAL_PORT=${LMA_LOCAL_PORT:-8787}
@@ -238,6 +255,6 @@ case "$command" in
         sed -n '2,/^set -eu/p' "$0" | sed -e 's/^# \{0,1\}//' -e '/^set -eu/d'
         ;;
     *)
-        fail "unknown command '$command' (up, down, reset, password, status, logs, smoke)"
+        fail "unknown command '$command' (up, down, reset, password, status, logs, settings, smoke, help)"
         ;;
 esac

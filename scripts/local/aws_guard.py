@@ -16,8 +16,10 @@ process, by ``install()``:
   handler's return value is the operation's response.
 * **AWS AI services** (``real_services``, Amazon Bedrock): sent to AWS with the
   credentials the process finds, only when the user turned that on. The
-  credential services (STS, IAM Identity Center) are allowed with them,
-  because resolving a profile's credentials calls them.
+  operations botocore's credential providers call to resolve a profile
+  (``CREDENTIAL_OPERATIONS``: STS role assumption, IAM Identity Center role
+  credentials and token refresh) are allowed with them, and no other
+  operation of those services.
 * **Everything else** is refused with a ``ClientError`` whose code is
   ``NotAvailableLocally``, before anything is signed or sent. A local
   deployment therefore cannot read or change resources in an AWS account,
@@ -36,8 +38,16 @@ from urllib.parse import urlparse
 LOCAL_ACCESS_KEY = "lmalocal"
 LOCAL_SECRET_KEY = "lmalocal"
 NOT_AVAILABLE = "NotAvailableLocally"
-#: Services a profile's credentials are resolved through.
-CREDENTIAL_SERVICES = frozenset({"sts", "sso", "sso-oidc"})
+#: The ``(service, operation)`` pairs botocore's credential providers call
+#: while resolving a profile's credentials.
+CREDENTIAL_OPERATIONS = frozenset(
+    {
+        ("sts", "AssumeRole"),
+        ("sts", "AssumeRoleWithWebIdentity"),
+        ("sso", "GetRoleCredentials"),
+        ("sso-oidc", "CreateToken"),
+    }
+)
 #: The AI services a local deployment may call in AWS, when allowed.
 AI_SERVICES = frozenset({"bedrock-runtime"})
 
@@ -80,13 +90,18 @@ def decide(
     local_endpoints: Mapping[str, str],
     handlers: Mapping[tuple, Callable],
     real_services: frozenset,
+    real_operations: frozenset = frozenset(),
 ) -> str:
-    """``handler``, ``local``, ``aws`` or ``refuse`` for one call."""
+    """``handler``, ``local``, ``aws`` or ``refuse`` for one call.
+
+    ``real_services`` sends every operation of a service to AWS;
+    ``real_operations`` sends only the listed ``(service, operation)`` pairs.
+    """
     if (service, operation) in handlers:
         return "handler"
     if service in local_endpoints:
         return "local"
-    if service in real_services:
+    if service in real_services or (service, operation) in real_operations:
         return "aws"
     return "refuse"
 
@@ -101,7 +116,7 @@ def install(
     """Route this process's boto3 calls as the module docstring describes.
 
     ``real_services`` names the AWS services allowed to reach AWS (a subset of
-    ``AI_SERVICES``); the credential services come with any of them.
+    ``AI_SERVICES``); ``CREDENTIAL_OPERATIONS`` come with any of them.
     """
     import botocore.client  # noqa: PLC0415
     import botocore.session  # noqa: PLC0415
@@ -112,13 +127,14 @@ def install(
     unknown = set(real_services) - AI_SERVICES
     if unknown:
         raise ValueError(f"not AI services a local deployment may call: {sorted(unknown)}")
-    allowed = frozenset(real_services) | (CREDENTIAL_SERVICES if real_services else frozenset())
+    real_operations = CREDENTIAL_OPERATIONS if real_services else frozenset()
 
     with _LOCK:
         _STATE.update(
             local_endpoints=dict(local_endpoints),
             handlers=dict(handlers),
-            real_services=allowed,
+            real_services=frozenset(real_services),
+            real_operations=real_operations,
             region=region,
         )
         if _STATE.get("installed"):
@@ -151,6 +167,7 @@ def install(
                 local_endpoints=_STATE["local_endpoints"],
                 handlers=_STATE["handlers"],
                 real_services=_STATE["real_services"],
+                real_operations=_STATE["real_operations"],
             )
             if route == "handler":
                 return _STATE["handlers"][(service, operation_name)](dict(api_params))
@@ -168,7 +185,7 @@ def install(
 
 __all__ = [
     "AI_SERVICES",
-    "CREDENTIAL_SERVICES",
+    "CREDENTIAL_OPERATIONS",
     "LOCAL_ACCESS_KEY",
     "NOT_AVAILABLE",
     "decide",

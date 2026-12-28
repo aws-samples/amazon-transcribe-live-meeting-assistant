@@ -179,6 +179,7 @@ OVERRIDES = {
     "BEDROCK_GUARDRAIL_VERSION": "",
     "MCP_SERVERS_TABLE": "",
     "AWS_CONTEXT_AGENT_CONTEXT_ARNS": "",
+    "AWS_CONTEXT_USER_ROLE_ARN": "",
     "S3_BUCKET_NAME": "lma-local-recordings",
     "S3_PREFIX": "lma-transcripts/",
     "LOG_LEVEL": "INFO",

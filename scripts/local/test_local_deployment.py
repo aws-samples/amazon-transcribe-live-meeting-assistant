@@ -67,6 +67,36 @@ def test_each_call_is_handled_sent_locally_sent_to_aws_or_refused() -> None:
     assert aws_guard.decide("s3", "PutObject", **kwargs) == "refuse"
 
 
+def test_only_the_credential_provider_operations_of_the_credential_services_reach_aws() -> None:
+    kwargs = {
+        "local_endpoints": {"dynamodb": "http://dynamodb:8000"},
+        "handlers": {},
+        "real_services": frozenset({"bedrock-runtime"}),
+        "real_operations": aws_guard.CREDENTIAL_OPERATIONS,
+    }
+    for service, operation in (
+        ("sts", "AssumeRole"),
+        ("sts", "AssumeRoleWithWebIdentity"),
+        ("sso", "GetRoleCredentials"),
+        ("sso-oidc", "CreateToken"),
+    ):
+        assert aws_guard.decide(service, operation, **kwargs) == "aws"
+    for service, operation in (
+        ("sts", "GetCallerIdentity"),
+        ("sts", "GetFederationToken"),
+        ("sso", "ListAccounts"),
+        ("sso", "ListAccountRoles"),
+        ("sso-oidc", "RegisterClient"),
+        ("iam", "ListRoles"),
+    ):
+        assert aws_guard.decide(service, operation, **kwargs) == "refuse"
+    # Without an AI service there is nothing to resolve credentials for.
+    assert (
+        aws_guard.decide("sts", "AssumeRole", **{**kwargs, "real_operations": frozenset()})
+        == "refuse"
+    )
+
+
 def test_install_refuses_a_data_endpoint_that_is_not_local() -> None:
     with pytest.raises(ValueError, match="not a local endpoint"):
         aws_guard.install(
@@ -388,6 +418,44 @@ def test_functions_run_in_their_own_processes_and_reach_the_server_through_the_p
         pool.stop()
 
 
+class _ClosingConnection:
+    """A pipe end whose ``recv`` waits until ``close`` and then reports EOF."""
+
+    def __init__(self) -> None:
+        import threading  # noqa: PLC0415
+
+        self.closed = threading.Event()
+
+    def recv(self):
+        self.closed.wait(10)
+        raise EOFError
+
+    def close(self) -> None:
+        self.closed.set()
+
+
+def test_a_reader_fails_only_the_invocations_of_its_own_process() -> None:
+    import threading  # noqa: PLC0415
+    from concurrent.futures import Future  # noqa: PLC0415
+
+    worker = workers._Worker({"id": "Fn"}, pool=None)  # noqa: SLF001
+    old_connection, old_pending = _ClosingConnection(), {}
+    old_future: Future = Future()
+    old_pending[1] = old_future
+    old_reader = threading.Thread(target=worker._read, args=(old_connection, old_pending))  # noqa: SLF001
+    old_reader.start()
+    # The process is restarted: the worker now waits on a new dict.
+    new_future: Future = Future()
+    worker.pending = {2: new_future}
+    old_connection.close()
+    old_reader.join(10)
+    assert not old_reader.is_alive()
+    with pytest.raises(workers.FunctionFailed) as failed:
+        old_future.result(0)
+    assert failed.value.error_type == "Runtime.ExitError"
+    assert not new_future.done()
+
+
 def test_function_names_are_read_from_arns_and_names() -> None:
     assert (
         workers.function_name_of("arn:aws:lambda:us-east-1:000000000000:function:Fn:live") == "Fn"
@@ -527,9 +595,55 @@ def test_the_launcher_does_not_print_the_password(tmp_path) -> None:
         capture_output=True,
         text=True,
         env=environment,
+        timeout=30,
         check=True,
     )
     assert "not-for-printing" not in result.stdout
+
+
+def test_a_setting_in_the_shell_wins_over_the_same_line_in_config_env(tmp_path) -> None:
+    config = tmp_path / "config.env"
+    config.write_text(
+        "LMA_LOCAL_PORT=8000\nexport LMA_LOCAL_SPEECH=transcribe\nLMA_LOCAL_AWS_REGION=eu-west-1\n"
+    )
+    environment = {k: v for k, v in os.environ.items() if not k.startswith("LMA_LOCAL_")}
+    environment.update(LMA_LOCAL_CONFIG=str(config), LMA_LOCAL_PORT="9000", LMA_LOCAL_SPEECH="asr")
+    result = subprocess.run(
+        ["sh", str(REPO / "lma-local"), "settings"],
+        capture_output=True,
+        text=True,
+        env=environment,
+        timeout=30,
+        check=True,
+    )
+    lines = result.stdout.splitlines()
+    assert "LMA_LOCAL_PORT=9000" in lines
+    assert "LMA_LOCAL_SPEECH=asr" in lines
+    # A line the shell leaves unset still comes from the file.
+    assert "LMA_LOCAL_AWS_REGION=eu-west-1" in lines
+
+
+def test_an_unknown_command_lists_every_command() -> None:
+    result = subprocess.run(
+        ["sh", str(REPO / "lma-local"), "no-such-command"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode != 0
+    for command in (
+        "up",
+        "down",
+        "reset",
+        "password",
+        "status",
+        "logs",
+        "settings",
+        "smoke",
+        "help",
+    ):
+        assert command in result.stderr
 
 
 # ── the compose files ───────────────────────────────────────────────────────

@@ -647,6 +647,7 @@ local-password: ## Print the local deployment's sign-in password
 local-smoke: ## Start the local deployment and stream a recording through it end to end (Docker)
 	./lma-local up
 	./lma-local smoke
+	@# Asked from the host with curl, to check the port as published on 127.0.0.1.
 	@curl -fsS -o /dev/null "http://127.0.0.1:$${LMA_LOCAL_PORT:-8787}/" && echo "The web UI answers on 127.0.0.1:$${LMA_LOCAL_PORT:-8787}."
 
 local-compose-check: ## Validate the local deployment's compose files in each combination ./lma-local uses (docker compose)

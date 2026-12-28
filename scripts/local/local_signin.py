@@ -7,7 +7,11 @@ A local deployment has no Amazon Cognito user pool. It has one user, an
 Admin, who signs in with a password: the one in ``LMA_LOCAL_PASSWORD``, or
 else one generated on first start and kept in the deployment's state
 directory, readable by its owner only (``lma-local password`` prints it).
-The server that checks it listens on this machine's loopback address only.
+The server that checks it runs in the deployment's ``lma`` container. Inside
+that container it listens on all of the container's addresses, which is what
+a published port reaches, and it refuses to do so outside a container; the
+port is published on ``127.0.0.1`` only, and the server answers only requests
+that name it as ``127.0.0.1:<port>`` or ``localhost:<port>``.
 
 A successful sign-in returns an ID token and an access token shaped as
 Cognito's (the claims the API's authorizer, the web UI and the transcriber

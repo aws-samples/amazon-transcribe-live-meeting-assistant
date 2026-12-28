@@ -449,16 +449,19 @@ class _Worker:
         self.process.start()
         child.close()
         self.connection = parent
+        # Each process gets its own dict of waiting invocations, and its reader
+        # only settles those: a previous process's late EOF cannot fail
+        # invocations sent to this one.
         self.pending = {}
-        threading.Thread(target=self._read, args=(parent,), daemon=True).start()
+        threading.Thread(target=self._read, args=(parent, self.pending), daemon=True).start()
         LOGGER.info("started %s (pid %s)", self.spec["id"], self.process.pid)
 
-    def _read(self, connection: Any) -> None:
+    def _read(self, connection: Any, pending: dict) -> None:
         while True:
             try:
                 message = connection.recv()
             except (EOFError, OSError):
-                for future in list(self.pending.values()):
+                for future in list(pending.values()):
                     if not future.done():
                         future.set_exception(
                             FunctionFailed("Runtime.ExitError", f"{self.spec['id']} exited")
@@ -467,7 +470,7 @@ class _Worker:
             kind = message[0]
             if kind == "result":
                 _, invocation_id, ok, value = message
-                future = self.pending.pop(invocation_id, None)
+                future = pending.pop(invocation_id, None)
                 if future is not None:
                     if ok:
                         future.set_result(value)
