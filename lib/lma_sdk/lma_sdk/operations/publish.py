@@ -78,6 +78,7 @@ class PublishOperations:
         allow_untracked: bool = False,
         progress_callback: Callable[[str, str], None] | None = None,
         image_builder: str | None = None,
+        govcloud: bool = False,
     ) -> PublishResult:
         """Publish LMA artifacts to S3.
 
@@ -103,6 +104,10 @@ class PublishOperations:
                 on a host where Docker is not installed; an installed Docker that
                 cannot build is an error), ``local`` or ``remote``. Default:
                 ``LMA_IMAGE_BUILDER``, then ``auto``.
+            govcloud: Also produce the AWS GovCloud (US) templates
+                (``lma-main-govcloud.yaml``; ``PublishResult.govcloud_template_url``),
+                transformed and linted for us-gov-west-1. Always on in a GovCloud
+                Region; us-gov-east-1 is refused.
 
         Returns:
             PublishResult with per-stack outcomes and deployment URLs.
@@ -128,5 +133,6 @@ class PublishOperations:
             force=force,
             allow_untracked=allow_untracked,
             image_builder=image_builder,
+            govcloud=govcloud,
         )
         return self._publisher.publish(config, progress_callback)

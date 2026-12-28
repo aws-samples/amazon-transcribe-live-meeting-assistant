@@ -205,7 +205,7 @@ const EmbedMeetingLoader = ({ params, sendToParent }) => {
       monoDisplaySource.connect(channelMerger.current, 0, 1);
 
       try {
-        await audioContext.current.audioWorklet.addModule('./worklets/recording-processor.js');
+        await audioContext.current.audioWorklet.addModule(`${import.meta.env.BASE_URL}worklets/recording-processor.js`);
       } catch (error) {
         logger.error('Error registering AudioWorklet processor:', error);
       }

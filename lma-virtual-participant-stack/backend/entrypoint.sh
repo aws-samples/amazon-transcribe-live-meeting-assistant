@@ -182,10 +182,32 @@ if [ "$VNC_READY" = false ]; then
 fi
 
 echo "Starting WebSocket proxy (websockify)..."
-websockify \
+# Where nothing in front of the load balancer checks the viewer's token (AWS
+# GovCloud (US): no CloudFront and Lambda@Edge), websockify checks it itself,
+# with the token plugin in vnc/lma_vnc_token.py and the deployment's signing
+# secret, written to a file only this user can read. A secret that cannot be
+# fetched leaves the file empty, and every viewer is refused.
+WEBSOCKIFY_ENV=()
+WEBSOCKIFY_TOKEN_ARGS=()
+WEBSOCKIFY_TARGET=(localhost:5900)
+if [ -n "$VNC_TOKEN_SIGNING_SECRET_ARN" ] && [ "$LOCAL_TEST" != "true" ]; then
+    VNC_TOKEN_SECRET_FILE=/tmp/.vnc_token_secret
+    ( umask 077 && aws secretsmanager get-secret-value \
+        --secret-id "$VNC_TOKEN_SIGNING_SECRET_ARN" \
+        --query SecretString --output text \
+        --region "${AWS_REGION:-us-gov-west-1}" > "$VNC_TOKEN_SECRET_FILE" 2>/dev/null ) \
+        && echo "✓ Live view token check enabled in this task" \
+        || { : > "$VNC_TOKEN_SECRET_FILE"; echo "⚠️  Could not read the live view token signing secret; the live view will refuse every viewer" >&2; }
+    WEBSOCKIFY_ENV=(PYTHONPATH="/srv/vnc${PYTHONPATH:+:$PYTHONPATH}")
+    # The plugin chooses the target (the local VNC server) for an admitted viewer.
+    WEBSOCKIFY_TOKEN_ARGS=(--token-plugin lma_vnc_token.SignedViewerToken --token-source "$VNC_TOKEN_SECRET_FILE")
+    WEBSOCKIFY_TARGET=()
+fi
+env "${WEBSOCKIFY_ENV[@]}" websockify \
     --web /usr/share/novnc \
+    "${WEBSOCKIFY_TOKEN_ARGS[@]}" \
     0.0.0.0:5901 \
-    localhost:5900 \
+    "${WEBSOCKIFY_TARGET[@]}" \
     > /tmp/websockify.log 2>&1 &
 
 WEBSOCKIFY_PID=$!

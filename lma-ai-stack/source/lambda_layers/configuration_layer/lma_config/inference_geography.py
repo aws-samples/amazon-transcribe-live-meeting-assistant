@@ -319,6 +319,25 @@ def configured_geography(store: Any = None) -> str:
     return value if value in GEOGRAPHIES else GLOBAL
 
 
+#: The AWS GovCloud (US) Regions' prefix. They have no ``global.`` inference
+#: profiles, so ``global`` is read as ``geography`` there (:func:`effective_geography`).
+GOVCLOUD_REGION_PREFIX = "us-gov-"
+
+
+def effective_geography(geography: str, region: str) -> str:
+    """The geography a call from ``region`` runs under, for the saved ``geography``.
+
+    In AWS GovCloud (US) no model is offered through a ``global.`` profile, so
+    ``global`` (the default, and the value of a deployment that never saved the
+    setting) runs as ``geography``: the shipped ``global.`` model ids are called
+    through their ``us-gov.`` profiles, and inference stays in the GovCloud
+    geography. Elsewhere the saved value is used as it is.
+    """
+    if geography == GLOBAL and region.startswith(GOVCLOUD_REGION_PREFIX):
+        return GEOGRAPHY
+    return geography
+
+
 def resolve_model_id(model_id: str, *, region: str = "", store: Any = None) -> str:
     """The id to call Amazon Bedrock with for ``model_id``, under the saved geography.
 
@@ -329,12 +348,11 @@ def resolve_model_id(model_id: str, *, region: str = "", store: Any = None) -> s
         ModelUnavailableInGeography: see :func:`resolve_for_geography`.
         InferenceGeographyUnreadable: see :func:`configured_geography`.
     """
-    geography = configured_geography(store)
+    region = region or os.environ.get("AWS_REGION", "")
+    geography = effective_geography(configured_geography(store), region)
     if geography == GLOBAL or not model_id:
         return model_id
-    resolution = resolve_for_geography(
-        model_id, geography, region or os.environ.get("AWS_REGION", "")
-    )
+    resolution = resolve_for_geography(model_id, geography, region)
     _log_once(resolution)
     return resolution.model_id
 

@@ -158,6 +158,13 @@ jobs:
         if: steps.areas.outputs.arn_partitions != 'false'
         run: make check-arn-partitions
 
+      # The AWS GovCloud (US) transform `lma publish --govcloud` runs, over the
+      # source templates, then cfn-lint for us-gov-west-1
+      # (scripts/ci/check_govcloud_templates.py).
+      - name: Check the AWS GovCloud (US) templates
+        if: steps.areas.outputs.govcloud_templates != 'false'
+        run: make check-govcloud-templates
+
       # ruff check + format check over the Lambda functions, the Lambda layers,
       # scripts/pr_review, scripts/ci and the demo recorder (read-only; `make lint-python`
       # is the fixing form).

@@ -84,6 +84,10 @@ class PublishConfig(BaseModel):
     # "remote".
     # None reads LMA_IMAGE_BUILDER, then "auto".
     image_builder: str | None = None
+    # Also produce the AWS GovCloud (US) templates (lma-main-govcloud.yaml and
+    # their nested copies under <version>/govcloud/), transformed and linted for
+    # us-gov-west-1. Switched on for every us-gov- Region whatever this says.
+    govcloud: bool = False
 
 
 class StackPublishResult(BaseModel):
@@ -111,3 +115,7 @@ class PublishResult(BaseModel):
     stack_results: list[StackPublishResult] = Field(default_factory=list)
     duration_seconds: float = 0.0
     message: str = ""
+    # Set by a GovCloud publish: the main template to deploy in AWS GovCloud
+    # (US), and what the transform changed.
+    govcloud_template_url: str = ""
+    govcloud_summary: list[str] = Field(default_factory=list)

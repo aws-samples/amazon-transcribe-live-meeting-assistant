@@ -65,9 +65,14 @@ aws cloudformation package \
 --region ${REGION} || exit 1
 echo "Uploading template file to: ${s3_template}"
 aws s3 cp ${tmpdir}/${template} ${s3_template}
-echo "Validating template"
-aws cloudformation validate-template --template-url ${https_template} > /dev/null || exit 1
-echo "Validated: ${https_template}"
+if [ "${LMA_SKIP_TEMPLATE_VALIDATION:-}" = "1" ]; then
+  # A GovCloud publish (lma publish --govcloud) validates the GovCloud copy instead.
+  echo "Not validating ${https_template} (LMA_SKIP_TEMPLATE_VALIDATION=1)"
+else
+  echo "Validating template"
+  aws cloudformation validate-template --template-url ${https_template} > /dev/null || exit 1
+  echo "Validated: ${https_template}"
+fi
 
 if $PUBLIC; then
   echo "Setting public read ACLs on published artifacts"

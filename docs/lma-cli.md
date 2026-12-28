@@ -56,6 +56,7 @@ lma publish --public
 | `--public` | Make artifacts publicly readable |
 | `--force` | Force full rebuild (delete checksums) |
 | `--image-builder [auto\|local\|remote]` | Where the container images are built: `local` Docker with buildx, `remote` (AWS CodeBuild in the publishing account), or `auto` (local Docker, or remote on a host where Docker is not installed). Default: `LMA_IMAGE_BUILDER`, then `auto`. See [Building the images without Docker](deployment-artifacts.md#building-the-images-without-docker) |
+| `--govcloud / --no-govcloud` | Also produce the AWS GovCloud (US) templates, `lma-main-govcloud.yaml`, transformed and linted with cfn-lint for us-gov-west-1. Always on in a `us-gov-` Region; us-gov-east-1 is refused. See [Deploying in AWS GovCloud (US)](govcloud-deployment.md) |
 | `--version TEXT` | Override version string |
 | `--no-validate` | Skip CloudFormation template validation |
 | `-v, --verbose` | Enable verbose build output |
@@ -111,6 +112,7 @@ lma deploy --stack-name MyLMA --template-file /tmp/lma-main.yaml --wait
 | `--bucket-basename TEXT` | S3 bucket basename (used with `--from-code`) |
 | `--prefix TEXT` | S3 key prefix (default: lma, used with `--from-code`) |
 | `--public` | Make S3 artifacts publicly readable (used with `--from-code`) |
+| `--govcloud / --no-govcloud` | Deploy the AWS GovCloud (US) template that `--from-code` builds; never the commercial one. Always on in a `us-gov-` Region, where a `--template-url` must name a GovCloud template. See [Deploying in AWS GovCloud (US)](govcloud-deployment.md) |
 | `--clean-build` | Force full rebuild (used with `--from-code`) |
 | `--no-validate-template` | Skip CloudFormation template validation (used with `--from-code`) |
 

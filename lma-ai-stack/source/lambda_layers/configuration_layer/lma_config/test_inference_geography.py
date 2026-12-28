@@ -173,11 +173,28 @@ def test_no_id_in_the_geography_is_refused_rather_than_left_global(region, model
 
 
 def test_a_region_the_catalogue_lacks_is_mapped_by_rule_unchecked() -> None:
-    resolution = resolve_for_geography(SONNET, GEOGRAPHY, "us-gov-west-1")
+    resolution = resolve_for_geography(SONNET, GEOGRAPHY, "us-gov-east-1")
     assert resolution.model_id == "us-gov.anthropic.claude-sonnet-5-5"
     assert not resolution.verified
     # A region with no geography profile gets the plain id, never the global one.
     assert resolved(SONNET, GEOGRAPHY, "me-central-1") == "anthropic.claude-sonnet-5-5"
+
+
+def test_govcloud_west_resolves_the_shipped_defaults_through_us_gov_profiles() -> None:
+    for model_id, expected in (
+        (SONNET, "us-gov.anthropic.claude-sonnet-5-5"),
+        ("global.anthropic.claude-haiku-5-5", "us-gov.anthropic.claude-haiku-5-5"),
+        (
+            "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "us-gov.anthropic.claude-haiku-4-5-20251001-v1:0",
+        ),
+    ):
+        resolution = resolve_for_geography(model_id, GEOGRAPHY, "us-gov-west-1")
+        assert resolution.model_id == expected
+        assert resolution.verified
+    # Nova 2 Lite has no GovCloud profile: refused, not left global.
+    with pytest.raises(ModelUnavailableInGeography):
+        resolve_for_geography("global.amazon.nova-2-lite-v1:0", GEOGRAPHY, "us-gov-west-1")
 
 
 # ── In-region only ──────────────────────────────────────────────────────────
@@ -256,6 +273,33 @@ def test_resolve_model_id_reads_the_setting_and_the_region(monkeypatch) -> None:
 def test_resolve_model_id_under_global_returns_the_id_untouched(monkeypatch) -> None:
     _with_geography(monkeypatch, GLOBAL)
     assert geo.resolve_model_id(SONNET, region="eu-west-1") == SONNET
+
+
+def test_resolve_model_id_in_govcloud_reads_global_as_geography(monkeypatch) -> None:
+    # AWS GovCloud (US) has no global. profiles: the shipped defaults run through
+    # their us-gov. profiles without anyone saving the setting.
+    _with_geography(monkeypatch, GLOBAL)
+    monkeypatch.setenv("AWS_REGION", "us-gov-west-1")
+    assert geo.resolve_model_id(SONNET) == "us-gov.anthropic.claude-sonnet-5-5"
+    assert (
+        geo.resolve_model_id(SONNET, region="us-gov-west-1") == "us-gov.anthropic.claude-sonnet-5-5"
+    )
+    # A commercial Region is unchanged.
+    assert geo.resolve_model_id(SONNET, region="us-east-1") == SONNET
+
+
+@pytest.mark.parametrize(
+    ("saved", "region", "expected"),
+    [
+        (GLOBAL, "us-gov-west-1", GEOGRAPHY),
+        (GLOBAL, "us-east-1", GLOBAL),
+        (GLOBAL, "", GLOBAL),
+        (IN_REGION, "us-gov-west-1", IN_REGION),
+        (GEOGRAPHY, "us-gov-west-1", GEOGRAPHY),
+    ],
+)
+def test_effective_geography(saved, region, expected) -> None:
+    assert geo.effective_geography(saved, region) == expected
 
 
 def test_resolve_model_id_logs_a_change_once(monkeypatch, caplog) -> None:

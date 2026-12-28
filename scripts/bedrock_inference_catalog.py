@@ -166,6 +166,15 @@ def main(argv: List[str]) -> int:
         listed = regions[region]
         print(f"{region}: {len(listed['profiles'])} profiles, {len(listed['inRegion'])} in-region")
 
+    # The AWS GovCloud (US) Regions are listed with credentials in that partition,
+    # so a run with commercial credentials keeps their entries (and the reverse).
+    def partition(region: str) -> str:
+        return "aws-us-gov" if region.startswith("us-gov-") else "aws"
+
+    listed_partitions = {partition(r) for r in args.regions}
+    for region, listed in catalog.get("regions", {}).items():
+        if partition(region) not in listed_partitions:
+            regions[region] = listed
     catalog["listedOn"] = datetime.date.today().isoformat()
     catalog["models"] = bases
     catalog["regions"] = dict(sorted(regions.items()))
