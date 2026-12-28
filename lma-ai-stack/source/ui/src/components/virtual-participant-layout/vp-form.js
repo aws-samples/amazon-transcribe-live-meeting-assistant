@@ -10,6 +10,7 @@
 import { googleMeetCode, googleMeetIdError } from './google-meet';
 import { MAX_AGENDA_CHARS } from '../common/agenda';
 import { isMeetingUrl } from './launch-settings';
+import { meetingLinkPlatformError } from './meeting-clouds';
 import { EMPTY_VP_PREPARATION, vpPreparationProblem } from '../common/meeting-preparation';
 
 export const EMPTY_VP_FORM = {
@@ -83,9 +84,14 @@ export const browserTimeZone = () => {
 
 export const agendaIsTooLong = (agenda) => (agenda || '').trim().length > MAX_AGENDA_CHARS;
 
-/** The meeting ID field's error, which only Google Meet has. */
+/**
+ * The meeting ID field's error: a Google Meet code that is not one, or a Zoom
+ * or Teams link (on any of their clouds) entered under another platform.
+ */
 export const meetingIdError = (form) =>
-  form.meetingPlatform === 'GOOGLE_MEET' ? googleMeetIdError(form.meetingId) : '';
+  form.meetingPlatform === 'GOOGLE_MEET'
+    ? googleMeetIdError(form.meetingId) || meetingLinkPlatformError(form.meetingPlatform, form.meetingId)
+    : meetingLinkPlatformError(form.meetingPlatform, form.meetingId);
 
 /**
  * The meeting ID and password as they are submitted. A join URL carries its

@@ -6276,9 +6276,10 @@ Resources:
         attestation, evidence and the capture gate
       MemorySize: 256
       # Most operations are one read and one write. verifyMeetingConsentEvidence
-      # waits for the verifier's model call; the REST API stops waiting at 29
-      # seconds, and a slower check still stores its result within this.
-      Timeout: 90
+      # waits for the verifier's two model calls (up to 85 seconds); the REST
+      # API stops waiting at 29 seconds, and a slower check still stores its
+      # result within this.
+      Timeout: 120
       Tracing: Active
       Environment:
         Variables:
@@ -6444,8 +6445,11 @@ Resources:
           - index.handler
       Description: Checks a consent evidence screenshot with a vision model
       MemorySize: 512
-      # One model call on one image, which the resolver waits for.
-      Timeout: 60
+      # Two model calls in a row on one image (its text, then its reading),
+      # which the resolver waits for. Each attempt of a call waits up to 45
+      # seconds and is retried within this limit; a check still running at
+      # this limit stores nothing and can be checked again.
+      Timeout: 80
       Tracing: Active
       Environment:
         Variables:
@@ -8606,7 +8610,9 @@ Resources:
                           (for example https://us05web.zoom.us/j/81234567890?pwd=...)
                           may be passed instead of the ID and passcode, and is the most
                           reliable option; a personal meeting link (https://<name>.zoom.us/my/<room>)
-                          works too.
+                          works too. For a ZoomGov meeting (zoomgov.com, zoomgov.mil) or a US government
+                          Teams meeting (gov.teams.microsoft.us, dod.teams.microsoft.us),
+                          pass the full join link.
                       scheduledTime:
                         Type: string
                         Description: ISO 8601 datetime
@@ -8662,7 +8668,9 @@ Resources:
                           (for example https://us05web.zoom.us/j/81234567890?pwd=...)
                           may be passed instead of the ID and passcode, and is the most
                           reliable option; a personal meeting link (https://<name>.zoom.us/my/<room>)
-                          works too.
+                          works too. For a ZoomGov meeting (zoomgov.com, zoomgov.mil) or a US government
+                          Teams meeting (gov.teams.microsoft.us, dod.teams.microsoft.us),
+                          pass the full join link.
                       meetingPassword:
                         Type: string
                         Description: >-

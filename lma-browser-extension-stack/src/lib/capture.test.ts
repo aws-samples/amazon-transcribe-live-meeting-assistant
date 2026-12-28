@@ -147,6 +147,13 @@ describe('platformFromBaseUrl', () => {
     ['https://us02web.zoom.us', 'Zoom'],
     ['https://zoom.us', 'Zoom'],
     ['https://acme.teams.cloud.microsoft', 'Microsoft Teams'],
+    // Government clouds: ZoomGov, Teams GCC High and Teams DoD.
+    ['https://zoomgov.com', 'Zoom'],
+    ['https://www.zoomgov.com', 'Zoom'],
+    ['https://agency.zoomgov.com', 'Zoom'],
+    ['https://www.zoomgov.mil', 'Zoom'],
+    ['https://gov.teams.microsoft.us', 'Microsoft Teams'],
+    ['https://dod.teams.microsoft.us', 'Microsoft Teams'],
   ])('recognises %s by subdomain as %s', (baseUrl, expected) => {
     // Zoom routes the web client through numbered regional hosts, and the
     // manifest registers the reader for all of `*.zoom.us`, so the platform

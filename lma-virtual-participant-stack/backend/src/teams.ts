@@ -33,6 +33,7 @@ import { startDialogWatchdog } from './dialog-watchdog.js';
 import { humanClick, humanType, POSITIONAL_CLICK_TIMEOUT_MS } from './prejoin-actions.js';
 import { cameraToggleState, CameraToggleState } from './blank-camera.js';
 import { gotoMeetingPage, MEETING_HOST_PATTERNS } from './meeting-navigation.js';
+import { teamsBrowserJoinUrl } from './meeting-clouds.js';
 import { createLogger } from './logger.js';
 import { reportTeamsJoined } from './teams-join-method.js';
 import { TEAMS_CAPTIONS } from './caption-platforms.js';
@@ -1726,7 +1727,9 @@ export default class Teams {
             log.info("Getting meeting link.");
             await gotoMeetingPage(
                 page,
-                `https://teams.microsoft.com/v2/?meetingjoin=true#/meet/${details.invite.meetingId}?p=${details.invite.meetingPassword}&anon=true`,
+                // On the meeting's own cloud: commercial (and GCC), GCC High
+                // or DoD (meeting-clouds.ts).
+                teamsBrowserJoinUrl(details.invite.meetingId, details.invite.meetingPassword),
                 MEETING_HOST_PATTERNS.teams,
                 'teams-join',
             );
