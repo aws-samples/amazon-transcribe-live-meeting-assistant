@@ -1005,3 +1005,29 @@ def test_an_id_argument_over_the_key_bound_is_refused_as_invalid() -> None:
     with pytest.raises(errors.ApiError) as raised:
         validate_arguments("getCall", {"CallId": "x" * (MAX_ID_BYTES + 1)})
     assert raised.value.status == 400
+
+
+def test_a_key_field_may_hold_a_full_length_id_and_its_prefix() -> None:
+    from lma_api.validation import MAX_ID_BYTES, MAX_KEY_BYTES, validate_arguments
+
+    long_id = "x" * MAX_ID_BYTES
+    call = {
+        "CallId": long_id,
+        "ListPK": "cls#2026-01-01#s#00",
+        "ListSK": f"ts#2026-01-01T00:00:00.000Z#id#{long_id}",
+        "ExpectedSharedWith": [],
+    }
+    args = validate_arguments(
+        "shareMeetings", {"input": {"Calls": [call], "MeetingRecipients": "a@example.com"}}
+    )
+    assert args["input"]["Calls"][0]["ListSK"].endswith(long_id)
+    with pytest.raises(errors.ApiError):
+        validate_arguments(
+            "shareMeetings",
+            {
+                "input": {
+                    "Calls": [{**call, "ListSK": "x" * (MAX_KEY_BYTES + 1)}],
+                    "MeetingRecipients": "a",
+                }
+            },
+        )

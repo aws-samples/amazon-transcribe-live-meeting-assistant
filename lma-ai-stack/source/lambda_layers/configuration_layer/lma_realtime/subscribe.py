@@ -39,7 +39,7 @@ TYPE = "Subscription"
 #: meeting row (``c#<CallId>``) and the subscription's back-reference
 #: (``s#<field>#<subscription id>#m#<CallId>``) put the CallId in one, and the
 #: bound leaves room for the longest field name and a 64-character id.
-MAX_ARGUMENT_BYTES = 512
+MAX_ARGUMENT_BYTES = 512  # as lma_api.validation.MAX_ID_BYTES, which ID arguments meet first
 
 
 def plan(field: str) -> dict:

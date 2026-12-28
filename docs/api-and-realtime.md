@@ -152,7 +152,7 @@ Some errors carry a `data` member as well. Clients should decide what to do from
 
 | Status | When | Typical `errorType` |
 |---|---|---|
-| 400 | Invalid arguments (including a `nextToken` the API did not issue, or an unknown configuration id), a malformed body, or a condition the request did not meet | `BadRequest`, `ValidationError`, `Lambda:Unhandled`, or none (`null`) |
+| 400 | Invalid arguments (including a `nextToken` the API did not issue, an unknown configuration id, or an `ID` argument longer than 512 bytes, 1,024 for a key field such as `ListSK`), a malformed body, or a condition the request did not meet | `BadRequest`, `ValidationError`, `Lambda:Unhandled`, or none (`null`) |
 | 401 | No ID token, or one that is not valid for this API (expired, from another app client, altered) | `UnauthorizedException` |
 | 403 | The token is valid but the caller's role may not call the field, the item is not shared with them, the change is to a configuration profile the deployment manages, or the Virtual Participant is not one the caller may view | `Unauthorized` (message `Not Authorized to access <field> on type <Type>`), `Lambda:Unhandled` |
 | 403 | An `/iam/op/` request that is not SigV4-signed, or a path or method the API does not have | `MissingAuthenticationTokenException` |
