@@ -744,7 +744,7 @@ class BackendEndpoint:
             )
             return int(answer.get("StatusCode") or 200), extra, answer.get("Payload") or b""
         raise EndpointRefused(
-            403, f"{backend.caller} is not authorized to perform lambda:InvokeFunction on {target}"
+            403, f"AccessDenied: lambda:InvokeFunction on {target} with this key"
         )
 
     def s3_put(self, bucket: str, key: str, method: str, url: str, headers: dict, body: bytes):
