@@ -48,15 +48,14 @@ def answer(**overrides):
 
 def read(text, lma_messages=(), own_names=(), transcript=None):
     """``pure.parse_answer`` for an image whose transcript, unless given, holds the
-    notice and every reply the answer lists: an image showing what the model says."""
+    notice and every reply the answer lists under its sender's name: an image
+    showing what the model says."""
     if transcript is None:
         shown = [NOTICE]
         try:
-            shown += [
-                str(r.get("text") or "")
-                for r in json.loads(text).get("replies") or []
-                if isinstance(r, dict)
-            ]
+            for r in json.loads(text).get("replies") or []:
+                if isinstance(r, dict):
+                    shown += [str(r.get("name") or ""), str(r.get("text") or "")]
         except (ValueError, AttributeError):
             pass
         transcript = "\n".join(shown)
@@ -80,6 +79,7 @@ def test_an_answer_without_json_claims_nothing() -> None:
         "Confidence": 0.0,
         "Summary": None,
         "Transcript": NOTICE,
+        "ReplyTranscript": "",
     }
     assert pure.verdict(parsed)["Verdict"] == "not_visible"
 
@@ -678,6 +678,42 @@ def test_a_reply_missing_from_the_transcript_does_not_confirm_the_record() -> No
     parsed = read(answer(replies=shown), transcript=f"{NOTICE}\nAna Silva")
     judged = pure.verdict(parsed, record, (), None, ["I consent"], ["I object"])
     assert judged["Verdict"] == "not_visible" and judged["MissingParticipants"] == ["Ana Silva"]
+
+
+def test_a_reply_phrase_that_is_only_in_the_notice_does_not_confirm_the_record() -> None:
+    # The notice asks people to reply "I object"; the image shows the notice
+    # alone, and the answer lists Bo Chen's objection, which the record holds.
+    record = [chat("Bo Chen", "objection")]
+    shown = [{"name": "Bo Chen", "text": "I object", "decision": "objection"}]
+    phrases = (["I consent"], ["I object"])
+    for transcript in (NOTICE, f"{NOTICE}\nBo Chen"):
+        parsed = read(answer(replies=shown), transcript=transcript)
+        judged = pure.verdict(parsed, record, (), None, *phrases)
+        assert judged["Verdict"] == "not_visible", transcript
+        assert judged["MissingParticipants"] == ["Bo Chen"]
+    # The same reply written under Bo's name, besides the notice, does.
+    parsed = read(answer(replies=shown), transcript=f"{NOTICE}\nBo Chen\nI object")
+    assert pure.verdict(parsed, record, (), None, *phrases)["Verdict"] == "confirmed"
+
+
+def test_a_reply_confirms_the_record_only_under_its_senders_name() -> None:
+    record = [chat("Ana Silva")]
+    shown = [{"name": "Ana Silva", "text": "LMA, I consent", "decision": "consent"}]
+    phrases = (["I consent"], ["I object"])
+    parsed = read(answer(replies=shown), transcript=f"{NOTICE}\nLMA, I consent")
+    assert pure.verdict(parsed, record, (), None, *phrases)["Verdict"] == "not_visible"
+    parsed = read(answer(replies=shown), transcript=f"{NOTICE}\nSilva, Ana (Guest)\nLMA, I consent")
+    assert pure.verdict(parsed, record, (), None, *phrases)["Verdict"] == "confirmed"
+
+
+def test_without_notices_keeps_the_text_around_a_notice_in_view() -> None:
+    assert pure.without_notices(None, [NOTICE]) is None
+    assert pure.without_notices(f"{NOTICE}\nBo Chen\nI object", [NOTICE]) == "bo chen i object"
+    # A notice that is not in view (fewer than MIN_NOTICE_WORDS of its words)
+    # takes nothing out, so a reply sharing a few of its words is still read.
+    assert pure.without_notices("Bo Chen\nreply I object in the chat", [NOTICE]) == (
+        "bo chen reply i object in the chat"
+    )
 
 
 def test_a_reply_confirms_the_record_only_when_its_quoted_words_say_the_same() -> None:

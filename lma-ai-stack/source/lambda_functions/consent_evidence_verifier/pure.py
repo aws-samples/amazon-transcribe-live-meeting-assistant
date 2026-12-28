@@ -115,7 +115,9 @@ MIN_REPLY_SHARE = 0.8
 
 #: How Bedrock Converse says the model finished its answer. Any other stop
 #: reason (a token limit, a content filter, a guardrail) leaves the answer
-#: incomplete or replaced, and it is read as unreadable.
+#: incomplete or replaced, and the judging answer is read as unreadable. The
+#: transcript call alone keeps what it wrote before a token limit (index.py
+#: ``keep_partial``); a filter or guardrail leaves it unreadable too.
 COMPLETE_STOP_REASONS = ("end_turn", "stop_sequence")
 
 #: The image formats Bedrock Converse accepts, by their leading bytes.
@@ -337,6 +339,46 @@ def notice_in_text(text: Any, notices: Sequence[Any]) -> bool:
     return False
 
 
+def without_notices(transcript: Any, notices: Sequence[Any]) -> Optional[str]:
+    """The image's transcript with the posted notices taken out, for reading replies.
+
+    For each notice the transcript holds (as ``notice_in_text`` counts it), the
+    words it matched, in runs of MIN_NOTICE_RUN or more, are removed, so a
+    reply is looked for only in the text around the notices and the phrases a
+    notice asks for cannot be read as somebody's reply. ``None`` stays ``None``.
+    """
+    if transcript is None:
+        return None
+    seen = _words(transcript)
+    drop: set = set()
+    for notice in notices:
+        expected = _words(notice)
+        if not expected:
+            continue
+        run = max(1, min(MIN_NOTICE_RUN, len(expected)))
+        matcher = SequenceMatcher(None, expected, seen, autojunk=False)
+        blocks = [b for b in matcher.get_matching_blocks() if b.size >= run]
+        if sum(b.size for b in blocks) < min(MIN_NOTICE_WORDS, len(expected)):
+            continue
+        for block in blocks:
+            drop.update(range(block.b, block.b + block.size))
+    return " ".join(word for i, word in enumerate(seen) if i not in drop)
+
+
+def name_in_transcript(name: Any, transcript: Any) -> bool:
+    """Whether every word of a sender's name (without a "(Guest)"-style suffix) is in the transcript."""
+    expected = _words(_NAME_SUFFIX.sub("", name) if isinstance(name, str) else name)
+    seen = set(_words(transcript))
+    return bool(expected) and all(word in seen for word in expected)
+
+
+def _reply_transcript(parsed: Mapping[str, Any]) -> Optional[str]:
+    """The text a verdict reads replies from: ``ReplyTranscript``, else ``Transcript``."""
+    if "ReplyTranscript" in parsed:
+        return parsed["ReplyTranscript"]
+    return parsed.get("Transcript")
+
+
 def text_in_transcript(text: Any, transcript: Any) -> bool:
     """Whether the image's transcript holds a reply's text (MIN_REPLY_SHARE of its words)."""
     expected, seen = _words(text), _words(transcript)
@@ -369,7 +411,10 @@ def reply_supports(
     replies ("LMA consent", "LMA object", "LMA no consent") besides, so a
     reply confirms the record only when its
     words do, whatever decision the model gave it; and with the image's
-    ``transcript`` given, the transcript must hold those words.
+    ``transcript`` given (with the notices taken out, ``without_notices``),
+    the transcript must hold those words and the sender's name as the model
+    read it (an avatar's letters, ``ReadName``, when ``resolve_subject_sender``
+    put a name to them).
 
     This approximates the Virtual Participant's chat matcher
     (``consent-matcher.ts``) rather than reproducing it: that matcher applies
@@ -380,7 +425,10 @@ def reply_supports(
     text = reply.get("Text")
     if not isinstance(text, str) or not text.strip():
         return False
-    if transcript is not None and not text_in_transcript(text, transcript):
+    if transcript is not None and not (
+        text_in_transcript(text, transcript)
+        and name_in_transcript(reply.get("ReadName") or reply.get("Name"), transcript)
+    ):
         return False
     if not consent_phrases and not objection_phrases:
         return True
@@ -538,7 +586,7 @@ def resolve_subject_sender(
             and " ".join(_words(reply.get("Text"))) == wanted
             and not any(could_be(name.casefold(), other) for other in other_names)
         ):
-            reply = {**reply, "Name": sender, "NameFromAvatar": True}
+            reply = {**reply, "Name": sender, "NameFromAvatar": True, "ReadName": name}
         replies.append(reply)
     return {**parsed, "Replies": replies}
 
@@ -666,7 +714,9 @@ def parse_answer(
     only when it holds ``notice`` or one of ``lma_messages``, the notices as
     posted (``notice_in_text``); ``NoticeVisible`` only when, besides, the
     model said the notice is visible. The model's own say-so is never enough.
-    The transcript is kept, unstored, as ``Transcript`` for the verdict.
+    The transcript is kept, unstored, as ``Transcript``, and with the notices
+    taken out (``without_notices``) as ``ReplyTranscript``, which the verdict
+    reads replies from.
 
     Replies that are LMA's own messages (see ``is_lma_message``) are left out:
     only a participant replies to the notice. When the model listed one of
@@ -705,7 +755,8 @@ def parse_answer(
     if confidence != confidence:  # NaN
         confidence = 0.0
     any_objection = _bool(answer.get("anyObjection"))
-    matches = readable and notice_in_text(transcript, [m for m in [notice, *lma_messages] if m])
+    posted = [m for m in [notice, *lma_messages] if m]
+    matches = readable and notice_in_text(transcript, posted)
     if lma_objection and all(r["Decision"] == rules.DECISION_CONSENT for r in replies):
         any_objection = False
     return {
@@ -717,6 +768,7 @@ def parse_answer(
         "Confidence": round(min(1.0, max(0.0, confidence)), 3),
         "Summary": rules.clip(answer.get("summary"), MAX_SUMMARY_LENGTH),
         "Transcript": transcript,
+        "ReplyTranscript": without_notices(transcript, posted),
     }
 
 
@@ -755,6 +807,8 @@ def _latest_visible(replies: Sequence[Mapping[str, Any]]) -> Dict[str, Dict[str,
             "Decision": decision,
             "Earlier": earlier,
         }
+        if reply.get("ReadName"):
+            latest[key]["ReadName"] = reply.get("ReadName")
     return latest
 
 
@@ -928,7 +982,7 @@ def verdict(
             e.get("Decision"),
             consent_phrases,
             objection_phrases,
-            parsed.get("Transcript"),
+            _reply_transcript(parsed),
         )
         for key, e in expected
     ]
@@ -1069,7 +1123,7 @@ def caption_verdict(
             rules.DECISION_OBJECTION,
             consent_phrases,
             objection_phrases,
-            parsed.get("Transcript"),
+            _reply_transcript(parsed),
         )
     ):
         result = VERDICT_CONFIRMED
@@ -1084,7 +1138,7 @@ def caption_verdict(
         subject.get("Decision"),
         consent_phrases,
         objection_phrases,
-        parsed.get("Transcript"),
+        _reply_transcript(parsed),
     ):
         result = VERDICT_CONFIRMED
         explanation = (
