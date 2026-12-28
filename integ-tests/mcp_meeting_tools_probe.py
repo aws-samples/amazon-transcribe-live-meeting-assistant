@@ -15,7 +15,8 @@ holds one key:
 1. a key with the read scope, with which a write tool must be refused and must
    leave nothing behind, and with which search_lma_meetings is asked for the
    last 30 days (startDate and endDate) and once with a startDate that is no
-   date;
+   date, and list_meetings is called once while the meeting's Participants
+   attribute holds an entry it cannot read (put back straight after);
 2. a key with the read-write scope, with which it reads get_meeting_transcript
    (format json) page by page with its nextToken while segments are added,
    pushes guidance and reads it back (with list_meeting_guidance and
@@ -273,11 +274,43 @@ class Probe:
             self.observed["read_key_context_refused"] = error and "read-write" in str(answer)
             error, answer = self.call(key, "get_meeting_transcript", {"meetingId": self.call_id, "format": "json"})
             self.observed["read_key_reads"] = not error
+            # An id over the API's bound fails the tool's backend read.
+            error, answer = self.call(key, "get_virtual_participant_status", {"virtualParticipantId": "x" * 1000})
+            self.observed["vp_status_backend_failure"] = {"error": error, "text": str(answer)}
+            self._list_meetings_failure(key)
             self._date_bounded_search(key)
         finally:
             self.revoke(prefix)
         self.observed["guidance_after_read_key"] = self._guidance_rows()
         self.observed["meeting_after_read_key"] = self.meeting_row() is not None
+
+    def _list_meetings_failure(self, key: str) -> None:
+        """list_meetings over a meeting row whose Participants it cannot read.
+
+        The row is changed for this one call and put back in a ``finally``.
+        """
+        row_key = {"PK": {"S": f"c#{self.call_id}"}, "SK": {"S": f"c#{self.call_id}"}}
+        original = (self.meeting_row() or {}).get("Participants")
+        self.d.ddb.update_item(
+            TableName=self.d.table,
+            Key=row_key,
+            UpdateExpression="SET Participants = :p",
+            ConditionExpression="attribute_exists(PK)",
+            ExpressionAttributeValues={":p": {"L": [{"S": "Integ Speaker"}, {"M": {"Name": {"S": "x"}}}]}},
+        )
+        try:
+            error, answer = self.call(key, "list_meetings", {"participant": "integ-no-such-participant", "limit": 1})
+            self.observed["list_meetings_failure"] = {"error": error, "text": str(answer)}
+        finally:
+            if original is None:
+                self.d.ddb.update_item(TableName=self.d.table, Key=row_key, UpdateExpression="REMOVE Participants")
+            else:
+                self.d.ddb.update_item(
+                    TableName=self.d.table,
+                    Key=row_key,
+                    UpdateExpression="SET Participants = :p",
+                    ExpressionAttributeValues={":p": original},
+                )
 
     def _date_bounded_search(self, key: str) -> None:
         """search_lma_meetings with startDate and endDate, and with a value that is no date.

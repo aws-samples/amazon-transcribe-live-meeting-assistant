@@ -34,7 +34,17 @@ from graphql import (
     get_named_type,
     parse,
 )
-from test_mcp_library import ADMIN, IAM, RECORDS, FakeTable, _export, _run
+
+# resolved: no DNS, since an import resolves each OAuth token URL's host.
+from test_mcp_library import (  # pylint: disable=unused-import
+    ADMIN,
+    IAM,
+    RECORDS,
+    FakeTable,
+    _export,
+    _run,
+    resolved,  # noqa: F401
+)
 
 AI_STACK = Path(__file__).resolve().parents[3]
 SCHEMA = AI_STACK / "source" / "api" / "schema.graphql"

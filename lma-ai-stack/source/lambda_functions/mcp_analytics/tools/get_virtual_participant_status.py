@@ -118,7 +118,9 @@ def execute(
     result = appsync_client.execute(query, variables)
 
     if "errors" in result:
-        raise ValueError(f"Failed to load virtual participant: {result['errors'][0]['message']}")
+        # Not a refusal written for the caller: the tool call is answered with
+        # the generic message and a reference, and this text is only logged.
+        raise RuntimeError(f"getVirtualParticipant failed: {result['errors'][0].get('message')}")
 
     vp = (result.get("data") or {}).get("getVirtualParticipant")
     if not vp:

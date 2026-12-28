@@ -54,6 +54,7 @@ import logging
 import os
 import re
 import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from urllib.parse import quote
@@ -104,6 +105,12 @@ EMAIL_PATTERN = re.compile(r"^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$"
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+def pool_accepts_username(username: str) -> bool:
+    """Whether the user pool can hold ``username``: Cognito's pattern,
+    ``[\\p{L}\\p{M}\\p{S}\\p{N}\\p{P}]+``, of at most 128 characters."""
+    return 0 < len(username) <= 128 and all(unicodedata.category(c)[0] in "LMSNP" for c in username)
 
 
 class UnauthorizedError(Exception):
@@ -589,6 +596,10 @@ def set_user_account_names(event, args):
     if not username:
         raise ValidationError("username is required")
     names = _clean_names(payload) or ("", [])
+    if not pool_accepts_username(username):
+        # A username the user pool refuses (its length or characters) names nobody;
+        # checked here so that any other Cognito parameter error stays a server error.
+        raise ValidationError(f"User {username} not found")
     try:
         resp = cognito.admin_get_user(UserPoolId=USER_POOL_ID, Username=username)
     except cognito.exceptions.UserNotFoundException as exc:

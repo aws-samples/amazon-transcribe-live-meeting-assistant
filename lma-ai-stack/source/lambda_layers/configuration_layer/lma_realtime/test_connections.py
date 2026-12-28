@@ -338,7 +338,7 @@ def test_a_subscription_argument_over_the_key_bound_is_refused_before_any_read(f
     connected(handler)
     handler.handle(
         frame_event(
-            {"action": "subscribe", "id": "s1", "field": field, "args": {"CallId": "x" * 600}}
+            {"action": "subscribe", "id": "s1", "field": field, "args": {"CallId": "x" * 1000}}
         )
     )
     frame = sender.frames("k1")[0]

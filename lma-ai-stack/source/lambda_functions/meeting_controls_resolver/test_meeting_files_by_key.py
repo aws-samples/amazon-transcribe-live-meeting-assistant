@@ -86,6 +86,7 @@ def _delete_meeting(monkeypatch, s3, details, table=None, executed=None):
         "delete_assistant_attachments",
         "delete_meeting_notifications",
         "delete_meeting_whiteboards",
+        "delete_meeting_consents",
         "release_storage_name",
     ):
         monkeypatch.setattr(index, step, lambda callid: 0)

@@ -209,6 +209,22 @@ class TestListMeetingsThroughTheEndpoint(unittest.TestCase):
 
         self.assertEqual([m["meetingId"] for m in answer["meetings"]], ["theirs"])
 
+    def test_a_failure_while_listing_is_answered_with_the_fixed_message_and_a_reference(self):
+        rows = [row("corrupt", Participants=["Ann", {"Name": "x"}])]
+
+        with self.assertLogs(index.logger, "ERROR") as logged:
+            result = call({"participant": "zed"}, rows)
+
+        self.assertTrue(result["isError"])
+        text = result["content"][0]["text"]
+        self.assertTrue(
+            text.startswith(f"Error: {index.INTERNAL_ERROR_MESSAGE} (Reference: "), text
+        )
+        reference = text.rsplit("(Reference: ", 1)[1].rstrip(")")
+        self.assertNotIn("Failed to list meetings", text)
+        self.assertNotIn("lower", text)
+        self.assertTrue(any(reference in line for line in logged.output), logged.output)
+
     def test_the_status_is_described_with_its_accepted_values_in_tools_list(self):
         listed = {tool["name"]: tool for tool in index.MCP_TOOLS}["list_meetings"]
 

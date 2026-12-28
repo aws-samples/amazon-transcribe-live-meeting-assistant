@@ -18,6 +18,7 @@ from urllib.parse import unquote, urlparse
 
 import auto_share
 import boto3
+import meeting_consents
 from appsync_utils import AppsyncRequestsGqlClient
 from boto3.dynamodb.conditions import Attr
 from botocore.config import Config as BotoCoreConfig
@@ -62,11 +63,18 @@ S3_ASSISTANT_ATTACHMENTS_PREFIX = environ.get(
 S3_VIDEO_RECORDINGS_PREFIX = environ.get("S3_VIDEO_RECORDINGS_PREFIX", "lma-video-recordings/")
 S3_VIDEO_CHUNKS_PREFIX = environ.get("S3_VIDEO_CHUNKS_PREFIX", "lma-video-chunks/")
 # The RecordingDeletionTrigger a meeting's deletion records (transcript_deletion
-# records its own triggers in the same attribute).
+# records its own triggers in the same attribute), and the Trigger the
+# transcript deletion function is invoked with to remove a deleted meeting's
+# knowledge base entries.
 MEETING_DELETED_TRIGGER = "meeting-deleted"
 VP_TABLE_NAME = environ.get("VP_TABLE_NAME")
 VP_TASK_REGISTRY_TABLE_NAME = environ.get("VP_TASK_REGISTRY_TABLE_NAME")
 KINESIS_STREAM_NAME = environ.get("KINESIS_STREAM_NAME")
+# The transcript knowledge base, when the deployment has one, and the function
+# that removes a deleted meeting's entries from it (transcript_deletion's
+# meeting-deleted trigger), invoked asynchronously so that it is retried.
+TRANSCRIPT_KB_ID = environ.get("TRANSCRIPT_KB_ID", "")
+TRANSCRIPT_DELETION_FUNCTION_ARN = environ.get("TRANSCRIPT_DELETION_FUNCTION_ARN", "")
 
 logger = logging.getLogger(__name__)
 # Sized for MEETING_CONCURRENCY meetings each deleting SEGMENT_CONCURRENCY
@@ -80,6 +88,7 @@ ddbTable = ddb.Table(LCA_CALL_EVENTS_TABLE)
 s3_client = boto3.client("s3")
 kinesis_client = boto3.client("kinesis")
 ecs_client = boto3.client("ecs")
+lambda_client = boto3.client("lambda")
 
 # Common functions
 
@@ -825,6 +834,64 @@ def delete_consent_evidence(callid):
     return images
 
 
+def _all_virtual_participants():
+    """Every Virtual Participant record, page after page."""
+    if not VP_TABLE_NAME:
+        return
+    vp_table = ddb.Table(VP_TABLE_NAME)
+    kwargs = {}
+    while True:
+        response = vp_table.scan(**kwargs)
+        yield from response.get("Items", [])
+        last = response.get("LastEvaluatedKey")
+        if not last:
+            return
+        kwargs["ExclusiveStartKey"] = last
+
+
+def consent_lookups():
+    """The reads that find the people of many meetings, made once for a batch."""
+    return meeting_consents.BatchLookups(ddbTable, _all_virtual_participants)
+
+
+def delete_meeting_consents(callid, expired=False, lookups=None):
+    """Remove what consent given in advance keeps for the meeting (meeting_consents.py).
+
+    The meeting's consents to it and its requests to be added, and the meeting
+    from the people's other consents. The meeting record is read for its
+    participant list, which names people to look under, unless it has
+    ``expired``. Its Virtual Participants are read too, while their records
+    exist: from ``lookups`` (consent_lookups) when a batch shares them, which
+    also holds the addresses whose consents name the meeting.
+    """
+    meeting = None if expired else _read_meeting(callid)
+    if lookups is not None:
+        return meeting_consents.delete_meeting_consents(
+            ddbTable, callid, meeting, lookups.vps(callid), lookups.givers(callid)
+        )
+    vps = list(_virtual_participants_of(ddb.Table(VP_TABLE_NAME), callid)) if VP_TABLE_NAME else []
+    return meeting_consents.delete_meeting_consents(ddbTable, callid, meeting, vps)
+
+
+def request_knowledge_base_removal(callid):
+    """Have the meeting's transcript and summary entries removed from the transcript knowledge base.
+
+    After its files have been deleted. Asynchronous: the transcript deletion
+    function waits out a sync of the knowledge base that is running, and Lambda
+    tries it again, then keeps it on that function's dead-letter queue, if the
+    sync goes on. Returns whether it was asked; a deployment without the
+    knowledge base has nothing to remove.
+    """
+    if not TRANSCRIPT_KB_ID or not TRANSCRIPT_DELETION_FUNCTION_ARN:
+        return False
+    lambda_client.invoke(
+        FunctionName=TRANSCRIPT_DELETION_FUNCTION_ARN,
+        InvocationType="Event",
+        Payload=json.dumps({"CallId": callid, "Trigger": MEETING_DELETED_TRIGGER}).encode("utf-8"),
+    )
+    return True
+
+
 # Delete Meetings
 
 
@@ -869,6 +936,8 @@ def delete_meetings(calls, owner):
             return {"Result": "Meetings deleted successfully"}
 
         first_exc = None
+        # Shared by the batch's meetings: one read of each, not one per meeting.
+        lookups = consent_lookups()
         workers = max(1, min(MEETING_CONCURRENCY, len(calls)))
         logger.info("Deleting %d meetings with concurrency=%d", len(calls), workers)
         with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -881,6 +950,7 @@ def delete_meetings(calls, owner):
                     call["ListPK"],
                     call["ListSK"],
                     owner,
+                    lookups=lookups,
                 ): call["CallId"]
                 for call in calls
             }
@@ -898,8 +968,16 @@ def delete_meetings(calls, owner):
     return {"Result": "Meetings deleted successfully"}
 
 
-def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner):
+def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner, lookups=None):
     try:
+        # First, while the meeting's record and its Virtual Participants'
+        # records, whose participant lists name the people, are still there:
+        # the consents given in advance to the meeting and its requests to be
+        # added (delete_meeting_consents).
+        if lookups is None:
+            delete_meeting_consents(callid)
+        else:
+            delete_meeting_consents(callid, lookups=lookups)
         # Run the independent preparation steps in parallel:
         #  1. Virtual Participant cleanup (paginated scan + ECS/DDB writes)
         #  2. Deletion of every item of the meeting's transcript (PK trs#<CallId>)
@@ -938,6 +1016,10 @@ def delete_meeting(appsync_session, schema, callid, listPK, listSK, owner):
             assistant_files_future.result()
             notifications_future.result()
             whiteboards_future.result()
+
+        # Its transcript and summary files are gone: their entries in the
+        # transcript knowledge base go now too, rather than at its next sync.
+        request_knowledge_base_removal(callid)
 
         call_details = (details_result or {}).get("getCall") or {}
         shared_with = call_details.get("SharedWith")
@@ -1877,19 +1959,25 @@ def _expired_meeting_id(record: Mapping[str, Any]) -> str | None:
 
 
 def handle_expired_meetings(records, deadline: float | None = None) -> list:
-    """Delete the consent evidence images of meeting records their time to live removed.
+    """Delete the consent evidence images, and the consents given in advance to the
+    meeting, of meeting records their time to live removed.
 
     The consent record is part of the meeting record, so its images are kept
     exactly as long as the record: deleting a meeting deletes them first
     (delete_meeting), and this deletes them, every version and delete marker,
-    when the record expires. The record is read first, consistently, so that a
-    meeting written again under the same CallId keeps its images. The
+    when the record expires. The consents given in advance to the meeting and
+    its requests to be added go with them (delete_meeting_consents), found
+    without the participant list, which went with the record. The record is
+    read first, consistently, so that a meeting written again under the same
+    CallId keeps them. The
     ConsentEvidenceRetention lifecycle rule is only a backstop for a removal
     whose stream record could not be processed. A record reached once the
     deadline has passed is reported rather than started. Returns the batch item
     failures.
     """
     failures = []
+    # Shared by the batch's expired meetings, and read only if there is one.
+    lookups = consent_lookups()
     for record in records:
         call_id = _expired_meeting_id(record)
         if call_id is None:
@@ -1902,8 +1990,13 @@ def handle_expired_meetings(records, deadline: float | None = None) -> list:
                 continue
             images = delete_consent_evidence(call_id)
             logger.info("Meeting record %s expired; %d evidence image(s) deleted", call_id, images)
+            delete_meeting_consents(call_id, expired=True, lookups=lookups)
         except Exception:  # noqa: BLE001 - reported for retry, the batch goes on
-            logger.exception("Could not delete the consent evidence of expired meeting %s", call_id)
+            logger.exception(
+                "Could not delete the consent evidence or the consents given in advance "
+                "of expired meeting %s",
+                call_id,
+            )
             failures.append(
                 {"itemIdentifier": (record.get("dynamodb") or {}).get("SequenceNumber", "")}
             )

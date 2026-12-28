@@ -133,7 +133,6 @@
         "Mutation.setMeetingConsentParticipants",
         "Mutation.recordMeetingConsentEvent",
         "Mutation.attestMeetingConsent",
-        "Mutation.addMeetingConsentEvidence",
         "Mutation.verifyMeetingConsentEvidence",
         "Subscription.onUpdateMeetingConsent"
       ],
@@ -432,6 +431,7 @@
     "api": [
       "Mutation.createCall",
       "Mutation.recordMeetingConsentNotice",
+      "Mutation.addMeetingConsentEvidence",
       "Mutation.updateCallStatus",
       "Mutation.updateCallAggregation",
       "Mutation.updateRecordingUrl",
@@ -505,7 +505,6 @@
       "Mutation.setMeetingConsentParticipants",
       "Mutation.recordMeetingConsentEvent",
       "Mutation.attestMeetingConsent",
-      "Mutation.addMeetingConsentEvidence",
       "Mutation.verifyMeetingConsentEvidence",
       "Mutation.regenerateCallSummary",
       "Mutation.createMeetingWhiteboard",
