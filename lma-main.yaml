@@ -3990,7 +3990,8 @@ Resources:
         that failed: invoke the function with {"CallId": "<id>", "Trigger":
         "scheduled"} for a transcript, adding "Kind": "recordings" for
         recordings. A scheduled run deletes whatever the settings say now.
-        Then purge the queue. Messages stay for 14 days. OK notifications are
+        For a meeting-deleted message, invoke it again as it is. Then purge
+        the queue. Messages stay for 14 days. OK notifications are
         enabled, since the queue returning to empty means a person acted.
       Namespace: AWS/SQS
       MetricName: ApproximateNumberOfMessagesVisible

@@ -326,6 +326,66 @@ def test_meeting_deletion_may_list_and_delete_object_versions(ai_stack: dict) ->
     assert {"s3:ListBucketVersions", "s3:DeleteObjectVersion"} <= actions
 
 
+def _statements(role: dict) -> list:
+    return [
+        statement
+        for policy in role["Properties"]["Policies"]
+        for statement in policy["PolicyDocument"]["Statement"]
+    ]
+
+
+def test_meeting_deletion_asks_the_transcript_deletion_function_to_clear_the_knowledge_base(
+    ai_stack: dict,
+) -> None:
+    function = ai_stack["MeetingControlsResolverFunction"]["Properties"]
+    variables = function["Environment"]["Variables"]
+    assert variables["TRANSCRIPT_KB_ID"] == {"Ref": "BedrockKnowledgeBaseID"}
+    target = {"Fn::GetAtt": "TranscriptDeletionFunction.Arn"}
+    assert variables["TRANSCRIPT_DELETION_FUNCTION_ARN"] == target
+    invokes = [
+        s
+        for s in _statements(ai_stack["MeetingControlsResolverFunctionExecutionRole"])
+        if "lambda:InvokeFunction" in s["Action"]
+    ]
+    # That one function, and nothing else.
+    assert invokes == [{"Effect": "Allow", "Action": ["lambda:InvokeFunction"], "Resource": target}]
+
+
+def test_the_transcript_deletion_function_may_remove_knowledge_base_documents(
+    ai_stack: dict,
+) -> None:
+    """DeleteKnowledgeBaseDocuments is authorized as StartIngestionJob as well (measured)."""
+    role = ai_stack["TranscriptDeletionFunctionExecutionRole"]["Properties"]
+    (statement,) = [
+        s
+        for policy in role["Policies"]
+        if isinstance(policy, dict) and "Fn::If" in policy
+        for s in policy["Fn::If"][1]["PolicyDocument"]["Statement"]
+    ]
+    assert statement["Action"] == [
+        "bedrock:ListDataSources",
+        "bedrock:GetDataSource",
+        "bedrock:DeleteKnowledgeBaseDocuments",
+        "bedrock:StartIngestionJob",
+    ]
+    assert statement["Resource"] == {
+        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}"
+        ":knowledge-base/${BedrockKnowledgeBaseID}"
+    }
+
+
+def test_meeting_deletion_may_query_only_the_index_of_consents_given_in_advance(
+    ai_stack: dict,
+) -> None:
+    resources = [
+        s["Resource"]
+        for s in _statements(ai_stack["MeetingControlsResolverFunctionExecutionRole"])
+        if "dynamodb:Query" in s["Action"]
+    ]
+    indexes = [r for r in resources if "/index/" in json.dumps(r)]
+    assert indexes == [{"Fn::Sub": "${EventSourcingTable.Arn}/index/TypeDateIndex"}]
+
+
 # ── Virtual Participant records ─────────────────────────────────────────────
 
 

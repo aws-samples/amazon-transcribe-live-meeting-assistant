@@ -2099,6 +2099,16 @@ pointer to it under the person's address (`PK = pmc#<address>`, `SK` the
 request's own key) that expires with it, so deleting everything kept for the
 person finds it.
 
+Deleting a meeting deletes each person's consent to that one meeting and every
+request to be added to its participant list, with its pointer, before the
+meeting record; so does the expiry of the meeting record, as far as they can be
+found without it. A consent for the organizer's meetings or for every meeting,
+the names a person goes by in meetings and their daily count of requests are
+the person's and are kept. Deleting the meeting takes it off each such
+consent's list of the meetings that counted it (`AppliedAt`); after an expiry,
+the list may keep the meeting's ID until the consent expires. See
+[Deleting a meeting](privacy-and-data-handling.md#deleting-a-meeting).
+
 ### Withdrawing
 
 **Withdraw** on My consents ends a consent at once: from then on it is no
