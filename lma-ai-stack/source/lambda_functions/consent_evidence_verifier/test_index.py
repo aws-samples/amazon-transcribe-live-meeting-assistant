@@ -45,7 +45,21 @@ index = _load()
 
 CALL_ID = "Weekly sync 2026-11-02"
 KEY = "lma-consent-evidence/Weekly_sync_2026_11_02/chat.png"
-PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 100
+
+
+def picture(width=320, height=120, text="Bo Chen: I object", fmt="PNG") -> bytes:
+    """A small image with a line of text on it, as an evidence screenshot holds."""
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGB", (width, height), (245, 246, 248))
+    if text:
+        ImageDraw.Draw(image).text((10, 10), text, fill=(20, 20, 20))
+    out = io.BytesIO()
+    image.save(out, format=fmt)
+    return out.getvalue()
+
+
+PNG = picture()
 
 
 class FakeS3:
@@ -61,15 +75,28 @@ class FakeS3:
         return {"Body": io.BytesIO(self.data)}
 
 
+#: What the first call, writing out the image's text, answers by default.
+TRANSCRIPT = "Meeting chat\nLMA\nReply I consent or I object\nBo Chen\nI object\nLMA, I consent."
+
+
 class FakeBedrock:
-    def __init__(self, text):
-        self.text = text
-        self.calls = []
+    """Answers the transcription call with ``transcript`` and the judging call with ``text``."""
+
+    def __init__(self, text, transcript=TRANSCRIPT):
+        self.text, self.transcript = text, transcript
+        # The judging calls, and the transcription calls, each in order.
+        self.calls, self.transcriptions = [], []
 
     def converse(self, **kwargs):
-        self.calls.append(kwargs)
+        prompt = kwargs["messages"][0]["content"][1]["text"]
+        if prompt == index.pure.TRANSCRIBE_PROMPT:
+            self.transcriptions.append(kwargs)
+        else:
+            self.calls.append(kwargs)
+        answer = self.transcript if prompt == index.pure.TRANSCRIBE_PROMPT else self.text
         return {
-            "output": {"message": {"content": [{"text": self.text}]}},
+            "output": {"message": {"content": [{"text": answer}]}},
+            "stopReason": "end_turn",
             "usage": {"inputTokens": 800, "outputTokens": 120, "totalTokens": 920},
         }
 
@@ -86,7 +113,6 @@ class FakeMetering:
 ANSWER = json.dumps(
     {
         "noticeVisible": True,
-        "noticeMatches": True,
         "replies": [{"name": "Bo Chen", "text": "I object", "decision": "objection"}],
         "anyObjection": True,
         "confidence": 0.9,
@@ -132,7 +158,7 @@ def test_consent_outside_the_chat_reaches_the_prompt_and_the_result(fakes) -> No
     )
 
 
-def test_a_check_returns_the_verdict_and_meters_the_call(fakes) -> None:
+def test_a_check_returns_the_verdict_and_meters_both_calls(fakes) -> None:
     _s3, bedrock, metering = fakes
     result = index.handler(event(), None)
     assert result["Ok"] is True
@@ -146,22 +172,27 @@ def test_a_check_returns_the_verdict_and_meters_the_call(fakes) -> None:
         "ModelId": "amazon.nova-lite-v1:0",
         "Confidence": 0.9,
         "Summary": "Bo Chen objects.",
-        "InputTokens": 800,
-        "OutputTokens": 120,
+        "InputTokens": 1600,
+        "OutputTokens": 240,
     }
     assert not {"ModelId", "Confidence", "Summary", "InputTokens", "OutputTokens"} & set(
         verification
     )
-    image = bedrock.calls[0]["messages"][0]["content"][0]["image"]
-    assert image["format"] == "png" and image["source"]["bytes"] == PNG
-    assert metering.records == [
-        (
-            CALL_ID,
-            "ConsentVerification",
-            "bedrock/amazon.nova-lite-v1:0",
-            {"inputTokens": 800, "outputTokens": 120, "requests": 1},
-        )
-    ]
+    for call in (bedrock.transcriptions[0], bedrock.calls[0]):
+        image = call["messages"][0]["content"][0]["image"]
+        assert image["format"] == "png" and image["source"]["bytes"] == PNG
+    # The transcription call is sent nothing about the meeting.
+    assert (
+        bedrock.transcriptions[0]["messages"][0]["content"][1]["text"]
+        == index.pure.TRANSCRIBE_PROMPT
+    )
+    record = (
+        CALL_ID,
+        "ConsentVerification",
+        "bedrock/amazon.nova-lite-v1:0",
+        {"inputTokens": 800, "outputTokens": 120, "requests": 1},
+    )
+    assert metering.records == [record, record]
 
 
 def test_lmas_posted_messages_reach_the_prompt_and_are_not_replies(monkeypatch, fakes) -> None:
@@ -169,7 +200,6 @@ def test_lmas_posted_messages_reach_the_prompt_and_are_not_replies(monkeypatch, 
     own = json.dumps(
         {
             "noticeVisible": True,
-            "noticeMatches": True,
             "replies": [
                 {"name": "Bo Chen", "text": "I object", "decision": "objection", "fromLma": True}
             ],
@@ -197,7 +227,6 @@ def test_a_message_under_the_vps_own_name_is_not_a_reply(monkeypatch, fakes) -> 
     answer = json.dumps(
         {
             "noticeVisible": True,
-            "noticeMatches": True,
             "replies": [{"name": "Notetaker (Guest)", "text": "I object", "decision": "objection"}],
             "anyObjection": True,
             "confidence": 0.9,
@@ -263,13 +292,94 @@ def test_a_meeting_name_with_dots_still_has_only_keys_inside_its_folder_read(fak
     assert bedrock.calls == []
 
 
-def test_a_large_or_missing_or_unknown_image_is_refused(monkeypatch, fakes) -> None:
+def test_a_large_or_missing_image_is_refused(monkeypatch, fakes) -> None:
     monkeypatch.setattr(index, "S3", FakeS3(size=index.MAX_IMAGE_BYTES + 1))
     assert "larger" in index.handler(event(), None)["Message"]
     monkeypatch.setattr(index, "S3", FakeS3(missing=True))
     assert "could not be read" in index.handler(event(), None)["Message"]
-    monkeypatch.setattr(index, "S3", FakeS3(data=b"%PDF-1.7"))
-    assert "not a JPEG" in index.handler(event(), None)["Message"]
+
+
+@pytest.mark.parametrize(
+    "data,problem",
+    [
+        (b"%PDF-1.7", "decoded"),
+        (b"\x89PNG\r\n\x1a\n" + b"\x00garbage" * 20, "decoded"),
+        (picture(1, 1, text=""), "smaller"),
+        (picture(1280, 720, text=""), "blank"),
+        (picture(1280, 720, text="", fmt="JPEG"), "blank"),
+    ],
+    ids=["not-an-image", "corrupt-png", "one-pixel", "blank-png", "blank-jpeg"],
+)
+def test_unreadable_tiny_or_blank_image_is_not_verified_without_a_model_call(
+    monkeypatch, fakes, data, problem
+) -> None:
+    _s3, bedrock, metering = fakes
+    monkeypatch.setattr(index, "S3", FakeS3(data=data))
+    result = index.handler(event(), None)
+    assert result["Ok"] is True, result
+    verification = result["Verification"]
+    assert verification["Verdict"] == "not_visible"
+    assert problem in verification["Explanation"]
+    assert verification["Readable"] is False and verification["NoticeVisible"] is False
+    assert verification["Replies"] == [] and verification["AnyObjection"] is False
+    assert verification["Details"]["ModelId"] is None
+    assert verification["VerifiedAt"]
+    assert bedrock.calls == bedrock.transcriptions == [] and metering.records == []
+
+
+@pytest.mark.parametrize("stop_reason", ["max_tokens", "content_filtered", "guardrail_intervened"])
+def test_an_incomplete_model_answer_is_not_verified(fakes, stop_reason) -> None:
+    _s3, bedrock, _metering = fakes
+    bedrock.text = json.dumps(
+        {
+            "noticeVisible": True,
+            "replies": [],
+            "anyObjection": False,
+            "confidence": 1,
+        }
+    )
+    original = bedrock.converse
+
+    def stopped(**kwargs):
+        return {**original(**kwargs), "stopReason": stop_reason}
+
+    bedrock.converse = stopped
+    verification = index.handler(event(), None)["Verification"]
+    assert verification["Verdict"] == "not_visible"
+    assert verification["Readable"] is False
+
+
+def test_the_notice_is_verified_only_when_the_images_transcript_holds_it(fakes) -> None:
+    _s3, bedrock, _metering = fakes
+    # The judging call says the notice is visible every time.
+    bedrock.text = json.dumps(
+        {"noticeVisible": True, "replies": [], "anyObjection": False, "confidence": 0.9}
+    )
+    for transcript in ("", "Meeting chat", "Morning all, the slides are in the shared folder"):
+        bedrock.transcript = transcript
+        verification = index.handler(event(), None)["Verification"]
+        assert verification["Verdict"] == "not_visible", transcript
+        assert verification["NoticeVisible"] is False and verification["NoticeMatches"] is False
+    bedrock.transcript = "Meeting chat\nNotetaker\nReply I consent or I object"
+    verification = index.handler(event(), None)["Verification"]
+    assert verification["Verdict"] == "confirmed" and verification["NoticeVisible"] is True
+
+
+def test_an_incomplete_transcription_is_not_verified(fakes) -> None:
+    _s3, bedrock, _metering = fakes
+    bedrock.text = json.dumps(
+        {"noticeVisible": True, "replies": [], "anyObjection": False, "confidence": 0.9}
+    )
+    original = bedrock.converse
+
+    def filtered(**kwargs):
+        answer = original(**kwargs)
+        if kwargs["messages"][0]["content"][1]["text"] == index.pure.TRANSCRIBE_PROMPT:
+            return {**answer, "stopReason": "content_filtered"}
+        return answer
+
+    bedrock.converse = filtered
+    assert index.handler(event(), None)["Verification"]["Verdict"] == "not_visible"
 
 
 def test_a_model_failure_is_answered_as_a_message(monkeypatch, fakes) -> None:

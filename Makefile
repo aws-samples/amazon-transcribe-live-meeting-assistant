@@ -297,6 +297,11 @@ setup-cli-dev: ## Install LMA SDK and CLI with dev/test dependencies
 	@# requirement line as the function (a minimum version, not a pin).
 	@echo "Installing websockets to the voice-enrollment function's requirement..."
 	$(CURDIR)/$(VENV_DIR)/bin/pip install "$$(grep -E '^websockets' $(LAMBDA_FUNCTIONS_DIR)/voice_enrollment_manager/requirements.txt)"
+	@# The consent evidence verifier decodes each image with Pillow before its
+	@# model call, and its tests build images with it. Installs the function's
+	@# own pin.
+	@echo "Installing Pillow to the consent evidence verifier's requirement..."
+	$(CURDIR)/$(VENV_DIR)/bin/pip install "$$(grep -iE '^pillow' $(LAMBDA_FUNCTIONS_DIR)/consent_evidence_verifier/requirements.txt)"
 	@echo -e "$(GREEN)✅ LMA SDK and CLI (with test deps) installed!$(NC)"
 
 .PHONY: check-node
