@@ -839,6 +839,20 @@ def _validated_package(package: Any, package_type: str) -> str:
         raise mcp_library.LibraryError(str(exc)) from None
 
 
+def _validated_auth(settings: Any) -> None:
+    """Hold an import entry's OAuth token URL, where it names one, to token_url_refusal.
+
+    An entry may leave the token URL out: the server then waits for its
+    credentials, and updateMCPServerCredentials checks the one entered with them.
+    """
+    oauth = settings.get("oauth") if isinstance(settings, dict) else None
+    if not isinstance(oauth, dict) or oauth.get("tokenUrl") is None:
+        return
+    refusal = token_url_refusal(settings)
+    if refusal:
+        raise mcp_library.LibraryError(refusal)
+
+
 def _installed(table: Any, account_id: str) -> list:
     response = table.query(
         KeyConditionExpression="AccountId = :accountId",
@@ -1070,7 +1084,11 @@ def import_mcp_server_library(event: Dict[str, Any], context: Any) -> Dict[str, 
     library = event.get("arguments", {}).get("library")
     try:
         plan = mcp_library.plan_import(
-            library, _installed(table, account_id), _validated_package, MAX_SERVERS_PER_ACCOUNT
+            library,
+            _installed(table, account_id),
+            _validated_package,
+            MAX_SERVERS_PER_ACCOUNT,
+            _validated_auth,
         )
     except mcp_library.LibraryError as exc:
         return {"Success": False, "Message": str(exc), "Servers": []}

@@ -66,5 +66,27 @@ class VirtualParticipantStatusAccessTest(unittest.TestCase):
                     _run(shared_with, caller)
 
 
+class VirtualParticipantStatusBackendFailureTest(unittest.TestCase):
+    """A failed read is not a refusal written for the caller.
+
+    The tool raises neither ValueError nor PermissionError, so the tool call is
+    answered with the generic message and a reference (index.execute_tool_call).
+    """
+
+    def test_an_api_error_is_raised_as_an_internal_failure(self):
+        response = MagicMock()
+        response.status_code = 500
+        response.json.return_value = {"errors": [{"message": "backend detail x.y"}]}
+        with (
+            patch("boto3.Session") as session,
+            patch("botocore.auth.SigV4Auth.add_auth"),
+            patch("requests.post", return_value=response),
+        ):
+            session.return_value.region_name = "us-east-1"
+            with self.assertRaises(Exception) as caught:
+                get_virtual_participant_status.execute("vp1", user_id=OWNER)
+        self.assertNotIsInstance(caught.exception, (ValueError, PermissionError))
+
+
 if __name__ == "__main__":
     unittest.main()

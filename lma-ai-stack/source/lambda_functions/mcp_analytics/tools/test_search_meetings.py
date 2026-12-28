@@ -396,5 +396,30 @@ class TestInputValidation(unittest.TestCase):
             self.assertIn("Knowledge Base not configured", str(ctx.exception))
 
 
+class TestKnowledgeBaseFailure(unittest.TestCase):
+    """A failed Knowledge Base query is not a refusal written for the caller.
+
+    The tool raises neither ValueError nor PermissionError, so the tool call is
+    answered with the generic message and a reference (index.execute_tool_call).
+    """
+
+    ENV = {"AWS_REGION": "us-west-2", "AWS_ACCOUNT_ID": "123456789012", "MODEL_ARN": ""}
+
+    def test_a_failed_query_is_raised_as_an_internal_failure(self):
+        with (
+            patch.dict(os.environ, self.ENV, clear=False),
+            patch.object(
+                search_meetings, "_configured_model_id", return_value="amazon.nova-lite-v1:0"
+            ),
+            patch.object(search_meetings, "boto3") as mock_boto3,
+        ):
+            mock_kb = MagicMock()
+            mock_kb.retrieve_and_generate.side_effect = RuntimeError("backend detail x.y")
+            mock_boto3.client.return_value = mock_kb
+            with self.assertRaises(Exception) as caught:
+                search_meetings.execute(query="budget", user_id="u1", is_admin=True)
+        self.assertNotIsInstance(caught.exception, (ValueError, PermissionError))
+
+
 if __name__ == "__main__":
     unittest.main()

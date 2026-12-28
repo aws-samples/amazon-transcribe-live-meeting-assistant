@@ -386,6 +386,13 @@ def write_once(
     A failed condition here means the caller's access went in between.
     """
     _meeting, access = load(caller, call_id, rule)
+    return write_with_access(call_id, access, sets, removes)
+
+
+def write_with_access(
+    call_id: str, access: Tuple[str, Dict, Dict], sets: Mapping[str, Any], removes=()
+) -> Dict:
+    """write_once's write, for the access ``load`` already checked."""
     try:
         return write(call_id, access, sets, removes)
     except ClientError as error:
@@ -522,10 +529,13 @@ def checked_profile(value: Any) -> Optional[str]:
 
 
 def update_summary_profile(caller: Mapping[str, Any], data: Mapping[str, Any]) -> Dict:
+    # The caller's access to the meeting is checked before the profile name is.
+    call_id = _call_id(data)
+    _meeting, access = load(caller, call_id)
     profile = checked_profile(data.get("SummaryProfile"))
     if profile is None:
-        return write_once(caller, _call_id(data), {}, ("SummaryProfile",))
-    return write_once(caller, _call_id(data), {"SummaryProfile": profile})
+        return write_with_access(call_id, access, {}, ("SummaryProfile",))
+    return write_with_access(call_id, access, {"SummaryProfile": profile})
 
 
 def list_summary_profiles() -> List[Dict[str, Any]]:
