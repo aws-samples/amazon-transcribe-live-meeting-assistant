@@ -804,6 +804,23 @@ def summary_ready(meeting: Dict[str, Any]) -> bool:
     }
 
 
+def has_transcript(meeting: Dict[str, Any]) -> bool:
+    """Whether the meeting has a transcript to read (get_meeting_transcript).
+
+    The call event processor sets TotalConversationDurationMillis from the
+    meeting's final speech segments, whether or not its audio was recorded, so a
+    duration means there are segments; TranscriptDeletedAt means they were deleted.
+    The duration counts the speech channels only, so a meeting whose transcript
+    holds nothing but meeting chat is listed without one.
+    """
+    if meeting.get("TranscriptDeletedAt"):
+        return False
+    try:
+        return float(meeting.get("TotalConversationDurationMillis") or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
+
 def format_meeting(meeting: Dict[str, Any], vp_id: Optional[str] = None) -> Dict[str, Any]:
     """Format meeting data for response.
 
@@ -830,7 +847,7 @@ def format_meeting(meeting: Dict[str, Any], vp_id: Optional[str] = None) -> Dict
         "summaryProfile": meeting.get("SummaryProfile") or None,
         "summaryReady": ready,
         "hasSummary": ready or bool(meeting.get("Summary")),
-        "hasTranscript": bool(meeting.get("TranscriptUri") or meeting.get("RecordingUrl")),
+        "hasTranscript": has_transcript(meeting),
         "meetingUrl": get_meeting_url(meeting_id),
     }
     if vp_id:
