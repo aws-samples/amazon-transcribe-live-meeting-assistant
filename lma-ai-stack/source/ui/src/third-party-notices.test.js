@@ -191,6 +191,21 @@ describe('licence choices and source code', () => {
     );
   });
 
+  it("names each listed package's file and SHA-256 in the release's sources/", () => {
+    const { text } = buildNotices(SAMPLE_IDS);
+    const listed = JSON.parse(readFileSync(join(NOTICES_DIR, 'third-party-sources.json'), 'utf8'));
+    const names = ['elkjs', '@novnc/novnc', 'dompurify'];
+    names.forEach((name) => {
+      const item = listed.packages.find((p) => p.name === name && p.version === version(name));
+      expect(item, `${name} ${version(name)} in notices/third-party-sources.json`).toBeTruthy();
+      expect(text).toContain(
+        `Also published with every Live Meeting Assistant release: sources/${item.file} , SHA-256 ${item.sha256}`,
+      );
+    });
+    const vendored = listed.packages.find((p) => p.name === 'dompurify' && p.version !== version('dompurify'));
+    expect(text).toContain(`sources/${vendored.file} , SHA-256 ${vendored.sha256}`);
+  });
+
   it('stops the build for an MPL or EPL package with no source address', () => {
     expect(() => describeEntry(fakeEntry('mpl-pkg', { declared: 'MPL-2.0' }))).toThrow(/SOURCES/);
     expect(() => describeEntry(fakeEntry('epl-pkg', { declared: 'EPL-2.0' }))).toThrow(/SOURCES/);

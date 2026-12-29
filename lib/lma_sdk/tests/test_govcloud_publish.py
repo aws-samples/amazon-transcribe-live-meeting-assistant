@@ -316,7 +316,7 @@ def test_a_commercial_publish_runs_no_govcloud_step(monkeypatch):
 # ──────────────────────────────────────────────────────────────
 
 
-def _run_publish(tmp_path, monkeypatch, govcloud: bool, region: str = REGION):
+def _run_publish(tmp_path, monkeypatch, govcloud: bool, region: str = REGION, puts=None):
     from unittest.mock import MagicMock, patch
 
     from lma_sdk import LMAClient
@@ -331,6 +331,8 @@ def _run_publish(tmp_path, monkeypatch, govcloud: bool, region: str = REGION):
         svc.validate_template.side_effect = lambda TemplateURL: validated.append(
             TemplateURL
         )
+        if puts is not None:
+            svc.put_object.side_effect = lambda **kw: puts.append((region_name, kw["Key"]))
         return svc
 
     session = MagicMock()
@@ -448,3 +450,11 @@ def test_a_govcloud_publish_in_a_commercial_region_still_validates_the_commercia
     assert govcloud_calls == ["ui-feedfacefeedface.zip"]
     assert result.template_url in validated
     assert all("LMA_SKIP_TEMPLATE_VALIDATION" not in e for e in envs)
+
+
+def test_a_govcloud_publish_carries_the_third_party_sources(tmp_path, monkeypatch):
+    puts = []
+    result, *_ = _run_publish(tmp_path, monkeypatch, False, region="us-gov-west-1", puts=puts)
+    assert result.success, [(r.stack_name, r.message) for r in result.stack_results]
+    assert ("us-gov-west-1", "lma/1.2.3/sources/SOURCES-MANIFEST.json") in puts
+    assert [r.stack_name for r in result.stack_results if r.stack_name == "sources"] == ["sources"]

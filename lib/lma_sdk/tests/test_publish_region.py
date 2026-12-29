@@ -39,6 +39,11 @@ def _project(tmp_path: Path) -> Path:
     project.mkdir()
     (project / "VERSION").write_text("1.2.3\n")
     (project / "lma-main.yaml").write_text("Resources: {}\n")
+    # No third-party components, so the publish uploads only the sources manifest.
+    (project / "third-party-sources.json").write_text(
+        '{"schemaVersion": 1, "releaseLocation": "https://example.com", "groups": {"lambda": {"title": "t"}},'
+        ' "detectors": [], "packages": []}'
+    )
     (project / "lma-vpc-stack").mkdir()
     (project / "lma-vpc-stack" / "template.yaml").write_text("Resources: {}\n")
     (project / "lma-meetingassist-setup-stack").mkdir()

@@ -231,6 +231,29 @@ const licenseIds = (expression) =>
     .filter((t) => t && !/^(AND|OR|WITH)$/.test(t));
 
 /*
+ * The sources every LMA release publishes beside its templates, for the web UI's
+ * packages that third-party-sources.json (at the repository root) lists:
+ * notices/third-party-sources.json, rendered from it by
+ * `python -m lma_sdk._core.sources notices` (CI checks that it is current).
+ */
+export const releaseSources = (noticesDir = NOTICES_DIR) => {
+  const file = join(noticesDir, 'third-party-sources.json');
+  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { packages: [] };
+};
+
+/* The line naming a package's file in the release's sources/, if the release has one. */
+export const releaseSourceLine = (name, version, noticesDir = NOTICES_DIR) => {
+  const data = releaseSources(noticesDir);
+  const item = data.packages.find((p) => p.name.toLowerCase() === name.toLowerCase() && p.version === version);
+  if (!item) return '';
+  return (
+    `Also published with every Live Meeting Assistant release: ${data.sourcesDir}/${item.file} , ` +
+    `SHA-256 ${item.sha256} (for the releases AWS publishes, under ${data.releaseLocation}/<LMA version>/` +
+    `${data.sourcesDir}/, where ${data.manifest} lists every file)`
+  );
+};
+
+/*
  * One entry's data, checked: the licence a choice resolves to, the source
  * address an MPL or EPL licence needs, and a licence text.
  */
@@ -276,7 +299,8 @@ export const describe = (
   }
   const copyrights = [...banners, ...copyrightLines(files.map((f) => f.text))];
   note = [note, ...notes].filter(Boolean).join(' ');
-  return { name, version, url, license, declared, note, source, copyrights, texts };
+  const release = releaseSourceLine(name, version, noticesDir);
+  return { name, version, url, license, declared, note, source, release, copyrights, texts };
 };
 
 /* The text of one entry. */
@@ -286,6 +310,7 @@ export const formatEntry = (entry) => {
   lines.push(`License: ${entry.license}`);
   if (entry.note) lines.push(entry.note);
   if (entry.source.length) lines.push(`Source code of ${entry.name} ${entry.version}: ${entry.source.join(' , ')}`);
+  if (entry.release) lines.push(entry.release);
   lines.push('');
   entry.texts.forEach((text, i) => {
     if (i) lines.push('');

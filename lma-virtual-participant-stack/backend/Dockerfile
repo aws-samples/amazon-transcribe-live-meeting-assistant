@@ -173,13 +173,15 @@ EXPOSE 5900 5901 9000
 
 # Licence notices, in /usr/share/doc/lma: LMA's own (copies of the repository's
 # THIRD-PARTY-LICENSES.txt, NOTICE and LICENSE, kept identical by
-# test/test_image_notices.py), the components added at deployment, and the source
+# test/test_image_notices.py), the components added at deployment, where the
+# release publishes the source of each component no package manager installed
+# (SOURCES.txt, rendered from third-party-sources.json), and the source
 # package of every Debian package in the image, at its installed version,
 # generated from what is installed (under omit, after ffmpeg's packages are purged).
 RUN set -eu; \
     mkdir -p /usr/share/doc/lma; \
     cp /srv/notices/THIRD-PARTY-LICENSES.txt /srv/notices/NOTICE /srv/notices/LICENSE \
-       /srv/notices/DEPLOY-TIME-COMPONENTS.txt /usr/share/doc/lma/; \
+       /srv/notices/DEPLOY-TIME-COMPONENTS.txt /srv/notices/SOURCES.txt /usr/share/doc/lma/; \
     { cat /srv/notices/DEBIAN-SOURCES.txt.in; \
       dpkg-query -W -f='${source:Package} ${source:Version}\n' | sort -u | awk '\
         $2 ~ /nodesource/ { printf "  %s %s  https://github.com/nodejs/node (built by NodeSource, https://deb.nodesource.com/)\n", $1, $2; next } \
