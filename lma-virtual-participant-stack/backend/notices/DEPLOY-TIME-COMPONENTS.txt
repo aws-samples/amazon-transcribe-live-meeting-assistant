@@ -18,13 +18,25 @@ copy of the image in your stack's Amazon ECR repository:
       only it uses (among them the codec libraries libx264 and libx265), from
       https://snapshot.debian.org/. /usr/local/bin/ffmpeg runs it.
 
-Each component is subject to its publisher's licence terms, which are in the
-component's directory (LICENSE, LICENSE.md or BINARY-LICENSE.md) or on the
-publisher's site. For the Debian packages, the licence of each is in
+Each component is subject to its publisher's licence terms:
+
+  CloakBrowser Chromium build: the CloakBrowser Binary License, Version 1.3,
+      https://github.com/CloakHQ/CloakBrowser/blob/main/BINARY-LICENSE.md . The
+      release archives do not contain it; ImageBootstrap downloads it from that
+      repository (pinned to a commit and a SHA-256 in
+      deploy-time-components.json) and writes it to
+      /opt/cloakbrowser/chromium-<version>/BINARY-LICENSE.md.
+  Zoom Meeting SDK: Zoom's terms, which its LICENSE.md names
+      (https://zoom.us/docs/en-us/zoom_api_license_and_tou.html).
+  Azure Communication Services calling SDK and effects package: Microsoft's
+      licence terms, in the LICENSE file in each package's directory, with
+      their third-party notices in NOTICES.txt beside it.
+  ffmpeg and its Debian packages: for the Debian packages, the licence of each is in
 /opt/lma-ffmpeg/usr/share/doc/<package>/copyright, and
 /opt/lma-ffmpeg/DEBIAN-PACKAGES.txt lists each package, its version and the
 address it was downloaded from; its source package, at the same version, is at
 https://snapshot.debian.org/package/<source package>/<version>/. Under the
 MICROVM launch type the image is built in your account, and that build
 downloads the same components from the same publishers (ffmpeg from the Debian
-archive, with apt).
+archive, with apt); the CloakBrowser licence is then at the address above, not
+in the browser's directory.

@@ -1,0 +1,36 @@
+{
+ "_comment": "Generated from third-party-sources.json by `python -m lma_sdk._core.sources notices`; do not edit.",
+ "releaseLocation": "https://s3.us-east-1.amazonaws.com/aws-ml-blog-us-east-1/artifacts/lma",
+ "sourcesDir": "sources",
+ "manifest": "SOURCES-MANIFEST.json",
+ "packages": [
+  {
+   "name": "@novnc/novnc",
+   "version": "1.7.0",
+   "file": "novnc-novnc-1.7.0.tgz",
+   "sha256": "32689f18d6abe96bc6530828a6bd0b9ae33bda07c083a6575ed255b5a8f2e903",
+   "licence": "MPL-2.0"
+  },
+  {
+   "name": "dompurify",
+   "version": "3.4.15",
+   "file": "dompurify-3.4.15.tgz",
+   "sha256": "4f5d49223fa056790019d990e5e4207166a86ac13d9ec8c73d828c63d75b34b5",
+   "licence": "MPL-2.0 OR Apache-2.0"
+  },
+  {
+   "name": "dompurify",
+   "version": "3.5.1",
+   "file": "dompurify-3.5.1.tgz",
+   "sha256": "a13c474a366d6541480de303d81602ee7c5c2f1f4f343e8ccb0cc004a4e9e7ca",
+   "licence": "MPL-2.0 OR Apache-2.0"
+  },
+  {
+   "name": "elkjs",
+   "version": "0.12.1",
+   "file": "elkjs-0.12.1.tgz",
+   "sha256": "7a017dd56e31e4963ad5c4b9deb3230db5c37edf53a82dc507a8599f2f01122f",
+   "licence": "EPL-2.0 OR GPL-3.0-or-later"
+  }
+ ]
+}

@@ -1,0 +1,68 @@
+Source code of the third-party components in the Virtual Participant image
+that no distribution's package manager installed
+
+LMA publishes the complete corresponding source code of each component below
+with every release, beside the release's templates, at
+
+  <release location>/<LMA version>/sources/<file>
+
+For the releases AWS publishes, <release location> is
+https://s3.us-east-1.amazonaws.com/aws-ml-blog-us-east-1/artifacts/lma
+(the release buckets of the other AWS Regions hold the same files under the same
+path). For a copy you published yourself with `lma publish`, it is
+https://s3.<Region>.amazonaws.com/<bucket>/<prefix>. <LMA version> is the version
+of LMA you deployed. sources/SOURCES-MANIFEST.json there lists every file with its
+version, licence and SHA-256. A release's sources/ files are kept indefinitely,
+with the release's other files.
+
+Components installed by Debian's or Amazon Linux's package manager are not listed
+here: their source is the distribution's own source package for the installed
+version (see DEBIAN-SOURCES.txt, where the image has one).
+
+  certifi 2024.8.30
+    licence: MPL-2.0
+    in this image: /usr/local/lib/python3.12/site-packages/pip/_vendor/certifi (vendored by pip)
+    source: the PyPI source distribution
+    file: sources/certifi-2024.8.30.tar.gz
+    SHA-256 bec941d2aa8195e248a60b31ff9f0558284cf01a52591ceda73ea9afffd69fd9
+    upstream: https://pypi.org/project/certifi/2024.8.30/
+
+  certifi 2026.11.20
+    licence: MPL-2.0
+    in this image: /usr/local/lib/python3.12/site-packages/certifi
+    source: the PyPI source distribution
+    file: sources/certifi-2026.11.20.tar.gz
+    SHA-256 af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e
+    upstream: https://pypi.org/project/certifi/2026.11.20/
+
+  dompurify 3.5.1
+    licence: MPL-2.0 OR Apache-2.0
+    in this image: /srv/node_modules/dompurify
+    source: the npm registry tarball
+    file: sources/dompurify-3.5.1.tgz
+    SHA-256 a13c474a366d6541480de303d81602ee7c5c2f1f4f343e8ccb0cc004a4e9e7ca
+    upstream: https://www.npmjs.com/package/dompurify/v/3.5.1
+
+  nodejs 22.24.0
+    licence: MIT, with bundled components under their own licences (see its LICENSE)
+    in this image: /usr/bin/node (NodeSource's nodejs 22.24.0-1nodesource1 package)
+    source: the Node.js release source tarball
+    file: sources/nodejs-22.24.0.tar.xz
+    SHA-256 96126a642227a60dc2c2b30d8ded771141da9e126903618e6ce2a6ac6d452102
+    upstream: https://nodejs.org/dist/v22.24.0/node-v22.24.0.tar.xz
+
+  nodejs 24.22.1
+    licence: MIT, with bundled components under their own licences (see its LICENSE)
+    in this image: /usr/local/lib/python3.12/site-packages/playwright/driver/node (bundled in the playwright wheel)
+    source: the Node.js release source tarball
+    file: sources/nodejs-24.22.1.tar.xz
+    SHA-256 4f5379796280cdaeb0c2f358fd04b6a16cc4fb7dfa83b5a8c91a9d963b435231
+    upstream: https://nodejs.org/dist/v24.22.1/node-v24.22.1.tar.xz
+
+  python 3.12.16
+    licence: PSF-2.0
+    in this image: /usr/local (from the official python:3.12-slim image)
+    source: the CPython release source tarball
+    file: sources/python-3.12.16.tar.xz
+    SHA-256 b5796915dc45ff745cfb4e990a7e7c93d6f546328a102ce31448d69ebc37575c
+    upstream: https://www.python.org/ftp/python/3.12.16/Python-3.12.16.tar.xz

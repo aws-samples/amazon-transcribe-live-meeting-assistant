@@ -73,24 +73,8 @@ export DISPLAY=:99
 echo "Waiting for display to initialize..."
 sleep 3
 
-# Suppress fluxbox toolbar so Chromium fills the full Xvfb screen.
-mkdir -p ~/.fluxbox
-cat > ~/.fluxbox/init <<'FLUXINIT'
-session.screen0.toolbar.visible:        false
-session.screen0.slit.autoHide:          true
-session.screen0.fullMaximization:       true
-session.screen0.workspaces:             1
-session.screen0.tabs.usePixmap:         false
-session.screen0.iconbar.usePixmap:      false
-session.screen0.toolbar.autoHide:       true
-session.screen0.toolbar.maxOver:        true
-session.screen0.workspaceNames:         one,
-session.screen0.titlebar.left:
-session.screen0.titlebar.right:         Close
-FLUXINIT
-
-echo "Starting window manager (Fluxbox)..."
-fluxbox > /dev/null 2>&1 &
+# No window manager runs on the display: Chromium is started with --window-size
+# and --window-position=0,0 (src/index.ts), which place its window without one.
 
 echo "Starting VNC server..."
 
@@ -404,7 +388,7 @@ echo ""
 echo "✓ Barge-in enabled: Nova hears meeting audio only, not her own voice"
 
 # MicroVM mode: everything above this line is the "pre-snapshot stack" (Xvfb,
-# fluxbox, x11vnc, websockify, PulseAudio routing) and is exactly what we want
+# x11vnc, websockify, PulseAudio routing) and is exactly what we want
 # captured in the Firecracker snapshot. The VP application itself must NOT start
 # here, because per-meeting config does not exist yet — it arrives later in the
 # /run lifecycle hook, and the supervisor spawns the app at that point.

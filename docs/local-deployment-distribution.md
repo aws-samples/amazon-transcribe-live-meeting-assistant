@@ -308,7 +308,7 @@ Some components are not in the images at all.
 
 - **The Virtual Participant's deploy-time components**: CloakBrowser's Chromium build,
   the Zoom Meeting SDK, the Azure Communication Services calling SDK and its effects
-  package, and ffmpeg with the Debian packages only it uses (83 on x86_64, among them
+  package, and ffmpeg with the Debian packages only it uses (89 on x86_64 and 88 on arm64, among them
   the GPL codec libraries libx264 and libx265), which are unpacked under
   `/opt/lma-ffmpeg` from the exact `.deb` files pinned at `snapshot.debian.org`. The release builds the `vp` image with `LMA_DEPLOY_TIME_COMPONENTS=omit`, as
   `lma publish` does for a stack's image, so no layer holds them. On each user's machine,
@@ -322,7 +322,7 @@ Some components are not in the images at all.
   naming the hosts it needs. Later starts find them installed and download nothing, and
   the `vp` containers mount the volumes read-only and refuse to start a meeting if one
   is missing, so a Virtual Participant never downloads anything when it joins. About
-  350 MB on x86_64 (about 56 MB of it ffmpeg's packages), once per machine and again
+  350 MB on x86_64 (about 61 MB of it ffmpeg's 89 packages, measured 2026-12-29), once per machine and again
   only when an update changes the pins. Installing therefore needs HTTPS access to
   `github.com` (and GitHub's download hosts), `registry.npmjs.org` and
   `snapshot.debian.org`.

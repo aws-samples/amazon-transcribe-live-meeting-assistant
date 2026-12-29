@@ -2,6 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { DynamoCommandStore, VpCommandQueue, type CommandStore, type VpCommand } from './vp-command-queue.js';
 import { createLogger } from './logger.js';
+import { chromeDevtoolsMcpCommand } from './chrome-devtools-mcp.js';
 
 const log = createLogger('mcp-command-handler');
 
@@ -84,16 +85,9 @@ export class MCPCommandHandler {
         log.info('Initializing MCP client connection to Chrome DevTools...');
         
         try {
-            // Create stdio transport to chrome-devtools-mcp
-            const transport = new StdioClientTransport({
-                command: 'npx',
-                args: [
-                    '-y',
-                    'chrome-devtools-mcp@latest',
-                    '--browserUrl=http://127.0.0.1:9222',
-                    '--headless=false'
-                ]
-            });
+            // Create stdio transport to chrome-devtools-mcp, the version
+            // package.json pins, run with this Node.js (chrome-devtools-mcp.ts).
+            const transport = new StdioClientTransport(chromeDevtoolsMcpCommand('http://127.0.0.1:9222'));
             
             // Create MCP client
             this.mcpClient = new Client({

@@ -2,6 +2,8 @@
 # This file is licensed under the MIT-0 License.
 """The publish's check that an image holds none of its deploy-time components."""
 
+import base64
+import copy
 import hashlib
 import io
 import json
@@ -196,3 +198,220 @@ def test_installed_packages_reads_only_installed_stanzas():
     text = _status("a", "b") + _status("c", state="deinstall ok config-files")
 
     assert image_scan.installed_packages(text) == {"a", "b"}
+
+
+# --- The components in other forms: npm's cache, tarballs, renamed packages --------
+
+ZOOM = next(c for c in SPEC["components"] if c.get("path", "").endswith("@zoom/meetingsdk"))
+
+
+def _zoom_cache_path(integrity=ZOOM["integrity"]):
+    hexdigest = base64.b64decode(integrity.split("-", 1)[1]).hex()
+    return f"root/.npm/_cacache/content-v2/sha512/{hexdigest[:2]}/{hexdigest[2:4]}/{hexdigest[4:]}"
+
+
+def _index_entry(url, integrity):
+    body = json.dumps({"key": f"make-fetch-happen:request-cache:{url}", "integrity": integrity, "time": 1})
+    return f"{hashlib.sha1(body.encode()).hexdigest()}\t{body}\n".encode()
+
+
+def _spec_with_zoom_content(content):
+    """The real spec, with the Zoom SDK's pins set to those of ``content``."""
+    spec = copy.deepcopy(SPEC)
+    zoom = next(c for c in spec["components"] if c["name"] == ZOOM["name"])
+    zoom["sha256"] = hashlib.sha256(content).hexdigest()
+    zoom["size"] = len(content)
+    zoom["integrity"] = "sha512-" + base64.b64encode(hashlib.sha512(content).digest()).decode()
+    return spec
+
+
+def test_the_image_the_publish_built_before_the_npm_cache_was_removed_is_refused(tmp_path):
+    """npm ci left its download cache in /root/.npm, with the SDK tarballs in it."""
+    index = "root/.npm/_cacache/index-v5/81/42/04296e733e7c44bf17680588bfd4a13e78d26d45d6a2b913d86ed96e3846"
+    npm_layer = _layer(
+        [
+            ("srv/node_modules/@azure/communication-react/package.json", b'{"name": "@azure/communication-react"}'),
+            (index, _index_entry(ZOOM["url"], ZOOM["integrity"])),
+            (_zoom_cache_path(), b"the tarball"),
+            ("root/.npm/_logs/debug-0.log", b"npm ci"),
+        ]
+    )
+    top = _layout(tmp_path, _layer(BASE_DIRS), npm_layer)
+
+    with pytest.raises(image_scan.ImageScanError, match="2 entries") as raised:
+        image_scan.check_image(tmp_path, top, SPEC)
+
+    assert "npm's cached copy of @zoom/meetingsdk" in str(raised.value)
+    assert "an npm cache index entry for @zoom/meetingsdk" in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "term",
+    [
+        "https://registry.npmjs.org/@zoom/meetingsdk/-/meetingsdk-6.10.5.tgz",
+        "https://registry.npmjs.org/@zoom%2Fmeetingsdk",
+        "https://registry.npmjs.org/@azure/communication-calling-effects/-/communication-calling-effects-9.tgz",
+        ZOOM["integrity"],
+    ],
+)
+def test_an_npm_cache_index_entry_naming_a_component_is_refused(tmp_path, term):
+    entry = ("home/appuser/.npm/_cacache/index-v5/aa/bb/cc", _index_entry(term, "sha512-AAAA"))
+    top = _layout(tmp_path, _layer(BASE_DIRS + [entry]))
+
+    with pytest.raises(image_scan.ImageScanError, match="an npm cache index entry"):
+        image_scan.check_image(tmp_path, top, SPEC)
+
+
+def test_an_npm_cache_of_other_packages_passes(tmp_path):
+    entry = (
+        "root/.npm/_cacache/index-v5/aa/bb/cc",
+        _index_entry("https://registry.npmjs.org/@azure/communication-react/-/communication-react-2.0.0.tgz",
+                     "sha512-AAAA"),
+    )
+    top = _layout(tmp_path, _layer(BASE_DIRS + [entry, ("root/.npm/_cacache/content-v2/sha512/aa/bb/cc", b"x")]))
+
+    assert not image_scan.check_image(tmp_path, top, SPEC).matches
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "tmp/anything.bin",
+        "root/.cache/yarn/v6/npm-@zoom-meetingsdk-6.10.5/package.tgz",
+        "srv/vendor/zoom.tar.gz",
+    ],
+)
+def test_the_content_of_a_pinned_download_is_refused_under_any_name(tmp_path, path):
+    content = b"the Zoom Meeting SDK tarball"
+    top = _layout(tmp_path, _layer(BASE_DIRS + [(path, content), ("srv/same-size.bin", b"x" * len(content))]))
+
+    with pytest.raises(image_scan.ImageScanError, match="1 entries") as raised:
+        image_scan.check_image(tmp_path, top, _spec_with_zoom_content(content))
+
+    assert f"{path} (the content of the @zoom/meetingsdk 6.10.5 download)" in str(raised.value)
+
+
+def test_the_cache_content_path_of_a_pinned_integrity_is_refused(tmp_path):
+    content = b"the Zoom Meeting SDK tarball"
+    spec = _spec_with_zoom_content(content)
+    zoom = next(c for c in spec["components"] if c["name"] == ZOOM["name"])
+    # A different file under the same cache key: the path alone is enough.
+    top = _layout(tmp_path, _layer(BASE_DIRS + [(_zoom_cache_path(zoom["integrity"]), b"other")]))
+
+    with pytest.raises(image_scan.ImageScanError, match="npm's cached copy"):
+        image_scan.check_image(tmp_path, top, spec)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "tmp/meetingsdk-6.10.5.tgz",
+        "srv/zoom-meetingsdk-6.10.4.tgz",
+        "srv/communication-calling-effects-1.3.2.tgz",
+        "tmp/cloakbrowser-linux-x64.tar.gz",
+        "var/cache/apt/archives/ffmpeg_7.1.6-0+deb13u1_amd64.deb",
+    ],
+)
+def test_a_file_named_like_a_component_download_is_refused(tmp_path, path):
+    top = _layout(tmp_path, _layer(BASE_DIRS + [(path, b"x")]))
+
+    with pytest.raises(image_scan.ImageScanError, match="named like a download"):
+        image_scan.check_image(tmp_path, top, SPEC)
+
+
+def test_a_component_package_under_another_directory_name_is_refused(tmp_path):
+    package = ("srv/vendor/zoomsdk/package.json", json.dumps({"name": "@zoom/meetingsdk", "version": "6.10.5"}).encode())
+    top = _layout(tmp_path, _layer(BASE_DIRS + [package]))
+
+    with pytest.raises(image_scan.ImageScanError, match=r"the package @zoom/meetingsdk"):
+        image_scan.check_image(tmp_path, top, SPEC)
+
+
+def test_a_package_that_depends_on_a_component_passes(tmp_path):
+    package = (
+        "srv/node_modules/@azure/communication-react/package.json",
+        json.dumps({"name": "@azure/communication-react", "peerDependencies": {"@azure/communication-calling": "2"}})
+        .encode(),
+    )
+    lock = ("srv/package-lock.json", b'{"packages": {"node_modules/@zoom/meetingsdk": {}}}')
+    top = _layout(tmp_path, _layer(BASE_DIRS + [package, lock, ("srv/package.json", b"not json")]))
+
+    assert not image_scan.check_image(tmp_path, top, SPEC).matches
+
+
+def test_a_pass_recorded_by_an_earlier_check_version_does_not_skip_the_check(tmp_path):
+    spec_path = REPO / "lma-virtual-participant-stack" / "deploy-time-components.json"
+    text = spec_path.read_text(encoding="utf-8")
+    top = _layout(tmp_path / "oci", _layer(BASE_DIRS + [(_zoom_cache_path(), b"x")]), soci=False)
+    old = tmp_path / "scans" / f"{top.split(':')[-1]}-{hashlib.sha256(text.encode()).hexdigest()[:16]}.json"
+    old.parent.mkdir()
+    old.write_text("{}")
+
+    with pytest.raises(LMAPublishError, match="npm's cached copy"):
+        publish_module.check_published_without_components(tmp_path, top, spec_path, "virtual-participant")
+
+
+# --- package managers ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("path", "data"),
+    [
+        ("usr/bin/npm", b"#!/usr/bin/env node"),
+        ("usr/local/bin/npx", b"x"),
+        ("usr/local/bin/corepack", b"x"),
+        ("srv/node_modules/.bin/npm", b"x"),
+        ("usr/lib/node_modules/npm/package.json", json.dumps({"name": "npm", "version": "10.9.9"}).encode()),
+        ("usr/local/lib/node_modules/corepack/package.json", json.dumps({"name": "corepack"}).encode()),
+        ("opt/elsewhere/package.json", json.dumps({"name": "npm"}).encode()),
+        ("usr/local/bin/yarn", b"x"),
+        ("opt/yarn-v1.22.22/bin/yarnpkg", b"x"),
+        ("usr/local/bin/pnpm", b"x"),
+        ("usr/local/lib/node_modules/yarn/package.json", json.dumps({"name": "yarn"}).encode()),
+    ],
+)
+def test_an_image_that_holds_a_package_manager_is_refused(tmp_path, path, data):
+    top = _layout(tmp_path, _layer(BASE_DIRS), _layer([(path, data)]))
+
+    with pytest.raises(image_scan.ImageScanError, match="package manager"):
+        image_scan.check_image(tmp_path, top, SPEC)
+    with pytest.raises(image_scan.ImageScanError, match="package manager"):
+        image_scan.check_runtime_image(tmp_path, top, key="websocket-transcriber")
+
+
+def test_files_that_only_mention_a_package_manager_pass(tmp_path):
+    top = _layout(
+        tmp_path,
+        _layer(BASE_DIRS + [
+            ("srv/node_modules/npm-run-path/package.json", json.dumps({"name": "npm-run-path"}).encode()),
+            ("srv/docs/npm", b"not a command"),
+            ("usr/bin/node", b"x"),
+        ]),
+    )
+
+    assert not image_scan.check_runtime_image(tmp_path, top).matches
+
+
+def test_the_publish_checks_an_image_without_components_for_package_managers(tmp_path):
+    layout = tmp_path / "layout"
+    top = _layout(layout / "oci", _layer([("usr/local/bin/npm", b"x")]), soci=False)
+
+    with pytest.raises(LMAPublishError, match="package manager"):
+        publish_module.check_runtime_image(layout, top, "websocket-transcriber")
+
+    clean = _layout(tmp_path / "clean" / "oci", _layer([("usr/local/bin/node", b"x")]), soci=False)
+    publish_module.check_runtime_image(tmp_path / "clean", clean, "websocket-transcriber")
+    assert list((tmp_path / "clean" / "scans").glob("*-runtime-v*.json"))
+
+
+def test_a_package_json_whose_name_is_not_a_string_is_not_an_error(tmp_path):
+    top = _layout(tmp_path, _layer([("srv/odd/package.json", json.dumps({"name": ["npm"]}).encode())]), soci=False)
+
+    assert not image_scan.check_runtime_image(tmp_path, top).matches
+
+
+def test_a_vp_image_refused_for_a_package_manager_says_where_to_remove_it(tmp_path):
+    top = _layout(tmp_path, _layer(BASE_DIRS), _layer([("usr/bin/npm", b"x")]))
+
+    with pytest.raises(image_scan.ImageScanError, match="remove them in the step that installs them"):
+        image_scan.check_image(tmp_path, top, SPEC)

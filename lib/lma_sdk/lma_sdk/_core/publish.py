@@ -26,14 +26,15 @@ from typing import TYPE_CHECKING, Any, Callable
 import boto3
 import botocore.exceptions
 
-from lma_sdk._core import image_scan
+from lma_sdk._core import image_scan, lambda_build, remote_image_builder
 from lma_sdk._core import images as image_build
-from lma_sdk._core import remote_image_builder
-from lma_sdk._core import lambda_build
 from lma_sdk._core.govcloud import publish as govcloud_publish
 from lma_sdk._core.govcloud import rules as govcloud_rules
 from lma_sdk._core.image_bootstrap import components as image_components
 from lma_sdk._core.image_bootstrap import inline as image_bootstrap_inline
+from lma_sdk._core.sources import collect as sources_collect
+from lma_sdk._core.sources import detect as sources_detect
+from lma_sdk._core.sources import spec as sources_spec
 from lma_sdk.exceptions import LMAPublishError, LMAValidationError
 from lma_sdk.models.publish import (
     PublishConfig,
@@ -188,6 +189,12 @@ DEPLOY_TIME_COMPONENTS_TOKEN = "<DEPLOY_TIME_COMPONENTS_TOKEN>"
 STALE_DEBIAN_PINS_VARIABLE = "LMA_STALE_DEBIAN_PINS"
 #: The local OCI layout and build cache, under the checkout (gitignored).
 IMAGE_LAYOUT_DIR = Path(".lma-publish", "images")
+#: Where the release's third-party sources are kept once downloaded (by SHA-256).
+SOURCES_CACHE_DIR = Path(".lma-publish", "sources")
+#: The group of third-party-sources.json each container image is checked against.
+#: The Lambda images are checked as the "lambda" group by the AI stack's publish.
+SOURCES_IMAGE_GROUPS = {"websocket-transcriber": "websocket-transcriber", "virtual-participant": "virtual-participant"}
+SOURCES_LAMBDA_GROUP = "lambda"
 #: The Lambda function builds' work directory: layer and zip trees, generated
 #: Dockerfiles and the zips (gitignored with the rest of .lma-publish/).
 LAMBDA_WORK_DIR = Path(".lma-publish", "lambda")
@@ -586,12 +593,13 @@ def check_published_without_components(layout_dir: Path, digest: str, spec_path:
     """Refuse to publish an image that holds a component the bootstrap adds at deployment.
 
     Reads every layer of the built image (``image_scan``). A passing scan is recorded
-    under ``<layout>/scans/`` by image digest and spec, so an image reused from the
-    cache is not read again.
+    under ``<layout>/scans/`` by image digest, spec and check version, so an image
+    reused from the cache is not read again until the spec or the check changes.
     """
     text = spec_path.read_text(encoding="utf-8")
     marker = layout_dir / "scans" / (
-        f"{digest.split(':')[-1]}-{hashlib.sha256(text.encode()).hexdigest()[:16]}.json"
+        f"{digest.split(':')[-1]}-{hashlib.sha256(text.encode()).hexdigest()[:16]}"
+        f"-v{image_scan.CHECK_VERSION}.json"
     )
     if marker.is_file():
         return
@@ -608,6 +616,59 @@ def check_published_without_components(layout_dir: Path, digest: str, spec_path:
     )
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(json.dumps({"layers": result.layers, "entries": result.entries}), encoding="utf-8")
+
+
+def check_runtime_image(layout_dir: Path, digest: str, key: str) -> None:
+    """Refuse to publish an image that holds a package manager (``image_scan``).
+
+    A passing scan is recorded under ``<layout>/scans/`` by image digest and check
+    version, like :func:`check_published_without_components`.
+    """
+    marker = layout_dir / "scans" / f"{digest.split(':')[-1]}-runtime-v{image_scan.CHECK_VERSION}.json"
+    if marker.is_file():
+        return
+    try:
+        result = image_scan.check_runtime_image(Path(layout_dir) / "oci", digest, key=key)
+    except (image_scan.ImageScanError, ValueError) as error:
+        raise LMAPublishError(str(error)) from error
+    logger.info("%s: %d layers, %d entries read; the image holds no package manager", key, result.layers, result.entries)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps({"layers": result.layers, "entries": result.entries}), encoding="utf-8")
+
+
+def check_shipped_sources(
+    project_dir: Path,
+    group: str,
+    *,
+    layout_dir: Path | None = None,
+    images: dict | None = None,
+    zips: dict | None = None,
+    complete: bool = True,
+) -> dict:
+    """Refuse artifacts that hold a component third-party-sources.json has no source for.
+
+    ``images`` maps image keys to digests in the local OCI layout, ``zips`` names to
+    zip paths; their findings (``sources.detect``) are checked against the spec's
+    packages for ``group``, and, when ``complete``, every package the spec lists for
+    the group must have been found. Returns the findings by artifact.
+    """
+    try:
+        spec = sources_spec.load_spec(project_dir)
+        findings: dict = {}
+        for key, digest in (images or {}).items():
+            findings[key] = sources_detect.scan_image(
+                Path(layout_dir) / "oci", digest, spec, Path(layout_dir) / "scans"
+            )
+        for name, path in (zips or {}).items():
+            findings[str(name)] = sources_detect.scan_zip(Path(path), spec)
+    except (sources_spec.SourcesError, image_scan.ImageScanError, OSError, ValueError) as error:
+        raise LMAPublishError(f"{group}: the third-party source check failed: {error}") from error
+    problems = sources_detect.check_group(spec, group, findings, complete and bool(findings))
+    if problems:
+        raise LMAPublishError(
+            f"{group}: {len(problems)} component(s) without a source in the release: " + "; ".join(problems)
+        )
+    return findings
 
 
 def _images_read_prefix(prefix_and_version: str) -> str:
@@ -1194,28 +1255,57 @@ class Publisher:
                 if progress_callback:
                     progress_callback(stack_def.name, f"FAILED: {e}")
 
+        # The release's third-party sources, before the main template: a publish
+        # whose sources are incomplete does not replace lma-main.yaml.
+        if progress_callback:
+            progress_callback("sources", "Uploading the third-party sources...")
+        sources_start = time.time()
+        try:
+            document = self._publish_release_sources(project_dir, bucket, prefix_and_version, version)
+            sources_ok = True
+            stack_results.append(StackPublishResult(
+                stack_name="sources",
+                success=True,
+                message=f"{len(document['packages'])} packages in {prefix_and_version}/sources/",
+                duration_seconds=round(time.time() - sources_start, 1),
+            ))
+            if progress_callback:
+                progress_callback("sources", f"Done ({time.time() - sources_start:.1f}s)")
+        except LMAPublishError as error:
+            sources_ok = False
+            logger.error("Third-party sources: %s", error)
+            stack_results.append(StackPublishResult(
+                stack_name="sources", success=False, message=str(error),
+                duration_seconds=round(time.time() - sources_start, 1),
+            ))
+            if progress_callback:
+                progress_callback("sources", f"FAILED: {error}")
+
         # Package main template
         if progress_callback:
             progress_callback("lma-main", "Packaging main template...")
 
-        main_result = self._publish_main_template(
-            project_dir=project_dir,
-            bucket=bucket,
-            prefix=prefix,
-            prefix_and_version=prefix_and_version,
-            region=region,
-            version=version,
-            vp_microvm_src_s3_location=vp_microvm_src_s3_location,
-            vp_launcher_s3_key=vp_launcher_s3_key,
-            artifact_bucket=artifact_bucket,
-            browser_ext_package_s3_key=browser_ext_package_s3_key,
-            desktop_macos_package_s3_key=desktop_macos_package_s3_key,
-            desktop_windows_package_s3_key=desktop_windows_package_s3_key,
-            asr_microvm_src_s3_location=asr_microvm_src_s3_location,
-            asr_launcher_s3_key=asr_launcher_s3_key,
-            asr_image_source_s3_key=asr_image_source_s3_key,
-            tmpdir=tmpdir,
-        )
+        if sources_ok:
+            main_result = self._publish_main_template(
+                project_dir=project_dir,
+                bucket=bucket,
+                prefix=prefix,
+                prefix_and_version=prefix_and_version,
+                region=region,
+                version=version,
+                vp_microvm_src_s3_location=vp_microvm_src_s3_location,
+                vp_launcher_s3_key=vp_launcher_s3_key,
+                artifact_bucket=artifact_bucket,
+                browser_ext_package_s3_key=browser_ext_package_s3_key,
+                desktop_macos_package_s3_key=desktop_macos_package_s3_key,
+                desktop_windows_package_s3_key=desktop_windows_package_s3_key,
+                asr_microvm_src_s3_location=asr_microvm_src_s3_location,
+                asr_launcher_s3_key=asr_launcher_s3_key,
+                asr_image_source_s3_key=asr_image_source_s3_key,
+                tmpdir=tmpdir,
+            )
+        else:
+            main_result = {"success": False, "error": "the third-party sources are incomplete"}
 
         govcloud_url = ""
         govcloud_summary: list[str] = []
@@ -1315,6 +1405,36 @@ class Publisher:
             options=govcloud_rules.TransformOptions(ui_bundle=self._govcloud_ui_bundle),
             validate=validate,
         )
+
+    def _publish_release_sources(
+        self, project_dir: Path, bucket: str, prefix_and_version: str, version: str
+    ) -> dict:
+        """Upload every third-party source the spec lists to ``<prefix>/<version>/sources/``.
+
+        First the npm lockfiles the spec names are checked (the web UI's packages are
+        found there, not in an image); then each source is fetched or taken from the
+        local cache, checked against its pinned SHA-256, and uploaded once, with
+        ``sources/SOURCES-MANIFEST.json``. Runs on every publish, whichever stacks it
+        rebuilds, so every release prefix (commercial or GovCloud) holds them all.
+        The ACL step below covers them like the images.
+        """
+        try:
+            spec = sources_spec.load_spec(project_dir)
+            problems = sources_detect.check_listings(spec, project_dir)
+            if problems:
+                raise sources_spec.SourcesError("; ".join(problems))
+            return sources_collect.publish_sources(
+                self._s3,
+                bucket,
+                prefix_and_version,
+                spec,
+                project_dir,
+                project_dir / SOURCES_CACHE_DIR,
+                version,
+                log=lambda line: logger.info("%s", line),
+            )
+        except sources_spec.SourcesError as error:
+            raise LMAPublishError(f"third-party sources: {error}") from error
 
     # ── S3 helpers ────────────────────────────────────────────
 
@@ -1439,6 +1559,25 @@ class Publisher:
                     check_published_without_components(
                         layout_dir, record["digest"], stack_dir / DEPLOY_TIME_COMPONENTS[key][0], key
                     )
+                else:
+                    check_runtime_image(layout_dir, record["digest"], key)
+            unmapped = sorted(set(records) - set(SOURCES_IMAGE_GROUPS))
+            if unmapped:
+                raise LMAPublishError(
+                    f"{stack_def.name}: SOURCES_IMAGE_GROUPS names no third-party-sources.json group for "
+                    f"{', '.join(unmapped)}"
+                )
+            for group in sorted({SOURCES_IMAGE_GROUPS[key] for key in records}):
+                check_shipped_sources(
+                    project_dir,
+                    group,
+                    layout_dir=layout_dir,
+                    images={
+                        key: record["digest"]
+                        for key, record in records.items()
+                        if SOURCES_IMAGE_GROUPS[key] == group
+                    },
+                )
             list_path, list_sha256 = image_build.write_image_list(
                 layout_dir, records.values(), stack_def.name
             )
@@ -1660,6 +1799,14 @@ class Publisher:
             built = builder.build(packages, project_dir / IMAGE_LAYOUT_DIR)
             layout_dir = project_dir / IMAGE_LAYOUT_DIR
             records = list(built.images.values())
+            # The AI stack builds every Lambda image, so all of the group's images are read.
+            check_shipped_sources(
+                project_dir,
+                SOURCES_LAMBDA_GROUP,
+                layout_dir=layout_dir,
+                images={key: record["digest"] for key, record in built.images.items()},
+                zips=built.zips,
+            )
             list_path, list_sha256 = image_build.write_image_list(
                 layout_dir, records, stack_def.name
             )
@@ -2089,6 +2236,7 @@ class Publisher:
             built = builder.build(packages, project_dir / IMAGE_LAYOUT_DIR)
         except (lambda_build.LambdaBuildError, image_build.ImageBuildError) as error:
             raise LMAPublishError(f"{stack_def.name}: {error}") from error
+        check_shipped_sources(project_dir, SOURCES_LAMBDA_GROUP, zips=built.zips, complete=False)
         paths = {
             logical_id: built.zips[f"{package.template}:{package.logical_id}"].resolve()
             for logical_id, package in found.items()

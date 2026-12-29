@@ -87,6 +87,7 @@
   "test_vp_viewer_fields.py": 16,
   "test_vpc_block_public_access.py": 2,
   "test_web_app_client_sign_in.py": 2,
+  "test_web_ui_notices.py": 2,
   "test_whiteboard_diagram_subset.py": 13,
   "test_whiteboard_links.py": 0,
   "test_whiteboard_panel_append.py": 13
