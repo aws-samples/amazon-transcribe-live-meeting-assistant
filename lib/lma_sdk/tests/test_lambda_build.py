@@ -83,6 +83,8 @@ def stack(tmp_path):
     # The checkout's licence notices, which every image carries.
     for name in lambda_build.NOTICE_FILES:
         (tmp_path / name).write_text(f"{name}\n")
+    # ...and the spec its SOURCES.txt is rendered from.
+    shutil.copyfile(REPO_ROOT / "third-party-sources.json", tmp_path / "third-party-sources.json")
     for name in ("alpha", "beta"):
         source = root / "source" / "lambda_functions" / name
         source.mkdir(parents=True)

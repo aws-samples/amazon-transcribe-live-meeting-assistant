@@ -121,6 +121,42 @@ Every published image carries Live Meeting Assistant's own `THIRD-PARTY-LICENSES
 - the transcriber image has ffmpeg's licence (`/usr/share/doc/lma/ffmpeg/COPYING.LGPLv2.1`; the static ffmpeg enables no GPL or nonfree component) and `SOURCE.txt`, which names the Debian source package and version it is built from and its three files with their SHA-256s, computed when the image is built: the upstream FFmpeg release tarball, which Debian ships unchanged (at `https://ffmpeg.org/releases/ffmpeg-<version>.tar.xz`), Debian's patches, and the `.dsc`; with the build configuration;
 - the Virtual Participant image has `DEBIAN-SOURCES.txt`, which lists the source package and version of every Debian package installed in it, with the address of that source package at that version on `snapshot.debian.org`, generated when the image is built (on `EC2` and `FARGATE`, after ffmpeg's packages are purged), and `DEPLOY-TIME-COMPONENTS.txt`, which lists the components above and where each one's licence and source are.
 
+### Third-party sources
+
+Some third-party components in the published artifacts were not installed by a distribution's package manager, and their licences ask for their source to be available, or they are language runtimes built outside a package manager. Debian and Amazon Linux packages that their package manager installed are not among them: their source is the distribution's own source package for the installed version, which the notices name. For the others, every publish uploads the exact source with the release:
+
+```
+<prefix>/<version>/sources/<package>-<version>.<ext>             one file per package and version
+<prefix>/<version>/sources/SOURCES-MANIFEST.json                 every package: version, licence, images, file and SHA-256
+```
+
+The components, at their exact versions, are listed in `third-party-sources.json` at the repository root, each with its licence, the artifacts it is in, the file the release publishes with its SHA-256 and size, and where that file comes from:
+
+| Component | In | Source shipped |
+|---|---|---|
+| Static ffmpeg, built from Debian's ffmpeg source package | transcriber image | one tar file: Debian's source package (the `.dsc` and the three files it lists: the upstream `.orig.tar.xz`, its `.asc` signature and the `.debian.tar.xz`), `build.sh` with the exact `./configure` flags, and the image's `ffmpeg-build` Dockerfile stage it is generated from |
+| Node.js (the official `node` image's binary, NodeSource's `nodejs` package, and the copy bundled in the `playwright` wheel) | transcriber and Virtual Participant images | the nodejs.org release source tarball of each version |
+| CPython | Virtual Participant image (`python` image), Lambda images (`/var/lang`) | the python.org release source tarball |
+| certifi (the PyPI package, and the copy pip vendors) | Virtual Participant image, Lambda images | the PyPI source distribution of each version |
+| dompurify, `@novnc/novnc`, elkjs | Virtual Participant image, web UI | the npm registry tarball |
+| readline, gdbm, libxcrypt in AWS's Python runtime (`/var/lang/lib`) | Lambda images | the Amazon Linux 2023 source RPM, as `dnf download --source` fetches it |
+
+The publish checks this list against what it builds. After it builds an image, it reads every entry of every layer (`lib/lma_sdk/lma_sdk/_core/sources/detect.py`) and finds Node.js by the headers URL compiled into the binary, CPython by `patchlevel.h`, the static ffmpeg by its `SOURCE.txt`, the libraries in `/var/lang` by their ELF package notes, pip's vendored certifi by its version, and every PyPI or npm package outside the distribution's directories whose licence is MPL, EPL, GPL or LGPL. The web UI's packages are found in its lockfile, as the runtime (not development) packages with such a licence. A component found at a version the list does not have for that artifact stops the publish, and so does a listed one that no artifact holds; `notShipped` names the few packages under such a licence whose code is not shipped (the web UI build's CSS tool) or whose licence asks for no source, each with the reason. The publish then fetches each listed file (into `.lma-publish/sources/`, by SHA-256, so it is downloaded once), checks it against the pinned SHA-256, and uploads the files the prefix does not already hold with that SHA-256, then the manifest. A file that cannot be fetched, or whose bytes differ from the pin, also stops the publish; it stops before the main template is uploaded, so the release's `lma-main.yaml` is not replaced. This runs on every publish, of any set of stacks and in any Region, the AWS GovCloud (US) one included. A `public` publish makes `sources/` readable exactly as it makes the images readable: every object under `<prefix>/<version>/` gets the same `public-read` ACL.
+
+Each image carries `/usr/share/doc/lma/SOURCES.txt`, which names each such component in it with its version, licence, file under `sources/`, SHA-256 and upstream address: the transcriber's and the Virtual Participant's are `notices/SOURCES.txt` in their build contexts, and the Lambda images' is written into each build context by the publish. All are rendered from the list. CI (`lib/lma_sdk/tests/test_sources.py`) fails when a checked-in `SOURCES.txt` differs from what the list renders, when the transcriber's `ffmpeg-build` stage changes the generated build script, and when an npm lockfile the list names gains a runtime package under such a licence that the list does not have. Base images move, so a new version of Node.js, CPython or ffmpeg in a base image, or of certifi in a function's dependencies, stops the next publish until the list has it. To add one, from the repository root:
+
+```bash
+PYTHONPATH=lib/lma_sdk python3 -m lma_sdk._core.sources pin nodejs 22.25.0 --like 22.24.0
+PYTHONPATH=lib/lma_sdk python3 -m lma_sdk._core.sources pin       # after a change to the ffmpeg-build stage
+PYTHONPATH=lib/lma_sdk python3 -m lma_sdk._core.sources check     # what CI checks
+```
+
+`pin NAME VERSION --like OLD` copies the entry of the old version with the version replaced in its URLs and file names, downloads the files and records their SHA-256s, and rewrites the notices. Check the new SHA-256 against the publisher's own checksum (nodejs.org's `SHASUMS256.txt`, PyPI's or npm's registry metadata, `rpm -K` on a source RPM) before committing, and remove the entry of the version no image has any more.
+
+### Keeping release artifacts
+
+A release's artifacts, `sources/` included, must be kept for as long as anyone may deploy or run that release, which for `sources/` means indefinitely: the notices in every image of the release point there. Keep versioning enabled on every bucket a release is published to, and add no lifecycle rule that expires or transitions objects under the release prefix, or delete or overwrite a published `<version>/` prefix. If a bucket needs a lifecycle rule for something else, scope it to a prefix that excludes the release's (for example by filtering on a prefix of its own or a tag that release objects do not carry). `lma publish` turns versioning on when it creates a bucket and sets no lifecycle rule, and a publish to a prefix that already holds the version uploads a source only if the object there has a different SHA-256.
+
 ### The AI stack's Lambda functions
 
 Every Python function that the AI stack and its nested stacks (`lma-ai-stack.yaml`, `lma-ai-lambda-resolvers.yaml`, `lma-ai-meeting-events.yaml`) package from a local directory is built by the publish (`lib/lma_sdk/lma_sdk/_core/lambda_build.py`). Its resource says how:

@@ -33,7 +33,7 @@ def test_the_context_copy_is_the_repository_file(context: Path, name: str) -> No
 def test_the_vp_image_carries_the_notices_and_the_debian_source_list() -> None:
     dockerfile = (CONTEXTS["virtual participant"] / "Dockerfile").read_text()
     assert "/usr/share/doc/lma/" in dockerfile
-    for name in ("THIRD-PARTY-LICENSES.txt", "NOTICE", "LICENSE", "DEPLOY-TIME-COMPONENTS.txt"):
+    for name in ("THIRD-PARTY-LICENSES.txt", "NOTICE", "LICENSE", "DEPLOY-TIME-COMPONENTS.txt", "SOURCES.txt"):
         assert f"/srv/notices/{name}" in dockerfile
     assert "dpkg-query -W -f='${source:Package} ${source:Version}" in dockerfile
     assert "https://snapshot.debian.org/package/%s/%s/" in dockerfile
@@ -56,8 +56,10 @@ def test_the_transcriber_image_carries_ffmpegs_licence_and_exact_source() -> Non
     assert "cp COPYING.LGPLv2.1 /usr/local/share/doc/ffmpeg/" in dockerfile
     # The upstream release tarball, Debian's patches and the .dsc, each with its SHA-256.
     assert "https://ffmpeg.org/releases/ffmpeg-${upstream}.tar.xz" in dockerfile
-    for name in ("${orig}", "${patches}", "${dsc}"):
+    for name in ("${orig}", "${signature}", "${patches}", "${dsc}"):
         assert f'SHA-256 $(sum "{name}")' in dockerfile
+    # dpkg-source -x needs the upstream signature the .dsc lists, so it is named too.
+    assert 'signature="${orig}.asc"' in dockerfile and "these four" in dockerfile
     assert "https://snapshot.debian.org/package/ffmpeg/${version}/" in dockerfile
     assert "COPY --from=ffmpeg-build /usr/local/share/doc/ffmpeg/ /usr/share/doc/lma/ffmpeg/" in dockerfile
     assert "COPY notices/ /usr/share/doc/lma/" in dockerfile

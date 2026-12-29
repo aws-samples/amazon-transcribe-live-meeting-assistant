@@ -77,21 +77,24 @@ RUN set -eux; \
     sum() { sha256sum "/src/$1" | cut -d' ' -f1; }; \
     orig="ffmpeg_${upstream}.orig.tar.xz"; \
     patches="ffmpeg_${version#*:}.debian.tar.xz"; \
+    signature="${orig}.asc"; \
     dsc="ffmpeg_${version#*:}.dsc"; \
-    for f in "${orig}" "${patches}" "${dsc}"; do test -s "/src/${f}"; done; \
+    for f in "${orig}" "${signature}" "${patches}" "${dsc}"; do test -s "/src/${f}"; done; \
     { printf '%s\n' \
         "ffmpeg in this image (/usr/local/bin/ffmpeg)" "" \
         "This ffmpeg is built from the Debian source package ffmpeg ${version}, with" \
         "the configuration below, which enables no GPL or nonfree component, so it is" \
         "licensed under the GNU Lesser General Public License, version 2.1 or later" \
         "(COPYING.LGPLv2.1, beside this file)." "" \
-        "Its complete corresponding source code is that source package: these three" \
-        "files, unpacked with dpkg-source -x ${dsc}, which applies Debian's patches" \
-        "to the upstream release." "" \
+        "Its complete corresponding source code is that source package: these four" \
+        "files (the .dsc lists the other three), unpacked with dpkg-source -x ${dsc}," \
+        "which applies Debian's patches to the upstream release." "" \
         "  ${orig}" \
         "    the upstream FFmpeg ${upstream} release, which Debian ships unchanged:" \
         "    https://ffmpeg.org/releases/ffmpeg-${upstream}.tar.xz" \
         "    SHA-256 $(sum "${orig}")" \
+        "  ${signature}" \
+        "    FFmpeg's signature of that release, SHA-256 $(sum "${signature}")" \
         "  ${patches}" \
         "    Debian's patches and packaging, SHA-256 $(sum "${patches}")" \
         "  ${dsc}" \

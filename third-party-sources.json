@@ -1,0 +1,473 @@
+{
+ "schemaVersion": 1,
+ "description": [
+  "The third-party components LMA's published artifacts carry that no distribution's package",
+  "manager installed and whose licence asks for their source (MPL, EPL, GPL, LGPL), plus the",
+  "language runtimes built outside a package manager. Each publish uploads the source of every",
+  "package below to <prefix>/<version>/sources/<file> with sources/SOURCES-MANIFEST.json, and",
+  "fails if an image it builds, or a lockfile below, holds such a component at a version not",
+  "listed here for it. Debian and Amazon Linux packages installed with their package manager are",
+  "not listed: their source is the distribution's own source package. See",
+  "docs/deployment-artifacts.md; `python -m lma_sdk._core.sources --help` pins a new version",
+  "and rewrites the notices (the SOURCES.txt files the groups name)."
+ ],
+ "releaseLocation": "https://s3.us-east-1.amazonaws.com/aws-ml-blog-us-east-1/artifacts/lma",
+ "groups": {
+  "websocket-transcriber": {
+   "title": "the WebSocket transcriber image",
+   "noun": "image",
+   "detectFrom": "images",
+   "notice": "lma-websocket-transcriber-stack/source/app/notices/SOURCES.txt"
+  },
+  "virtual-participant": {
+   "title": "the Virtual Participant image",
+   "noun": "image",
+   "detectFrom": "images",
+   "notice": "lma-virtual-participant-stack/backend/notices/SOURCES.txt"
+  },
+  "lambda": {
+   "title": "the AWS Lambda function images and zips",
+   "noun": "image",
+   "detectFrom": "images"
+  },
+  "web-ui": {
+   "title": "the web UI",
+   "noun": "bundle",
+   "detectFrom": "lockfile"
+  },
+  "browser-extension": {
+   "title": "the browser extension",
+   "noun": "bundle",
+   "detectFrom": "lockfile"
+  }
+ },
+ "lockfiles": {
+  "lma-ai-stack/source/ui/package-lock.json": "web-ui",
+  "lma-browser-extension-stack/package-lock.json": "browser-extension",
+  "lma-virtual-participant-stack/backend/package-lock.json": "virtual-participant",
+  "lma-websocket-transcriber-stack/source/app/package-lock.json": "websocket-transcriber"
+ },
+ "detectors": [
+  {
+   "name": "nodejs",
+   "ecosystem": "nodejs",
+   "path": "(?:^|/)node$",
+   "maxSize": 400000000,
+   "content": "https://nodejs\\.org/download/release/v(?P<version>\\d+\\.\\d+\\.\\d+)/node-v\\d+\\.\\d+\\.\\d+-headers\\.tar\\.gz"
+  },
+  {
+   "name": "python",
+   "ecosystem": "python",
+   "path": "^(?:usr/local|var/lang)/include/python3\\.\\d+/patchlevel\\.h$",
+   "content": "#define PY_VERSION\\s+\\\"(?P<version>[0-9.]+)\\\""
+  },
+  {
+   "name": "ffmpeg",
+   "ecosystem": "debian-source",
+   "path": "^usr/share/doc/lma/ffmpeg/SOURCE\\.txt$",
+   "content": "Debian source package ffmpeg (?P<version>\\S+), with"
+  },
+  {
+   "name": "certifi",
+   "ecosystem": "pypi",
+   "normalize": "pep440",
+   "path": "^(?:usr/local/lib/python3\\.\\d+/site-packages|var/lang/lib/python3\\.\\d+/site-packages|var/runtime|var/task|opt/python)/pip/_vendor/certifi/__init__\\.py$",
+   "content": "__version__ = \\\"(?P<version>[^\\\"]+)\\\""
+  },
+  {
+   "ecosystem": "amazonlinux",
+   "path": "^var/lang/.*\\.so(?:\\.\\d+)*$",
+   "maxSize": 50000000,
+   "content": "\\{\\\"type\\\":\\\"rpm\\\",\\\"name\\\":\\\"(?P<name>[^\\\"]+)\\\",\\\"version\\\":\\\"(?P<version>[^\\\"]+)\\\""
+  }
+ ],
+ "licenceScan": {
+  "pypi": "^(?:usr/local/lib/python3\\.\\d+/site-packages|var/lang/lib/python3\\.\\d+/site-packages|var/runtime|var/task|opt/python)/[^/]+\\.dist-info/METADATA$",
+  "npm": "(?:^|/)node_modules/(?:@[^/]+/)?[^/]+/package\\.json$",
+  "exclude": "^usr/share/"
+ },
+ "notShipped": [
+  {
+   "ecosystem": "amazonlinux",
+   "name": "bzip2",
+   "reason": "libbz2 in the Lambda base image's /var/lang is under the permissive bzip2-1.0.6 licence, which asks for no source."
+  },
+  {
+   "ecosystem": "amazonlinux",
+   "name": "sqlite",
+   "reason": "libsqlite3 in the Lambda base image's /var/lang is in the public domain, so no licence asks for its source."
+  },
+  {
+   "ecosystem": "amazonlinux",
+   "name": "xz",
+   "reason": "liblzma in the Lambda base image's /var/lang is in the public domain (0BSD for later releases), so no licence asks for its source."
+  },
+  {
+   "ecosystem": "npm",
+   "name": "lightningcss*",
+   "reason": "lightningcss and its platform binaries are the web UI build's CSS tool (an optional dependency of the build), so none of their code is in the published bundle."
+  }
+ ],
+ "packages": [
+  {
+   "name": "ffmpeg",
+   "version": "7:5.1.9-0+deb12u1",
+   "ecosystem": "debian-source",
+   "licence": "LGPL-2.1-or-later (as configured: no GPL or nonfree component)",
+   "groups": [
+    "websocket-transcriber"
+   ],
+   "ext": "tar",
+   "sha256": "c3f4ab036f97ebd5125a2ea31945ae0097314a8f8f32ff8c90233d45b26e0fd4",
+   "size": 10106880,
+   "downloads": [
+    {
+     "name": "ffmpeg_5.1.9-0+deb12u1.dsc",
+     "urls": [
+      "https://deb.debian.org/debian/pool/main/f/ffmpeg/ffmpeg_5.1.9-0%2Bdeb12u1.dsc",
+      "https://snapshot.debian.org/file/eef34692d230066a788b3522bfbf42dc009eafcf"
+     ],
+     "sha256": "055f82fca9a92f1d47216be2c2488d09373c7ca154806fbc36b0127c191d5104",
+     "size": 5323
+    },
+    {
+     "name": "ffmpeg_5.1.9.orig.tar.xz",
+     "urls": [
+      "https://deb.debian.org/debian/pool/main/f/ffmpeg/ffmpeg_5.1.9.orig.tar.xz",
+      "https://snapshot.debian.org/file/c42a24a256e3e9f4b989835bcd1e3b1dbe9bb853"
+     ],
+     "sha256": "d9b593bb2ba93d4b50f74177e0cdcd41747e708596367deed0c30348a71dd176",
+     "size": 10034840
+    },
+    {
+     "name": "ffmpeg_5.1.9.orig.tar.xz.asc",
+     "urls": [
+      "https://deb.debian.org/debian/pool/main/f/ffmpeg/ffmpeg_5.1.9.orig.tar.xz.asc",
+      "https://snapshot.debian.org/file/1124848c30236f8eba4bc043aa1214c40ff7ccde"
+     ],
+     "sha256": "443e6cdfe1560aab22f90ec40a967866ee04d5bbea32bc32625bd6e514d589f4",
+     "size": 520
+    },
+    {
+     "name": "ffmpeg_5.1.9-0+deb12u1.debian.tar.xz",
+     "urls": [
+      "https://deb.debian.org/debian/pool/main/f/ffmpeg/ffmpeg_5.1.9-0%2Bdeb12u1.debian.tar.xz",
+      "https://snapshot.debian.org/file/0a01d64d2f0c965ef5be20938c03468e1afec4c4"
+     ],
+     "sha256": "71b20472ecd2764bc98e3229d34c0f7c8dcfe4a6cbacc23fd5604c23bac04632",
+     "size": 53444
+    }
+   ],
+   "buildFrom": {
+    "dockerfile": "lma-websocket-transcriber-stack/source/app/Dockerfile",
+    "stage": "ffmpeg-build",
+    "generatedSha256": "1bc2369d87dc063aa8fad8bb96054d705e76d65d1061ef6353b0e595227a2594"
+   },
+   "where": {
+    "websocket-transcriber": "/usr/local/bin/ffmpeg (static); licence and build configuration in /usr/share/doc/lma/ffmpeg/"
+   },
+   "description": "one tar file holding Debian's source package ffmpeg 7:5.1.9-0+deb12u1 (the .dsc, the upstream .orig.tar.xz and its .asc signature, and the .debian.tar.xz), build.sh with the exact ./configure flags, and the image's ffmpeg-build Dockerfile stage",
+   "upstream": "https://snapshot.debian.org/package/ffmpeg/7:5.1.9-0+deb12u1/"
+  },
+  {
+   "name": "nodejs",
+   "version": "22.24.0",
+   "ecosystem": "nodejs",
+   "licence": "MIT, with bundled components under their own licences (see its LICENSE)",
+   "groups": [
+    "websocket-transcriber",
+    "virtual-participant"
+   ],
+   "ext": "tar.xz",
+   "sha256": "96126a642227a60dc2c2b30d8ded771141da9e126903618e6ce2a6ac6d452102",
+   "size": 52372000,
+   "downloads": [
+    {
+     "name": "node-v22.24.0.tar.xz",
+     "urls": [
+      "https://nodejs.org/dist/v22.24.0/node-v22.24.0.tar.xz"
+     ],
+     "sha256": "96126a642227a60dc2c2b30d8ded771141da9e126903618e6ce2a6ac6d452102",
+     "size": 52372000
+    }
+   ],
+   "where": {
+    "websocket-transcriber": "/usr/local/bin/node (from the official node:22-slim image)",
+    "virtual-participant": "/usr/bin/node (NodeSource's nodejs 22.24.0-1nodesource1 package)"
+   },
+   "description": "the Node.js release source tarball",
+   "upstream": "https://nodejs.org/dist/v22.24.0/node-v22.24.0.tar.xz"
+  },
+  {
+   "name": "nodejs",
+   "version": "24.22.1",
+   "ecosystem": "nodejs",
+   "licence": "MIT, with bundled components under their own licences (see its LICENSE)",
+   "groups": [
+    "virtual-participant"
+   ],
+   "ext": "tar.xz",
+   "sha256": "4f5379796280cdaeb0c2f358fd04b6a16cc4fb7dfa83b5a8c91a9d963b435231",
+   "size": 57669336,
+   "downloads": [
+    {
+     "name": "node-v24.22.1.tar.xz",
+     "urls": [
+      "https://nodejs.org/dist/v24.22.1/node-v24.22.1.tar.xz"
+     ],
+     "sha256": "4f5379796280cdaeb0c2f358fd04b6a16cc4fb7dfa83b5a8c91a9d963b435231",
+     "size": 57669336
+    }
+   ],
+   "where": {
+    "virtual-participant": "/usr/local/lib/python3.12/site-packages/playwright/driver/node (bundled in the playwright wheel)"
+   },
+   "description": "the Node.js release source tarball",
+   "upstream": "https://nodejs.org/dist/v24.22.1/node-v24.22.1.tar.xz"
+  },
+  {
+   "name": "python",
+   "version": "3.12.16",
+   "ecosystem": "python",
+   "licence": "PSF-2.0",
+   "groups": [
+    "virtual-participant",
+    "lambda"
+   ],
+   "ext": "tar.xz",
+   "sha256": "b5796915dc45ff745cfb4e990a7e7c93d6f546328a102ce31448d69ebc37575c",
+   "size": 20839652,
+   "downloads": [
+    {
+     "name": "Python-3.12.16.tar.xz",
+     "urls": [
+      "https://www.python.org/ftp/python/3.12.16/Python-3.12.16.tar.xz"
+     ],
+     "sha256": "b5796915dc45ff745cfb4e990a7e7c93d6f546328a102ce31448d69ebc37575c",
+     "size": 20839652
+    }
+   ],
+   "where": {
+    "virtual-participant": "/usr/local (from the official python:3.12-slim image)",
+    "lambda": "/var/lang (the AWS Lambda Python 3.12 base image)"
+   },
+   "description": "the CPython release source tarball",
+   "upstream": "https://www.python.org/ftp/python/3.12.16/Python-3.12.16.tar.xz"
+  },
+  {
+   "name": "certifi",
+   "version": "2026.11.20",
+   "ecosystem": "pypi",
+   "licence": "MPL-2.0",
+   "groups": [
+    "virtual-participant",
+    "lambda"
+   ],
+   "ext": "tar.gz",
+   "sha256": "af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e",
+   "size": 128901,
+   "downloads": [
+    {
+     "name": "certifi-2026.11.20.tar.gz",
+     "urls": [
+      "https://files.pythonhosted.org/packages/51/33/4cd27639502f010084bcef7a2036391dd637439901341ce1a530f36f6e51/certifi-2026.11.20.tar.gz"
+     ],
+     "sha256": "af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e",
+     "size": 128901
+    }
+   ],
+   "where": {
+    "virtual-participant": "/usr/local/lib/python3.12/site-packages/certifi",
+    "lambda": "/var/task/certifi or /opt/python/certifi, in the functions that use it"
+   },
+   "description": "the PyPI source distribution",
+   "upstream": "https://pypi.org/project/certifi/2026.11.20/"
+  },
+  {
+   "name": "certifi",
+   "version": "2024.8.30",
+   "ecosystem": "pypi",
+   "licence": "MPL-2.0",
+   "groups": [
+    "virtual-participant",
+    "lambda"
+   ],
+   "ext": "tar.gz",
+   "sha256": "bec941d2aa8195e248a60b31ff9f0558284cf01a52591ceda73ea9afffd69fd9",
+   "size": 168507,
+   "downloads": [
+    {
+     "name": "certifi-2024.8.30.tar.gz",
+     "urls": [
+      "https://files.pythonhosted.org/packages/b0/ee/9b19140fe824b367c04c5e1b369942dd754c4c5462d5674002f75c4dedc1/certifi-2024.8.30.tar.gz"
+     ],
+     "sha256": "bec941d2aa8195e248a60b31ff9f0558284cf01a52591ceda73ea9afffd69fd9",
+     "size": 168507
+    }
+   ],
+   "where": {
+    "virtual-participant": "/usr/local/lib/python3.12/site-packages/pip/_vendor/certifi (vendored by pip)",
+    "lambda": "/var/lang/lib/python3.12/site-packages/pip/_vendor/certifi (vendored by pip)"
+   },
+   "description": "the PyPI source distribution",
+   "upstream": "https://pypi.org/project/certifi/2024.8.30/"
+  },
+  {
+   "name": "dompurify",
+   "version": "3.5.1",
+   "ecosystem": "npm",
+   "licence": "MPL-2.0 OR Apache-2.0",
+   "groups": [
+    "virtual-participant",
+    "web-ui"
+   ],
+   "ext": "tgz",
+   "sha256": "a13c474a366d6541480de303d81602ee7c5c2f1f4f343e8ccb0cc004a4e9e7ca",
+   "size": 341709,
+   "downloads": [
+    {
+     "name": "dompurify-3.5.1.tgz",
+     "urls": [
+      "https://registry.npmjs.org/dompurify/-/dompurify-3.5.1.tgz"
+     ],
+     "sha256": "a13c474a366d6541480de303d81602ee7c5c2f1f4f343e8ccb0cc004a4e9e7ca",
+     "size": 341709
+    }
+   ],
+   "where": {
+    "virtual-participant": "/srv/node_modules/dompurify"
+   },
+   "description": "the npm registry tarball",
+   "upstream": "https://www.npmjs.com/package/dompurify/v/3.5.1"
+  },
+  {
+   "name": "@novnc/novnc",
+   "version": "1.7.0",
+   "ecosystem": "npm",
+   "licence": "MPL-2.0",
+   "groups": [
+    "web-ui"
+   ],
+   "ext": "tgz",
+   "sha256": "32689f18d6abe96bc6530828a6bd0b9ae33bda07c083a6575ed255b5a8f2e903",
+   "size": 155185,
+   "downloads": [
+    {
+     "name": "novnc-1.7.0.tgz",
+     "urls": [
+      "https://registry.npmjs.org/@novnc/novnc/-/novnc-1.7.0.tgz"
+     ],
+     "sha256": "32689f18d6abe96bc6530828a6bd0b9ae33bda07c083a6575ed255b5a8f2e903",
+     "size": 155185
+    }
+   ],
+   "description": "the npm registry tarball",
+   "upstream": "https://www.npmjs.com/package/@novnc/novnc/v/1.7.0"
+  },
+  {
+   "name": "elkjs",
+   "version": "0.12.1",
+   "ecosystem": "npm",
+   "licence": "EPL-2.0 OR GPL-3.0-or-later",
+   "groups": [
+    "web-ui"
+   ],
+   "ext": "tgz",
+   "sha256": "7a017dd56e31e4963ad5c4b9deb3230db5c37edf53a82dc507a8599f2f01122f",
+   "size": 1724113,
+   "downloads": [
+    {
+     "name": "elkjs-0.12.1.tgz",
+     "urls": [
+      "https://registry.npmjs.org/elkjs/-/elkjs-0.12.1.tgz"
+     ],
+     "sha256": "7a017dd56e31e4963ad5c4b9deb3230db5c37edf53a82dc507a8599f2f01122f",
+     "size": 1724113
+    }
+   ],
+   "description": "the npm registry tarball",
+   "upstream": "https://www.npmjs.com/package/elkjs/v/0.12.1"
+  },
+  {
+   "name": "readline",
+   "version": "8.1-2.amzn2023.0.2",
+   "ecosystem": "amazonlinux",
+   "licence": "GPL-3.0-or-later",
+   "groups": [
+    "lambda"
+   ],
+   "ext": "src.rpm",
+   "sha256": "236522110da6f9a9e2381da4a8a6b04625bebfcc6826497eea5838226c2f6ecb",
+   "size": 3008693,
+   "downloads": [
+    {
+     "name": "readline-8.1-2.amzn2023.0.2.src.rpm",
+     "urls": [
+      "https://cdn.amazonlinux.com/al2023/blobstore/236522110da6f9a9e2381da4a8a6b04625bebfcc6826497eea5838226c2f6ecb/readline-8.1-2.amzn2023.0.2.src.rpm"
+     ],
+     "sha256": "236522110da6f9a9e2381da4a8a6b04625bebfcc6826497eea5838226c2f6ecb",
+     "size": 3008693
+    }
+   ],
+   "where": {
+    "lambda": "/var/lang/lib/libreadline.so.8.1 (AWS's Python runtime in the base image)"
+   },
+   "description": "the Amazon Linux 2023 source RPM readline-8.1-2.amzn2023.0.2.src.rpm, as `dnf download --source` fetches it from the Amazon Linux 2023.12.20261109 repository",
+   "upstream": "https://docs.aws.amazon.com/linux/al2023/ug/"
+  },
+  {
+   "name": "gdbm",
+   "version": "1.19-2.amzn2023.0.2",
+   "ecosystem": "amazonlinux",
+   "licence": "GPL-3.0-or-later",
+   "groups": [
+    "lambda"
+   ],
+   "ext": "src.rpm",
+   "sha256": "7289cdd6f7a54c962de48a332d2b471deb0ec6e3aa1fa98c21c9f9ba12870417",
+   "size": 981879,
+   "downloads": [
+    {
+     "name": "gdbm-1.19-2.amzn2023.0.2.src.rpm",
+     "urls": [
+      "https://cdn.amazonlinux.com/al2023/blobstore/7289cdd6f7a54c962de48a332d2b471deb0ec6e3aa1fa98c21c9f9ba12870417/gdbm-1.19-2.amzn2023.0.2.src.rpm"
+     ],
+     "sha256": "7289cdd6f7a54c962de48a332d2b471deb0ec6e3aa1fa98c21c9f9ba12870417",
+     "size": 981879
+    }
+   ],
+   "where": {
+    "lambda": "/var/lang/lib/libgdbm.so.6.0.0 and libgdbm_compat.so.4.0.0 (AWS's Python runtime in the base image)"
+   },
+   "description": "the Amazon Linux 2023 source RPM gdbm-1.19-2.amzn2023.0.2.src.rpm, as `dnf download --source` fetches it from the Amazon Linux 2023.12.20261109 repository",
+   "upstream": "https://docs.aws.amazon.com/linux/al2023/ug/"
+  },
+  {
+   "name": "libxcrypt",
+   "version": "4.4.33-7.amzn2023",
+   "ecosystem": "amazonlinux",
+   "licence": "LGPL-2.1-or-later",
+   "groups": [
+    "lambda"
+   ],
+   "ext": "src.rpm",
+   "sha256": "15ec09ebcdac3bc32e7ede1ac2926be1722c05016a9b62d0be4e0cadcbfa1080",
+   "size": 657535,
+   "downloads": [
+    {
+     "name": "libxcrypt-4.4.33-7.amzn2023.src.rpm",
+     "urls": [
+      "https://cdn.amazonlinux.com/al2023/blobstore/15ec09ebcdac3bc32e7ede1ac2926be1722c05016a9b62d0be4e0cadcbfa1080/libxcrypt-4.4.33-7.amzn2023.src.rpm"
+     ],
+     "sha256": "15ec09ebcdac3bc32e7ede1ac2926be1722c05016a9b62d0be4e0cadcbfa1080",
+     "size": 657535
+    }
+   ],
+   "where": {
+    "lambda": "/var/lang/lib/libcrypt.so.2.0.0, and libcrypt.so.1.1.0 in the x86_64 images (AWS's Python runtime in the base image)"
+   },
+   "description": "the Amazon Linux 2023 source RPM libxcrypt-4.4.33-7.amzn2023.src.rpm, as `dnf download --source` fetches it from the Amazon Linux 2023.12.20261109 repository",
+   "upstream": "https://docs.aws.amazon.com/linux/al2023/ug/"
+  }
+ ]
+}
