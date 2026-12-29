@@ -618,6 +618,24 @@ def check_published_without_components(layout_dir: Path, digest: str, spec_path:
     marker.write_text(json.dumps({"layers": result.layers, "entries": result.entries}), encoding="utf-8")
 
 
+def check_runtime_image(layout_dir: Path, digest: str, key: str) -> None:
+    """Refuse to publish an image that holds a package manager (``image_scan``).
+
+    A passing scan is recorded under ``<layout>/scans/`` by image digest and check
+    version, like :func:`check_published_without_components`.
+    """
+    marker = layout_dir / "scans" / f"{digest.split(':')[-1]}-runtime-v{image_scan.CHECK_VERSION}.json"
+    if marker.is_file():
+        return
+    try:
+        result = image_scan.check_runtime_image(Path(layout_dir) / "oci", digest, key=key)
+    except (image_scan.ImageScanError, ValueError) as error:
+        raise LMAPublishError(str(error)) from error
+    logger.info("%s: %d layers, %d entries read; the image holds no package manager", key, result.layers, result.entries)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps({"layers": result.layers, "entries": result.entries}), encoding="utf-8")
+
+
 def check_shipped_sources(
     project_dir: Path,
     group: str,
@@ -1541,6 +1559,8 @@ class Publisher:
                     check_published_without_components(
                         layout_dir, record["digest"], stack_dir / DEPLOY_TIME_COMPONENTS[key][0], key
                     )
+                else:
+                    check_runtime_image(layout_dir, record["digest"], key)
             for group in sorted({SOURCES_IMAGE_GROUPS.get(key, SOURCES_LAMBDA_GROUP) for key in records}):
                 check_shipped_sources(
                     project_dir,

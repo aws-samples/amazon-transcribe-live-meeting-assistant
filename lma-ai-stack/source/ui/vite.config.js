@@ -7,6 +7,7 @@
 import { defineConfig, transformWithOxc } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
+import thirdPartyNotices from './scripts/third-party-notices.js';
 
 // `import.meta.dirname` rather than `__dirname`: Vite's native config loader
 // (planned to become the default) cannot provide the CommonJS globals, and
@@ -113,6 +114,10 @@ export default defineConfig(({ mode }) => ({
       jsxRuntime: 'automatic',
       include: /\.jsx?$/,
     }),
+    // THIRD-PARTY-LICENSES.txt, next to index.html, listing the npm packages
+    // compiled into this build and the third-party files under public/
+    // (scripts/third-party-notices.js). Applied to `vite build` only.
+    thirdPartyNotices(),
   ],
 
   server: {

@@ -69,7 +69,8 @@ import { noteMeetingOver } from './meeting-phase.js';
 
 const log = createLogger('main');
 
-// Match the Xvfb screen size; fluxbox toolbar is suppressed in entrypoint.sh.
+// Match the Xvfb screen width (entrypoint.sh). No window manager runs on the
+// display, so --window-size and --window-position place the window.
 const WINDOW_WIDTH = 1920;
 const WINDOW_HEIGHT = 1080 - 130;
 

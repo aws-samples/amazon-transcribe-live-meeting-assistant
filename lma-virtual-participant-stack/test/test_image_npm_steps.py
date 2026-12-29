@@ -73,12 +73,13 @@ def test_no_later_vp_step_copies_the_installed_files_into_another_layer():
 
 
 def test_the_transcriber_runs_npm_only_in_its_builder_stage():
-    """Its runtime stage copies the pruned node_modules and dist from the builder, not npm's cache."""
+    """Its runtime stage copies node, the pruned node_modules and dist from the builder, not npm's cache."""
     stages = dict(_stages(TRANSCRIBER))
     runtime = stages["runtime"]
 
     assert any("npm ci" in s for s in stages["builder"]) and "RUN npm prune --production" in stages["builder"]
     assert not [s for s in runtime if s.startswith("RUN ") and NPM.search(s)]
     copied = [s for s in runtime if s.startswith("COPY --from=builder")]
-    assert copied == ['COPY --from=builder "/app/node_modules/" "/app/node_modules"',
+    assert copied == ["COPY --from=builder /usr/local/bin/node /usr/local/bin/node",
+                      'COPY --from=builder "/app/node_modules/" "/app/node_modules"',
                       'COPY --from=builder "/app/dist" "/app/dist"']

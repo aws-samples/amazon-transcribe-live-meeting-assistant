@@ -102,6 +102,11 @@ RUN mkdir -p /etc/chromium/policies/managed/ && \
     echo '{ "PasswordManagerEnabled": false, "AutofillCreditCardEnabled": false, "AutofillAddressEnabled": false, "BrowserSignin": 0, "SyncDisabled": true, "SafeBrowsingEnabled": false, "TranslateEnabled": false, "PromptForDownloadLocation": false, "DefaultNotificationsSetting": 2, "MetricsReportingEnabled": false }' > /etc/chromium/policies/managed/automation-policy.json
 
 # Install, build, and keep only what the VP runs, in one step:
+# - The image has no npm (install-os-packages.sh leaves NodeSource's copy out).
+#   This step downloads the npm release pinned below, checks its SHA-512, runs it
+#   from /tmp/lma-npm and deletes it, so no layer holds npm. With
+#   LMA_VP_DEV_DEPENDENCIES=keep (local-test.sh --dev, whose DEV_MODE runs
+#   `npm run dev:watch`) it is kept in /usr/local/lib/lma-npm instead.
 # - npm (and npx) use a download cache in /tmp/npm-cache, which this step deletes
 #   (with the compile cache Node.js writes for npm), so no layer holds npm's cache
 #   or the package tarballs in it.
@@ -114,15 +119,32 @@ RUN mkdir -p /etc/chromium/policies/managed/ && \
 #   packages and the Zoom Meeting SDK are removed here too, so no layer holds them.
 # - The files are given to appuser here rather than in a later step.
 ARG LMA_VP_DEV_DEPENDENCIES=omit
+ARG LMA_BUILD_NPM_VERSION=10.9.9
+ARG LMA_BUILD_NPM_INTEGRITY=sha512-1g+6jLQvaIuB4zwvHL7yrXuXcWZwDsCtBX8bbWDqbvJSSr9nPiDDWTHNgwXR27iIcTTW7v3A57hDW9RYv2W4Yg==
 RUN set -eu; \
     case "${LMA_VP_DEV_DEPENDENCIES}" in omit|keep) ;; \
       *) echo "LMA_VP_DEV_DEPENDENCIES must be omit or keep" >&2; exit 1 ;; esac; \
+    mkdir -p /tmp/lma-npm/bin; \
+    curl -fsSL -o /tmp/lma-npm/npm.tgz "https://registry.npmjs.org/npm/-/npm-${LMA_BUILD_NPM_VERSION}.tgz"; \
+    test "sha512-$(openssl dgst -sha512 -binary /tmp/lma-npm/npm.tgz | base64 -w0)" = "${LMA_BUILD_NPM_INTEGRITY}" \
+      || { echo "npm ${LMA_BUILD_NPM_VERSION} does not match LMA_BUILD_NPM_INTEGRITY" >&2; exit 1; }; \
+    tar -xzf /tmp/lma-npm/npm.tgz -C /tmp/lma-npm; \
+    printf '#!/bin/sh\nexec node /tmp/lma-npm/package/bin/npm-cli.js "$@"\n' > /tmp/lma-npm/bin/npm; \
+    printf '#!/bin/sh\nexec node /tmp/lma-npm/package/bin/npx-cli.js "$@"\n' > /tmp/lma-npm/bin/npx; \
+    chmod +x /tmp/lma-npm/bin/npm /tmp/lma-npm/bin/npx; \
+    export PATH="/tmp/lma-npm/bin:${PATH}"; \
     export npm_config_cache=/tmp/npm-cache npm_config_update_notifier=false npm_config_fund=false; \
     npm ci; \
     npm run build; \
     npx --no-install esbuild node_modules/simli-client/dist/index.js --bundle --format=esm --platform=browser --outfile=dist/simli-client.bundle.mjs; \
     if [ "${LMA_VP_DEV_DEPENDENCIES}" = omit ]; then npm prune --omit=dev; fi; \
     rm -rf /tmp/npm-cache /tmp/node-compile-cache /root/.npm; \
+    if [ "${LMA_VP_DEV_DEPENDENCIES}" = keep ]; then \
+      mv /tmp/lma-npm/package /usr/local/lib/lma-npm; \
+      ln -s /usr/local/lib/lma-npm/bin/npm-cli.js /usr/local/bin/npm; \
+      ln -s /usr/local/lib/lma-npm/bin/npx-cli.js /usr/local/bin/npx; \
+    fi; \
+    rm -rf /tmp/lma-npm; \
     if [ "${LMA_DEPLOY_TIME_COMPONENTS}" = omit ]; then \
       rm -rf node_modules/@zoom/meetingsdk \
              node_modules/@azure/communication-calling \
@@ -163,6 +185,7 @@ RUN set -eu; \
     { cat /srv/notices/DEBIAN-SOURCES.txt.in; \
       dpkg-query -W -f='${source:Package} ${source:Version}\n' | sort -u | awk '\
         $2 ~ /nodesource/ { printf "  %s %s  https://github.com/nodejs/node (built by NodeSource, https://deb.nodesource.com/)\n", $1, $2; next } \
+        $1 == "lma-vp-no-alsa-plugins" { printf "  %s %s  part of Live Meeting Assistant (an empty package, built by lma-virtual-participant-stack/backend/scripts/install-os-packages.sh)\n", $1, $2; next } \
         { printf "  %s %s  https://snapshot.debian.org/package/%s/%s/\n", $1, $2, $1, $2 }'; \
     } > /usr/share/doc/lma/DEBIAN-SOURCES.txt; \
     grep -q " glibc " /usr/share/doc/lma/DEBIAN-SOURCES.txt; \

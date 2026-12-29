@@ -63,6 +63,8 @@ CONTENT_TYPES = {
     ".woff": "font/woff",
     ".woff2": "font/woff2",
     ".ico": "image/x-icon",
+    # THIRD-PARTY-LICENSES.txt is UTF-8 (its copyright lines use non-ASCII characters).
+    ".txt": "text/plain; charset=utf-8",
 }
 
 CLIENT_CONFIG = Config(retries={"mode": "adaptive", "max_attempts": 5}, max_pool_connections=32)
