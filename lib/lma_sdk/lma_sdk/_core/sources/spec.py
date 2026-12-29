@@ -18,7 +18,10 @@
   it is in, the file the release publishes (``<file name>-<version>.<ext>``, its
   SHA-256 and size) and where that file comes from: one upstream download, or, for
   an ``archive``, several downloads plus files generated from the repository (the
-  build script), put together into one tar file.
+  build script), put together into one tar file. A package may also list
+  ``licenceFiles``: the licence texts every image of its groups that holds it must
+  carry, each at its path in the image with its SHA-256, and, for one LMA adds to
+  the image itself, the checked-in ``copy`` it is made from.
 """
 
 from __future__ import annotations
@@ -61,6 +64,20 @@ class Download:
 
 
 @dataclass(frozen=True)
+class LicenceFile:
+    """A licence text an image that holds the package carries."""
+
+    #: Its path in the image, without the leading ``/``.
+    path: str
+    sha256: str
+    #: Where its bytes come from (the file in the source package).
+    origin: str
+    #: The checked-in file, relative to the repository, that the image build copies
+    #: to ``path``; empty for a file the base image already has.
+    copy: str = ""
+
+
+@dataclass(frozen=True)
 class Package:
     name: str
     version: str
@@ -77,6 +94,7 @@ class Package:
     where: dict = field(default_factory=dict)
     upstream: str = ""
     description: str = ""
+    licence_files: tuple = ()
 
     @property
     def is_archive(self) -> bool:
@@ -168,6 +186,18 @@ def _download(entry: dict, where: str) -> Download:
     return Download(str(_need(entry, "name", where)), urls, sha, int(_need(entry, "size", where)))
 
 
+def _licence_file(entry: dict, where: str) -> LicenceFile:
+    path = str(_need(entry, "path", where))
+    copy = str(entry.get("copy", ""))
+    sha = str(_need(entry, "sha256", where))
+    if not _SHA256.match(sha):
+        raise SourcesError(f"{where}: sha256 {sha!r} is not a SHA-256")
+    for name, value in (("path", path), ("copy", copy)):
+        if value.startswith("/") or ".." in Path(value).parts:
+            raise SourcesError(f"{where}: {name} {value!r} must be a relative path without '..'")
+    return LicenceFile(path, sha, str(_need(entry, "from", where)), copy)
+
+
 def parse_spec(text: str) -> Spec:
     """The spec in ``text``, checked; :class:`SourcesError` if it is malformed."""
     try:
@@ -242,6 +272,9 @@ def parse_spec(text: str) -> Spec:
             where=dict(entry.get("where") or {}),
             upstream=str(entry.get("upstream", "")),
             description=str(entry.get("description", "")),
+            licence_files=tuple(
+                _licence_file(f, f"{where} licenceFiles") for f in entry.get("licenceFiles") or ()
+            ),
         )
         if package.key in seen:
             raise SourcesError(f"{where}: listed twice; list the groups of one entry instead")
@@ -344,6 +377,24 @@ def notice_paths(spec: Spec, project_dir: str | Path) -> dict:
         for group, info in spec.groups.items()
         if info.get("notice")
     }
+
+
+def stale_licence_copies(spec: Spec, project_dir: str | Path) -> list:
+    """Problems with the checked-in licence files the spec's packages copy into images."""
+    problems = []
+    for package in spec.packages:
+        for item in package.licence_files:
+            if not item.copy:
+                continue
+            path = Path(project_dir) / item.copy
+            if not path.is_file():
+                problems.append(f"{package.name} {package.version}: {item.copy} is missing")
+            elif hashlib.sha256(path.read_bytes()).hexdigest() != item.sha256:
+                problems.append(
+                    f"{package.name} {package.version}: {item.copy} does not have the SHA-256 "
+                    f"{SPEC_FILE} pins for /{item.path}"
+                )
+    return problems
 
 
 def stale_notices(spec: Spec, project_dir: str | Path) -> list:

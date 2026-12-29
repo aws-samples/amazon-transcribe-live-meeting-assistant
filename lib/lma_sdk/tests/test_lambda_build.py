@@ -23,6 +23,8 @@ from tests.image_fakes import sha
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 AI_DEPLOYMENT = REPO_ROOT / "lma-ai-stack" / "deployment"
+#: The checked-in licence files the Lambda images carry (third-party-sources.json).
+LICENCE_COPIES = Path("lib", "lma_sdk", "lma_sdk", "_core", "lambda_notices")
 
 TEMPLATE = """\
 Transform: AWS::Serverless-2016-10-31
@@ -85,6 +87,8 @@ def stack(tmp_path):
         (tmp_path / name).write_text(f"{name}\n")
     # ...and the spec its SOURCES.txt is rendered from.
     shutil.copyfile(REPO_ROOT / "third-party-sources.json", tmp_path / "third-party-sources.json")
+    # ...and the licence files it has the images carry.
+    shutil.copytree(REPO_ROOT / LICENCE_COPIES, tmp_path / LICENCE_COPIES)
     for name in ("alpha", "beta"):
         source = root / "source" / "lambda_functions" / name
         source.mkdir(parents=True)
@@ -730,6 +734,60 @@ def test_an_image_context_carries_the_repository_notices(tmp_path):
 
     expected = sources_spec.render_notice(sources_spec.load_spec(REPO_ROOT), lambda_build.SOURCES_GROUP)
     assert (spec.context / "notices" / "SOURCES.txt").read_text(encoding="utf-8") == expected
+
+
+def test_an_image_context_carries_the_base_images_missing_licence_files(tmp_path):
+    """gdbm and libxcrypt in the base image's /var/lang ship without their licence texts,
+    so every image carries them in /usr/share/doc/lma/<name>/, as the spec pins them."""
+    from lma_sdk._core.sources import spec as sources_spec
+
+    builder = lambda_build.Builder(REPO_ROOT / "lma-ai-stack", tmp_path)
+    image = next(p for p in lambda_build.discover(AI_DEPLOYMENT) if p.kind == "image")
+    spec = builder._spec(image.image_key, image, lambda_build.image_dockerfile(image.layers))
+
+    pinned = {
+        item.path: item
+        for package in sources_spec.load_spec(REPO_ROOT).for_group(lambda_build.SOURCES_GROUP)
+        for item in package.licence_files
+        if item.copy
+    }
+    assert sorted(pinned) == [
+        "usr/share/doc/lma/gdbm/COPYING",
+        "usr/share/doc/lma/libxcrypt/AUTHORS",
+        "usr/share/doc/lma/libxcrypt/COPYING.LIB",
+        "usr/share/doc/lma/libxcrypt/LICENSING",
+    ]
+    for path, item in pinned.items():
+        data = (spec.context / "notices" / path.removeprefix("usr/share/doc/lma/")).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == item.sha256
+    # The COPY of notices/ puts them there.
+    assert "COPY notices/ /usr/share/doc/lma/" in lambda_build.image_dockerfile(image.layers)
+
+
+def test_a_licence_file_that_differs_from_its_pin_is_refused(stack, tmp_path):
+    (tmp_path / LICENCE_COPIES / "gdbm" / "COPYING").write_text("not the GPL\n")
+    builder = _builder(stack, tmp_path, FakeDocker())
+
+    with pytest.raises(lambda_build.LambdaBuildError, match="gdbm.*SHA-256"):
+        builder.build(_discover(stack), tmp_path / "layout")
+
+
+def test_the_lambda_images_attribution_names_each_base_image_component_with_a_licence_file():
+    """THIRD-PARTY-LICENSES.txt, which every image carries, has an entry for each
+    base-image component the spec names a licence file for, naming where it is."""
+    from lma_sdk._core.sources import spec as sources_spec
+
+    text = (REPO_ROOT / "THIRD-PARTY-LICENSES.txt").read_text(encoding="utf-8")
+    entries = text.split("\n----------------\n")
+    packages = [
+        p for p in sources_spec.load_spec(REPO_ROOT).for_group(lambda_build.SOURCES_GROUP) if p.licence_files
+    ]
+    assert sorted(p.name for p in packages) == ["gdbm", "libxcrypt", "readline"]
+    for package in packages:
+        (entry,) = [e for e in entries if e.lstrip().startswith("** ") and package.name in e.strip().split("\n", 1)[0].lower()]
+        assert package.version in entry
+        for item in package.licence_files:
+            assert f"/{item.path.rsplit('/', 1)[0]}/" in entry
 
 
 def test_a_checkout_without_the_notices_is_refused_by_name(stack, tmp_path):

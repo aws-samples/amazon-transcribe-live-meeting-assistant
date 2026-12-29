@@ -253,6 +253,24 @@ def test_the_vp_build_uses_a_pinned_npm_that_it_deletes() -> None:
     assert 'if [ "${LMA_VP_DEV_DEPENDENCIES}" = keep ]; then \\\n      mv /tmp/lma-npm/package' in code
 
 
+def test_development_only_tools_are_dev_dependencies() -> None:
+    """nodemon serves only `npm run dev:watch`, which the entrypoint runs in DEV_MODE on the
+    development build (LMA_VP_DEV_DEPENDENCIES=keep); the published image prunes devDependencies."""
+    package = json.loads((VP_BACKEND / "package.json").read_text())
+    assert "nodemon" not in package["dependencies"]
+    assert "nodemon" in package["devDependencies"]
+    assert [name for name, script in package["scripts"].items() if "nodemon" in script] == ["dev:watch"]
+    lock = json.loads((VP_BACKEND / "package-lock.json").read_text())
+    assert "nodemon" not in lock["packages"][""]["dependencies"]
+    assert lock["packages"]["node_modules/nodemon"].get("dev") is True
+    # Nothing the VP runs in an ECS task or a MicroVM imports or starts it.
+    for path in (VP_BACKEND / "src").glob("*.ts"):
+        text = path.read_text()
+        assert "from 'nodemon'" not in text and "require('nodemon')" not in text, path.name
+    runs = [line for line in _shell_code(ENTRYPOINT).splitlines() if re.search(r"^\s*(npx\s+)?nodemon\b", line)]
+    assert runs == []
+
+
 def test_nothing_the_vp_runs_calls_npm_or_npx() -> None:
     src = VP_BACKEND / "src"
     for path in src.glob("*.ts"):

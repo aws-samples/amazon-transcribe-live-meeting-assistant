@@ -15,7 +15,9 @@ Three kinds of finding, each a component name and an exact version:
 * a PyPI distribution (``*.dist-info/METADATA``) or an npm package
   (``node_modules/**/package.json``) under one of the spec's ``licenceScan`` paths
   whose licence is MPL, EPL, GPL, LGPL or similar (:data:`.spec.COPYLEFT`);
-* a runtime (not development) package of an npm lockfile with such a licence.
+* a runtime (not development) package of an npm lockfile with such a licence;
+* a licence file a package of the spec names (``licenceFiles``): its path and
+  SHA-256 (kind ``licence-file``).
 
 Every entry of every layer is read, including files a later layer deletes, because
 their bytes are still in the published blob. The findings of a layer are recorded
@@ -27,7 +29,8 @@ or a lockfile) with the spec: every finding needs a package of that name and
 version listed for the group, unless ``notShipped`` gives a reason for a licence
 finding; and, when every artifact of the group was read, every package the spec
 lists for the group must have been found, so the notices never name what is not
-there.
+there. And an image that holds a package must hold each of the package's
+``licenceFiles``, with the pinned SHA-256.
 """
 
 from __future__ import annotations
@@ -44,7 +47,8 @@ from .. import image_scan
 from .spec import COPYLEFT, Spec, normalize_version
 
 #: Bumped when what a layer scan records changes, so older records are not reused.
-SCAN_VERSION = 1
+SCAN_VERSION = 2
+LICENCE_FILE = "licence-file"
 _SMALL = 1 << 20
 
 
@@ -57,11 +61,27 @@ class Finding:
     #: for a package found by its licence.
     kind: str
     licence: str = ""
+    #: For a licence file: the SHA-256 of its bytes.
+    sha256: str = ""
+
+
+def _licence_paths(spec: Spec) -> dict:
+    """{path in the image: [package]} of every licence file the spec names."""
+    paths: dict = {}
+    for package in spec.packages:
+        for item in package.licence_files:
+            paths.setdefault(item.path, []).append(package)
+    return paths
 
 
 def _scan_config(spec: Spec) -> dict:
     data = json.loads(spec.text)
-    return {"detectors": data.get("detectors"), "licenceScan": data.get("licenceScan"), "v": SCAN_VERSION}
+    return {
+        "detectors": data.get("detectors"),
+        "licenceScan": data.get("licenceScan"),
+        "licenceFiles": sorted(_licence_paths(spec)),
+        "v": SCAN_VERSION,
+    }
 
 
 def _metadata_fields(text: str) -> tuple:
@@ -99,9 +119,12 @@ class Scanner:
         self.pypi = re.compile(scan["pypi"]) if scan.get("pypi") else None
         self.npm = re.compile(scan["npm"]) if scan.get("npm") else None
         self.exclude = re.compile(scan["exclude"]) if scan.get("exclude") else None
+        self.licence_files = _licence_paths(spec)
 
     def wants(self, path: str, size: int) -> bool:
         """Whether the entry at ``path`` must be read."""
+        if path in self.licence_files:
+            return True
         for detector in self.spec.detectors:
             if detector.path.search(path) and (detector.content is None or size <= detector.max_size):
                 return True
@@ -115,6 +138,11 @@ class Scanner:
         """The findings of the entry at ``path``; ``read()`` returns its bytes."""
         found: list = []
         data: bytes | None = None
+        for package in self.licence_files.get(path, ()):
+            data = read() if data is None else data
+            found.append(
+                Finding(package.name, package.version, path, LICENCE_FILE, sha256=hashlib.sha256(data).hexdigest())
+            )
         for detector in self.spec.detectors:
             match = detector.path.search(path)
             if not match:
@@ -260,8 +288,12 @@ def check_group(spec: Spec, group: str, findings: dict, complete: bool) -> list:
     """
     missing: dict = {}
     seen: set = set()
+    problems: list = []
     for artifact, items in sorted(findings.items()):
+        problems += _licence_file_problems(spec, group, artifact, items)
         for finding in items:
+            if finding.kind == LICENCE_FILE:
+                continue
             seen.add((finding.name, finding.version))
             package = spec.package(finding.name, finding.version)
             if package is not None and group in package.groups:
@@ -270,7 +302,6 @@ def check_group(spec: Spec, group: str, findings: dict, complete: bool) -> list:
                 continue
             entry = missing.setdefault((finding.name, finding.version), [finding, set()])
             entry[1].add(artifact)
-    problems: list = []
     for (name, version), (finding, artifacts) in sorted(missing.items()):
         listed = sorted(p.version for p in spec.packages if p.name == name and group in p.groups)
         hint = (
@@ -291,5 +322,29 @@ def check_group(spec: Spec, group: str, findings: dict, complete: bool) -> list:
                 problems.append(
                     f"third-party-sources.json lists {package.name} {package.version} for {group}, "
                     f"which none of its {len(findings)} artifact(s) holds: update or remove it"
+                )
+    return problems
+
+
+def _licence_file_problems(spec: Spec, group: str, artifact: str, items: list) -> list:
+    """The ``licenceFiles`` of each package of ``group`` that ``artifact`` holds and that
+    it does not carry with the pinned SHA-256."""
+    carried: dict = {}
+    for finding in items:
+        if finding.kind == LICENCE_FILE:
+            carried.setdefault(finding.path, set()).add(finding.sha256)
+    problems: list = []
+    held = {(f.name, f.version) for f in items if f.kind != LICENCE_FILE}
+    for package in spec.for_group(group):
+        if package.key not in held:
+            continue
+        for item in package.licence_files:
+            found = carried.get(item.path)
+            if not found:
+                problems.append(f"{artifact} holds {package.name} {package.version} but not its licence file /{item.path}")
+            elif item.sha256 not in found:
+                problems.append(
+                    f"{artifact} holds {package.name} {package.version}, and its /{item.path} does not have "
+                    f"the SHA-256 third-party-sources.json pins ({item.origin})"
                 )
     return problems
