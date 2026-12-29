@@ -345,7 +345,10 @@ def without_notices(transcript: Any, notices: Sequence[Any]) -> Optional[str]:
     For each notice the transcript holds (as ``notice_in_text`` counts it), the
     words it matched, in runs of MIN_NOTICE_RUN or more, are removed, so a
     reply is looked for only in the text around the notices and the phrases a
-    notice asks for cannot be read as somebody's reply. ``None`` stays ``None``.
+    notice asks for cannot be read as somebody's reply. Every copy of a notice
+    in view is removed (the Virtual Participant posts the notice again when
+    people join): the words left are matched again until they no longer hold
+    the notice. ``None`` stays ``None``.
     """
     if transcript is None:
         return None
@@ -356,12 +359,14 @@ def without_notices(transcript: Any, notices: Sequence[Any]) -> Optional[str]:
         if not expected:
             continue
         run = max(1, min(MIN_NOTICE_RUN, len(expected)))
-        matcher = SequenceMatcher(None, expected, seen, autojunk=False)
-        blocks = [b for b in matcher.get_matching_blocks() if b.size >= run]
-        if sum(b.size for b in blocks) < min(MIN_NOTICE_WORDS, len(expected)):
-            continue
-        for block in blocks:
-            drop.update(range(block.b, block.b + block.size))
+        while True:
+            kept = [i for i in range(len(seen)) if i not in drop]
+            matcher = SequenceMatcher(None, expected, [seen[i] for i in kept], autojunk=False)
+            blocks = [b for b in matcher.get_matching_blocks() if b.size >= run]
+            if sum(b.size for b in blocks) < min(MIN_NOTICE_WORDS, len(expected)):
+                break
+            for block in blocks:
+                drop.update(kept[block.b : block.b + block.size])
     return " ".join(word for i, word in enumerate(seen) if i not in drop)
 
 

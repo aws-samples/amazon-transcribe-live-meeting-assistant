@@ -2741,8 +2741,9 @@ from the image itself, never on the model's say-so alone:
   consent"*), must say what the record holds.
   A reply the model labels as consent whose words contain no consent phrase
   does not confirm a consent. Replies are looked for in the transcript with
-  the notices in it taken out, so a phrase the notice asks people to reply
-  with is not read as anybody's reply.
+  the notices in it taken out (every copy, since the notice is posted again
+  when people join), so a phrase the notice asks people to reply with is not
+  read as anybody's reply.
 - **A caption line.** The same rule as a typed reply, for the caption line's
   words (see [Checking an image of a caption line](#checking-an-image-of-a-caption-line)).
 
