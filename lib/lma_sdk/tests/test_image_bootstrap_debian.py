@@ -266,6 +266,9 @@ def _with(deb, name="libavcodec61", version="7:7.1.6-0+deb13u1"):
          "not a plain relative path"),
         (make_deb("libavcodec61", "7:7.1.6-0+deb13u1", "amd64",
                   [("./usr/lib/up", ("link", "../../../../etc/passwd"), 0o777)]), "points outside"),
+        (make_deb("libavcodec61", "7:7.1.6-0+deb13u1", "amd64",
+                  [("./usr/lib/a", ("link", ".."), 0o777), ("./usr/lib/b", ("link", "a/../../../.."), 0o777)]),
+         "points outside"),
         (make_deb("libavcodec61", "7:7.1.6-0+deb13u1", "amd64", [], data_name="data.tar.zst"),
          "is not tar, gzip, xz or bzip2"),
     ],
@@ -310,3 +313,48 @@ def test_without_a_status_directory_no_record_is_written(tmp_path):
     spec = spec_for(statusDirectory="")
 
     assert not any(n.startswith("var/lib/dpkg/status.d") for n in read_layer(build(tmp_path, spec).path))
+
+
+def test_a_download_stops_when_the_invocation_has_too_little_time_left(tmp_path):
+    (component,) = comp.resolve_components(spec_for(), "amd64").components
+    opener = Opener(FILES)
+
+    with pytest.raises(comp.ComponentError, match="in the time this invocation has left.*outbound HTTPS"):
+        comp.download_component(
+            component, str(tmp_path), opener=opener, log=lambda _: None,
+            deadline=lambda: comp.DOWNLOAD_RESERVE_SECONDS - 1,
+        )
+    assert opener.requests == []
+
+
+def test_an_attempt_is_cut_to_the_time_left(tmp_path, monkeypatch):
+    (component,) = comp.resolve_components(spec_for(), "amd64").components
+    timeouts = []
+    real = comp._fetch
+
+    def fetch(opener, item, target, name, timeout=comp.DOWNLOAD_TIMEOUT_SECONDS):
+        timeouts.append(timeout)
+        return real(opener, item, target, name, timeout)
+
+    monkeypatch.setattr(comp, "_fetch", fetch)
+    comp.download_component(
+        component, str(tmp_path), opener=Opener(FILES), log=lambda _: None,
+        deadline=lambda: comp.DOWNLOAD_RESERVE_SECONDS + 10,
+    )
+
+    assert timeouts and all(t == 10 for t in timeouts)
+
+
+def test_a_failing_package_stops_the_downloads_still_waiting(tmp_path, monkeypatch):
+    import urllib.error
+
+    monkeypatch.setattr(comp, "PACKAGE_DOWNLOAD_WORKERS", 1)
+    (component,) = comp.resolve_components(spec_for(), "amd64").components
+    files = dict(FILES, **{component.packages[0].url: urllib.error.HTTPError(
+        component.packages[0].url, 404, "Not Found", {}, None)})
+    opener = Opener(files)
+
+    with pytest.raises(comp.ComponentError, match="cannot download"):
+        comp.download_component(component, str(tmp_path), opener=opener, log=lambda _: None)
+    # The other packages were waiting behind the one worker and are not fetched.
+    assert len(opener.requests) < len(component.packages)

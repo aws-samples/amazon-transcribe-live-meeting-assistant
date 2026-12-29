@@ -41,6 +41,10 @@ RUN case "${LMA_DEPLOY_TIME_COMPONENTS}" in install|omit) ;; \
 # step, after scripts/deploy_time_debs.py has checked them against
 # deploy-time-debian-packages.json, and /usr/local/bin/ffmpeg runs the ffmpeg
 # added at deployment.
+# LMA_STALE_DEBIAN_PINS=warn lets the omit build go on when Debian's security
+# archive has a newer version of a pinned package (deploy_time_debs.py); the
+# publish passes it from its own environment.
+ARG LMA_STALE_DEBIAN_PINS=stop
 COPY scripts/install-os-packages.sh scripts/deploy_time_debs.py scripts/ffmpeg-at-deploy.sh /tmp/lma-os/scripts/
 COPY deploy-time-debian-packages.json /tmp/lma-os/
 RUN bash /tmp/lma-os/scripts/install-os-packages.sh "${LMA_DEPLOY_TIME_COMPONENTS}" \

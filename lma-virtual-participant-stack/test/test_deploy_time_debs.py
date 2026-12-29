@@ -178,7 +178,7 @@ def test_a_newer_version_from_the_security_archive_stops_the_build():
     assert asked == [("libx264-164", "2:0.164.3108-2+b1")]
     assert warnings == [] and errors == [
         "libx264-164: the archive installed 2:0.164.3108-2+b1, the lock pins 2:0.164.3095-1, "
-        "and the newer version is a Debian security update"
+        "and the newer version is a Debian security update; LMA_STALE_DEBIAN_PINS=warn builds with the pins anyway"
     ]
 
 
@@ -277,3 +277,22 @@ def test_the_build_purges_the_set_in_the_step_that_installs_it():
     assert "install -m 0755" in script and "/usr/local/bin/ffmpeg" in script
     # apt-get install and the purge are one RUN step, so no layer holds the packages.
     assert dockerfile.count("apt-get install") == 0
+
+
+def test_the_security_update_stop_can_be_turned_into_a_warning():
+    packages = _status(*IMAGE)
+    names = debs.deploy_time_set(packages, AUTO)
+    rows = {n: (packages[n].version, packages[n].depends) for n in names}
+    rows["libx264-164"] = ("2:0.164.3095-1", "libc6 (>= 2.34)")
+
+    errors, warnings = debs.check_against_lock(
+        packages, names, _lock(**rows), "amd64", from_security=lambda *a: True, stale_security="warn"
+    )
+
+    assert errors == [] and warnings[0].endswith("security update (LMA_STALE_DEBIAN_PINS=warn)")
+
+
+def test_the_dockerfile_declares_the_stale_pins_setting():
+    dockerfile = (STACK / "backend" / "Dockerfile").read_text()
+    assert "ARG LMA_STALE_DEBIAN_PINS=stop" in dockerfile
+    assert dockerfile.index("ARG LMA_STALE_DEBIAN_PINS") < dockerfile.index("install-os-packages.sh \"${")

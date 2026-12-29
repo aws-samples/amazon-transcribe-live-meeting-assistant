@@ -28,14 +28,17 @@ Commands, run inside the image build (standard library only):
     relation of every pinned package is satisfied by the packages that stay plus
     the pinned ones, then ``dpkg --purge`` the set. Any mismatch stops the build,
     and so does a pinned package of which Debian's security archive has a newer
-    version (the image would otherwise get the older one at deployment); a newer
-    version from elsewhere is a warning.
+    version (the image would otherwise get the older one at deployment), unless
+    ``LMA_STALE_DEBIAN_PINS=warn`` (a build argument, for rebuilding a release
+    whose pins Debian has since updated); a newer version from elsewhere is a
+    warning.
 """
 
 from __future__ import annotations
 
 import glob
 import json
+import os
 import re
 import subprocess
 import sys
@@ -352,6 +355,7 @@ def check_against_lock(
     lock: dict,
     arch: str,
     from_security=security_origin,
+    stale_security: str = "stop",
 ) -> tuple[list[str], list[str]]:
     """``(errors, warnings)`` of the set computed here against the lock's pins."""
     errors: list[str] = []
@@ -372,7 +376,11 @@ def check_against_lock(
             continue
         text = f"{name}: the archive installed {installed}, the lock pins {pin}"
         if compare_versions(installed, pin) > 0 and from_security(name, installed):
-            errors.append(text + ", and the newer version is a Debian security update")
+            text += ", and the newer version is a Debian security update"
+            if stale_security == "warn":
+                warnings.append(text + " (LMA_STALE_DEBIAN_PINS=warn)")
+            else:
+                errors.append(text + "; LMA_STALE_DEBIAN_PINS=warn builds with the pins anyway")
         else:
             warnings.append(text)
     staying = {n: p for n, p in packages.items() if n not in names}
@@ -412,7 +420,10 @@ def main(argv: list[str]) -> None:
         return
     lock = json.loads(Path(argv[1]).read_text())
     arch = dpkg_architecture()
-    errors, warnings = check_against_lock(packages, names, lock, arch)
+    stale = os.environ.get("LMA_STALE_DEBIAN_PINS", "stop") or "stop"
+    if stale not in ("stop", "warn"):
+        _fail([f"LMA_STALE_DEBIAN_PINS must be stop or warn, not {stale!r}"])
+    errors, warnings = check_against_lock(packages, names, lock, arch, stale_security=stale)
     for line in warnings:
         print(f"deploy_time_debs: warning: {line}", file=sys.stderr)
     if errors:

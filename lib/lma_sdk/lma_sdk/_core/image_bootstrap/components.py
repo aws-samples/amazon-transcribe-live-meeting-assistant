@@ -73,7 +73,8 @@ pinned package and version. Entries keep their place under ``path``, with ``bin`
 ``sbin`` and ``lib*`` moved under ``usr`` (the image's merged ``/usr``); a file
 matching an ``exclude`` pattern and no ``include`` pattern is left out (the slim
 Debian image's dpkg rules); symbolic links are kept, an absolute target rewritten as a
-relative one, and a link whose target would leave ``path`` stops the build; owner
+relative one, and a link whose target, followed through the layer's other links,
+would leave ``path`` stops the build; owner
 ``uid``/``gid``, directories 0755, files 0755 if the package marks them executable and
 0644 otherwise. A file two packages hold, an entry below a link, a hard link or a
 device stops the build. ``DEBIAN-PACKAGES.txt`` at ``path`` lists what was unpacked.
@@ -134,9 +135,13 @@ DOWNLOAD_CHUNK = 1 << 20
 PACKAGE_DOWNLOAD_WORKERS = 8
 GZIP_LEVEL = 6
 #: The seconds an invocation must have left to start building. Measured on the
-#: Virtual Participant image (December 2026): about 60 s to download and build
-#: the layer and 30 s to upload it; the rest is margin for a slow download.
+#: Virtual Participant image (December 2026): about 6 s to download the
+#: components, 65 s to build the layer and 14 s to upload it; the rest is margin
+#: for a slow download.
 COMPONENT_SECONDS = 420
+#: Downloads stop, and the bootstrap fails naming the host, when fewer seconds
+#: than this are left, so that the build and upload still fit in the invocation.
+DOWNLOAD_RESERVE_SECONDS = 180
 #: /tmp must hold the downloads and the layer: this many times the downloads.
 SPACE_FACTOR = 3
 DIRECTORY_MODE = 0o755
@@ -488,12 +493,14 @@ def default_opener() -> Any:
     return urllib.request.build_opener(_HttpsRedirects())
 
 
-def _fetch(opener: Any, item: Any, target: str, name: str) -> tuple[int, Any, Any]:
+def _fetch(
+    opener: Any, item: Any, target: str, name: str, timeout: float = DOWNLOAD_TIMEOUT_SECONDS
+) -> tuple[int, Any, Any]:
     sha256 = hashlib.sha256()
     sha512 = hashlib.sha512()
     size = 0
     request = urllib.request.Request(item.url, headers={"User-Agent": "lma-image-bootstrap"})
-    with opener.open(request, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response, open(
+    with opener.open(request, timeout=timeout) as response, open(
         target, "wb"
     ) as handle:
         while True:
@@ -508,12 +515,37 @@ def _fetch(opener: Any, item: Any, target: str, name: str) -> tuple[int, Any, An
             handle.write(chunk)
 
 
-def _download(name: str, item: Any, target: str, opener: Any, log: Callable[[str], None]) -> None:
-    """Download ``item`` (``url``, ``sha256``, ``size``, optional ``integrity``) to ``target``."""
+def _out_of_time(name: str, item: Any, last_error: Any) -> ComponentError:
+    return ComponentError(
+        f"{name}: cannot download {item.url} in the time this invocation has left"
+        + (f" ({last_error})" if last_error else "")
+        + ". The function needs outbound HTTPS access to that host."
+    )
+
+
+def _download(
+    name: str,
+    item: Any,
+    target: str,
+    opener: Any,
+    log: Callable[[str], None],
+    deadline: Callable[[], float] | None = None,
+) -> None:
+    """Download ``item`` (``url``, ``sha256``, ``size``, optional ``integrity``) to ``target``.
+
+    With ``deadline`` (seconds left), no attempt runs past DOWNLOAD_RESERVE_SECONDS
+    before it.
+    """
     last_error: Exception | None = None
     for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        timeout: float = DOWNLOAD_TIMEOUT_SECONDS
+        if deadline is not None:
+            left = deadline() - DOWNLOAD_RESERVE_SECONDS
+            if left <= 0:
+                raise _out_of_time(name, item, last_error)
+            timeout = min(timeout, left)
         try:
-            size, sha256, sha512 = _fetch(opener, item, target, name)
+            size, sha256, sha512 = _fetch(opener, item, target, name, timeout)
             last_error = None
             break
         except urllib.error.HTTPError as error:
@@ -523,6 +555,8 @@ def _download(name: str, item: Any, target: str, opener: Any, log: Callable[[str
         except (urllib.error.URLError, http.client.HTTPException, OSError) as error:
             last_error = error
         if attempt < DOWNLOAD_ATTEMPTS:
+            if deadline is not None and deadline() - DOWNLOAD_RESERVE_SECONDS < 2**attempt:
+                raise _out_of_time(name, item, last_error)
             log(f"{name}: download attempt {attempt} failed ({last_error}); retrying")
             time.sleep(2**attempt)
     if last_error is not None:
@@ -554,6 +588,7 @@ def download_component(
     directory: str,
     opener: Any = None,
     log: Callable[[str], None] = print,
+    deadline: Callable[[], float] | None = None,
 ) -> str:
     """Download ``component`` into ``directory`` and check it; the file's path.
 
@@ -573,18 +608,24 @@ def download_component(
                     os.path.join(target, f"{p.sha256}.deb"),
                     opener,
                     log,
+                    deadline,
                 )
                 for p in component.packages
             ]
-            for job in jobs:
-                job.result()
+            try:
+                for job in jobs:
+                    job.result()
+            except BaseException:
+                for job in jobs:
+                    job.cancel()
+                raise
         log(
             f"{component.name}: {len(component.packages)} packages, {component.size} bytes "
             f"from {component.url}, SHA-256 verified"
         )
         return target
     target = os.path.join(directory, f"{component.sha256}.download")
-    _download(component.name, component, target, opener, log)
+    _download(component.name, component, target, opener, log, deadline)
     log(f"{component.name}: {component.size} bytes from {component.url}, SHA-256 verified")
     return target
 
@@ -702,6 +743,20 @@ def status_record(control: str) -> bytes:
     return ("\n".join(out) + "\n").encode()
 
 
+def _resolve_links(path: str, links: dict, depth: int = 0) -> str:
+    """``path`` with every link the layer holds on it followed (relative to the layer)."""
+    parts = path.split("/")
+    for index in range(len(parts)):
+        here = "/".join(parts[: index + 1])
+        if here in links:
+            if depth > 40:
+                return ".."
+            target = os.path.normpath(os.path.join(os.path.dirname(here), links[here]))
+            rest = parts[index + 1 :]
+            return _resolve_links("/".join([target, *rest]) if rest else target, links, depth + 1)
+    return os.path.normpath(path)
+
+
 def _usr_merged(path: str) -> str:
     return "usr/" + path if path.split("/", 1)[0] in _USR_MERGED else path
 
@@ -712,6 +767,7 @@ class _LayerWriter:
         self.components = components
         self.entries: set = set()
         self.links: set = set()
+        self.link_targets: dict = {}
         self.files = 0
         self.owner: tuple = (components.uid, components.gid)
 
@@ -801,11 +857,7 @@ class _LayerWriter:
                                 f"{component.path}/{_usr_merged(link.lstrip('/'))}",
                                 os.path.dirname(target),
                             )
-                        resolved = os.path.normpath(os.path.join(os.path.dirname(target), link))
-                        if not resolved.startswith(component.path + "/"):
-                            raise ComponentError(
-                                f"{what}: the link {member.name!r} points outside {component.path}"
-                            )
+                        self.link_targets[target] = link
                         info = self._info(target, tarfile.SYMTYPE, 0o777, int(member.mtime))
                         info.linkname = link
                         self.out.addfile(info)
@@ -835,6 +887,13 @@ class _LayerWriter:
                     self._info(target, tarfile.REGTYPE, FILE_MODE, 0, len(record)), io.BytesIO(record)
                 )
                 self.files += 1
+        for link in sorted(self.link_targets):
+            if link.startswith(component.path + "/"):
+                resolved = _resolve_links(link, self.link_targets)
+                if resolved != component.path and not resolved.startswith(component.path + "/"):
+                    raise ComponentError(
+                        f"{component.name}: the link {link} points outside {component.path}"
+                    )
         text = (
             "# The Debian packages unpacked here, in the deploying account: package, version,\n"
             "# architecture, SHA-256 of the .deb and where it was downloaded from.\n"
@@ -1200,7 +1259,7 @@ def complete(
         seconds: dict[str, float] = {}
         mark = time.monotonic()
         archives = {
-            c.name: download_component(c, work_dir, opener=opener, log=log)
+            c.name: download_component(c, work_dir, opener=opener, log=log, deadline=deadline)
             for c in components.components
         }
         seconds["download"] = time.monotonic() - mark
