@@ -134,7 +134,7 @@ def test_the_lock_check_passes_when_the_pins_match():
     names = debs.deploy_time_set(packages, AUTO)
     lock = _lock(**{n: (packages[n].version, packages[n].depends) for n in names})
 
-    assert debs.check_against_lock(packages, names, lock, "amd64") == ([], [])
+    assert debs.check_against_lock(packages, names, lock, "amd64", from_security=lambda *a: True) == ([], [])
 
 
 def test_the_lock_check_names_a_package_it_does_not_pin_and_one_it_pins_in_vain():
@@ -143,7 +143,7 @@ def test_the_lock_check_names_a_package_it_does_not_pin_and_one_it_pins_in_vain(
     rows = {n: (packages[n].version, "") for n in names if n != "libdecor-0-0"}
     rows["libvpl2"] = ("1:2.14.0-1", "")
 
-    errors, _ = debs.check_against_lock(packages, names, _lock(**rows), "amd64")
+    errors, _ = debs.check_against_lock(packages, names, _lock(**rows), "amd64", from_security=lambda *a: False)
 
     assert any("not pinned: libdecor-0-0" in e for e in errors)
     assert any("not installed only for ffmpeg here: libvpl2" in e for e in errors)
@@ -155,10 +155,57 @@ def test_a_newer_archive_version_only_warns_while_the_pins_are_satisfied():
     rows = {n: (packages[n].version, packages[n].depends) for n in names}
     rows["libx264-164"] = ("2:0.164.3095-1", "libc6 (>= 2.34)")
 
-    errors, warnings = debs.check_against_lock(packages, names, _lock(**rows), "amd64")
+    errors, warnings = debs.check_against_lock(
+        packages, names, _lock(**rows), "amd64", from_security=lambda name, version: False
+    )
 
     assert errors == []
     assert warnings == ["libx264-164: the archive installed 2:0.164.3108-2+b1, the lock pins 2:0.164.3095-1"]
+
+
+def test_a_newer_version_from_the_security_archive_stops_the_build():
+    packages = _status(*IMAGE)
+    names = debs.deploy_time_set(packages, AUTO)
+    rows = {n: (packages[n].version, packages[n].depends) for n in names}
+    rows["libx264-164"] = ("2:0.164.3095-1", "libc6 (>= 2.34)")
+    asked = []
+
+    errors, warnings = debs.check_against_lock(
+        packages, names, _lock(**rows), "amd64",
+        from_security=lambda name, version: asked.append((name, version)) or True,
+    )
+
+    assert asked == [("libx264-164", "2:0.164.3108-2+b1")]
+    assert warnings == [] and errors == [
+        "libx264-164: the archive installed 2:0.164.3108-2+b1, the lock pins 2:0.164.3095-1, "
+        "and the newer version is a Debian security update"
+    ]
+
+
+def test_an_older_archive_version_than_the_pin_only_warns():
+    packages = _status(*IMAGE)
+    names = debs.deploy_time_set(packages, AUTO)
+    rows = {n: (packages[n].version, packages[n].depends) for n in names}
+    rows["libdecor-0-0"] = ("1.0-2", "")
+
+    errors, warnings = debs.check_against_lock(
+        packages, names, _lock(**rows), "amd64", from_security=lambda name, version: True
+    )
+
+    assert errors == [] and len(warnings) == 1
+
+
+def test_the_security_origin_is_read_from_apt(monkeypatch):
+    madison = (
+        "    ffmpeg | 7:7.1.6-0+deb13u1 | http://deb.debian.org/debian-security trixie-security/main amd64 Packages\n"
+        "    ffmpeg | 7:7.1.3-0+deb13u1 | http://deb.debian.org/debian trixie/main amd64 Packages\n"
+    )
+    monkeypatch.setattr(
+        debs.subprocess, "run", lambda *a, **k: type("R", (), {"stdout": madison})()
+    )
+
+    assert debs.security_origin("ffmpeg", "7:7.1.6-0+deb13u1") is True
+    assert debs.security_origin("ffmpeg", "7:7.1.3-0+deb13u1") is False
 
 
 def test_a_pin_whose_relation_the_image_no_longer_satisfies_is_refused():
@@ -167,7 +214,7 @@ def test_a_pin_whose_relation_the_image_no_longer_satisfies_is_refused():
     rows = {n: (packages[n].version, packages[n].depends) for n in names}
     rows["libx264-164"] = (packages["libx264-164"].version, "libc6 (>= 2.42)")
 
-    errors, _ = debs.check_against_lock(packages, names, _lock(**rows), "amd64")
+    errors, _ = debs.check_against_lock(packages, names, _lock(**rows), "amd64", from_security=lambda *a: False)
 
     assert errors == ["libx264-164 2:0.164.3108-2+b1 needs libc6 (>= 2.42), which nothing here provides"]
 

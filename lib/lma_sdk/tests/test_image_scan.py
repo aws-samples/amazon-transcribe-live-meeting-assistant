@@ -40,7 +40,8 @@ def _status(*packages, state="install ok installed"):
 STATUS = ("var/lib/dpkg/status", _status("libc6", "pulseaudio", "libasound2-plugins"))
 BASE_DIRS = [("opt", None, 0), ("opt/cloakbrowser", None), ("srv", None), ("srv/node_modules", None),
              ("srv/node_modules/@zoom", None), ("srv/node_modules/@azure", None),
-             ("srv/node_modules/@azure/communication-react", None), STATUS]
+             ("srv/node_modules/@azure/communication-react", None),
+             ("var", None, 0), ("var/lib", None, 0), ("var/lib/dpkg", None, 0), STATUS]
 
 
 def _layout(tmp_path, *layers, soci=True, arch="amd64"):

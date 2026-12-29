@@ -44,6 +44,24 @@
       "uid": 1000,
       "gid": 1000,
       "mode": "0755"
+    },
+    {
+      "path": "var",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0755"
+    },
+    {
+      "path": "var/lib",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0755"
+    },
+    {
+      "path": "var/lib/dpkg",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0755"
     }
   ],
   "publishedImageExcludes": [
@@ -72,6 +90,7 @@
       "path": "opt/lma-ffmpeg",
       "uid": 0,
       "gid": 0,
+      "statusDirectory": "var/lib/dpkg/status.d",
       "baseUrl": "https://snapshot.debian.org/archive/",
       "exclude": [
         "usr/share/doc/*",

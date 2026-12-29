@@ -60,6 +60,7 @@ together under ``path`` (an ``ar`` archive's ``data.tar.*``; no maintainer scrip
 run, and no package database is written)::
 
     {"name": "...", "kind": "debian", "path": "opt/lma-ffmpeg", "uid": 0, "gid": 0,
+     "statusDirectory": "var/lib/dpkg/status.d",
      "baseUrl": "https://snapshot.debian.org/archive/",
      "exclude": ["usr/share/doc/*"], "include": ["usr/share/doc/*/copyright"],
      "architectures": {"amd64": {"packages": [
@@ -72,10 +73,14 @@ pinned package and version. Entries keep their place under ``path``, with ``bin`
 ``sbin`` and ``lib*`` moved under ``usr`` (the image's merged ``/usr``); a file
 matching an ``exclude`` pattern and no ``include`` pattern is left out (the slim
 Debian image's dpkg rules); symbolic links are kept, an absolute target rewritten as a
-relative one inside ``path``; owner ``uid``/``gid``, directories 0755, files 0755 if the
-package marks them executable and 0644 otherwise. A file two packages hold, an entry
-below a link, a hard link or a device stops the build. ``DEBIAN-PACKAGES.txt`` at
-``path`` lists what was unpacked.
+relative one, and a link whose target would leave ``path`` stops the build; owner
+``uid``/``gid``, directories 0755, files 0755 if the package marks them executable and
+0644 otherwise. A file two packages hold, an entry below a link, a hard link or a
+device stops the build. ``DEBIAN-PACKAGES.txt`` at ``path`` lists what was unpacked.
+With ``statusDirectory``, each package's control file is also written there, as
+``<package>`` with ``Status: install ok installed`` (the layout distroless images
+use, which image scanners read; dpkg itself does not), so the packages are listed
+although no dpkg database holds them.
 """
 
 import base64
@@ -120,7 +125,9 @@ BUILDER_VERSION = "1"
 #: stay on HTTPS.
 ALLOWED_DOWNLOAD_HOSTS = frozenset({"github.com", "registry.npmjs.org", "snapshot.debian.org"})
 MAX_DOWNLOAD_BYTES = 1 << 30
-DOWNLOAD_ATTEMPTS = 3
+#: Attempts per download, 2, 4, 8 and 16 seconds apart (snapshot.debian.org is
+#: sometimes slow to answer).
+DOWNLOAD_ATTEMPTS = 5
 DOWNLOAD_TIMEOUT_SECONDS = 60
 DOWNLOAD_CHUNK = 1 << 20
 #: Downloads of a Debian component's packages run this many at a time.
@@ -207,6 +214,8 @@ class Component:
     #: The owner of the component's files, if not the spec's.
     uid: int | None = None
     gid: int | None = None
+    #: Where a Debian component writes each package's status record ("" for none).
+    status_directory: str = ""
 
 
 @dataclass(frozen=True)
@@ -294,6 +303,7 @@ def _debian_component(name: str, fields: dict, path: str) -> Component:
             raise ComponentError(f"{name}: {key} must be a list of patterns")
         patterns[key] = tuple(values)
     uid, gid = _owner(fields, name)
+    status = _relative_path(fields.get("statusDirectory"), f"{name}: statusDirectory", allow_empty=True)
     digest = hashlib.sha256(" ".join(p.sha256 for p in packages).encode()).hexdigest()
     return Component(
         name=name,
@@ -307,6 +317,7 @@ def _debian_component(name: str, fields: dict, path: str) -> Component:
         include=patterns["include"],
         uid=uid,
         gid=gid,
+        status_directory=status,
     )
 
 
@@ -411,7 +422,8 @@ def resolve_components(spec: dict[str, Any], architecture: str) -> ComponentSet:
         if not 0 <= entry[2] <= 0o7777:
             raise ComponentError(f"Components directory {path} has mode {raw['mode']!r}")
         directories[path] = entry
-    for path in paths:
+    status_paths = [c.status_directory for c in items if c.status_directory]
+    for path in paths + status_paths:
         parts = path.split("/")
         for depth in range(1, len(parts)):
             parent = "/".join(parts[:depth])
@@ -439,7 +451,7 @@ def _key_entry(c: Component) -> list:
     if c.kind == "debian":
         entry.append(
             ["debian", [[p.package, p.version, p.url, p.sha256, p.size] for p in c.packages],
-             list(c.exclude), list(c.include)]
+             list(c.exclude), list(c.include), c.status_directory]
         )
     return entry
 
@@ -512,7 +524,7 @@ def _download(name: str, item: Any, target: str, opener: Any, log: Callable[[str
             last_error = error
         if attempt < DOWNLOAD_ATTEMPTS:
             log(f"{name}: download attempt {attempt} failed ({last_error}); retrying")
-            time.sleep(2 * attempt)
+            time.sleep(2**attempt)
     if last_error is not None:
         raise ComponentError(
             f"{name}: cannot download {item.url}: {last_error}. The "
@@ -653,21 +665,41 @@ def _deb_tar(handle: Any, prefix: str, name: str) -> tarfile.TarFile:
     return tarfile.open(fileobj=reader, mode=modes[suffix])
 
 
-def deb_control(path: str, name: str) -> dict[str, str]:
-    """The fields of a .deb's control file."""
+def deb_control_text(path: str, name: str) -> str:
+    """A .deb's control file."""
     with open(path, "rb") as handle, _deb_tar(handle, "control.tar", name) as tar:
         for member in tar:
             if member.name.lstrip("./") == "control" and member.isreg():
-                text = tar.extractfile(member).read().decode("utf-8", "replace")
-                fields, last = {}, ""
-                for line in text.splitlines():
-                    if line[:1] in (" ", "\t") and last:
-                        fields[last] += "\n" + line
-                    elif ":" in line:
-                        last, _, value = line.partition(":")
-                        fields[last] = value.strip()
-                return fields
+                return tar.extractfile(member).read().decode("utf-8", "replace")
     raise ComponentError(f"{name}: the package has no control file")
+
+
+def parse_control(text: str) -> dict[str, str]:
+    """The fields of a control file."""
+    fields, last = {}, ""
+    for line in text.splitlines():
+        if line[:1] in (" ", "\t") and last:
+            fields[last] += "\n" + line
+        elif ":" in line:
+            last, _, value = line.partition(":")
+            fields[last] = value.strip()
+    return fields
+
+
+def deb_control(path: str, name: str) -> dict[str, str]:
+    """The fields of a .deb's control file."""
+    return parse_control(deb_control_text(path, name))
+
+
+def status_record(control: str) -> bytes:
+    """A dpkg status stanza: the control file with the installed status after Package."""
+    lines = [line for line in control.strip("\n").splitlines() if not line.startswith("Status:")]
+    out = []
+    for line in lines:
+        out.append(line)
+        if line.startswith("Package:"):
+            out.append("Status: install ok installed")
+    return ("\n".join(out) + "\n").encode()
 
 
 def _usr_merged(path: str) -> str:
@@ -710,6 +742,12 @@ class _LayerWriter:
         self.entries.add(name)
         self.out.addfile(self._info(name, tarfile.DIRTYPE, DIRECTORY_MODE, mtime))
 
+    def _parents_of(self, target: str) -> None:
+        """The directories between the spec's ``directories`` and ``target``."""
+        parts = target.split("/")
+        for depth in range(1, len(parts)):
+            self.directory("/".join(parts[:depth]))
+
     def _parents(self, component: Component, target: str, what: str) -> None:
         parts = target.split("/")
         for depth in range(len(component.path.split("/")) + 1, len(parts)):
@@ -725,7 +763,8 @@ class _LayerWriter:
         for package in component.packages:
             what = f"{component.name}: {package.package}"
             path = os.path.join(directory, f"{package.sha256}.deb")
-            control = deb_control(path, what)
+            control_text = deb_control_text(path, what)
+            control = parse_control(control_text)
             if (control.get("Package"), control.get("Version")) != (package.package, package.version):
                 raise ComponentError(
                     f"{what}: the package is {control.get('Package')} {control.get('Version')}, "
@@ -762,6 +801,11 @@ class _LayerWriter:
                                 f"{component.path}/{_usr_merged(link.lstrip('/'))}",
                                 os.path.dirname(target),
                             )
+                        resolved = os.path.normpath(os.path.join(os.path.dirname(target), link))
+                        if not resolved.startswith(component.path + "/"):
+                            raise ComponentError(
+                                f"{what}: the link {member.name!r} points outside {component.path}"
+                            )
                         info = self._info(target, tarfile.SYMTYPE, 0o777, int(member.mtime))
                         info.linkname = link
                         self.out.addfile(info)
@@ -780,6 +824,17 @@ class _LayerWriter:
                 f"{package.package} {package.version} {control.get('Architecture')} "
                 f"{package.sha256} {package.url}"
             )
+            if component.status_directory:
+                record = status_record(control_text)
+                target = f"{component.status_directory}/{package.package}"
+                self._parents_of(target)
+                if target in self.entries:
+                    raise ComponentError(f"{what}: a status record {target} is written twice")
+                self.entries.add(target)
+                self.out.addfile(
+                    self._info(target, tarfile.REGTYPE, FILE_MODE, 0, len(record)), io.BytesIO(record)
+                )
+                self.files += 1
         text = (
             "# The Debian packages unpacked here, in the deploying account: package, version,\n"
             "# architecture, SHA-256 of the .deb and where it was downloaded from.\n"

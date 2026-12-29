@@ -92,7 +92,7 @@ FILES = {BASE + url_of(f): d for f, d in (
 def spec_for(packages=None, **changes):
     component = {
         "name": "ffmpeg (Debian packages)", "kind": "debian", "path": "opt/lma-ffmpeg", "uid": 0, "gid": 0,
-        "baseUrl": BASE,
+        "statusDirectory": "var/lib/dpkg/status.d", "baseUrl": BASE,
         "exclude": ["usr/share/doc/*", "usr/share/man/*"], "include": ["usr/share/doc/*/copyright"],
         "architectures": {"amd64": {"packages": packages or PACKAGES}},
     }
@@ -100,7 +100,8 @@ def spec_for(packages=None, **changes):
     return {
         "schemaVersion": 1, "image": "virtual-participant",
         "owner": {"uid": 1000, "gid": 1000, "user": "appuser", "group": "appuser"},
-        "directories": [{"path": "opt", "uid": 0, "gid": 0, "mode": "0755"}],
+        "directories": [{"path": p, "uid": 0, "gid": 0, "mode": "0755"}
+                        for p in ("opt", "var", "var/lib", "var/lib/dpkg")],
         "components": [component],
     }
 
@@ -204,7 +205,7 @@ def test_the_merged_usr_directories_go_under_usr_and_never_replace_a_link(tmp_pa
 
     assert "opt/lma-ffmpeg/usr/lib/x86_64-linux-gnu/libold.so.1" in entries
     assert not any(n == "opt/lma-ffmpeg/lib" or n.startswith("opt/lma-ffmpeg/lib/") for n in entries)
-    assert all(n.startswith("opt") for n in entries)
+    assert all(n.startswith(("opt", "var")) for n in entries)
 
 
 def test_the_slim_images_dpkg_rules_keep_the_copyright_files_only(tmp_path):
@@ -263,6 +264,8 @@ def _with(deb, name="libavcodec61", version="7:7.1.6-0+deb13u1"):
          "below the link"),
         (make_deb("libavcodec61", "7:7.1.6-0+deb13u1", "amd64", [("./usr/../etc/x", b"x", 0o644)]),
          "not a plain relative path"),
+        (make_deb("libavcodec61", "7:7.1.6-0+deb13u1", "amd64",
+                  [("./usr/lib/up", ("link", "../../../../etc/passwd"), 0o777)]), "points outside"),
         (make_deb("libavcodec61", "7:7.1.6-0+deb13u1", "amd64", [], data_name="data.tar.zst"),
          "is not tar, gzip, xz or bzip2"),
     ],
@@ -279,3 +282,31 @@ def test_a_file_that_is_not_a_deb_is_refused(tmp_path):
 
     with pytest.raises(comp.ComponentError, match="not a Debian package"):
         build(tmp_path, spec, files)
+
+
+def test_each_package_gets_a_status_record_scanners_read(tmp_path):
+    entries = read_layer(build(tmp_path).path)
+
+    record = entries["var/lib/dpkg/status.d/ffmpeg"]
+    assert (record[0].uid, record[0].mode) == (0, 0o644)
+    assert record[1].decode().splitlines()[:2] == ["Package: ffmpeg", "Status: install ok installed"]
+    assert "Version: 7:7.1.6-0+deb13u1" in record[1].decode()
+    assert {n for n in entries if n.startswith("var/lib/dpkg/status.d/")} == {
+        "var/lib/dpkg/status.d/" + p["package"] for p in PACKAGES
+    }
+    # The directories above it are the image's own, owner and mode as the spec says.
+    assert (entries["var/lib/dpkg"][0].uid, entries["var/lib/dpkg"][0].mode) == (0, 0o755)
+
+
+def test_a_status_directory_the_spec_does_not_describe_the_parents_of_is_refused():
+    spec = spec_for()
+    spec["directories"] = [d for d in spec["directories"] if d["path"] != "var/lib/dpkg"]
+
+    with pytest.raises(comp.ComponentError, match="owner and mode of var/lib/dpkg"):
+        comp.resolve_components(spec, "amd64")
+
+
+def test_without_a_status_directory_no_record_is_written(tmp_path):
+    spec = spec_for(statusDirectory="")
+
+    assert not any(n.startswith("var/lib/dpkg/status.d") for n in read_layer(build(tmp_path, spec).path))

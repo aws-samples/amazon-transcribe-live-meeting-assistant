@@ -157,6 +157,12 @@ def main() -> None:
         # First, so its files open the layer: integ-tests/test_vp_deploy_time_components.py
         # reads them from the start of the layer without downloading the browser build.
         spec["components"].insert(0, component)
+    # Each package's status record, for image scanners (components.py).
+    component["statusDirectory"] = "var/lib/dpkg/status.d"
+    have = {d["path"] for d in spec["directories"]}
+    for path in ("var", "var/lib", "var/lib/dpkg"):
+        if path not in have:
+            spec["directories"].append({"path": path, "uid": 0, "gid": 0, "mode": "0755"})
     component["baseUrl"] = BASE_URL
     component.setdefault("architectures", {})
     paths = None

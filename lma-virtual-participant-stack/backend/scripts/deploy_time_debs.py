@@ -26,7 +26,10 @@ Commands, run inside the image build (standard library only):
 ``purge LOCK``
     check the set against the lock for this architecture, check that every
     relation of every pinned package is satisfied by the packages that stay plus
-    the pinned ones, then ``dpkg --purge`` the set. Any mismatch stops the build.
+    the pinned ones, then ``dpkg --purge`` the set. Any mismatch stops the build,
+    and so does a pinned package of which Debian's security archive has a newer
+    version (the image would otherwise get the older one at deployment); a newer
+    version from elsewhere is a warning.
 """
 
 from __future__ import annotations
@@ -331,8 +334,24 @@ def dpkg_architecture() -> str:
     ).stdout.strip()
 
 
+def security_origin(package: str, version: str) -> bool:
+    """Whether apt has ``version`` of ``package`` from a Debian security suite."""
+    out = subprocess.run(
+        ["apt-cache", "madison", package], check=False, capture_output=True, text=True
+    ).stdout
+    for line in out.splitlines():
+        parts = [p.strip() for p in line.split("|")]
+        if len(parts) == 3 and parts[1] == version and "-security" in parts[2]:
+            return True
+    return False
+
+
 def check_against_lock(
-    packages: dict[str, Package], names: set[str], lock: dict, arch: str
+    packages: dict[str, Package],
+    names: set[str],
+    lock: dict,
+    arch: str,
+    from_security=security_origin,
 ) -> tuple[list[str], list[str]]:
     """``(errors, warnings)`` of the set computed here against the lock's pins."""
     errors: list[str] = []
@@ -348,11 +367,14 @@ def check_against_lock(
     if extra:
         errors.append("pinned, and not installed only for ffmpeg here: " + ", ".join(extra))
     for name in sorted(names & set(pinned)):
-        if packages[name].version != pinned[name]["version"]:
-            warnings.append(
-                f"{name}: the archive installed {packages[name].version}, the lock pins "
-                f"{pinned[name]['version']}"
-            )
+        installed, pin = packages[name].version, pinned[name]["version"]
+        if installed == pin:
+            continue
+        text = f"{name}: the archive installed {installed}, the lock pins {pin}"
+        if compare_versions(installed, pin) > 0 and from_security(name, installed):
+            errors.append(text + ", and the newer version is a Debian security update")
+        else:
+            warnings.append(text)
     staying = {n: p for n, p in packages.items() if n not in names}
     available = Available(
         {**{n: p.version for n, p in staying.items()},

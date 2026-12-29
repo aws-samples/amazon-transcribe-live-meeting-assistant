@@ -22,7 +22,8 @@ Read-only, seconds:
     The added layer opens with ``/opt/lma-ffmpeg``: ``usr/bin/ffmpeg`` and its
     libraries, owned by root, and ``DEBIAN-PACKAGES.txt`` naming exactly the
     packages, versions and SHA-256s the stack's template pins for the image's
-    architecture. Streams that part of the layer from ECR (about 50 MB) and stops.
+    architecture, with a dpkg status record for each in ``/var/lib/dpkg/status.d``.
+    Streams that part of the layer from ECR (about 65 MB) and stops.
 
 The stack must use ``VPLaunchType`` ``EC2`` or ``FARGATE``; on ``MICROVM`` (the
 default) the test skips, as Lambda builds that image in the account with the
@@ -167,6 +168,7 @@ def test_the_completed_image_holds_ffmpegs_debian_packages(stack_name: str, regi
     )["downloadUrl"]
 
     found: dict = {}
+    records: set = set()
     listing = ""
     with urllib.request.urlopen(url, timeout=120) as response, tarfile.open(  # nosec B310 - ECR presigned https URL
         fileobj=response, mode="r|gz"
@@ -177,6 +179,8 @@ def test_the_completed_image_holds_ffmpegs_debian_packages(stack_name: str, regi
                 break
             if member.name.startswith(root + "/"):
                 found[member.name[len(root) + 1 :]] = member
+            elif member.name.startswith("var/lib/dpkg/status.d/") and member.isreg():
+                records.add(member.name.rsplit("/", 1)[1])
     assert listing, f"the added layer has no {root}/DEBIAN-PACKAGES.txt"
 
     ffmpeg = found["usr/bin/ffmpeg"]
@@ -188,3 +192,5 @@ def test_the_completed_image_holds_ffmpegs_debian_packages(stack_name: str, regi
     rows = [line.split() for line in listing.splitlines() if line and not line.startswith("#")]
     assert [(r[0], r[1], r[3]) for r in rows] == [(p["package"], p["version"], p["sha256"]) for p in pinned]
     assert all(r[4].startswith("https://snapshot.debian.org/archive/") for r in rows)
+    if component.get("statusDirectory"):
+        assert records == {p["package"] for p in pinned}
