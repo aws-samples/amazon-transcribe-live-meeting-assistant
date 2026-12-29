@@ -103,6 +103,8 @@ load_settings() {
         if eval "[ -n \"\${$name+set}\" ]"; then
             eval "shell_value_$name=\$$name"
             shell_names="$shell_names $name"
+        else
+            FILE_SETTINGS="${FILE_SETTINGS:-} $name"
         fi
     done
     set -a
@@ -777,6 +779,9 @@ case "$command" in
         say "Installed release $newest (was $current); the previous one is in .lma-local/previous."
         cmp -s "$STATE_DIR/previous/config.env" "$ROOT/config.env" 2>/dev/null \
             || say "The bundle's config.env changed (your own settings belong in .lma-local/config.env)."
+        # The settings this run took from the files leave the environment, so
+        # the new release's launcher reads its own presets, not these.
+        for name in ${FILE_SETTINGS:-}; do unset "$name"; done
         if ! grep -q '^LMA_LOCAL_RELEASE_DIGEST_[A-Z]*=sha256:' "$ROOT/images.env"; then
             say "This release's images come as archives: load them with ./lma-local load <directory>, then run ./lma-local up."
         elif [ -n "$running" ]; then

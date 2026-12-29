@@ -29,6 +29,9 @@ on:
       - "lma-websocket-transcriber-stack/source/app/**"
       # The Virtual Participant image is built from its source.
       - "lma-virtual-participant-stack/backend/**"
+      # A release's vp image installs these pins with this code (the bundle job).
+      - "lma-virtual-participant-stack/deploy-time-components.json"
+      - "lib/lma_sdk/lma_sdk/_core/image_bootstrap/components.py"
       - "lma-asr-microvm-stack/source/**"
       # The local ASR image copies the model resolver from here.
       - "lma-asr-microvm-stack/lambda_functions/asr_image_source/**"

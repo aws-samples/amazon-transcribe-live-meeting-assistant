@@ -1,5 +1,6 @@
-# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
-# SPDX-License-Identifier: MIT-0
+# Copyright (c) 2025 Amazon.com
+# This file is licensed under the MIT-0 License.
+# See the LICENSE file in the project root for full license information.
 """The local deployment's release and bundle (scripts/local/local_release.py,
 docs/local-deployment-distribution.md), and ./lma-local in bundle mode, run
 against a stand-in `docker` that records what it is asked. No Docker, no AWS."""
@@ -546,7 +547,7 @@ case "$1" in
             *" ps -q"*) [ -n "${FAKE_DOCKER_RUNNING:-}" ] && echo 0123456789ab; exit 0 ;;
             *" exec "*) echo '{"ok": true}'; exit 0 ;;
         esac
-        env | grep '^LMA_LOCAL_IMAGE_' | sed 's/^/ENV /' >> "$FAKE_DOCKER_LOG"
+        env | grep '^LMA_LOCAL_\(IMAGE_\|PORT=\)' | sed 's/^/ENV /' >> "$FAKE_DOCKER_LOG"
         for arg in "$@"; do printf 'ARG[%s]\n' "$arg" >> "$FAKE_DOCKER_LOG"; done
         exit 0 ;;
 esac
@@ -962,3 +963,23 @@ def test_a_buildx_that_checks_paths_is_granted_only_the_release_directory(tmp_pa
     assert new[-2:] == [f"--allow=fs.read={out}", f"--allow=fs.write={out}"]
     old = local_release.bake_command("lma", *args, (0, 12))
     assert not [a for a in old if a.startswith("--allow")]
+
+
+def test_the_restart_after_an_update_uses_the_new_releases_presets(tmp_path) -> None:
+    old_presets, new_presets = tmp_path / "old.env", tmp_path / "new.env"
+    old_presets.write_text("LMA_LOCAL_PORT=8000\n")
+    new_presets.write_text("LMA_LOCAL_PORT=9000\n")
+    root = _install(tmp_path, "1.2.3", config_file=old_presets)
+    new = _write_bundle(tmp_path / "release-1.2.4", version="1.2.4", config_file=new_presets)
+    _run(root, _environment(tmp_path, FAKE_DOCKER_RUNNING="1"), "update", str(new["tar.gz"]))
+    ports = {c for c in _calls(tmp_path) if c.startswith("ENV LMA_LOCAL_PORT=")}
+    assert ports == {"ENV LMA_LOCAL_PORT=9000"}
+
+
+def test_bundle_refuses_a_checkout_at_another_commit_than_the_release(
+    tmp_path, monkeypatch
+) -> None:
+    images = tmp_path / "images.json"
+    images.write_text(json.dumps({"commit": "0" * 40}))
+    monkeypatch.setattr(local_release, "git_commit", lambda allow_dirty: "f" * 40)
+    assert local_release.main(["bundle", "--images", str(images)]) == 2

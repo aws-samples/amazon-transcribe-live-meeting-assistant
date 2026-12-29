@@ -208,7 +208,9 @@ volume, the password and signing key in the server's, and the user's own setting
 `.lma-local/`. The Compose project name stays `lma-local`, so the new containers mount
 the same volumes. The directory keeps the name it was unpacked with; `./lma-local
 version` names the release installed. To go back, update from the previous release's
-bundle with `--force`.
+bundle with `--force`. `update` does not order versions: it installs whatever bundle or
+pointer it is given, older ones included, so publish only the release you mean users to
+run.
 
 ## Air-gapped use
 

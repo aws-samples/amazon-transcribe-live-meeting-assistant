@@ -616,6 +616,10 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # (scripts/local/test_local_release.py).
     ("lma-asr-microvm-stack/source/catalog.json", "local"),
     (f"{VP}/backend/Dockerfile", "local"),
+    # ... and the Virtual Participant's component pins and the code that installs
+    # them, which a release copies into its vp image.
+    (f"{VP}/deploy-time-components.json", "local"),
+    ("lib/lma_sdk/lma_sdk/_core/image_bootstrap/components.py", "local"),
     # The local deployment's MCP server builds the events the MCP authorizer and
     # server functions read, and its scripted meeting is checked against speaker
     # naming's rules (scripts/local/test_local_ai_mcp.py).

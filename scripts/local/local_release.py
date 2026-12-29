@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
-# SPDX-License-Identifier: MIT-0
+# Copyright (c) 2025 Amazon.com
+# This file is licensed under the MIT-0 License.
+# See the LICENSE file in the project root for full license information.
 """Build the local deployment once and hand it to end users
 (docs/local-deployment-distribution.md).
 
@@ -1073,6 +1074,14 @@ def release(args) -> int:
 
 def bundle(args) -> int:
     images = json.loads(Path(args.images).read_text())
+    # The bundle's launcher and compose file come from this checkout: they must be
+    # the ones the images were built with.
+    head = git_commit(allow_dirty=True).removesuffix("-dirty")
+    if head != str(images["commit"]).removesuffix("-dirty") and not args.allow_other_commit:
+        raise ReleaseError(
+            f"this checkout is at {head}, the release was built from {images['commit']}: check out that "
+            "commit, or pass --allow-other-commit"
+        )
     out_dir = Path(args.out).resolve() if args.out else Path(args.images).resolve().parent
     paths = write_bundle(
         out_dir,
@@ -1183,6 +1192,11 @@ def main(argv=None) -> int:
     )
     b.add_argument("--images", required=True)
     b.add_argument("--out")
+    b.add_argument(
+        "--allow-other-commit",
+        action="store_true",
+        help="write the bundle from a checkout at another commit than the release's",
+    )
     b.set_defaults(func=bundle)
 
     args = parser.parse_args(argv)
