@@ -57,7 +57,8 @@ DEFAULT_CACHE = Path(".lma-publish", "sources")
 
 def offline_problems(project_dir: Path) -> list:
     """What CI checks without the network: the spec, the notices, the licence files
-    the Lambda images copy, the archives' build scripts, and every lockfile's runtime packages under a copyleft licence."""
+    the Lambda images copy, the archives' build scripts, and every lockfile's runtime
+    packages under a copyleft licence."""
     spec = load_spec(project_dir)
     problems = [f"{p} is not what {SPEC_FILE} renders; run `python -m lma_sdk._core.sources notices`"
                 for p in stale_notices(spec, project_dir)]
