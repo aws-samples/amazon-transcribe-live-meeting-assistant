@@ -941,3 +941,24 @@ def test_a_pointer_fetched_over_https_may_not_send_the_bundle_from_a_file(tmp_pa
     result = _run(root, env, "update", check=False)
     assert result.returncode != 0 and "only https://" in result.stderr
     assert "LMA_LOCAL_RELEASE_VERSION=1.2.3" in (root / "images.env").read_text()
+
+
+@pytest.mark.parametrize(
+    ("text", "version"),
+    [
+        ("github.com/docker/buildx v0.19.3 48d6a39", (0, 19)),
+        ("github.com/docker/buildx 0.12.2-m.2 e9943654", (0, 12)),
+        ("", (0, 0)),
+    ],
+)
+def test_the_buildx_version_is_read_from_its_own_output(text, version) -> None:
+    assert local_release.buildx_version(text) == version
+
+
+def test_a_buildx_that_checks_paths_is_granted_only_the_release_directory(tmp_path) -> None:
+    out = tmp_path / "1.2.3"
+    args = (tmp_path / "b.json", tmp_path / "m.json", out)
+    new = local_release.bake_command("lma", *args, (0, 19))
+    assert new[-2:] == [f"--allow=fs.read={out}", f"--allow=fs.write={out}"]
+    old = local_release.bake_command("lma", *args, (0, 12))
+    assert not [a for a in old if a.startswith("--allow")]

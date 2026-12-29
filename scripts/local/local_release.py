@@ -901,12 +901,27 @@ def stage_notice_contexts(root: Path, names, asr_bundle: str, allow_restricted: 
             )
 
 
-def run_bake(builder: str, bake: dict, work: Path, label: str) -> dict:
-    bake_file = work / f"bake-{label}.json"
-    meta_file = work / f"metadata-{label}.json"
-    bake_file.write_text(json.dumps(bake, indent=2))
-    if meta_file.exists():
-        meta_file.unlink()
+def buildx_version(text: str | None = None) -> tuple[int, int]:
+    """buildx's version as (major, minor); (0, 0) when it cannot be read."""
+    if text is None:
+        text = subprocess.run(
+            ["docker", "buildx", "version"], check=False, capture_output=True, text=True
+        ).stdout
+    m = re.search(r"\bv?(\d+)\.(\d+)\.\d+", text)
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
+#: buildx checks a bake file's paths outside the working directory from 0.17 on.
+BAKE_FS_ENTITLEMENTS = (0, 17)
+
+
+def bake_command(
+    builder: str, bake_file: Path, meta_file: Path, out_dir: Path, version
+) -> list[str]:
+    """The bake command. The release's own output directory (its staged notice
+    contexts, the source lists and the archives) is the one path outside the
+    repository it reads and writes, so a buildx that checks paths is granted
+    that directory and nothing else."""
     cmd = [
         "docker",
         "buildx",
@@ -920,6 +935,18 @@ def run_bake(builder: str, bake: dict, work: Path, label: str) -> dict:
         "--progress",
         "plain",
     ]
+    if version >= BAKE_FS_ENTITLEMENTS:
+        cmd += [f"--allow=fs.read={out_dir}", f"--allow=fs.write={out_dir}"]
+    return cmd
+
+
+def run_bake(builder: str, bake: dict, work: Path, label: str) -> dict:
+    bake_file = work / f"bake-{label}.json"
+    meta_file = work / f"metadata-{label}.json"
+    bake_file.write_text(json.dumps(bake, indent=2))
+    if meta_file.exists():
+        meta_file.unlink()
+    cmd = bake_command(builder, bake_file, meta_file, work.parent, buildx_version())
     print("+ " + " ".join(cmd), flush=True)
     subprocess.run(cmd, check=True, cwd=str(REPO))
     return json.loads(meta_file.read_text()) if meta_file.exists() else {}
