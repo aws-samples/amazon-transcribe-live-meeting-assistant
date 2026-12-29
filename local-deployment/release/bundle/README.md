@@ -121,9 +121,10 @@ sha256sum -c SHA256SUMS         # Linux
 ## Licences
 
 LMA is licensed under MIT-0 (`licenses/LICENSE`). The images also hold third-party
-software under its own licences: `licenses/THIRD_PARTY_NOTICES.md` lists it, with the
-written offer of source code for the GPL and LGPL parts, and `licenses/ASR_MODELS.md`
-attributes the speech models. DynamoDB Local is pulled from Amazon's own registry and
+software under its own licences: `licenses/THIRD_PARTY_NOTICES.md` lists it and says
+where the source code of the GPL and LGPL parts is, `licenses/sources/ffmpeg/` holds the
+source package of the transcriber's FFmpeg, and `licenses/ASR_MODELS.md` attributes the
+speech models. DynamoDB Local is pulled from Amazon's own registry and
 used under its licence.
 
 More: https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant/blob/main/docs/local-deployment-distribution.md

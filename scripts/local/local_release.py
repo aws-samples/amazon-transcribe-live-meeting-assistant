@@ -125,6 +125,15 @@ TITLES = {
 LICENSE_FILES = ("LICENSE", "NOTICE", "THIRD-PARTY-LICENSES.txt")
 RELEASE_LICENSE_FILES = ("THIRD_PARTY_NOTICES.md", "GPL-2.0.txt", "LGPL-2.1.txt")
 
+# The transcriber's FFmpeg is built from Debian's ffmpeg source package
+# (lma-websocket-transcriber-stack/source/app/Dockerfile, stage `ffmpeg-build`);
+# a bundle ships that source package (its .dsc and every file the .dsc lists)
+# in licenses/sources/<FFMPEG_SOURCE_DIR>/, beside the SOURCE.txt that names
+# the SHA-256s.
+FFMPEG_SOURCE_DIR = "ffmpeg"
+FFMPEG_BUILD_STAGE = "ffmpeg-build"
+FFMPEG_SOURCE_SUFFIXES = (".orig.tar.xz", ".debian.tar.xz", ".dsc")
+
 # Settings that hold a credential or a password: never in a shipped file.
 SECRET_SETTINGS = (
     "AWS_ACCESS_KEY_ID",
@@ -394,6 +403,7 @@ def bake_definition(
     output: str,
     archive_dir: str | None = None,
     sources_dir: str | None = None,
+    ffmpeg_source_dir: str | None = None,
     attest: bool = True,
 ) -> dict:
     """A `docker buildx bake` file. Each image is three targets:
@@ -408,7 +418,11 @@ def bake_definition(
 
     output is "push" (a multi-platform image in the registry) or "archive" (one
     platform: an image archive `docker load` reads, in archive_dir). With
-    sources_dir, the source lists are also written there, for the bundle."""
+    sources_dir, the source lists are also written there, for the bundle. With
+    ffmpeg_source_dir, the transcriber's FFmpeg source package is written there
+    (Dockerfile.ffmpeg-source, from the transcriber's `ffmpeg-build` stage on the
+    first platform, which the image's own build has already run): the same
+    source package for every platform."""
     if output not in ("push", "archive"):
         raise ValueError(output)
     if output == "archive" and len(platforms) != 1:
@@ -459,6 +473,22 @@ def bake_definition(
             target["output"] = [f"type=docker,dest={archive_dir}/{name}.tar"]
         targets[name] = target
         group.append(name)
+        if name == "transcriber" and ffmpeg_source_dir:
+            targets[f"{name}-{FFMPEG_BUILD_STAGE}"] = {
+                "context": build["context"],
+                "dockerfile": build["dockerfile"],
+                "target": FFMPEG_BUILD_STAGE,
+                "args": args,
+                "platforms": platforms[:1],
+            }
+            targets["ffmpeg-source"] = {
+                "context": str(Path(notice_root) / "common"),
+                "dockerfile": "Dockerfile.ffmpeg-source",
+                "contexts": {FFMPEG_BUILD_STAGE: f"target:{name}-{FFMPEG_BUILD_STAGE}"},
+                "platforms": platforms[:1],
+                "output": [f"type=local,dest={ffmpeg_source_dir}"],
+            }
+            group.append("ffmpeg-source")
     return {"group": {"default": {"targets": group}}, "target": targets}
 
 
@@ -623,6 +653,76 @@ def copy_licenses(dest: Path) -> None:
         shutil.copy2(RELEASE_DIR / "licenses" / f, dest / f)
 
 
+def dsc_files(text: str) -> dict:
+    """{file name: SHA-256} of the files a Debian .dsc lists (Checksums-Sha256)."""
+    files = {}
+    in_list = False
+    for line in text.splitlines():
+        if line.startswith("Checksums-Sha256:"):
+            in_list = True
+        elif in_list and line.startswith(" "):
+            digest, _size, name = line.split()
+            files[name] = digest
+        elif in_list:
+            break
+    return files
+
+
+def check_ffmpeg_source(sources_dir: Path) -> None:
+    """The transcriber's FFmpeg source package in sources_dir/FFMPEG_SOURCE_DIR:
+    one .dsc and every file it lists, at the SHA-256 it gives, and no other file
+    but SOURCE.txt. The .orig.tar.xz, .debian.tar.xz and .dsc must be named with
+    their SHA-256s in that SOURCE.txt and in the SOURCE.txt of every transcriber
+    image built (the ffmpeg-source.txt in each of its source lists, one per
+    platform), so the source a bundle ships is the one each platform's FFmpeg
+    was built from."""
+    folder = sources_dir / FFMPEG_SOURCE_DIR
+    found = {}
+    for suffix in FFMPEG_SOURCE_SUFFIXES:
+        matches = sorted(folder.glob(f"ffmpeg_*{suffix}")) if folder.is_dir() else []
+        if len(matches) != 1:
+            raise ReleaseError(
+                f"the transcriber's FFmpeg source: expected one ffmpeg_*{suffix} in "
+                f"{folder}, found {len(matches)}; build the release again"
+            )
+        found[matches[0].name] = sha256_file(matches[0])
+    dsc = next(name for name in found if name.endswith(".dsc"))
+    listed = dsc_files((folder / dsc).read_text())
+    for name in found:
+        if name != dsc and name not in listed:
+            raise ReleaseError(f"{dsc} does not list {name}")
+    for name, digest in listed.items():
+        path = folder / name
+        if not path.is_file() or sha256_file(path) != digest:
+            raise ReleaseError(f"{path} is missing or does not have the SHA-256 {dsc} gives")
+    extra = {p.name for p in folder.iterdir()} - set(listed) - {dsc, "SOURCE.txt"}
+    if extra:
+        raise ReleaseError(f"{folder} holds files the source package does not: {sorted(extra)}")
+    # One source list per transcriber image built: sources/transcriber/<platform>/
+    # from a push, sources/<arch>/transcriber/ from archives only.
+    lists = sorted(
+        p.parent
+        for p in sources_dir.rglob("debian-packages.tsv")
+        if "transcriber" in p.relative_to(sources_dir).parts
+    )
+    if not lists:
+        raise ReleaseError(f"{sources_dir} holds no source list of a transcriber image")
+    built = [d / "ffmpeg-source.txt" for d in lists]
+    for listing in built:
+        if not listing.is_file():
+            raise ReleaseError(
+                f"{listing} is missing: that transcriber image names no FFmpeg source"
+            )
+    for listing in (folder / "SOURCE.txt", *built):
+        text = listing.read_text() if listing.is_file() else ""
+        for file_name, digest in found.items():
+            if file_name not in text or f"SHA-256 {digest}" not in text:
+                raise ReleaseError(
+                    f"{listing} does not name {file_name} with SHA-256 {digest}: the "
+                    "FFmpeg source is not the one the transcriber was built from"
+                )
+
+
 def write_bundle(
     out_dir: Path,
     *,
@@ -693,8 +793,11 @@ def write_bundle(
     copy_licenses(licenses)
     entry, models = asr_bundle_entry(asr_bundle, allow_restricted=True)
     (licenses / "ASR_MODELS.md").write_text(asr_models_notice(asr_bundle, entry, models))
-    # Each image's Debian source packages, per platform: what the written offer
-    # in THIRD_PARTY_NOTICES.md covers.
+    # Each image's source list (its Debian source packages and FFmpeg builds), per
+    # platform, and the transcriber's FFmpeg source package, which
+    # THIRD_PARTY_NOTICES.md names.
+    if sources_dir is not None and "transcriber" in names:
+        check_ffmpeg_source(sources_dir)
     if sources_dir and sources_dir.is_dir():
         for p in sorted(sources_dir.rglob("*")):
             if p.is_file():
@@ -896,6 +999,7 @@ def stage_notice_contexts(root: Path, names, asr_bundle: str, allow_restricted: 
     common = root / "common"
     common.mkdir(parents=True)
     shutil.copy2(RELEASE_DIR / "Dockerfile.sources", common / "Dockerfile.sources")
+    shutil.copy2(RELEASE_DIR / "Dockerfile.ffmpeg-source", common / "Dockerfile.ffmpeg-source")
     for name in names:
         ctx = root / name
         ctx.mkdir()
@@ -1032,13 +1136,14 @@ def release(args) -> int:
             output="push",
             attest=not args.no_attest,
             sources_dir=str(sources_dir),
+            ffmpeg_source_dir=str(sources_dir / FFMPEG_SOURCE_DIR),
             **common,
         )
         digests = digests_from_metadata(run_bake(args.builder, bake, work, "push"), names)
 
     archives = {}
     if args.archive:
-        for platform in platforms:
+        for i, platform in enumerate(platforms):
             arch = arch_of(platform)
             arch_dir = out_dir / f"images-{arch}"
             arch_dir.mkdir(parents=True, exist_ok=True)
@@ -1048,6 +1153,10 @@ def release(args) -> int:
                 output="archive",
                 archive_dir=str(arch_dir),
                 sources_dir=str(sources_dir / arch) if args.no_push else None,
+                # The source package is the same for every platform: written once.
+                ffmpeg_source_dir=(
+                    str(sources_dir / FFMPEG_SOURCE_DIR) if args.no_push and i == 0 else None
+                ),
                 **common,
             )
             run_bake(args.builder, bake, work, f"archive-{arch}")
