@@ -16,8 +16,9 @@ the snapshot URL serves the same bytes, then writes:
   downloads (snapshot URL, SHA-256 and size of each .deb).
 
 Run it when the image's package list or its base image changes, or to pick up
-Debian's updates of the pinned packages (the image build warns when the archive
-has a newer version than the lock). Needs Docker, with binfmt for the
+Debian's updates of the pinned packages: the image build stops when Debian's
+security archive has a newer version of a pinned package, and warns about a newer
+version from elsewhere. Needs Docker, with binfmt for the
 architecture that is not the host's.
 
     python3 lma-virtual-participant-stack/scripts/pin_deploy_time_debs.py

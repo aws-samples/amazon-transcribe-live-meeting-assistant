@@ -494,7 +494,12 @@ def default_opener() -> Any:
 
 
 def _fetch(
-    opener: Any, item: Any, target: str, name: str, timeout: float = DOWNLOAD_TIMEOUT_SECONDS
+    opener: Any,
+    item: Any,
+    target: str,
+    name: str,
+    timeout: float = DOWNLOAD_TIMEOUT_SECONDS,
+    deadline: Callable[[], float] | None = None,
 ) -> tuple[int, Any, Any]:
     sha256 = hashlib.sha256()
     sha512 = hashlib.sha512()
@@ -508,6 +513,8 @@ def _fetch(
             if not chunk:
                 return size, sha256, sha512
             size += len(chunk)
+            if deadline is not None and deadline() < DOWNLOAD_RESERVE_SECONDS:
+                raise _out_of_time(name, item, "the transfer was still running")
             if size > MAX_DOWNLOAD_BYTES:
                 raise ComponentError(f"{name}: {item.url} is larger than {MAX_DOWNLOAD_BYTES} bytes")
             sha256.update(chunk)
@@ -545,7 +552,7 @@ def _download(
                 raise _out_of_time(name, item, last_error)
             timeout = min(timeout, left)
         try:
-            size, sha256, sha512 = _fetch(opener, item, target, name, timeout)
+            size, sha256, sha512 = _fetch(opener, item, target, name, timeout, deadline)
             last_error = None
             break
         except urllib.error.HTTPError as error:

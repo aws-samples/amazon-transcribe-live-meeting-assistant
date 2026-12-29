@@ -61,6 +61,8 @@ FORBIDDEN_GLOBS = (
     "usr/lib/*/libx264.so*",
     "usr/lib/*/libx265.so*",
     "usr/lib/*/libxvidcore.so*",
+    "usr/lib/*/librubberband.so*",
+    "usr/lib/*/libvidstab.so*",
 )
 
 

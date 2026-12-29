@@ -332,9 +332,9 @@ def test_an_attempt_is_cut_to_the_time_left(tmp_path, monkeypatch):
     timeouts = []
     real = comp._fetch
 
-    def fetch(opener, item, target, name, timeout=comp.DOWNLOAD_TIMEOUT_SECONDS):
+    def fetch(opener, item, target, name, timeout=comp.DOWNLOAD_TIMEOUT_SECONDS, deadline=None):
         timeouts.append(timeout)
-        return real(opener, item, target, name, timeout)
+        return real(opener, item, target, name, timeout, deadline)
 
     monkeypatch.setattr(comp, "_fetch", fetch)
     comp.download_component(
@@ -358,3 +358,19 @@ def test_a_failing_package_stops_the_downloads_still_waiting(tmp_path, monkeypat
         comp.download_component(component, str(tmp_path), opener=opener, log=lambda _: None)
     # The other packages were waiting behind the one worker and are not fetched.
     assert len(opener.requests) < len(component.packages)
+
+
+def test_a_transfer_still_running_at_the_reserve_is_stopped(tmp_path, monkeypatch):
+    monkeypatch.setattr(comp, "PACKAGE_DOWNLOAD_WORKERS", 1)
+    (component,) = comp.resolve_components(spec_for(), "amd64").components
+    calls = [0]
+
+    def deadline():
+        # The attempt's own check passes; the check after the first chunk read does not.
+        calls[0] += 1
+        return comp.DOWNLOAD_RESERVE_SECONDS + (10 if calls[0] == 1 else -1)
+
+    with pytest.raises(comp.ComponentError, match="the transfer was still running"):
+        comp.download_component(
+            component, str(tmp_path), opener=Opener(FILES), log=lambda _: None, deadline=deadline
+        )
