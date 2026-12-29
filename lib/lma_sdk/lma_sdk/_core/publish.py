@@ -26,11 +26,13 @@ from typing import TYPE_CHECKING, Any, Callable
 import boto3
 import botocore.exceptions
 
+from lma_sdk._core import image_scan
 from lma_sdk._core import images as image_build
 from lma_sdk._core import remote_image_builder
 from lma_sdk._core import lambda_build
 from lma_sdk._core.govcloud import publish as govcloud_publish
 from lma_sdk._core.govcloud import rules as govcloud_rules
+from lma_sdk._core.image_bootstrap import components as image_components
 from lma_sdk._core.image_bootstrap import inline as image_bootstrap_inline
 from lma_sdk.exceptions import LMAPublishError, LMAValidationError
 from lma_sdk.models.publish import (
@@ -173,6 +175,17 @@ CONTAINER_IMAGES: dict[str, tuple[tuple[str, str, str], ...]] = {
 #: Images that get a SOCI index, so that a Fargate task starts before the whole
 #: image is pulled (the Virtual Participant's FARGATE launch type).
 SOCI_IMAGES = frozenset({"virtual-participant"})
+#: Images published without some third-party components, which each stack's
+#: ImageBootstrap downloads from their publishers and adds at deployment: the
+#: spec file (relative to the stack directory) and the build argument that leaves
+#: them out. The spec is stamped into the template as ``<DEPLOY_TIME_COMPONENTS_TOKEN>``.
+DEPLOY_TIME_COMPONENTS = {
+    "virtual-participant": ("deploy-time-components.json", {"LMA_DEPLOY_TIME_COMPONENTS": "omit"}),
+}
+DEPLOY_TIME_COMPONENTS_TOKEN = "<DEPLOY_TIME_COMPONENTS_TOKEN>"
+#: Set to ``warn`` in the publish's environment to build the Virtual Participant
+#: image although Debian's security archive has a newer version of a pinned package.
+STALE_DEBIAN_PINS_VARIABLE = "LMA_STALE_DEBIAN_PINS"
 #: The local OCI layout and build cache, under the checkout (gitignored).
 IMAGE_LAYOUT_DIR = Path(".lma-publish", "images")
 #: The Lambda function builds' work directory: layer and zip trees, generated
@@ -543,6 +556,58 @@ def _with_package_stamper_code(text: str, project_dir: Path) -> str:
         return text
     code = (project_dir / PACKAGE_STAMPER_SOURCE).read_text(encoding="utf-8")
     return text.replace(PACKAGE_STAMPER_TOKEN, json.dumps(code, ensure_ascii=True))
+
+
+def deploy_time_components_scalar(path: Path, image_key: str) -> str:
+    """The components spec at ``path`` as the YAML scalar the template carries.
+
+    Checked as the bootstrap will read it, for every architecture it names, so a
+    malformed pin stops the publish rather than the deployment. The free-text
+    ``description`` is left out of the template.
+    """
+    try:
+        spec = image_components.parse_components(path.read_text(encoding="utf-8"))
+        if spec is None or spec.get("image") != image_key:
+            raise image_components.ComponentError(f"it does not name the image {image_key}")
+        arches = {
+            arch
+            for item in spec["components"]
+            for arch in (item.get("architectures") or {"amd64": None})
+        }
+        for arch in sorted(arches):
+            image_components.resolve_components(spec, arch)
+    except (OSError, image_components.ComponentError) as error:
+        raise LMAPublishError(f"{path}: {error}") from error
+    spec = {k: v for k, v in spec.items() if k != "description"}
+    return image_bootstrap_inline.yaml_scalar(json.dumps(spec, sort_keys=True, separators=(",", ":")))
+
+
+def check_published_without_components(layout_dir: Path, digest: str, spec_path: Path, key: str) -> None:
+    """Refuse to publish an image that holds a component the bootstrap adds at deployment.
+
+    Reads every layer of the built image (``image_scan``). A passing scan is recorded
+    under ``<layout>/scans/`` by image digest and spec, so an image reused from the
+    cache is not read again.
+    """
+    text = spec_path.read_text(encoding="utf-8")
+    marker = layout_dir / "scans" / (
+        f"{digest.split(':')[-1]}-{hashlib.sha256(text.encode()).hexdigest()[:16]}.json"
+    )
+    if marker.is_file():
+        return
+    try:
+        # The image store is the layout's oci/ directory (images.build_images).
+        result = image_scan.check_image(Path(layout_dir) / "oci", digest, json.loads(text), key=key)
+    except (image_scan.ImageScanError, ValueError) as error:
+        raise LMAPublishError(str(error)) from error
+    logger.info(
+        "%s: %d layers, %d entries read; none of the deploy-time components is in the image",
+        key,
+        result.layers,
+        result.entries,
+    )
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps({"layers": result.layers, "entries": result.entries}), encoding="utf-8")
 
 
 def _images_read_prefix(prefix_and_version: str) -> str:
@@ -1344,6 +1409,12 @@ class Publisher:
                     "BUILD_SOURCE": "publish",
                     "GIT_COMMIT": _calculate_dir_hash(context_dir),
                 }
+            if key in DEPLOY_TIME_COMPONENTS:
+                build_args.update(DEPLOY_TIME_COMPONENTS[key][1])
+                # Rebuilding a release whose Debian pins have a newer security
+                # update (backend/scripts/deploy_time_debs.py stops otherwise).
+                if os.environ.get(STALE_DEBIAN_PINS_VARIABLE):
+                    build_args[STALE_DEBIAN_PINS_VARIABLE] = os.environ[STALE_DEBIAN_PINS_VARIABLE]
             specs.append(
                 image_build.ImageSpec(
                     key=key,
@@ -1363,6 +1434,11 @@ class Publisher:
                 log=lambda line: logger.info("%s", line),
                 tar_builder=self._image_tar_builder(bucket),
             )
+            for key, record in records.items():
+                if key in DEPLOY_TIME_COMPONENTS:
+                    check_published_without_components(
+                        layout_dir, record["digest"], stack_dir / DEPLOY_TIME_COMPONENTS[key][0], key
+                    )
             list_path, list_sha256 = image_build.write_image_list(
                 layout_dir, records.values(), stack_def.name
             )
@@ -1391,15 +1467,21 @@ class Publisher:
             uploaded.manifest_key,
         )
         prefix = _images_read_prefix(prefix_and_version)
+        tokens = {
+            image_bootstrap_inline.PLACEHOLDER: code,
+            "<IMAGES_SOURCE_BUCKET_TOKEN>": bucket,
+            "<IMAGES_READ_PREFIX_TOKEN>": prefix,
+            "<IMAGES_MANIFEST_KEY_TOKEN>": uploaded.manifest_key,
+            "<IMAGES_MANIFEST_SHA256_TOKEN>": uploaded.manifest_sha256,
+        }
+        for key in records:
+            if key in DEPLOY_TIME_COMPONENTS:
+                tokens[DEPLOY_TIME_COMPONENTS_TOKEN] = deploy_time_components_scalar(
+                    stack_dir / DEPLOY_TIME_COMPONENTS[key][0], key
+                )
         return {
             "digests": {key: record["digest"] for key, record in records.items()},
-            "tokens": {
-                image_bootstrap_inline.PLACEHOLDER: code,
-                "<IMAGES_SOURCE_BUCKET_TOKEN>": bucket,
-                "<IMAGES_READ_PREFIX_TOKEN>": prefix,
-                "<IMAGES_MANIFEST_KEY_TOKEN>": uploaded.manifest_key,
-                "<IMAGES_MANIFEST_SHA256_TOKEN>": uploaded.manifest_sha256,
-            },
+            "tokens": tokens,
         }
 
     def _image_tar_builder(self, bucket: str):

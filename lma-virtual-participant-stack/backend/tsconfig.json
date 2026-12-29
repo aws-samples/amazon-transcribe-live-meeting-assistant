@@ -32,6 +32,7 @@
   "exclude": [
     "node_modules",
     "dist",
-    "src/teams-sdk-page.ts"
+    "src/teams-sdk-page.ts",
+    "src/teams-sdk-entry.ts"
   ]
 }

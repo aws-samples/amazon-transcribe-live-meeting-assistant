@@ -151,6 +151,15 @@ class FakeEcr:
 
     def describe_images(self, **kw):
         self._call("describe", kw)
+        ids = []
+        for image_id in kw["imageIds"]:
+            if "imageTag" in image_id:
+                tagged = [d for d, (_, tags) in self.images.items() if image_id["imageTag"] in tags]
+                if not tagged:
+                    raise _client_error("ImageNotFoundException", "not found")
+                image_id = {"imageDigest": tagged[0]}
+            ids.append(image_id)
+        kw["imageIds"] = ids
         missing = [i for i in kw["imageIds"] if i["imageDigest"] not in self.images]
         if missing:
             raise _client_error("ImageNotFoundException", "not found")
@@ -234,7 +243,8 @@ def publish_to_s3(s3: FakeS3, bucket: str, layout_prefix: str, images):
     for key, (manifest, blobs) in images.items():
         for digest, data in blobs.items():
             s3.objects[(bucket, f"{layout_prefix}/blobs/sha256/{digest[7:]}")] = (data, {})
-        records.append({"key": key, "digest": sha(manifest), "mediaType": OCI})
+        media_type = json.loads(manifest).get("mediaType") or OCI
+        records.append({"key": key, "digest": sha(manifest), "mediaType": media_type})
     body = json.dumps({"schemaVersion": 1, "images": records}).encode()
     hexdigest = hashlib.sha256(body).hexdigest()
     key = f"{layout_prefix}/manifests/sha256-{hexdigest}.json"

@@ -701,12 +701,16 @@ def test_the_image_is_copied_only_for_the_ecs_launch_types(template: dict) -> No
         assert resources[name]["Condition"] == "UseECSLaunchType", name
 
 
-def test_the_task_definition_pins_the_image_by_digest(template: dict) -> None:
+def test_the_task_definition_pins_the_completed_image_by_digest(template: dict) -> None:
+    """The ECS launch types run the image ImageBootstrap completed with the
+    deploy-time components, by the digest it answers; the MICROVM branch, never
+    run, still names the published image."""
     (container,) = template["Resources"]["TaskDefinition"]["Properties"]["ContainerDefinitions"]
-    image = json.dumps(container["Image"])
-    assert "@<IMAGE_DIGEST:virtual-participant>" in image
-    assert ":latest" not in image
-    assert "ImageBootstrap.RepositoryUri" in image
+    condition, ecs, microvm = container["Image"]["Fn::If"]
+    assert condition == "UseECSLaunchType"
+    assert ecs == {"Fn::Sub": "${ImageBootstrap.RepositoryUri}@${ImageBootstrap.ImageDigest}"}
+    assert "@<IMAGE_DIGEST:virtual-participant>" in json.dumps(microvm)
+    assert ":latest" not in json.dumps(container["Image"])
 
 
 def test_microvm_image_sets_launch_type_env(template: dict) -> None:
