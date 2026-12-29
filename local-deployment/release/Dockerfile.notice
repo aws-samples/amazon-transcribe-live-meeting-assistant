@@ -1,0 +1,12 @@
+# syntax=docker/dockerfile:1
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+#
+# A released image of the local deployment (docs/local-deployment-distribution.md):
+# the image the compose file builds (the `base` context, a bake target of
+# scripts/local/local_release.py), with LMA's licence files, the third-party
+# notices and the image's own source list (`sources`, Dockerfile.sources)
+# added. Its user, entrypoint and command are the base image's.
+FROM base
+COPY licenses/ /usr/share/doc/lma-local/
+COPY --from=sources / /usr/share/doc/lma-local/sources/

@@ -19,6 +19,7 @@ deployment: [cloud, local]
 
 - [Choose How to Run LMA](deployment-options.md) — The two ways to run LMA, the cloud deployment (a CloudFormation stack) and the local deployment (Docker on one computer): who each suits, prerequisites and cost, a feature-by-feature comparison, and moving from local to cloud
 - [Local Deployment](local-deployment.md) — `make local-up`: all of LMA on your computer in Docker, for one user, with no stack; local speech recognition, and Amazon Bedrock with your own credentials
+- [Distributing the Local Deployment](local-deployment-distribution.md) — For IT teams: `make local-release` builds the local deployment once for macOS and Linux, pushes it to a private registry, and gives end users a bundle that runs it with no clone or build, with presets, updates and air-gapped archives
 - [Prerequisites & Deployment](prerequisites-and-deployment.md) — Cloud deployment: AWS account setup, Bedrock model access, CloudFormation deployment, initial login
 - [Quick Start Guide](quick-start-guide.md) — Your first meeting in 5 minutes using Stream Audio/Video or Virtual Participant
 - [Demo Videos](demo-videos.md) — Recorded walkthroughs of LMA features, and how to record and publish a new one

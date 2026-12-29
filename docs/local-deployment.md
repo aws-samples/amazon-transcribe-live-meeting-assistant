@@ -619,6 +619,13 @@ credentials, connect itself to the MCP server, and guide you through the tests t
 need a person: the web UI, the AI features as you see them, and a Virtual Participant
 in a real meeting with consent given and refused.
 
+## Handing it out to others
+
+An IT team can build the local deployment once, push its images to a private registry
+and give end users a release bundle that runs them, with no clone of this repository,
+no build, and no git or make: [Distributing the local deployment](local-deployment-distribution.md)
+(`make local-release`, then `./lma-local up` and `./lma-local update` in the bundle).
+
 ## Troubleshooting
 
 - **`Docker is not running`**: start Docker Desktop and run the command again.

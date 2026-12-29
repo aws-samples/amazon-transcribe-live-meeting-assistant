@@ -13,6 +13,7 @@
 !lma-meetingassist-setup-stack/template.yaml
 !lma-meetingassist-setup-stack/src/
 !local-deployment/lma/
+!utilities/load-simulator/lma_load/fixtures/stereo-demo-call.wav
 **/node_modules
 **/build
 **/dist

@@ -1,0 +1,54 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+#
+# Added by ./lma-local in a release bundle (docs/local-deployment-distribution.md).
+#
+# The release's vp image is built without the Virtual Participant's third-party
+# components that are fetched from their publishers where LMA is installed: the
+# CloakBrowser Chromium build, the Zoom Meeting SDK, the Azure Communication
+# Services calling SDK and effects package, and ffmpeg with the Debian packages
+# only it uses (lma-virtual-participant-stack/deploy-time-components.json pins
+# each one).
+# ./lma-local up runs vp-components, on this machine, before anything starts: it
+# downloads each from its publisher (github.com, registry.npmjs.org,
+# snapshot.debian.org), checks the
+# pinned SHA-256, and installs it into the volume mounted at its path, with the
+# same code and the same files as a stack's ImageBootstrap
+# (local-deployment/release/vp/install_components.py). Later runs find them
+# installed and download nothing. The vp containers start only after it has
+# succeeded, mount the volumes read-only, and download nothing when they join a
+# meeting; a meeting cannot change what the next one runs.
+services:
+  vp-components:
+    profiles: ["vp"]
+    image: ${LMA_LOCAL_IMAGE_VP:?run ./lma-local, which sets it from images.env}
+    entrypoint: ["python3", "/opt/lma-components/install_components.py"]
+    volumes:
+      - vp-cloakbrowser:/opt/cloakbrowser
+      - vp-zoom-meetingsdk:/srv/node_modules/@zoom/meetingsdk
+      - vp-acs-calling:/srv/node_modules/@azure/communication-calling
+      - vp-acs-calling-effects:/srv/node_modules/@azure/communication-calling-effects
+      - vp-ffmpeg:/opt/lma-ffmpeg
+      - vp-components-state:/var/lib/lma-components
+    restart: "no"
+
+  vp:
+    depends_on:
+      vp-components:
+        condition: service_completed_successfully
+    volumes:
+      - vp-cloakbrowser:/opt/cloakbrowser:ro
+      - vp-zoom-meetingsdk:/srv/node_modules/@zoom/meetingsdk:ro
+      - vp-acs-calling:/srv/node_modules/@azure/communication-calling:ro
+      - vp-acs-calling-effects:/srv/node_modules/@azure/communication-calling-effects:ro
+      - vp-ffmpeg:/opt/lma-ffmpeg:ro
+
+volumes:
+  # The Virtual Participant's components, downloaded on this machine.
+  vp-cloakbrowser:
+  vp-zoom-meetingsdk:
+  vp-acs-calling:
+  vp-acs-calling-effects:
+  vp-ffmpeg:
+  # What vp-components installed (its pinned versions and checksums).
+  vp-components-state:

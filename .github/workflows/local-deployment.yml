@@ -29,6 +29,9 @@ on:
       - "lma-websocket-transcriber-stack/source/app/**"
       # The Virtual Participant image is built from its source.
       - "lma-virtual-participant-stack/backend/**"
+      # A release's vp image installs these pins with this code (the bundle job).
+      - "lma-virtual-participant-stack/deploy-time-components.json"
+      - "lib/lma_sdk/lma_sdk/_core/image_bootstrap/components.py"
       - "lma-asr-microvm-stack/source/**"
       # The local ASR image copies the model resolver from here.
       - "lma-asr-microvm-stack/lambda_functions/asr_image_source/**"
@@ -119,3 +122,95 @@ jobs:
       - name: Remove it
         if: always()
         run: ./lma-local reset
+
+  # A release bundle (docs/local-deployment-distribution.md), as an IT team makes
+  # it and an end user runs it: `make local-release` for the runner's platform,
+  # pushed to a registry on the runner's own 127.0.0.1 (nothing leaves the
+  # runner), then the bundle unpacked in an empty directory with no repository,
+  # started, tested, and updated to a second release with its data kept.
+  bundle:
+    name: Local deployment bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      LMA_LOCAL_AWS: "off"
+      # Other ports and project than a checkout's, as a second install would use.
+      LMA_LOCAL_PORT: "8797"
+      LMA_LOCAL_TRANSCRIBER_PORT: "8091"
+      COMPOSE_PROJECT_NAME: lma-bundle
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Start a registry on 127.0.0.1
+        # The registry image from Docker Hub, or its copy on ECR Public: either
+        # may refuse a runner that has made too many anonymous pulls, so each is
+        # tried, and tried again after a pause.
+        run: |
+          image=
+          for wait in 30 60 0; do
+            for candidate in docker.io/library/registry:2 public.ecr.aws/docker/library/registry:2; do
+              if docker pull -q "$candidate"; then image=$candidate; break 2; fi
+            done
+            [ "$wait" -gt 0 ] || break
+            sleep "$wait"
+          done
+          [ -n "$image" ] || { echo "Could not pull a registry image" >&2; exit 1; }
+          docker run -d --name registry -p 127.0.0.1:5000:5000 "$image"
+
+      - name: Build two releases and their bundles
+        # Once more after a pause, for the same reason (the base images come from
+        # public.ecr.aws); the second try reuses what the first one built.
+        run: |
+          for n in 1 2; do
+            release() {
+              make local-release REGISTRY=localhost:5000/lma-local PLATFORMS=linux/amd64 \
+                VERSION="ci-${GITHUB_RUN_ID}-$n" RELEASE_ARGS="--no-attest --out $RUNNER_TEMP/release"
+            }
+            release || { sleep 60; release; }
+          done
+          ls -l "$RUNNER_TEMP"/release/*/
+
+      - name: Unpack the first bundle where there is no repository
+        run: |
+          mkdir -p "$RUNNER_TEMP/user"
+          tar -xzf "$RUNNER_TEMP/release/ci-${GITHUB_RUN_ID}-1/lma-local-ci-${GITHUB_RUN_ID}-1.tar.gz" -C "$RUNNER_TEMP/user"
+          cd "$RUNNER_TEMP/user/lma-local-ci-${GITHUB_RUN_ID}-1"
+          sha256sum -c SHA256SUMS
+          if find . -name '*.py' -o -name '*.ts' -o -name 'Dockerfile*' | grep .; then
+            echo "The bundle holds source files" >&2; exit 1
+          fi
+          echo "BUNDLE_DIR=$PWD" >> "$GITHUB_ENV"
+
+      - name: Start it, stream a recording through it, and launch a Virtual Participant
+        working-directory: ${{ env.BUNDLE_DIR }}
+        run: |
+          ./lma-local up
+          ./lma-local version
+          ./lma-local smoke
+          ./lma-local vp-smoke --platform TEAMS || ./lma-local vp-smoke --platform TEAMS
+          if docker ps --format '{{.Ports}}' | tr ',' '\n' | grep -- '->' | grep -v '127\.0\.0\.1:'; then
+            echo "A container port is published beyond 127.0.0.1" >&2; exit 1
+          fi
+
+      - name: Update it to the second release and check that it kept its data
+        working-directory: ${{ env.BUNDLE_DIR }}
+        run: |
+          before=$(./lma-local password)
+          ./lma-local update "$RUNNER_TEMP/release/ci-${GITHUB_RUN_ID}-2/lma-local-ci-${GITHUB_RUN_ID}-2.tar.gz"
+          ./lma-local version | tee version.txt
+          grep -q "ci-${GITHUB_RUN_ID}-2 (release bundle)" version.txt
+          grep -q "(ci-${GITHUB_RUN_ID}-2)" version.txt
+          [ "$(./lma-local password)" = "$before" ]
+          ./lma-local smoke
+
+      - name: Show the logs
+        if: failure()
+        working-directory: ${{ env.BUNDLE_DIR }}
+        run: ./lma-local logs
+
+      - name: Remove it
+        if: always()
+        run: |
+          [ -n "${BUNDLE_DIR:-}" ] && (cd "$BUNDLE_DIR" && ./lma-local reset) || true
+          docker rm -f registry || true
