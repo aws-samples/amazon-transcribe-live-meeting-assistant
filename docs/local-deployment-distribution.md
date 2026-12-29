@@ -232,7 +232,7 @@ Hand users the bundle and the `images-<arch>/` directory for their machines. The
 release's images are loaded, so `up` pulls nothing and runs them by their tags.
 DynamoDB Local is not part of the archives (it is AWS's image, pulled from
 `public.ecr.aws`), and `up` downloads the Virtual Participant's components from
-github.com and registry.npmjs.org (see [Licences](#licences)), so a machine with no
+github.com, registry.npmjs.org and snapshot.debian.org (see [Licences](#licences)), so a machine with no
 internet access at all needs both through your own approved route, or runs with
 `LMA_LOCAL_VP=off`. Amazon Bedrock needs network access to
 AWS in any case.
@@ -283,8 +283,10 @@ speech and speaker models.
 Some components are not in the images at all.
 
 - **The Virtual Participant's deploy-time components**: CloakBrowser's Chromium build,
-  the Zoom Meeting SDK, and the Azure Communication Services calling SDK and its effects
-  package. The release builds the `vp` image with `LMA_DEPLOY_TIME_COMPONENTS=omit`, as
+  the Zoom Meeting SDK, the Azure Communication Services calling SDK and its effects
+  package, and ffmpeg with the Debian packages only it uses (83 on x86_64, among them
+  the GPL codec libraries libx264 and libx265), which are unpacked under
+  `/opt/lma-ffmpeg` from the exact `.deb` files pinned at `snapshot.debian.org`. The release builds the `vp` image with `LMA_DEPLOY_TIME_COMPONENTS=omit`, as
   `lma publish` does for a stack's image, so no layer holds them. On each user's machine,
   `./lma-local up` runs the image's `vp-components` service before it starts anything:
   it downloads each component from its publisher at the URL pinned in
@@ -296,7 +298,10 @@ Some components are not in the images at all.
   naming the hosts it needs. Later starts find them installed and download nothing, and
   the `vp` containers mount the volumes read-only and refuse to start a meeting if one
   is missing, so a Virtual Participant never downloads anything when it joins. About
-  290 MB, once per machine and again only when an update changes the pins.
+  350 MB on x86_64 (about 56 MB of it ffmpeg's packages), once per machine and again
+  only when an update changes the pins. Installing therefore needs HTTPS access to
+  `github.com` (and GitHub's download hosts), `registry.npmjs.org` and
+  `snapshot.debian.org`.
 - **DynamoDB Local** is AWS's own image, which each machine pulls from Amazon ECR Public
   by the digest the bundle names.
 

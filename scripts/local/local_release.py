@@ -62,8 +62,9 @@ IMAGE_NAMES = {"lma": "server"}
 # What a release changes in an image's build, by image: the Virtual Participant
 # leaves out the components that are fetched from their publishers where LMA is
 # installed (lma-virtual-participant-stack/deploy-time-components.json: the
-# CloakBrowser Chromium build, the Zoom Meeting SDK and the Azure Communication
-# Services calling SDK and effects package), and records the commit.
+# CloakBrowser Chromium build, the Zoom Meeting SDK, the Azure Communication
+# Services calling SDK and effects package, and ffmpeg with the Debian packages
+# only it uses), and records the commit.
 RELEASE_BUILD_ARGS = {
     "vp": {"LMA_DEPLOY_TIME_COMPONENTS": "omit", "BUILD_SOURCE": "lma-local-release"},
 }
@@ -858,7 +859,9 @@ def vp_component_mounts(spec: dict) -> list[str]:
     mounts = []
     for component in spec["components"]:
         paths = {component["path"]} if "path" in component else set()
-        paths |= {a["path"] for a in (component.get("architectures") or {}).values()}
+        paths |= {
+            a["path"] for a in (component.get("architectures") or {}).values() if "path" in a
+        }
         if len(paths) == 1:
             mount = paths.pop()
         else:

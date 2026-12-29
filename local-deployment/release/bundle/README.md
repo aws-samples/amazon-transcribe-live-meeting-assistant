@@ -50,13 +50,17 @@ and `./lma-local up` does this for you with the AWS CLI.
 
 ### The Virtual Participant's components
 
-Three things the Virtual Participant needs are not in this release, because each is to
+Four things the Virtual Participant needs are not in this release, because each is to
 be downloaded by the people who use it, from its publisher: CloakBrowser, the patched
 Chromium it joins meetings with (from CloakHQ, https://github.com/CloakHQ/CloakBrowser,
 under the CloakBrowser Binary License), the Zoom Meeting SDK, and the Azure
 Communication Services calling SDK with its effects package (both from the npm
-registry, under Zoom's and Microsoft's terms). The first `./lma-local up`, and the
-first after an update that changes them, downloads them (about 290 MB) before it
+registry, under Zoom's and Microsoft's terms), and ffmpeg with the Debian packages only
+it uses (from https://snapshot.debian.org, under the GPL and the licences each
+package's copyright file gives). The first `./lma-local up`, and the
+first after an update that changes them, downloads them (about 350 MB on x86_64, 56 MB
+of it ffmpeg's packages) over HTTPS from github.com, registry.npmjs.org and
+snapshot.debian.org before it
 starts anything, shows its progress, checks each against the SHA-256 the release pins,
 and keeps them in Docker volumes. A Virtual Participant then downloads nothing when it
 joins a meeting. If a download fails, `up` stops and says so. `LMA_LOCAL_VP=off` in

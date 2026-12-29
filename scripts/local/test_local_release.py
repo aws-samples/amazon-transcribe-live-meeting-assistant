@@ -239,6 +239,7 @@ def test_the_bundle_overlay_installs_the_components_once_and_mounts_them_read_on
     overlay = yaml.safe_load((local_release.RELEASE_DIR / "docker-compose.bundle.yml").read_text())
     mounts = local_release.vp_component_mounts(_spec())
     assert mounts == [
+        "/opt/lma-ffmpeg",
         "/opt/cloakbrowser",
         "/srv/node_modules/@zoom/meetingsdk",
         "/srv/node_modules/@azure/communication-calling",
@@ -390,6 +391,106 @@ def test_the_installer_puts_each_component_at_its_path_then_downloads_nothing(tm
     assert len(opener.calls) == 2
     assert installer.install(spec_path, root, state, opener=opener) == 0
     assert len(opener.calls) == 2  # nothing downloaded the second time
+
+
+def _deb(package: str, entries: list) -> bytes:
+    """A .deb as dpkg-deb writes it (ar of debian-binary, control.tar.xz and
+    data.tar.xz); entries are (name, bytes, mode) or (name, ("link", target), mode)."""
+    import io
+
+    def tar_xz(items) -> bytes:
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w:xz") as out:
+            for name, data, mode in items:
+                info = tarfile.TarInfo(name)
+                info.mode = mode
+                if isinstance(data, tuple):
+                    info.type, info.linkname = tarfile.SYMTYPE, data[1]
+                    out.addfile(info)
+                else:
+                    info.size = len(data)
+                    out.addfile(info, io.BytesIO(data))
+        return buffer.getvalue()
+
+    control = f"Package: {package}\nVersion: 1.0-1\nArchitecture: amd64\n".encode()
+    out = io.BytesIO(b"!<arch>\n")
+    out.seek(0, 2)
+    for name, data in (
+        ("debian-binary", b"2.0\n"),
+        ("control.tar.xz", tar_xz([("./control", control, 0o644)])),
+        ("data.tar.xz", tar_xz(entries)),
+    ):
+        out.write(f"{name:<16}{0:<12}{0:<6}{0:<6}{'100644':<8}{len(data):<10}`\n".encode())
+        out.write(data + (b"\n" if len(data) % 2 else b""))
+    return out.getvalue()
+
+
+def test_the_installer_unpacks_ffmpegs_debian_packages_and_removes_their_download(
+    tmp_path, monkeypatch
+) -> None:
+    installer = _installer_modules(tmp_path)
+    monkeypatch.setattr(installer, "architecture", lambda machine=None: "amd64")
+    spec, served = _fake_component_spec(tmp_path)
+    ffmpeg = _deb("ffmpeg", [("./usr/bin/ffmpeg", b"ffmpeg binary", 0o755)])
+    libav = _deb(
+        "libavcodec61",
+        [
+            ("./usr/lib/x86_64-linux-gnu/libavcodec.so.61.1", b"codec", 0o644),
+            ("./usr/lib/x86_64-linux-gnu/libavcodec.so.61", ("link", "libavcodec.so.61.1"), 0o777),
+        ],
+    )
+    packages = []
+    for name, data in (("ffmpeg", ffmpeg), ("libavcodec61", libav)):
+        url = f"debian/20261206T150553Z/pool/main/f/ffmpeg/{name}_1.0-1_amd64.deb"
+        served["https://snapshot.debian.org/archive/" + url] = data
+        packages.append(
+            {
+                "package": name,
+                "version": "1.0-1",
+                "url": url,
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "size": len(data),
+            }
+        )
+    spec["directories"] += [
+        {"path": p, "uid": 0, "gid": 0, "mode": "0755"} for p in ("var", "var/lib", "var/lib/dpkg")
+    ]
+    spec["components"].insert(
+        0,
+        {
+            "name": "ffmpeg (Debian packages)",
+            "kind": "debian",
+            "path": "opt/lma-ffmpeg",
+            "uid": 0,
+            "gid": 0,
+            "statusDirectory": "var/lib/dpkg/status.d",
+            "baseUrl": "https://snapshot.debian.org/archive/",
+            "exclude": [],
+            "include": [],
+            "architectures": {"amd64": {"packages": packages}},
+        },
+    )
+    assert local_release.vp_component_mounts(spec)[0] == "/opt/lma-ffmpeg"
+    spec_path = tmp_path / "spec.json"
+    spec_path.write_text(json.dumps(spec))
+    root, state = tmp_path / "root", tmp_path / "state"
+    state.mkdir()
+    opener = _FakeOpener(served)
+    assert installer.install(spec_path, root, state, opener=opener) == 0
+    tree = root / "opt" / "lma-ffmpeg"
+    binary = tree / "usr" / "bin" / "ffmpeg"
+    assert binary.read_bytes() == b"ffmpeg binary" and os.access(binary, os.X_OK)
+    link = tree / "usr" / "lib" / "x86_64-linux-gnu" / "libavcodec.so.61"
+    assert link.is_symlink() and link.read_bytes() == b"codec"
+    assert "ffmpeg 1.0-1" in (tree / "DEBIAN-PACKAGES.txt").read_text()
+    # Only what is under a component's path reaches its volume; the downloaded
+    # packages (a directory) are removed with the rest of the work directory.
+    assert not (root / "var").exists()
+    assert sorted(p.name for p in state.iterdir()) == ["installed.json"]
+    calls = len(opener.calls)
+    assert calls == 4
+    assert installer.install(spec_path, root, state, opener=opener) == 0
+    assert len(opener.calls) == calls  # nothing downloaded the second time
 
 
 def test_the_installer_refuses_a_download_that_does_not_match_its_pin(tmp_path) -> None:

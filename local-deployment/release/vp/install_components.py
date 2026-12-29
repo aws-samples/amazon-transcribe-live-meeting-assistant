@@ -5,9 +5,10 @@
 
 A local deployment release's `vp` image is built without the components that are
 fetched from their publishers where LMA is installed (the CloakBrowser Chromium
-build, the Zoom Meeting SDK, and the Azure Communication Services calling SDK and
-its effects package; lma-virtual-participant-stack/deploy-time-components.json
-pins each one). `./lma-local up` runs this once, in the bundle's `vp-components`
+build, the Zoom Meeting SDK, the Azure Communication Services calling SDK and
+its effects package, and ffmpeg with the Debian packages only it uses, from
+snapshot.debian.org, unpacked under /opt/lma-ffmpeg;
+lma-virtual-participant-stack/deploy-time-components.json pins each one). `./lma-local up` runs this once, in the bundle's `vp-components`
 service, before any Virtual Participant starts
 (local-deployment/release/docker-compose.bundle.yml).
 
@@ -177,7 +178,11 @@ def install(spec_path: Path = SPEC, root: Path = ROOT, state: Path = STATE, open
             archives[c.name] = components.download_component(c, work, opener=opener, log=say)
         layer = components.build_layer(resolved, archives, os.path.join(work, "layer.tar.gz"))
         for archive in archives.values():
-            os.remove(archive)
+            # A Debian component's download is a directory of its packages.
+            if os.path.isdir(archive):
+                shutil.rmtree(archive)
+            else:
+                os.remove(archive)
         for c in resolved.components:
             # The volume is mounted at the component's path, or at its parent for
             # the browser (whose directory name follows the architecture's build).
