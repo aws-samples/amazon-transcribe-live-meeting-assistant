@@ -503,7 +503,9 @@ def test_the_vp_image_is_built_with_its_deploy_time_components_installed() -> No
     # has no ImageBootstrap, so its build installs them.
     build = _services()["vp"]["build"]
     assert build["args"]["LMA_DEPLOY_TIME_COMPONENTS"] == "install"
-    dockerfile = (COMPOSE.parents[1] / "lma-virtual-participant-stack" / "backend" / "Dockerfile").read_text()
+    dockerfile = (
+        COMPOSE.parents[1] / "lma-virtual-participant-stack" / "backend" / "Dockerfile"
+    ).read_text()
     assert "ARG LMA_DEPLOY_TIME_COMPONENTS=install" in dockerfile
 
 
