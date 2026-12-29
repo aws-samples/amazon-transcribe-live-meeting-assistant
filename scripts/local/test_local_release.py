@@ -127,6 +127,35 @@ def test_every_released_image_is_multi_platform_labelled_and_carries_the_notices
     )
 
 
+def test_the_transcribers_ffmpeg_source_is_taken_once_from_its_own_build_stage() -> None:
+    bake = _bake(ffmpeg_source_dir="/out/sources/ffmpeg")
+    targets = bake["target"]
+    assert "ffmpeg-source" in bake["group"]["default"]["targets"]
+    stage = targets["transcriber-ffmpeg-build"]
+    base = targets["transcriber-base"]
+    # The image's own build, so the stage (and its download) is shared with it.
+    for key in ("context", "dockerfile", "args"):
+        assert stage[key] == base[key], key
+    assert stage["target"] == "ffmpeg-build"
+    source = targets["ffmpeg-source"]
+    assert source["dockerfile"] == "Dockerfile.ffmpeg-source"
+    assert source["contexts"] == {"ffmpeg-build": "target:transcriber-ffmpeg-build"}
+    assert source["output"] == ["type=local,dest=/out/sources/ffmpeg"]
+    # One source package for every platform.
+    assert stage["platforms"] == source["platforms"] == ["linux/amd64"]
+    dockerfile = (
+        REPO / "lma-websocket-transcriber-stack" / "source" / "app" / "Dockerfile"
+    ).read_text()
+    assert "AS ffmpeg-build" in dockerfile
+    assert "apt-get source ffmpeg" in dockerfile
+    assert "/usr/share/doc/lma/ffmpeg/" in dockerfile
+    sources = (REPO / "local-deployment" / "release" / "Dockerfile.sources").read_text()
+    assert "/usr/share/doc/lma/ffmpeg/SOURCE.txt" in sources
+    assert "ffmpeg-source.txt" in sources
+    # Without a destination no source target is built.
+    assert "ffmpeg-source" not in _bake()["target"]
+
+
 def test_one_repository_holds_every_image_with_the_single_repo_layout() -> None:
     bake = _bake(single_repo=True)
     assert bake["target"]["server"]["tags"] == [f"{REGISTRY}:server-1.2.3"]
@@ -574,6 +603,122 @@ def test_every_file_of_the_bundle_is_in_its_checksums(tmp_path) -> None:
     assert set(listed) == files
     for name, digest in listed.items():
         assert _sha256(root / name) == digest
+
+
+FFMPEG_VERSION = "7:5.1.8-0+deb12u1"
+FFMPEG_LISTED = {
+    "ffmpeg_5.1.8.orig.tar.xz": b"upstream release",
+    "ffmpeg_5.1.8.orig.tar.xz.asc": b"upstream signature",
+    "ffmpeg_5.1.8-0+deb12u1.debian.tar.xz": b"debian patches",
+}
+
+
+def _dsc(listed: dict) -> bytes:
+    """A .dsc listing the files, as Debian writes it."""
+    lines = ["Format: 3.0 (quilt)", "Source: ffmpeg", "Checksums-Sha256:"]
+    for name, data in listed.items():
+        lines.append(f" {hashlib.sha256(data).hexdigest()} {len(data)} {name}")
+    lines.append("Files:")
+    return ("\n".join(lines) + "\n").encode()
+
+
+FFMPEG_FILES = {**FFMPEG_LISTED, "ffmpeg_5.1.8-0+deb12u1.dsc": _dsc(FFMPEG_LISTED)}
+
+
+def _source_txt(files: dict) -> str:
+    """The SOURCE.txt the transcriber's ffmpeg-build stage writes (it does not
+    name the signature)."""
+    lines = [f"built from the Debian source package ffmpeg {FFMPEG_VERSION}"]
+    for name, data in files.items():
+        if not name.endswith(".asc"):
+            lines += [f"  {name}", f"    SHA-256 {hashlib.sha256(data).hexdigest()}"]
+    return "\n".join(lines) + "\n"
+
+
+def _sources(tmp_path: Path, image_files: dict | None = None) -> Path:
+    """A release's work/sources: the FFmpeg source package and the transcriber's
+    source list for two platforms, as a pushed release writes them."""
+    sources = tmp_path / "sources"
+    ffmpeg = sources / "ffmpeg"
+    ffmpeg.mkdir(parents=True)
+    for name, data in FFMPEG_FILES.items():
+        (ffmpeg / name).write_bytes(data)
+    (ffmpeg / "SOURCE.txt").write_text(_source_txt(FFMPEG_FILES))
+    for platform in ("linux_amd64", "linux_arm64"):
+        d = sources / "transcriber" / platform
+        d.mkdir(parents=True)
+        (d / "debian-packages.tsv").write_text("glibc\t2.36-9\tlibc6\t2.36-9\tamd64\n")
+        (d / "ffmpeg-source.txt").write_text(_source_txt(image_files or FFMPEG_FILES))
+    return sources
+
+
+def test_the_bundle_ships_the_source_package_the_transcribers_ffmpeg_was_built_from(
+    tmp_path,
+) -> None:
+    root = _write_bundle(tmp_path / "out", sources_dir=_sources(tmp_path))["dir"]
+    shipped = root / "licenses" / "sources" / "ffmpeg"
+    for name, data in FFMPEG_FILES.items():
+        assert (shipped / name).read_bytes() == data
+    assert (shipped / "SOURCE.txt").is_file()
+    assert (root / "licenses/sources/transcriber/linux_arm64/ffmpeg-source.txt").is_file()
+    sums = (root / "SHA256SUMS").read_text()
+    for name in FFMPEG_FILES:
+        assert f"  licenses/sources/ffmpeg/{name}\n" in sums
+
+
+def test_a_bundle_is_refused_when_its_ffmpeg_source_is_not_the_one_the_image_names(
+    tmp_path,
+) -> None:
+    other = dict(FFMPEG_FILES)
+    other["ffmpeg_5.1.8-0+deb12u1.debian.tar.xz"] = b"other patches"
+    with pytest.raises(local_release.ReleaseError, match="not the one the transcriber"):
+        _write_bundle(tmp_path / "out", sources_dir=_sources(tmp_path, other))
+
+
+def test_a_bundle_is_refused_when_a_file_does_not_match_the_source_packages_dsc(
+    tmp_path,
+) -> None:
+    sources = _sources(tmp_path / "a")
+    (sources / "ffmpeg" / "ffmpeg_5.1.8.orig.tar.xz.asc").write_bytes(b"another signature")
+    with pytest.raises(local_release.ReleaseError, match="does not have the SHA-256"):
+        _write_bundle(tmp_path / "a" / "out", sources_dir=sources)
+    sources = _sources(tmp_path / "b")
+    (sources / "ffmpeg" / "ffmpeg_5.1.8.orig.tar.xz.asc").unlink()
+    with pytest.raises(local_release.ReleaseError, match="is missing"):
+        _write_bundle(tmp_path / "b" / "out", sources_dir=sources)
+    sources = _sources(tmp_path / "c")
+    (sources / "ffmpeg" / "notes.txt").write_text("not part of the source package")
+    with pytest.raises(local_release.ReleaseError, match="does not"):
+        _write_bundle(tmp_path / "c" / "out", sources_dir=sources)
+
+
+def test_a_bundle_is_refused_without_the_transcribers_ffmpeg_source(tmp_path) -> None:
+    sources = _sources(tmp_path)
+    (sources / "ffmpeg" / "ffmpeg_5.1.8-0+deb12u1.dsc").unlink()
+    with pytest.raises(local_release.ReleaseError, match=r"expected one ffmpeg_\*\.dsc"):
+        _write_bundle(tmp_path / "out", sources_dir=sources)
+    with pytest.raises(local_release.ReleaseError, match="expected one"):
+        _write_bundle(tmp_path / "out", sources_dir=tmp_path / "missing")
+
+
+def test_no_notice_of_the_local_deployment_offers_source_on_request() -> None:
+    """Source is shipped (the transcriber's FFmpeg) or named at Debian, never
+    offered on request."""
+    release = REPO / "local-deployment" / "release"
+    for path in (
+        release / "licenses" / "THIRD_PARTY_NOTICES.md",
+        release / "bundle" / "README.md",
+        release / "Dockerfile.sources",
+        release / "Dockerfile.ffmpeg-source",
+        REPO / "docs" / "local-deployment-distribution.md",
+    ):
+        text = path.read_text().lower()
+        for phrase in ("written offer", "three years", "request a copy", "on request"):
+            assert phrase not in text, (path.name, phrase)
+    notices = (release / "licenses" / "THIRD_PARTY_NOTICES.md").read_text()
+    assert "licenses/sources/ffmpeg/" in notices
+    assert "https://ffmpeg.org/releases/ffmpeg-" in notices
+    assert "https://snapshot.debian.org/package/" in notices
 
 
 def test_the_tar_and_zip_hold_the_same_files_with_the_launcher_executable(

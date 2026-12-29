@@ -131,14 +131,16 @@ lma-local-<version>/
   manifest.json                   the same facts as JSON, with the upstream images' digests
   README.md                       for end users
   licenses/                       LICENSE, NOTICE, THIRD-PARTY-LICENSES.txt, THIRD_PARTY_NOTICES.md,
-                                  GPL-2.0.txt, LGPL-2.1.txt, ASR_MODELS.md, sources/<image>/<platform>/
+                                  GPL-2.0.txt, LGPL-2.1.txt, ASR_MODELS.md, sources/<image>/<platform>/,
+                                  sources/ffmpeg/ (the transcriber's FFmpeg source package, about 10 MB)
   SHA256SUMS                      every file above with its SHA-256
   image-archives.sha256           (air-gapped releases only) the archives' SHA-256
 ```
 
-It holds no source code, and no credential: the release refuses a `config.env` that
-sets an AWS key, a session token, a Bedrock API key or a password, and checks every
-file of the bundle for what looks like an AWS access key id. Users' credentials stay in
+It holds no LMA source code (the only source code in it is the transcriber's FFmpeg
+source package, see [Licences](#licences)), and no credential: the release refuses a
+`config.env` that sets an AWS key, a session token, a Bedrock API key or a password, and
+checks every file of the bundle for what looks like an AWS access key id. Users' credentials stay in
 their own `~/.aws` or shell.
 
 There is no Windows launcher yet: `lma-local` is a POSIX shell script. The bundle
@@ -276,10 +278,31 @@ What has been tested is in [Runtimes tested](#runtimes-tested).
 Each image carries, in `/usr/share/doc/lma-local/`, and the bundle carries, in
 `licenses/`: LMA's `LICENSE` (MIT-0), `NOTICE` and `THIRD-PARTY-LICENSES.txt`;
 `THIRD_PARTY_NOTICES.md`, which lists the third-party software by image with its
-licence and holds the written offer of source code for its GPL and LGPL parts; the
-GPL 2.0 and LGPL 2.1 texts; the list of Debian source packages and FFmpeg builds in
-each image (`sources/`); and, for the ASR image, `ASR_MODELS.md`, the attribution of its
-speech and speaker models.
+licence and says where the source code of its GPL and LGPL parts is; the GPL 2.0 and
+LGPL 2.1 texts; the list of Debian source packages and FFmpeg builds in each image
+(`sources/`); and, for the ASR image, `ASR_MODELS.md`, the attribution of its speech and
+speaker models.
+
+The source code of those GPL and LGPL parts is either in the bundle or named at Debian:
+
+- **The transcriber's FFmpeg**, which LMA builds from Debian's `ffmpeg` source package,
+  has that source package in the bundle, in `licenses/sources/ffmpeg/`: the upstream
+  release (`ffmpeg_<upstream version>.orig.tar.xz`, the same file as
+  `https://ffmpeg.org/releases/ffmpeg-<upstream version>.tar.xz`, and its signature,
+  `.orig.tar.xz.asc`), Debian's patches (`ffmpeg_<version>.debian.tar.xz`) and the
+  source package's description (`ffmpeg_<version>.dsc`), with the `SOURCE.txt` the
+  image carries, which gives the SHA-256s and the build configuration;
+  `dpkg-source -x ffmpeg_<version>.dsc` unpacks them into the tree that was built. The
+  release takes the files from the transcriber's own build (its `ffmpeg-build` stage,
+  through `local-deployment/release/Dockerfile.ffmpeg-source`) and stops if their
+  SHA-256s are not the ones the `.dsc` and each platform's `transcriber` image name.
+  They are the same for both platforms and are shipped once. For FFmpeg 5.1.9
+  (Debian `7:5.1.9-0+deb12u1`) they came to 10,096,008 bytes, almost all of it the
+  upstream tarball, which is already compressed, so the `.tar.gz` and the `.zip` each
+  grew by about 10.1 MB (measured 2026-12-29).
+- **Every other GPL or LGPL component** is a Debian binary package, unchanged; its source
+  is the Debian source package and version `sources/debian-packages.tsv` names, which
+  Debian keeps at `https://snapshot.debian.org/package/<source package>/<version>/`.
 
 Some components are not in the images at all.
 
@@ -307,5 +330,7 @@ Some components are not in the images at all.
   by the digest the bundle names.
 
 By distributing the images inside your organisation you take on the obligations their
-licences set for a distributor, including the written offer of source code in
-`THIRD_PARTY_NOTICES.md`.
+licences set for a distributor. Give `licenses/sources/ffmpeg/` to whoever you give the
+images to, with the rest of the bundle, so the transcriber's FFmpeg goes with its
+source, and keep `THIRD_PARTY_NOTICES.md` and `sources/` with the images, so the Debian
+source packages stay named.

@@ -1,0 +1,28 @@
+# syntax=docker/dockerfile:1
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+#
+# The source of the transcriber's FFmpeg, for a release bundle
+# (scripts/local/local_release.py): Debian's ffmpeg source package as
+# `apt-get source` downloaded it in the `ffmpeg-build` stage of
+# lma-websocket-transcriber-stack/source/app/Dockerfile (the `ffmpeg-build`
+# context, that stage as the release builds it). That is the .dsc and every
+# file it lists (the upstream .orig.tar.xz and its signature, .orig.tar.xz.asc,
+# and Debian's .debian.tar.xz), each checked against the .dsc's SHA-256, which
+# `dpkg-source -x` needs to unpack it; and the SOURCE.txt that stage wrote,
+# which names the SHA-256s and the build configuration. The release copies them
+# into the bundle's licenses/sources/ffmpeg/.
+FROM ffmpeg-build AS build
+RUN set -e; mkdir /out; cd /src; \
+    set -- ffmpeg_*.dsc; \
+    if [ "$#" -ne 1 ] || [ ! -s "$1" ]; then echo "expected one ffmpeg_*.dsc in /src, found: $*" >&2; exit 1; fi; \
+    dsc="$1"; \
+    sed -n '/^Checksums-Sha256:/,/^[^ ]/s/^ \([0-9a-f]\{64\}\) [0-9]* \(.*\)$/\1  \2/p' "$dsc" > /tmp/sums; \
+    test -s /tmp/sums; \
+    sha256sum -c /tmp/sums; \
+    cut -d' ' -f3 /tmp/sums | while read -r f; do cp "$f" /out/; done; \
+    cp "$dsc" /out/; \
+    cp /usr/local/share/doc/ffmpeg/SOURCE.txt /out/SOURCE.txt
+
+FROM scratch
+COPY --from=build /out/ /

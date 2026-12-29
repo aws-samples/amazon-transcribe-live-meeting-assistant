@@ -3,10 +3,12 @@
 # SPDX-License-Identifier: MIT-0
 #
 # The source list of a released image (scripts/local/local_release.py): the
-# Debian source package and version of every Debian package in the image, and
-# the build of each FFmpeg binary, which the written offer in
-# THIRD_PARTY_NOTICES.md covers. Run as the image's own user; it writes only
-# /tmp of this throwaway stage, and the files are copied into the image by
+# Debian source package and version of every Debian package in the image, the
+# build of each FFmpeg binary, and, for the transcriber's FFmpeg, the SOURCE.txt
+# that names the files and SHA-256s of its source package (the release checks
+# the files it ships in the bundle against it). THIRD_PARTY_NOTICES.md says
+# where each one's source is. Run as the image's own user; it writes only /tmp
+# of this throwaway stage, and the files are copied into the image by
 # Dockerfile.notice.
 FROM base AS image
 RUN set -e; out=/tmp/lma-local-sources; mkdir -p "$out"; \
@@ -16,7 +18,10 @@ RUN set -e; out=/tmp/lma-local-sources; mkdir -p "$out"; \
     fi; \
     for f in /usr/local/bin/ffmpeg /usr/bin/ffmpeg; do \
         if [ -x "$f" ]; then printf '%s\n' "$f"; "$f" -version 2>/dev/null | sed -n '1p;/^configuration:/p'; fi; \
-    done > "$out/ffmpeg.txt"
+    done > "$out/ffmpeg.txt"; \
+    if [ -f /usr/share/doc/lma/ffmpeg/SOURCE.txt ]; then \
+        cp /usr/share/doc/lma/ffmpeg/SOURCE.txt "$out/ffmpeg-source.txt"; \
+    fi
 
 FROM scratch
 COPY --from=image /tmp/lma-local-sources/ /
