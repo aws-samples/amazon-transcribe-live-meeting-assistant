@@ -29,9 +29,6 @@ streaming, and the transcript appears in the meeting page as you speak. Or open
 **Virtual Participant**, give it a Zoom, Teams or Google Meet meeting, and a meeting bot
 joins it from your computer (see [Virtual Participant](#virtual-participant)).
 
-This is a different thing from [Local Mode](local-mode.md), which runs only the LMA API
-on your machine against the AWS Emulator, for developing the API and the web UI.
-
 ## What you need
 
 - **Docker** with the Compose plugin, version 2.24 or later: Docker Desktop on macOS (Apple silicon or Intel),
@@ -603,7 +600,7 @@ files are in `scripts/local/test_local_deployment.py`, and those of the AWS chec
 launcher's handling of it, the AI features' settings and the MCP server in
 `scripts/local/test_local_ai_mcp.py`, and those of the Virtual Participant's launch
 path, its endpoint and its keys in `scripts/local/test_local_vp.py` (`make
-test-local-mode`; no Docker and no AWS). The VP's own launcher is tested by its `npm
+test-local`; no Docker and no AWS). The VP's own launcher is tested by its `npm
 test` (`src/local-launcher.test.ts`). The GitHub workflow **Local deployment** runs the
 smoke test, `./lma-local vp-smoke` and `./lma-local vp-consent-check` on Linux x86_64 and
 Linux arm64,

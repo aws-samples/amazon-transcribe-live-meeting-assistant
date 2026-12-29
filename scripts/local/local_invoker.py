@@ -12,15 +12,15 @@ payload the dispatcher built, as Lambda would.
 Each function runs with the environment its template gives it, resolved to
 local names (``templates.resolve``: the local tables and buckets, the local
 API URL, parameter defaults). Values with no local counterpart (the ARN of a
-function local mode does not run, for example) are left unset, so the code
+function the local server does not run, for example) are left unset, so the code
 paths that need them fail as they would on a stack without that resource.
-Because Lambda gives each function a process of its own and local mode does
-not, invocations run one at a time, each with its function's environment in
+Because Lambda gives each function a process of its own and this invoker
+does not, invocations run one at a time, each with its function's environment in
 ``os.environ`` while it runs.
 
 A function's handler module is imported on its first call, with the
 function's directory and its layers on ``sys.path``; a function that cannot be
-imported here (it needs a package local mode does not install, for example)
+imported here (it needs a package that is not installed, for example)
 is answered with ``NotAvailableLocally`` and the import error is logged.
 """
 
@@ -108,7 +108,7 @@ class LocalInvoker:
                 handler = self._handler(function)
                 if handler is None:
                     raise errors.ApiError(
-                        f"{function} cannot run in local mode (see the server log)",
+                        f"{function} cannot run locally (see the server log)",
                         "NotAvailableLocally",
                         status=501,
                     )
@@ -131,7 +131,7 @@ class LocalInvoker:
             try:
                 self._handlers[function] = self._loader(function, self.functions[function])
             except Exception:  # noqa: BLE001 - logged, answered NotAvailableLocally
-                LOGGER.exception("could not import %s for local mode", function)
+                LOGGER.exception("could not import %s to run locally", function)
                 self._handlers[function] = None
         return self._handlers[function]
 

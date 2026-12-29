@@ -48,11 +48,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/ruff check .
 ```
 
-**Local mode** (the LMA REST and realtime APIs on `127.0.0.1`, against the AWS Emulator; see `docs/local-mode.md`):
-```bash
-make local-api          # bootstrap local tables, then serve on 127.0.0.1:8787 (LMA_LOCAL_AUTH=dev for local tokens)
-make test-local-mode    # unit tests; the emulator smoke test runs when aws-emulator is installed
-```
+**`scripts/local`** (the local API server's parts): `make test-local` runs their unit tests (no AWS).
 
 **Virtual Participant** (in `lma-virtual-participant-stack/backend/`):
 ```bash

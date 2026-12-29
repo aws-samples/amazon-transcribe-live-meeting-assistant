@@ -505,17 +505,24 @@ def test_status_writing_states_declare_no_unused_expression_values(
 def test_booting_status_write_carries_the_terminal_status_guard() -> None:
     """The container's own first status write is guarded the same way.
 
-    entrypoint.sh writes BOOTING before Node starts, with the AWS CLI rather
-    than the SDK, and swallows every failure — so a conditional-check failure
-    there is simply a no-op, which is the intent for a VP that was cancelled
-    while its task was still being placed.
+    entrypoint.sh writes BOOTING before Node starts, through backend/src/vp-record.ts,
+    and ignores every failure, so a refused condition there is simply a no-op,
+    which is the intent for a VP that was cancelled while its task was still
+    being placed.
     """
     entrypoint = (TEMPLATE.parent / "backend" / "entrypoint.sh").read_text()
-    booting = entrypoint[entrypoint.index("push_booting_status() {"):]
+    booting = entrypoint[entrypoint.index("push_booting_status() {") :]
     booting = booting[: booting.index("\n}")]
-    assert f'--condition-expression "{TERMINAL_STATUS_GUARD}"' in booting
-    for value in (":failed", ":completed", ":ended", ":cancelled"):
-        assert f'\\"{value}\\"' in booting, f"{value} is used but never declared"
+    assert "node /srv/dist/vp-record.js booting" in booting
+    helper = (TEMPLATE.parent / "backend" / "src" / "vp-record.ts").read_text()
+    assert f"'{TERMINAL_STATUS_GUARD}'" in helper
+    for value, status in (
+        (":failed", "FAILED"),
+        (":completed", "COMPLETED"),
+        (":ended", "ENDED"),
+        (":cancelled", "CANCELLED"),
+    ):
+        assert f"'{value}': {{ S: '{status}' }}" in helper, f"{value} is used but never declared"
 
 
 def test_scheduled_ecs_target_is_unchanged(template: dict) -> None:
@@ -1542,7 +1549,7 @@ SCHEDULED_ROW = {
 }
 
 
-def _run_scheduler(raw: str, launch_type: str) -> dict:
+def _run_scheduler(raw: str, launch_type: str, lambda_client=None, extra_env=None) -> dict:
     """Execute the inline scheduler on one INSERT event; return the schedule."""
     import types
     from unittest import mock
@@ -1550,10 +1557,17 @@ def _run_scheduler(raw: str, launch_type: str) -> dict:
     fake = _FakeScheduler()
     module = types.ModuleType("vpscheduler")
     module.__dict__["__name__"] = "vpscheduler"
-    env = {**SCHEDULER_ENV, "VP_LAUNCH_TYPE": launch_type}
+    env = {**SCHEDULER_ENV, "VP_LAUNCH_TYPE": launch_type, **(extra_env or {})}
+
+    def client(service, *a, **k):
+        if service == "scheduler":
+            return fake
+        if service == "lambda" and lambda_client is not None:
+            return lambda_client
+        return mock.Mock()
+
     with mock.patch.dict("os.environ", env, clear=False), mock.patch(
-        "boto3.client",
-        side_effect=lambda service, *a, **k: fake if service == "scheduler" else mock.Mock(),
+        "boto3.client", side_effect=client
     ):
         exec(compile(_scheduler_source(raw), "vpscheduler", "exec"), module.__dict__)  # nosemgrep: python.lang.security.audit.exec-detected.exec-detected
         event = {
@@ -1586,6 +1600,61 @@ def test_scheduled_ecs_launch_types_still_use_run_task(raw: str, launch_type: st
     assert env["MEETING_ID"] == "25582977335241"
     assert env["VIRTUAL_PARTICIPANT_ID"] == "vp-1"
     assert env["ENABLE_VIDEO_RECORDING"] == "true"
+
+
+def _scheduled_environment(schedule: dict) -> dict:
+    params = json.loads(schedule["Target"]["Input"])
+    return {e["Name"]: e["Value"] for e in params["Overrides"]["ContainerOverrides"][0]["Environment"]}
+
+
+class _FakeKeyFunction:
+    """Stands in for the GovCloud transform's live view key function."""
+
+    def __init__(self, result=None, error: Exception | None = None) -> None:
+        self.result = result
+        self.error = error
+        self.calls: list[dict] = []
+
+    def invoke(self, **kwargs):
+        import io
+
+        self.calls.append(kwargs)
+        if self.error:
+            raise self.error
+        return {"Payload": io.BytesIO(json.dumps(self.result).encode())}
+
+
+KEY_FUNCTION_ENV = {"VNC_VIEWER_KEY_FUNCTION_ARN": "arn:aws-us-gov:lambda:us-gov-west-1:1:function:Key"}
+
+
+def test_scheduled_ecs_launch_carries_no_viewer_key_without_a_key_function(raw: str) -> None:
+    env = _scheduled_environment(_run_scheduler(raw, "FARGATE"))
+    assert "VNC_VIEWER_KEY" not in env
+
+
+def test_scheduled_ecs_launch_carries_the_participants_viewer_key(raw: str) -> None:
+    key_function = _FakeKeyFunction({"key": "k-vp-1"})
+    schedule = _run_scheduler(raw, "EC2", lambda_client=key_function, extra_env=KEY_FUNCTION_ENV)
+    assert _scheduled_environment(schedule)["VNC_VIEWER_KEY"] == "k-vp-1"
+    assert len(key_function.calls) == 1
+    call = key_function.calls[0]
+    assert call["FunctionName"] == KEY_FUNCTION_ENV["VNC_VIEWER_KEY_FUNCTION_ARN"]
+    assert json.loads(call["Payload"]) == {"virtualParticipantId": "vp-1"}
+
+
+@pytest.mark.parametrize(
+    "key_function",
+    [
+        _FakeKeyFunction(error=RuntimeError("unreachable")),
+        _FakeKeyFunction({"errorMessage": "boom"}),
+        _FakeKeyFunction(["not", "a", "dict"]),
+    ],
+)
+def test_scheduled_ecs_launch_still_schedules_with_an_empty_key_when_none_is_issued(
+    raw: str, key_function
+) -> None:
+    schedule = _run_scheduler(raw, "FARGATE", lambda_client=key_function, extra_env=KEY_FUNCTION_ENV)
+    assert _scheduled_environment(schedule)["VNC_VIEWER_KEY"] == ""
 
 
 def test_scheduled_ecs_target_takes_the_partition_of_the_scheduler_role(raw: str, monkeypatch) -> None:

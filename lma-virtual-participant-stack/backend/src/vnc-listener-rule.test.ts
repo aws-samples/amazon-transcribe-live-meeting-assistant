@@ -360,37 +360,37 @@ test('buildListenerRuleConditions matches one exact path, not a prefix', () => {
 // The in-task check (AWS GovCloud (US): no CloudFront in front of the ALB)
 // ---------------------------------------------------------------------------
 
-test('with the token signing secret and no origin-verify secret, the rule names the path only', async () => {
+test('with the in-task token check and no origin-verify secret, the rule names the path only', async () => {
     const { manager, elb, secrets } = harness();
     delete process.env.VNC_ORIGIN_VERIFY_SECRET_ARN;
-    process.env.VNC_TOKEN_SIGNING_SECRET_ARN = 'arn:aws-us-gov:secretsmanager:us-gov-west-1:123456789012:secret:vnc';
+    process.env.VNC_VIEWER_TOKEN_CHECK = 'true';
     try {
         const ruleArn = await manager.createListenerRule(TARGET_GROUP_ARN);
         assert.ok(ruleArn);
         const conditions = createRuleInput(elb).Conditions;
         assert.deepEqual(conditions, [{ Field: 'path-pattern', Values: [PATH] }]);
-        // The task's websockify reads the signing secret; the manager reads nothing.
+        // The task's websockify holds the participant's key; the manager reads no secret.
         assert.equal(secrets.sent.length, 0);
     } finally {
-        delete process.env.VNC_TOKEN_SIGNING_SECRET_ARN;
+        delete process.env.VNC_VIEWER_TOKEN_CHECK;
     }
 });
 
-test('an origin-verify secret keeps the header condition even with a token signing secret', async () => {
+test('an origin-verify secret keeps the header condition even with the in-task token check', async () => {
     const { manager, elb } = harness();
-    process.env.VNC_TOKEN_SIGNING_SECRET_ARN = 'arn:aws:secretsmanager:us-east-1:123456789012:secret:vnc';
+    process.env.VNC_VIEWER_TOKEN_CHECK = 'true';
     try {
         await manager.createListenerRule(TARGET_GROUP_ARN);
         assert.ok(headerCondition(createRuleInput(elb).Conditions));
     } finally {
-        delete process.env.VNC_TOKEN_SIGNING_SECRET_ARN;
+        delete process.env.VNC_VIEWER_TOKEN_CHECK;
     }
 });
 
-test('with neither secret no rule is created', async () => {
+test('with neither the check nor an origin-verify secret no rule is created', async () => {
     const { manager, elb } = harness();
     delete process.env.VNC_ORIGIN_VERIFY_SECRET_ARN;
-    delete process.env.VNC_TOKEN_SIGNING_SECRET_ARN;
+    delete process.env.VNC_VIEWER_TOKEN_CHECK;
     const ruleArn = await manager.createListenerRule(TARGET_GROUP_ARN);
     assert.equal(ruleArn, null);
     assert.equal(elb.named('CreateRuleCommand').length, 0);

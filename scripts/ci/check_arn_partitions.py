@@ -116,91 +116,91 @@ ALLOWLIST: tuple[Allowed, ...] = (
     Allowed(
         "scripts/local/api_server.py",
         "assumed-role/lma-local-backend/local",
-        "local mode: a made-up caller ARN (account 000000000000) that the local API "
-        "server hands to the resolvers in process; nothing sends it to AWS",
+        "a made-up caller ARN (account 000000000000) that the local API server hands to "
+        "the resolvers in process; nothing sends it to AWS",
     ),
     Allowed(
         "scripts/local/api_server.py",
         ":local/{REST_STAGE}/POST/op/{field}",
-        "local mode: the methodArn of a synthetic authorizer event for the in-process "
+        "the local API server: the methodArn of a synthetic authorizer event for the in-process "
         "authorizer; it is never sent to AWS",
     ),
     Allowed(
         "scripts/local/api_server.py",
         ":local/{REALTIME_STAGE}/$connect",
-        "local mode: the methodArn of a synthetic $connect authorizer event, as above",
+        "the local API server: the methodArn of a synthetic $connect authorizer event, as above",
     ),
     Allowed(
         "scripts/local/local_invoker.py",
         ":000000000000:function:{function}",
-        "local mode: the invoked_function_arn of the local stand-in for the Lambda "
+        "the local API server: the invoked_function_arn of the local stand-in for the Lambda "
         "context object (account 000000000000); never sent to AWS",
     ),
     Allowed(
         "scripts/local/local_deployment.py",
         ":stream/{STREAM_NAME}",
-        "local mode: the made-up ARN (account 000000000000) of the in-process stand-in "
+        "the local deployment: the made-up ARN (account 000000000000) of the in-process stand-in "
         "for the call data stream, resolved into the local functions' environment; "
         "nothing sends it to AWS",
     ),
     Allowed(
         "scripts/local/local_deployment.py",
         "assumed-role/lma-local-backend/local",
-        "local mode: the made-up caller ARN that the in-process sts:GetCallerIdentity "
+        "the local deployment: the made-up caller ARN that the in-process sts:GetCallerIdentity "
         "stand-in returns; it matches the one api_server.py hands to the resolvers",
     ),
     Allowed(
         "scripts/local/local_mcp.py",
         ":000000000000:{API_ID}/{STAGE}/{method}{path}",
-        "local mode: the methodArn of a synthetic REQUEST authorizer event for the "
+        "the local deployment: the methodArn of a synthetic REQUEST authorizer event for the "
         "in-process MCP authorizer; it is never sent to AWS",
     ),
     Allowed(
         "scripts/local/local_stream.py",
         ":stream/{stream_name}",
-        "local mode: the eventSourceARN (account 000000000000) of the records the "
+        "the local deployment: the eventSourceARN (account 000000000000) of the records the "
         "in-process stream stand-in delivers to local consumers; never sent to AWS",
     ),
     Allowed(
         "scripts/local/local_vp.py",
         "assumed-role/{BACKEND_ROLE}/{backend.caller}",
-        "local mode: the backend caller ARN the local Virtual Participant presents to "
+        "the local deployment: the backend caller ARN the local Virtual Participant presents to "
         "the local API server; it must equal the made-up one api_server.py uses",
     ),
     Allowed(
         "scripts/local/local_vp.py",
         ":stateMachine:{prefix}{STATE_MACHINE_SUFFIX}",
-        "local mode: the made-up state machine ARN of the local Virtual Participant "
+        "the local deployment: the made-up state machine ARN of the local Virtual Participant "
         "launcher, which runs containers in Docker; never sent to AWS",
     ),
     Allowed(
         "scripts/local/local_vp.py",
         ":cluster/{CLUSTER}",
-        "local mode: the made-up ECS cluster ARN the local Virtual Participant "
+        "the local deployment: the made-up ECS cluster ARN the local Virtual Participant "
         "launcher reports; never sent to AWS",
     ),
     Allowed(
         "scripts/local/local_vp.py",
         ":task/{CLUSTER}/{job.job_id}",
-        "local mode: the made-up ECS task ARN the local Virtual Participant launcher "
+        "the local deployment: the made-up ECS task ARN the local Virtual Participant launcher "
         "reports for one of its Docker containers; never sent to AWS",
     ),
     Allowed(
         "scripts/local/local_vp.py",
         "{LOCAL_ACCOUNT}:execution:",
-        "local mode: the made-up execution ARN the local launcher returns for a "
+        "the local deployment: the made-up execution ARN the local launcher returns for a "
         "queued Virtual Participant; never sent to AWS",
     ),
     Allowed(
         "scripts/local/workers.py",
         ":function:{name}",
-        "local mode: the made-up ARN (account 000000000000) that names a function the "
+        "the local deployment: the made-up ARN (account 000000000000) that names a function the "
         "local invoker runs in process; never sent to AWS",
     ),
     Allowed(
         "scripts/local/workers.py",
         "assumed-role/lma-local-backend/local",
-        "local mode: the made-up caller ARN that the in-process sts:GetCallerIdentity "
+        "the local deployment: the made-up caller ARN that the in-process sts:GetCallerIdentity "
         "stand-in returns; nothing sends it to AWS",
     ),
 )

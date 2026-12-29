@@ -576,8 +576,8 @@ def ai(edit: TemplateEdit, options: TransformOptions) -> None:
     edit.add_outputs(
         {
             "VncTokenSigningSecretArn": {
-                "Description": "The secret the live view's tokens are signed with, which the "
-                "Virtual Participant's task checks them against.",
+                "Description": "The secret the live view's tokens are signed with, from "
+                "which the Virtual Participant stack derives each participant's key.",
                 "Value": {"Ref": "VncEdgeTokenSigningSecret"},
             },
             "VncLoadBalancerDNSName": {
@@ -744,8 +744,9 @@ def vp(edit: TemplateEdit, options: TransformOptions) -> None:
         {
             "Type": "String",
             "Default": "",
-            "Description": "The secret the live view's tokens are signed with; the task's "
-            "websockify checks each viewer's token against it.",
+            "Description": "The secret the live view's tokens are signed with. Only the "
+            "stack's live view key function reads it; each Virtual Participant task is "
+            "given the key of its own participant.",
         },
     )
     edit.conditions["HasVncTokenSigningSecret"] = {
@@ -753,6 +754,7 @@ def vp(edit: TemplateEdit, options: TransformOptions) -> None:
     }
     task_definition = edit.properties("TaskDefinition")
     replaced = False
+    checked = False
     for container in task_definition.get("ContainerDefinitions", []):
         for variable in container.get("Environment", []):
             if variable.get("Name") == "BEDROCK_DOM_RESOLVER_MODEL_ID":
@@ -767,50 +769,95 @@ def vp(edit: TemplateEdit, options: TransformOptions) -> None:
             v.get("Name") == "ALB_LISTENER_ARN"
             for v in container.get("Environment", [])
         ):
+            # The task checks each viewer's token itself, with the key the launch
+            # path gives it (VNC_VIEWER_KEY, below).
             container["Environment"].append(
-                {
-                    "Name": "VNC_TOKEN_SIGNING_SECRET_ARN",
-                    "Value": {"Ref": "VncTokenSigningSecretArn"},
-                }
+                {"Name": "VNC_VIEWER_TOKEN_CHECK", "Value": "true"}
             )
+            checked = True
     if not replaced:
         raise TransformError(
             f"{edit.name}: TaskDefinition sets no BEDROCK_DOM_RESOLVER_MODEL_ID"
         )
-    policies = edit.properties("TaskRole").setdefault("Policies", [])
-    policies.append(
-        {
-            "Fn::If": [
-                "HasVncTokenSigningSecret",
+    if not checked:
+        raise TransformError(
+            f"{edit.name}: no TaskDefinition container sets ALB_LISTENER_ARN"
+        )
+    _vp_viewer_keys(edit)
+
+
+def _vp_viewer_keys(edit: TemplateEdit) -> None:
+    """Give each Virtual Participant task the live view key of its own participant.
+
+    The key function (:func:`fragments.vnc_viewer_key_resources`) derives it from
+    the deployment's signing secret; the state machine's RunTask and the
+    scheduler function's scheduled RunTask pass it to the task as VNC_VIEWER_KEY.
+    """
+    edit.add_resources(fragments.vnc_viewer_key_resources())
+    key_function_arn = {"Fn::GetAtt": ["VncViewerKeyFunction", "Arn"]}
+    invoke_policy = {
+        "PolicyName": "InvokeVncViewerKeyFunction",
+        "PolicyDocument": {
+            "Version": "2012-10-17",
+            "Statement": [
                 {
-                    "PolicyName": "VncTokenSigningSecretPolicy",
-                    "PolicyDocument": {
-                        "Version": "2012-10-17",
-                        "Statement": [
-                            {
-                                "Effect": "Allow",
-                                "Action": "secretsmanager:GetSecretValue",
-                                "Resource": {"Ref": "VncTokenSigningSecretArn"},
-                            },
-                            {
-                                "Effect": "Allow",
-                                "Action": ["kms:Decrypt"],
-                                "Resource": {"Ref": "CustomerManagedEncryptionKeyArn"},
-                                "Condition": {
-                                    "StringEquals": {
-                                        "kms:ViaService": {
-                                            "Fn::Sub": "secretsmanager.${AWS::Region}.${AWS::URLSuffix}"
-                                        }
-                                    }
-                                },
-                            },
-                        ],
-                    },
-                },
-                {"Ref": "AWS::NoValue"},
-            ]
-        }
+                    "Effect": "Allow",
+                    "Action": "lambda:InvokeFunction",
+                    "Resource": key_function_arn,
+                }
+            ],
+        },
+    }
+
+    # The state machine: DeriveVncViewerKey ahead of RunTask, and the override.
+    definition = edit.properties("LMAVirtualParticipantSchedulerStateMachine").get(
+        "DefinitionString"
     )
+    try:
+        variables = definition["Fn::Sub"][1]
+        dispatch_name = variables["DispatchStateName"]["Fn::If"]
+        dispatch_states = variables["DispatchStates"]["Fn::If"]
+    except (KeyError, IndexError, TypeError) as error:
+        raise TransformError(
+            f"{edit.name}: the state machine's dispatch substitutions are not as expected"
+        ) from error
+    if dispatch_name[2] != "RunTask":
+        raise TransformError(
+            f"{edit.name}: the ECS dispatch state is {dispatch_name[2]!r}"
+        )
+    dispatch_name[2] = "DeriveVncViewerKey"
+    ecs_states = dispatch_states[2]
+    text = ecs_states.get("Fn::Sub") if isinstance(ecs_states, dict) else None
+    if not isinstance(text, str) or not text.startswith('"RunTask": {'):
+        raise TransformError(
+            f"{edit.name}: the ECS dispatch states do not start with RunTask"
+        )
+    anchor = (
+        '{ "Name": "ENABLE_VIDEO_RECORDING", "Value.$": "$.data.enableVideoRecording" }'
+    )
+    if text.count(anchor) != 1:
+        raise TransformError(
+            f"{edit.name}: RunTask's ENABLE_VIDEO_RECORDING override not found once"
+        )
+    text = text.replace(anchor, f"{anchor}, {fragments.VNC_VIEWER_KEY_OVERRIDE}")
+    ecs_states["Fn::Sub"] = fragments.VNC_VIEWER_KEY_STATES + text
+    edit.properties("LMAVirtualParticipantSchedulerStateMachineRole").setdefault(
+        "Policies", []
+    ).append(copy.deepcopy(invoke_policy))
+
+    # The scheduler function: scheduled launches ask the key function too.
+    scheduler = edit.properties("VirtualParticipantSchedulerFunction")
+    variables = scheduler.get("Environment", {}).get("Variables")
+    code = scheduler.get("Code", {}).get("ZipFile", "")
+    if not isinstance(variables, dict) or "VNC_VIEWER_KEY_FUNCTION_ARN" not in code:
+        raise TransformError(
+            f"{edit.name}: VirtualParticipantSchedulerFunction does not read "
+            "VNC_VIEWER_KEY_FUNCTION_ARN"
+        )
+    variables["VNC_VIEWER_KEY_FUNCTION_ARN"] = key_function_arn
+    edit.properties("VirtualParticipantSchedulerRole").setdefault(
+        "Policies", []
+    ).append(copy.deepcopy(invoke_policy))
 
 
 # ──────────────────────────────────────────────────────────────
@@ -901,6 +948,22 @@ def bedrockagent(edit: TemplateEdit, options: TransformOptions) -> None:
     )
 
 
+def ai_lambda_resolvers(edit: TemplateEdit, options: TransformOptions) -> None:
+    """Sign each live view token with its participant's key.
+
+    The Virtual Participant's task checks the token with that key (see
+    :func:`_vp_viewer_keys`), not with the deployment secret.
+    """
+    variables = (
+        edit.properties("VncEdgeTokenFunction").get("Environment", {}).get("Variables")
+    )
+    if not isinstance(variables, dict) or "SIGNING_SECRET_ARN" not in variables:
+        raise TransformError(
+            f"{edit.name}: VncEdgeTokenFunction has no SIGNING_SECRET_ARN"
+        )
+    variables["VIEWER_TOKEN_KEY_SCOPE"] = "participant"
+
+
 def _no_changes(edit: TemplateEdit, options: TransformOptions) -> None:
     """A template with nothing GovCloud lacks beyond what :func:`common` handles."""
 
@@ -919,7 +982,7 @@ RULES: Dict[str, Rule] = {
     "nova_sonic_config": _no_changes,
     "cognito": _no_changes,
     "ai_lambda_images": _no_changes,
-    "ai_lambda_resolvers": _no_changes,
+    "ai_lambda_resolvers": ai_lambda_resolvers,
     "ai_meeting_events": _no_changes,
     "meetingassist": _no_changes,
     "vpc": _no_changes,

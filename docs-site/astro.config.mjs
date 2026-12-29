@@ -256,7 +256,6 @@ export default defineConfig({
           items: [
             { label: "Developer Guide", slug: "developer-guide" },
             { label: "Deployment Artifacts", slug: "deployment-artifacts" },
-            { label: "Local Mode", slug: "local-mode" },
             { label: "LMA CLI Reference", slug: "lma-cli" },
             { label: "LMA SDK Reference", slug: "lma-sdk" },
             { label: "Release Runbook", slug: "release-runbook" },

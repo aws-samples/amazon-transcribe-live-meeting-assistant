@@ -13,7 +13,7 @@ and it can be run by hand on any machine with Docker and AWS credentials.
 
 The steps, in order, each a test case of the JUnit report:
 
-1. the local deployment's unit tests (``make test-local-mode``);
+1. the local deployment's unit tests (``make test-local``);
 2. its compose files (``make local-compose-check``);
 3. ``./lma-local up``: the images are built, the AWS check asks Amazon Bedrock
    for the two default models, and everything starts;
@@ -338,7 +338,7 @@ def steps(env: dict[str, str], platform_name: str = "TEAMS") -> list[Step]:
     """The run's steps; ``env`` is the environment the commands run in."""
     lma = "./lma-local"
     return [
-        Step("unit tests (make test-local-mode)", ["make", "test-local-mode"], timeout=900),
+        Step("unit tests (make test-local)", ["make", "test-local"], timeout=900),
         Step(
             "compose files (make local-compose-check)",
             ["make", "local-compose-check"],

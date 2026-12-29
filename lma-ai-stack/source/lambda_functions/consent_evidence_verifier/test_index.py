@@ -223,6 +223,35 @@ def test_the_image_is_compared_with_the_record_replies_sent(fakes) -> None:
     assert verification["MissingParticipants"] == []
 
 
+def test_a_reply_read_under_an_avatars_letters_is_stored_under_the_senders_name(fakes) -> None:
+    _s3, bedrock, _metering = fakes
+    bedrock.text = json.dumps(
+        {
+            "noticeVisible": True,
+            "replies": [{"name": "B", "text": "I object", "decision": "objection"}],
+            "anyObjection": True,
+            "confidence": 0.9,
+            "summary": "B objects.",
+        }
+    )
+    bedrock.transcript = "Meeting chat\nLMA\nReply I consent or I object\nB\nI object"
+    replies = [
+        {"EventId": "e1", "ParticipantName": "Bo Chen", "Decision": "objection", "Source": "chat"}
+    ]
+    verification = index.handler(
+        event(
+            RecordReplies=replies,
+            EventId="e1",
+            SubjectReply={"Sender": "Bo Chen", "Text": "I object"},
+        ),
+        None,
+    )["Verification"]
+    assert verification["Verdict"] == "confirmed", verification
+    assert verification["Replies"] == [
+        {"Name": "Bo Chen", "Text": "I object", "Decision": "objection", "NameFromAvatar": True}
+    ]
+
+
 def test_a_message_under_the_vps_own_name_is_not_a_reply(monkeypatch, fakes) -> None:
     answer = json.dumps(
         {
@@ -304,7 +333,7 @@ def test_a_large_or_missing_image_is_refused(monkeypatch, fakes) -> None:
     [
         (b"%PDF-1.7", "decoded"),
         (b"\x89PNG\r\n\x1a\n" + b"\x00garbage" * 20, "decoded"),
-        (picture(1, 1, text=""), "smaller"),
+        (picture(1, 1, text=""), "too small"),
         (picture(1280, 720, text=""), "blank"),
         (picture(1280, 720, text="", fmt="JPEG"), "blank"),
     ],
