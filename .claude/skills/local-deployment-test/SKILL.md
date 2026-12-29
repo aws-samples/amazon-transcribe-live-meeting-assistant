@@ -128,7 +128,7 @@ names.
 |---|---|---|
 | A1 | `make setup-python setup-cli-dev` (once per checkout; a few minutes), then `make test-local-mode` | The pytest summary has no failures |
 | A2 | `make local-compose-check` | Ends with `Local deployment compose files are valid!` |
-| A3 | `time ./lma-local up` | Ends with `LMA is running on this machine only.` and a line `Speech: asr    Amazon Bedrock: on ...    Virtual Participant: on (1 at a time)` (a checkout with the Bedrock API key change adds `(AWS credentials)` or `(Amazon Bedrock API key)` after `on`). Record the time (first build: about ten minutes on a recent laptop) |
+| A3 | `time ./lma-local up` | Ends with `LMA is running on this machine only.` and a line `Speech: asr    Amazon Bedrock: on ...    Virtual Participant: on (1 at a time)` (after `on`, `(AWS credentials)` or `(Amazon Bedrock API key)` says which it uses). Record the time (first build: about ten minutes on a recent laptop) |
 | A4 | `time ./lma-local up` again | Finishes in well under a minute (nothing to build) |
 | A5 | `./lma-local status` | Five containers `Up` (`lma`, `transcriber`, `asr`, `vp`, `dynamodb`) and a health answer |
 | A6 | `docker ps --format '{{.Names}} {{.Ports}}'` | Every published port starts `127.0.0.1:`; none is `0.0.0.0:` or `[::]:` |
@@ -153,12 +153,12 @@ Notes:
   `make setup-python setup-cli-dev` first (as both CIs run it): `setup-python` alone
   makes the venv without pytest, and the tests then stop at `No module named pytest`.
 
-### 2b. With an Amazon Bedrock API key instead of credentials (pull request 1708 only)
+### 2b. With an Amazon Bedrock API key instead of credentials
 
-This section belongs to the Bedrock API key change (pull request 1708). Run it only
-when the checkout has that change (P8: `./lma-local help` mentions
-`AWS_BEARER_TOKEN_BEDROCK`) and the user wants it tested; on any other checkout record
-K1 to K9 as skipped with the note "no Bedrock API key support in this checkout". It needs a **short-term** key (valid up to 12 hours), never a long-term one.
+Run this when the user wants the key tested and the checkout supports one (P8:
+`./lma-local help` mentions `AWS_BEARER_TOKEN_BEDROCK`; an older checkout does not, and
+then K1 to K9 are skipped with the note "no Bedrock API key support in this
+checkout"). It needs a **short-term** key (valid up to 12 hours), never a long-term one.
 Do it in a separate shell, so the user's credentials are untouched, and do not print
 the key.
 
