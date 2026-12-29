@@ -467,7 +467,11 @@ These need a stack, or are not yet available locally:
 The local deployment runs the [Virtual Participant](virtual-participant.md): the same
 meeting bot a stack runs, from the same image source, built for your machine's
 architecture (CloakBrowser's patched Chromium is native on `linux/arm64`, so it runs
-on Apple silicon). Launch it from the web UI as on a stack: **Virtual Participant ▸
+on Apple silicon). The components a stack adds to the Virtual Participant image when
+it is deployed (ffmpeg, the CloakBrowser Chromium build, and the Zoom and Azure
+Communication Services SDKs; see [Deployment artifacts](deployment-artifacts.md)) are
+installed by the local image build instead, from their publishers, so the build needs
+HTTPS access to them and a launch downloads nothing. Launch it from the web UI as on a stack: **Virtual Participant ▸
 Create**, give the meeting's platform and ID or link (and its passcode if it has one),
 and choose **Join now**, or a time to join a meeting later. **Leave** (or "LMA leave" typed
 in the meeting chat) ends it.
