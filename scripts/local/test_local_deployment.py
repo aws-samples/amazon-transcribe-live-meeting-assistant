@@ -623,6 +623,59 @@ def test_a_setting_in_the_shell_wins_over_the_same_line_in_config_env(tmp_path) 
     assert "LMA_LOCAL_AWS_REGION=eu-west-1" in lines
 
 
+def _launcher_function(name: str) -> str:
+    text = (REPO / "lma-local").read_text()
+    start = text.index(f"\n{name}() {{\n") + 1
+    return text[start : text.index("\n}\n", start) + 3]
+
+
+def _run_with_retry(tmp_path, command_body: str) -> subprocess.CompletedProcess:
+    script = tmp_path / "retry.sh"
+    script.write_text(
+        "set -eu\n"
+        'say() { printf "%s\\n" "$*"; }\n'
+        f'sleep() {{ echo "$1" >>"{tmp_path}/waits"; }}\n'
+        f"{_launcher_function('retry_rate_limited')}"
+        f"fake() {{\n{command_body}\n}}\n"
+        'rc=0; retry_rate_limited fake || rc=$?; echo "exit=$rc"\n'
+    )
+    return subprocess.run(
+        ["sh", str(script)], capture_output=True, text=True, timeout=30, check=True, cwd=tmp_path
+    )
+
+
+def test_the_launcher_pulls_again_when_the_registry_rate_limits_it(tmp_path) -> None:
+    result = _run_with_retry(
+        tmp_path,
+        'n=$(( $(cat calls 2>/dev/null || echo 0) + 1 )); echo "$n" >calls\n'
+        '[ "$n" -ge 3 ] && return 0\n'
+        'echo "Error response from daemon: toomanyrequests: Rate exceeded"; return 1',
+    )
+    assert "exit=0" in result.stdout
+    assert (tmp_path / "calls").read_text().strip() == "3"
+    assert (tmp_path / "waits").read_text().split() == ["20", "40"]
+
+
+def test_the_launcher_stops_at_once_on_any_other_failure(tmp_path) -> None:
+    result = _run_with_retry(tmp_path, 'echo "no such service"; return 7')
+    assert "exit=7" in result.stdout
+    assert not (tmp_path / "waits").exists()
+
+
+def test_the_launcher_gives_up_after_five_rate_limited_attempts(tmp_path) -> None:
+    result = _run_with_retry(tmp_path, 'echo "toomanyrequests: Rate exceeded"; return 1')
+    assert "exit=1" in result.stdout
+    assert (tmp_path / "waits").read_text().split() == ["20", "40", "80", "160"]
+
+
+def test_up_pulls_the_images_it_does_not_build_with_the_retry() -> None:
+    text = (REPO / "lma-local").read_text()
+    up = text[text.index("\n    up)\n") : text.index("\n        ;;\n", text.index("\n    up)\n"))]
+    assert "retry_rate_limited compose pull --ignore-buildable --policy missing" in up
+    assert "retry_rate_limited compose build" in up
+    assert up.index("compose pull") < up.index("compose up")
+
+
 def test_an_unknown_command_lists_every_command() -> None:
     result = subprocess.run(
         ["sh", str(REPO / "lma-local"), "no-such-command"],
