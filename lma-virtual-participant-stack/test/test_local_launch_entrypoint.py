@@ -80,12 +80,24 @@ def test_deployed_tasks_serve_novnc_on_their_own_address(run, launch_type) -> No
     assert "0.0.0.0:5901" in run(_snippet(*WEBSOCKIFY), VP_LAUNCH_TYPE=launch_type)
 
 
-def test_a_task_with_a_signing_secret_checks_tokens_on_its_own_address(run) -> None:
+def test_a_task_that_checks_viewer_tokens_does_so_on_its_own_address(run, tmp_path) -> None:
+    # The start of the script writes the participant's live view key to this file.
+    key_file = tmp_path / "vnc_token_secret"
+    key_file.write_text("key", encoding="utf-8")
     recorded = run(
         _snippet(*WEBSOCKIFY),
         VP_LAUNCH_TYPE="FARGATE",
-        VNC_TOKEN_SIGNING_SECRET_ARN="arn:aws-us-gov:secretsmanager:us-gov-west-1:123456789012:secret:vnc",
+        VNC_VIEWER_TOKEN_CHECK="true",
+        VNC_TOKEN_SECRET_FILE=str(key_file),
     )
     assert "0.0.0.0:5901" in recorded
     assert "--token-plugin" in recorded
+    assert recorded[recorded.index("--token-source") + 1] == str(key_file)
+    # The plugin chooses the target for an admitted viewer.
     assert "localhost:5900" not in recorded
+
+
+def test_the_local_container_does_not_check_viewer_tokens(run) -> None:
+    recorded = run(_snippet(*WEBSOCKIFY), VP_LAUNCH_TYPE="LOCAL")
+    assert "--token-plugin" not in recorded
+    assert recorded[-2:] == ["127.0.0.1:5901", "localhost:5900"]

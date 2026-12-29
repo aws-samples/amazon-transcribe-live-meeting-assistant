@@ -38,9 +38,7 @@ DEPLOYMENTS = ("cloud", "local")
 
 #: Pages that need not declare the field, each with its reason. A page listed here
 #: may already be gone (the check passes either way); remove its entry then.
-NO_DEPLOYMENT_FIELD: dict[str, str] = {
-    "local-mode.md": "being removed from the docs; it describes neither deployment",
-}
+NO_DEPLOYMENT_FIELD: dict[str, str] = {}
 
 #: Pages whose deployments the landing pages and the sidebar depend on.
 EXPECTED = {

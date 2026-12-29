@@ -1,6 +1,6 @@
 ---
 name: local-deployment-test
-description: "Use for 'test the local deployment', 'run the local deployment tests' or 'test LMA on my Mac': check the prerequisites, run the local deployment's unit tests and smoke tests with Amazon Bedrock on (make test-local-mode, ./lma-local up, smoke, vp-smoke, vp-consent-check), connect this Claude Code session to the local MCP server and exercise its tools, guide the user through the manual tests (a real Zoom, Teams or Meet meeting with the Virtual Participant and consent, the web UI, the AI features), and write a results file to paste back. macOS and Linux; Windows with WSL 2 is untested."
+description: "Use for 'test the local deployment', 'run the local deployment tests' or 'test LMA on my Mac': check the prerequisites, run the local deployment's unit tests and smoke tests with Amazon Bedrock on (make test-local, ./lma-local up, smoke, vp-smoke, vp-consent-check), connect this Claude Code session to the local MCP server and exercise its tools, guide the user through the manual tests (a real Zoom, Teams or Meet meeting with the Virtual Participant and consent, the web UI, the AI features), and write a results file to paste back. macOS and Linux; Windows with WSL 2 is untested."
 ---
 
 # Testing the local deployment
@@ -126,7 +126,7 @@ names.
 
 | ID | Command | Pass when |
 |---|---|---|
-| A1 | `make setup-python setup-cli-dev` (once per checkout; a few minutes), then `make test-local-mode` | The pytest summary has no failures |
+| A1 | `make setup-python setup-cli-dev` (once per checkout; a few minutes), then `make test-local` | The pytest summary has no failures |
 | A2 | `make local-compose-check` | Ends with `Local deployment compose files are valid!` |
 | A3 | `time ./lma-local up` | Ends with `LMA is running on this machine only.` and a line `Speech: asr    Amazon Bedrock: on ...    Virtual Participant: on (1 at a time)` (after `on`, `(AWS credentials)` or `(Amazon Bedrock API key)` says which it uses). Record the time (first build: about ten minutes on a recent laptop) |
 | A4 | `time ./lma-local up` again | Finishes in well under a minute (nothing to build) |
@@ -148,7 +148,7 @@ Notes:
 - A meeting platform's own join page is outside this repository. If A10 to A12 fails
   once with a page that did not load, run it once more before calling it a failure,
   as CI does, and note both runs.
-- `make test-local-mode` uses `.venv` when it exists, and the system `python3`
+- `make test-local` uses `.venv` when it exists, and the system `python3`
   otherwise, which on macOS with Homebrew's Python refuses to install packages; hence
   `make setup-python setup-cli-dev` first (as both CIs run it): `setup-python` alone
   makes the venv without pytest, and the tests then stop at `No module named pytest`.

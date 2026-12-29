@@ -21,6 +21,13 @@ The signature is HMAC-SHA256 over the encoded payload, keyed with a secret
 generated once per deployment and held in Secrets Manager. The edge function
 cannot use layers, so both sides deliberately stay on ``hmac``/``hashlib``/
 ``json``/``base64``/``time`` for the token format itself.
+
+Where the viewer's token is checked in the Virtual Participant's own task rather
+than at the edge (AWS GovCloud (US); the GovCloud transform sets
+``VIEWER_TOKEN_KEY_SCOPE=participant``), each token is signed with that
+participant's key, :func:`participant_key`, which the launch path hands to that
+one task. The deployment secret itself stays with the minter and the key
+function.
 """
 
 import base64
@@ -61,6 +68,33 @@ def get_signing_secret():
         response = secretsmanager.get_secret_value(SecretId=os.environ["SIGNING_SECRET_ARN"])
         _signing_secret.append(response["SecretString"])
     return _signing_secret[0]
+
+
+#: Prefix of the message a participant's key is derived from. Versioned so the
+#: derivation can change without a key for one scheme verifying under another.
+PARTICIPANT_KEY_CONTEXT = "lma-vnc-viewer-key/v1/"
+
+
+def participant_key(secret: str, vp_id: str) -> str:
+    """The key one Virtual Participant's tokens are signed with, as hex.
+
+    HMAC-SHA256 of the participant id under the deployment secret: a task that
+    holds its own key can check that participant's tokens and no other's. The
+    GovCloud transform's key function (``VncViewerKeyFunction``) derives the same
+    value for the launch path.
+    """
+    return hmac.new(
+        secret.encode("utf-8"),
+        (PARTICIPANT_KEY_CONTEXT + vp_id).encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def signing_key(secret: str, vp_id: str) -> str:
+    """What this deployment signs ``vp_id``'s tokens with."""
+    if os.environ.get("VIEWER_TOKEN_KEY_SCOPE") == "participant":
+        return participant_key(secret, vp_id)
+    return secret
 
 
 def b64url(raw: bytes) -> str:
@@ -109,7 +143,7 @@ def lambda_handler(event, context):
         raise Exception(LIVE_VIEW_HELD)
 
     expires_at = datetime.now(timezone.utc) + timedelta(seconds=TOKEN_TTL_SECONDS)
-    token = mint_token(get_signing_secret(), vp_id, int(expires_at.timestamp()))
+    token = mint_token(signing_key(get_signing_secret(), vp_id), vp_id, int(expires_at.timestamp()))
 
     # The VNC server itself also asks for a credential, which the VP task
     # generates per boot and records on its own VP item (see the VP stack's

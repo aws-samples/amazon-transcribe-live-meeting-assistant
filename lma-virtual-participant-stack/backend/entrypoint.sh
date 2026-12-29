@@ -37,25 +37,29 @@ else
     echo "=== VP build: (no build-info.json) ==="
 fi
 
+# This participant's own live view key, where the task checks each viewer's token
+# itself (AWS GovCloud (US); see the websockify block below). The launch passes it
+# in VNC_VIEWER_KEY. It is written to a file only this user can read and removed
+# from the environment here, before any other process starts, so none of them
+# inherits it. A missing key leaves the file empty, and every viewer is refused.
+VNC_TOKEN_SECRET_FILE=/tmp/.vnc_token_secret
+if [ "$VNC_VIEWER_TOKEN_CHECK" = "true" ] && [ "$LOCAL_TEST" != "true" ]; then
+    ( umask 077 && printf '%s' "${VNC_VIEWER_KEY:-}" > "$VNC_TOKEN_SECRET_FILE" )
+fi
+unset VNC_VIEWER_KEY
+
 # Push BOOTING status before Node starts so the UI shows progress during cold-start.
 # Conditional on the row not having reached a terminal status: a VP cancelled or
 # ended while its task was still being placed has an outcome already, and this
 # write would otherwise put it back to booting. Same guard the state machine and
-# the task reaper use. A conditional-check failure is a normal outcome here, and
-# is swallowed along with every other failure of this best-effort write.
+# the task reaper use. A refused condition is a normal outcome here, and is
+# ignored along with every other failure of this best-effort write. The write is
+# made with the AWS SDK for JavaScript (dist/vp-record.js); the image has no AWS CLI.
 push_booting_status() {
     if [ -z "$VIRTUAL_PARTICIPANT_ID" ] || [ -z "$VP_TABLE_NAME" ]; then
         return 0
     fi
-    aws dynamodb update-item \
-        --table-name "$VP_TABLE_NAME" \
-        --key "{\"id\":{\"S\":\"$VIRTUAL_PARTICIPANT_ID\"}}" \
-        --update-expression "SET #s = :s, updatedAt = :u" \
-        --condition-expression "attribute_exists(id) AND NOT (#s IN (:failed, :completed, :ended, :cancelled))" \
-        --expression-attribute-names '{"#s":"status"}' \
-        --expression-attribute-values "{\":s\":{\"S\":\"BOOTING\"},\":u\":{\"S\":\"$(date -u +%Y-%m-%dT%H:%M:%S.000Z)\"},\":failed\":{\"S\":\"FAILED\"},\":completed\":{\"S\":\"COMPLETED\"},\":ended\":{\"S\":\"ENDED\"},\":cancelled\":{\"S\":\"CANCELLED\"}}" \
-        --region "${AWS_REGION:-us-west-2}" \
-        > /dev/null 2>&1 || true
+    node /srv/dist/vp-record.js booting > /dev/null 2>&1 || true
 }
 push_booting_status &
 
@@ -129,13 +133,9 @@ elif [ "$STACK_ONLY" != "true" ] && [ -n "$VIRTUAL_PARTICIPANT_ID" ] && [ -n "$V
         VNC_AUTH_ARGS=(-rfbauth "$VNC_SECRET_FILE")
         # Publish before x11vnc starts serving, so a viewer never meets a server
         # asking for a credential the VP record does not carry yet.
-        aws dynamodb update-item \
-            --table-name "$VP_TABLE_NAME" \
-            --key "{\"id\":{\"S\":\"$VIRTUAL_PARTICIPANT_ID\"}}" \
-            --update-expression "SET vncPassword = :p" \
-            --expression-attribute-values "{\":p\":{\"S\":\"$VNC_SECRET\"}}" \
-            --region "${AWS_REGION:-us-west-2}" \
-            > /dev/null 2>&1 \
+        # Written with the AWS SDK for JavaScript (dist/vp-record.js), which reads
+        # the credential from standard input so it is never a command argument.
+        printf '%s' "$VNC_SECRET" | node /srv/dist/vp-record.js vnc-credential > /dev/null 2>&1 \
             && echo "✓ VNC credential generated and published for this task" \
             || echo "⚠️  Could not publish the VNC credential; the live view will not connect" >&2
     else
@@ -202,19 +202,17 @@ if [ "$VP_LAUNCH_TYPE" = "LOCAL" ]; then
 fi
 # Where nothing in front of the load balancer checks the viewer's token (AWS
 # GovCloud (US): no CloudFront and Lambda@Edge), websockify checks it itself,
-# with the token plugin in vnc/lma_vnc_token.py and the deployment's signing
-# secret, written to a file only this user can read. A secret that cannot be
-# fetched leaves the file empty, and every viewer is refused.
+# with the token plugin in vnc/lma_vnc_token.py and this participant's own live
+# view key, which the start of this script wrote to VNC_TOKEN_SECRET_FILE.
 WEBSOCKIFY_ENV=()
 WEBSOCKIFY_TOKEN_ARGS=()
 WEBSOCKIFY_TARGET=(localhost:5900)
-if [ -n "$VNC_TOKEN_SIGNING_SECRET_ARN" ] && [ "$LOCAL_TEST" != "true" ]; then
-    VNC_TOKEN_SECRET_FILE=/tmp/.vnc_token_secret
-    # The AWS SDK for JavaScript reads it (the image has no AWS CLI); the file is
-    # written mode 0600, and empty when the secret cannot be read.
-    ( umask 077 && node /srv/dist/read-secret.js "$VNC_TOKEN_SIGNING_SECRET_ARN" "$VNC_TOKEN_SECRET_FILE" ) \
-        && echo "✓ Live view token check enabled in this task" \
-        || { : > "$VNC_TOKEN_SECRET_FILE"; echo "⚠️  Could not read the live view token signing secret; the live view will refuse every viewer" >&2; }
+if [ "$VNC_VIEWER_TOKEN_CHECK" = "true" ] && [ "$LOCAL_TEST" != "true" ]; then
+    if [ -s "$VNC_TOKEN_SECRET_FILE" ]; then
+        echo "✓ Live view token check enabled in this task"
+    else
+        echo "⚠️  No live view key was passed to this task; the live view will refuse every viewer" >&2
+    fi
     WEBSOCKIFY_ENV=(PYTHONPATH="/srv/vnc${PYTHONPATH:+:$PYTHONPATH}")
     # The plugin chooses the target (the local VNC server) for an admitted viewer.
     WEBSOCKIFY_TOKEN_ARGS=(--token-plugin lma_vnc_token.SignedViewerToken --token-source "$VNC_TOKEN_SECRET_FILE")
