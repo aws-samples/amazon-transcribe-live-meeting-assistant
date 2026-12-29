@@ -16,6 +16,7 @@ import os
 import sys
 import unittest
 from datetime import datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
@@ -916,13 +917,32 @@ class TestTwoStepReads(unittest.TestCase):
         self.assertEqual(table.full_batches(), [["c#m0", "c#m3", "c#m6", "c#m9", "c#m12"]])
 
     def test_the_listed_meetings_are_whole_rows(self):
-        table = FakeTable([meeting("a", Summary="text", TranscriptUri="s3://x")])
+        table = FakeTable(
+            [meeting("a", Summary="text", TotalConversationDurationMillis=Decimal("460000"))]
+        )
 
         entry = run(table)["meetings"][0]
 
         self.assertEqual(entry["meetingName"], "topic a")
         self.assertTrue(entry["hasSummary"])
         self.assertTrue(entry["hasTranscript"])
+
+    def test_a_meeting_has_a_transcript_when_it_has_speech_whether_or_not_it_was_recorded(self):
+        rows = [
+            # Audio recording off: no RecordingUrl, but final speech segments.
+            meeting("spoken", TotalConversationDurationMillis=Decimal("1200")),
+            # Recorded, but nothing was transcribed.
+            meeting("silent", RecordingUrl="https://example.com/a.wav"),
+            meeting(
+                "deleted",
+                TotalConversationDurationMillis=Decimal("1200"),
+                TranscriptDeletedAt="2026-12-01T00:00:00Z",
+            ),
+        ]
+
+        listed = {m["meetingId"]: m["hasTranscript"] for m in run(FakeTable(rows))["meetings"]}
+
+        self.assertEqual(listed, {"spoken": True, "silent": False, "deleted": False})
 
     def test_answers_are_those_of_reading_every_row_whole(self):
         # The old call read every row of the walk whole and cut the list at

@@ -418,6 +418,93 @@ def test_functions_run_in_their_own_processes_and_reach_the_server_through_the_p
         pool.stop()
 
 
+SELF_CALLING_HANDLER = textwrap.dedent(
+    """
+    import json, os, time, boto3
+
+    def handler(event, context):
+        if event.get("call") == "self":
+            # As a whiteboard run calls the API for a field this function serves.
+            answer = boto3.client("lambda", region_name="us-east-1").invoke(
+                FunctionName=context.function_name, Payload=json.dumps({}).encode())
+            return {"outer": os.getpid(), "inner": json.loads(answer["Payload"].read())["pid"]}
+        if event.get("call") == "sleep":
+            time.sleep(event["seconds"])
+        return {"pid": os.getpid()}
+    """
+)
+
+
+def _self_calling_pool(tmp_path, max_environments: int = workers.MAX_ENVIRONMENTS):
+    (tmp_path / "selfcall.py").write_text(SELF_CALLING_HANDLER)
+    spec = {
+        "source": str(tmp_path),
+        "handler": "selfcall.handler",
+        "environment": {},
+        "timeout": 30,
+    }
+    return workers.WorkerPool(
+        {"Fn": spec},
+        services={},
+        guard={"local_endpoints": {}, "real_services": [], "region": "us-east-1"},
+        max_environments=max_environments,
+    )
+
+
+def test_a_function_calling_itself_is_answered_by_another_process(tmp_path) -> None:
+    pool = _self_calling_pool(tmp_path)
+    try:
+        started = time.monotonic()
+        answer = pool.invoke("Fn", {"call": "self"}, timeout=20)
+        assert answer["outer"] != answer["inner"]
+        assert time.monotonic() - started < 15
+        # The processes are kept: the next invocation reuses one of them.
+        assert pool.invoke("Fn", {})["pid"] in (answer["outer"], answer["inner"])
+    finally:
+        pool.stop()
+
+
+def test_concurrent_invocations_of_one_function_run_at_once_up_to_the_limit(tmp_path) -> None:
+    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
+
+    pool = _self_calling_pool(tmp_path, max_environments=2)
+    try:
+        pool.invoke("Fn", {})  # one process started, so start-up is not timed below
+        with ThreadPoolExecutor(3) as threads:
+            started = time.monotonic()
+            futures = [
+                threads.submit(pool.invoke, "Fn", {"call": "sleep", "seconds": 3}) for _ in range(3)
+            ]
+            pids = {future.result(60)["pid"] for future in futures}
+            elapsed = time.monotonic() - started
+        # Two at once, the third after one of them: two processes, about 6 s.
+        assert len(pids) == 2
+        assert 5.5 < elapsed < 20
+    finally:
+        pool.stop()
+
+
+def test_each_function_has_its_template_timeout() -> None:
+    specs = _specs()
+    found = templates.functions(extra=local_deployment.BACKEND_FUNCTIONS)
+    assert specs["MeetingWhiteboardsFunction"]["timeout"] == 120
+    for name, spec in specs.items():
+        timeout = found[name]["timeout"]
+        expected = (
+            timeout if isinstance(timeout, int) else local_deployment.function_timeout(timeout, {})
+        )
+        assert spec["timeout"] == expected, name
+
+
+def test_a_function_timeout_is_read_as_lambda_reads_it() -> None:
+    names = {"Seconds": "45"}
+    assert local_deployment.function_timeout(60, names) == 60
+    assert local_deployment.function_timeout({"Ref": "Seconds"}, names) == 45
+    # No Timeout in the template: Lambda's own default.
+    assert local_deployment.function_timeout(None, names) == 3
+    assert local_deployment.function_timeout({"Ref": "Unknown"}, {}) == 3
+
+
 class _ClosingConnection:
     """A pipe end whose ``recv`` waits until ``close`` and then reports EOF."""
 
@@ -623,6 +710,79 @@ def test_a_setting_in_the_shell_wins_over_the_same_line_in_config_env(tmp_path) 
     assert "LMA_LOCAL_AWS_REGION=eu-west-1" in lines
 
 
+def _launcher_function(name: str) -> str:
+    text = (REPO / "lma-local").read_text()
+    start = text.index(f"\n{name}() {{\n") + 1
+    return text[start : text.index("\n}\n", start) + 3]
+
+
+def _run_with_retry(tmp_path, command_body: str) -> subprocess.CompletedProcess:
+    script = tmp_path / "retry.sh"
+    script.write_text(
+        "set -eu\n"
+        'say() { printf "%s\\n" "$*"; }\n'
+        f'sleep() {{ echo "$1" >>"{tmp_path}/waits"; }}\n'
+        f'STATE_DIR="{tmp_path}"\n'
+        f"{_launcher_function('retry_rate_limited')}"
+        f"fake() {{\n{command_body}\n}}\n"
+        'rc=0; retry_rate_limited fake || rc=$?; echo "exit=$rc"\n'
+    )
+    return subprocess.run(
+        ["sh", str(script)], capture_output=True, text=True, timeout=30, check=True, cwd=tmp_path
+    )
+
+
+def test_the_launcher_pulls_again_when_the_registry_rate_limits_it(tmp_path) -> None:
+    result = _run_with_retry(
+        tmp_path,
+        'n=$(( $(cat calls 2>/dev/null || echo 0) + 1 )); echo "$n" >calls\n'
+        '[ "$n" -ge 3 ] && return 0\n'
+        'echo "Error response from daemon: toomanyrequests: Rate exceeded"; return 1',
+    )
+    assert "exit=0" in result.stdout
+    assert (tmp_path / "calls").read_text().strip() == "3"
+    assert (tmp_path / "waits").read_text().split() == ["20", "40"]
+
+
+def test_the_launcher_stops_at_once_on_any_other_failure(tmp_path) -> None:
+    result = _run_with_retry(tmp_path, 'echo "no such service"; return 7')
+    assert "exit=7" in result.stdout
+    assert not (tmp_path / "waits").exists()
+
+
+def test_the_launcher_gives_up_after_five_rate_limited_attempts(tmp_path) -> None:
+    result = _run_with_retry(tmp_path, 'echo "toomanyrequests: Rate exceeded"; return 1')
+    assert "exit=1" in result.stdout
+    assert (tmp_path / "waits").read_text().split() == ["20", "40", "80", "160"]
+
+
+def test_a_command_run_for_a_terminal_is_retried_when_its_output_is_not_one(tmp_path) -> None:
+    # --tty runs the command straight to a terminal; here stdout is a pipe, so the
+    # command's output is read and a rate-limited attempt is run again.
+    script = tmp_path / "retry.sh"
+    script.write_text(
+        "set -eu\n"
+        'say() { printf "%s\\n" "$*"; }\n'
+        "sleep() { :; }\n"
+        f'STATE_DIR="{tmp_path}"\n'
+        f"{_launcher_function('retry_rate_limited')}"
+        'fake() { n=$(( $(cat calls 2>/dev/null || echo 0) + 1 )); echo "$n" >calls; '
+        '[ "$n" -ge 2 ] && return 0; echo "toomanyrequests"; return 1; }\n'
+        "retry_rate_limited --tty fake\n"
+    )
+    subprocess.run(["sh", str(script)], capture_output=True, timeout=30, check=True, cwd=tmp_path)
+    assert (tmp_path / "calls").read_text().strip() == "2"
+    assert not list(tmp_path.glob("registry-retry.log*"))
+
+
+def test_up_pulls_the_images_it_does_not_build_with_the_retry() -> None:
+    text = (REPO / "lma-local").read_text()
+    up = text[text.index("\n    up)\n") : text.index("\n        ;;\n", text.index("\n    up)\n"))]
+    assert "retry_rate_limited compose pull --ignore-buildable --policy missing" in up
+    assert "retry_rate_limited --tty compose build" in up
+    assert up.index("compose pull") < up.index("compose up")
+
+
 def test_an_unknown_command_lists_every_command() -> None:
     result = subprocess.run(
         ["sh", str(REPO / "lma-local"), "no-such-command"],
@@ -665,6 +825,25 @@ def test_only_the_ui_and_the_transcriber_are_published_and_only_on_loopback() ->
     for overlay in ("docker-compose.aws.yml", "docker-compose.transcribe.yml"):
         for name, service in _compose(overlay)["services"].items():
             assert not service.get("ports"), f"{overlay} publishes a port for {name}"
+
+
+def test_dynamodb_local_runs_from_the_aws_image_and_is_not_built() -> None:
+    services = _compose("docker-compose.yml")["services"]
+    official = "public.ecr.aws/aws-dynamodb-local/aws-dynamodb-local:"
+    for name in ("dynamodb", "dynamodb-volume"):
+        assert services[name]["image"].startswith(official), name
+        assert "build" not in services[name], name
+    assert not (COMPOSE_DIR / "dynamodb").exists()
+    # Only the one-time ownership step runs as root, and it has no network.
+    assert "user" not in services["dynamodb"]
+    assert services["dynamodb-volume"]["network_mode"] == "none"
+    assert services["dynamodb"]["depends_on"] == {
+        "dynamodb-volume": {"condition": "service_completed_successfully"}
+    }
+    # Every other image the deployment builds is built from this repository.
+    for name, service in services.items():
+        if name not in ("dynamodb", "dynamodb-volume"):
+            assert "build" in service, name
 
 
 def test_the_server_binds_all_addresses_only_in_its_container_behind_a_loopback_publish() -> None:

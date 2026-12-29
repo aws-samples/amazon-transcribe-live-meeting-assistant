@@ -17,16 +17,18 @@
 5. creates an MCP API key as the MCP Servers page does (``generateMCPApiKey``),
    connects to ``/mcp`` with an MCP client (the ``mcp`` package's streamable
    HTTP client), lists the tools, calls ``list_meetings`` and requires the
-   meeting in its answer; requires a request with no key, a wrong key or a
-   browser page's other origin to be refused; then revokes the key;
+   meeting in its answer with ``hasTranscript``; requires a request with no
+   key, a wrong key or a browser page's other origin to be refused; then
+   revokes the key;
 6. with ``--assistant`` (Amazon Bedrock on), asks the meeting assistant a
    question (``sendChatMessage``) and requires a complete answer over
    ``onAddChatToken``, then requires the end-of-meeting summary;
 7. with ``--assistant`` and ``--stream-url`` (the server's internal stream
    endpoint), writes a scripted meeting into the call data stream and requires
    each AI feature a local deployment turns on to have done its work
-   (``ai_smoke``): the wake phrase, live guidance, whiteboards, the agenda,
-   speaker naming and the summary.
+   (``ai_smoke``): the wake phrase, live guidance, whiteboards (read promptly
+   while their runs go on), the agenda, speaker naming and the summary, whose
+   action items and topics ``get_meeting_summary`` must list over MCP.
 
 It prints a JSON summary and exits non-zero on the first failed check.
 
@@ -54,6 +56,8 @@ from typing import Any, Callable
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 STREAM_NAME = "lma-local-call-data"
+#: The longest a listMeetingWhiteboards call may take while whiteboard runs go on.
+WHITEBOARD_READ_SECONDS = 15.0
 DEFAULT_WAV = (
     REPO / "utilities" / "load-simulator" / "lma_load" / "fixtures" / "stereo-demo-call.wav"
 )
@@ -96,55 +100,45 @@ def mcp_client_transport(url: str, headers: dict) -> Any:
     return transport()
 
 
-async def check_mcp(
-    http: Any, post: Callable, base_url: str, headers: dict, id_token: str, call_id: str
-) -> dict:
-    """Step 5: an MCP client on the local MCP server, with a key made for it."""
+def tool_answer(result: Any) -> Any:
+    """An MCP tool call's answer, from its text content (JSON when it is JSON)."""
+    text = " ".join(getattr(c, "text", "") for c in result.content)
+    # isError in mcp 1.x, is_error in 2.x.
+    failed = getattr(result, "is_error", getattr(result, "isError", False))
+    check(not failed, f"the MCP tool call failed: {text[:300]}")
+    try:
+        return json.loads(text)
+    except ValueError:
+        return text
+
+
+async def with_mcp_key(
+    http: Any, post: Callable, base_url: str, headers: dict, id_token: str, use: Callable
+) -> Any:
+    """``await use(session, key)`` with an MCP client session on a key made for it,
+    revoked afterwards; None when the local user already has a key (one per user,
+    and the smoke test does not revoke one it did not make)."""
     from mcp import ClientSession  # noqa: PLC0415
 
-    url = f"{base_url}/mcp"
     status, keys = await post("/op/listMCPApiKeys", {"arguments": {}}, id_token)
     check(status == 200 and isinstance(keys, list), f"listMCPApiKeys: HTTP {status} {keys}")
     if keys:
-        # One key per user; the smoke test does not revoke one it did not make.
-        return {"skipped": "the local user already has an MCP API key"}
+        return None
     status, made = await post("/op/generateMCPApiKey", {"arguments": {"scope": "read"}}, id_token)
     check(
         status == 200 and str((made or {}).get("keyValue", "")).startswith("lma_"),
         f"generateMCPApiKey: HTTP {status} {made}",
     )
     key, prefix = made["keyValue"], made["keyPrefix"]
-    result: dict = {"keyPrefix": prefix}
-    ping = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
     try:
-        refusals = {
-            "no key": {},
-            "a wrong key": {"x-api-key": "lma_00000000-0000-0000-0000-000000000000"},
-            "another origin": {"x-api-key": key, "Origin": "http://example.com"},
-        }
-        for reason, extra in refusals.items():
-            async with http.post(url, json=ping, headers={**headers, **extra}) as response:
-                check(
-                    response.status == 403,
-                    f"an MCP request with {reason} is refused with 403, not {response.status}",
-                )
         # The checks are made after the client closes: inside its task groups
         # a failed check would be reported as an exception group.
-        async with mcp_client_transport(url, {**headers, "x-api-key": key}) as streams:
-            read, write = streams[0], streams[1]
-            async with ClientSession(read, write) as session:
+        async with mcp_client_transport(
+            f"{base_url}/mcp", {**headers, "x-api-key": key}
+        ) as streams:
+            async with ClientSession(streams[0], streams[1]) as session:
                 hello = await session.initialize()
-                tools = await session.list_tools()
-                listed = await session.call_tool("list_meetings", {})
-        names = sorted(tool.name for tool in tools.tools)
-        check("list_meetings" in names, f"tools/list has no list_meetings: {names}")
-        text = " ".join(getattr(c, "text", "") for c in listed.content)
-        # isError in mcp 1.x, is_error in 2.x.
-        failed = getattr(listed, "is_error", getattr(listed, "isError", False))
-        check(not failed, f"list_meetings failed: {text[:300]}")
-        check(call_id in text, f"list_meetings does not list {call_id}: {text[:300]}")
-        info = getattr(hello, "server_info", None) or getattr(hello, "serverInfo", None)
-        result.update(server=getattr(info, "name", ""), tools=len(names), listedMeeting=True)
+                answers = await use(session, key)
     except BaseException:
         # The key is revoked either way; the first failure is the one reported.
         try:
@@ -156,9 +150,71 @@ async def check_mcp(
         "/op/revokeMCPApiKey", {"arguments": {"keyPrefix": prefix}}, id_token
     )
     check(status == 200 and revoked is True, f"revokeMCPApiKey: HTTP {status} {revoked}")
-    async with http.post(url, json=ping, headers={**headers, "x-api-key": key}) as response:
+    return {"key": key, "prefix": prefix, "hello": hello, "answers": answers}
+
+
+async def check_mcp(
+    http: Any, post: Callable, base_url: str, headers: dict, id_token: str, call_id: str
+) -> dict:
+    """Step 5: an MCP client on the local MCP server, with a key made for it."""
+    url = f"{base_url}/mcp"
+    ping = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+
+    async def use(session: Any, key: str) -> dict:
+        refusals = {
+            "no key": {},
+            "a wrong key": {"x-api-key": "lma_00000000-0000-0000-0000-000000000000"},
+            "another origin": {"x-api-key": key, "Origin": "http://example.com"},
+        }
+        for reason, extra in refusals.items():
+            async with http.post(url, json=ping, headers={**headers, **extra}) as response:
+                check(
+                    response.status == 403,
+                    f"an MCP request with {reason} is refused with 403, not {response.status}",
+                )
+        return {
+            "tools": await session.list_tools(),
+            "listed": await session.call_tool("list_meetings", {}),
+        }
+
+    made = await with_mcp_key(http, post, base_url, headers, id_token, use)
+    if made is None:
+        return {"skipped": "the local user already has an MCP API key"}
+    names = sorted(tool.name for tool in made["answers"]["tools"].tools)
+    check("list_meetings" in names, f"tools/list has no list_meetings: {names}")
+    listed = tool_answer(made["answers"]["listed"])
+    meetings = (listed or {}).get("meetings") if isinstance(listed, dict) else None
+    entry = next((m for m in meetings or [] if m.get("meetingId") == call_id), None)
+    check(entry is not None, f"list_meetings does not list {call_id}: {str(listed)[:300]}")
+    # The meeting was transcribed (its audio is not recorded locally).
+    check(entry.get("hasTranscript") is True, f"list_meetings says no transcript: {entry}")
+    info = getattr(made["hello"], "server_info", None) or getattr(made["hello"], "serverInfo", None)
+    # A revoked key is refused.
+    async with http.post(url, json=ping, headers={**headers, "x-api-key": made["key"]}) as response:
         check(response.status == 403, f"a revoked key is refused with 403, not {response.status}")
-    return result
+    return {
+        "keyPrefix": made["prefix"],
+        "server": getattr(info, "name", ""),
+        "tools": len(names),
+        "listedMeeting": True,
+        "hasTranscript": True,
+    }
+
+
+async def check_mcp_summary(
+    http: Any, post: Callable, base_url: str, headers: dict, id_token: str, call_id: str
+) -> dict:
+    """Step 7: ``get_meeting_summary`` lists the summary's action items and topics."""
+
+    async def use(session: Any, _key: str) -> Any:
+        return await session.call_tool("get_meeting_summary", {"meetingId": call_id})
+
+    made = await with_mcp_key(http, post, base_url, headers, id_token, use)
+    if made is None:
+        return {"skipped": "the local user already has an MCP API key"}
+    answer = tool_answer(made["answers"])
+    answer = answer if isinstance(answer, dict) else {}
+    return {"actionItems": answer.get("actionItems") or [], "topics": answer.get("topics") or []}
 
 
 def frames_of(message: dict, subscription: str, field: str) -> list:
@@ -440,9 +496,25 @@ async def run(args: argparse.Namespace) -> dict:
             check(features["wakePhraseAnswer"], f"the wake phrase was not answered: {features}")
             check(features["whiteboardPanelsWritten"], f"the whiteboard is empty: {features}")
             check(features["summary"], f"no summary: {features}")
+            # A whiteboard run calls the API for fields its own function serves;
+            # those calls, and the smoke test's reads beside them, are answered
+            # at once, not after the run (30 s and more while it waited for itself).
+            check(
+                features["whiteboardListSecondsMax"] < WHITEBOARD_READ_SECONDS,
+                f"listMeetingWhiteboards took {features['whiteboardListSecondsMax']} s",
+            )
+            mcp_summary = await check_mcp_summary(
+                http, post, args.base_url, headers, id_token, features["callId"]
+            )
+            summary["aiFeatures"]["mcpSummary"] = mcp_summary
+            if not mcp_summary.get("skipped"):
+                check(
+                    mcp_summary["actionItems"] and mcp_summary["topics"],
+                    f"get_meeting_summary lists no action items or no topics: {mcp_summary}",
+                )
             summary["checks"].append(
                 "AI features: wake phrase, live guidance, whiteboards, agenda, speaker naming "
-                "and summary"
+                "and summary, with its action items and topics over MCP"
             )
 
         listener.cancel()

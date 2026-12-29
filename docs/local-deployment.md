@@ -47,11 +47,14 @@ joins it from your computer (see [Virtual Participant](#virtual-participant)).
   what Amazon Transcribe uses if you choose it in place of the local speech engine.
   See [AWS credentials](#aws-credentials).
 
-The first `make local-up` builds five images and takes several minutes (about ten on a
+The first `make local-up` builds four images and takes several minutes (about ten on a
 recent laptop; most of it is the transcriber's media tools, the web UI and the Virtual Participant's
 browser). Later starts
 take seconds. The images are built on your machine for its own architecture,
-`linux/amd64` or `linux/arm64`.
+`linux/amd64` or `linux/arm64`. DynamoDB Local is not built: it runs from AWS's own
+image, `public.ecr.aws/aws-dynamodb-local/aws-dynamodb-local`, which Docker pulls on
+each machine the first time, and which is used under its own
+[licence](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocal.html).
 
 ## Commands
 
@@ -101,7 +104,7 @@ When a variable is set in both places, the value in your shell is used, so
 | `transcriber` | built from `lma-websocket-transcriber-stack/source/app` | The same WebSocket transcriber a stack runs on AWS Fargate |
 | `asr` | built from `local-deployment/asr/Dockerfile` | LMA's streaming speech recognition and diarization server ([MicroVM ASR](microvm-asr.md)) |
 | `vp` | built from `lma-virtual-participant-stack/backend` | The [Virtual Participant](virtual-participant.md), the same image a stack runs; waits for a meeting to join |
-| `dynamodb` | DynamoDB Local | The tables: meetings, transcripts, configuration |
+| `dynamodb` | AWS's DynamoDB Local image (`public.ecr.aws/aws-dynamodb-local/aws-dynamodb-local`), pulled, not built | The tables: meetings, transcripts, configuration |
 
 The browser connects to two ports, both on `127.0.0.1`: the web UI and API, and the
 transcriber, which the **Stream Audio** page streams to. Meeting audio goes from the
@@ -113,8 +116,12 @@ The `lma` container runs the code a stack deploys, from the same source tree: th
 authorizer, dispatcher and realtime handler, the call event processor, the resolver
 functions, the meeting assistant and its orchestrator, the summary, and the MCP server
 and its API key authorizer. Each function
-runs in a process of its own, with the environment its CloudFormation template gives it.
-What a stack does with AWS services, the local deployment does in that container:
+runs in a process of its own, with the environment and the timeout its CloudFormation
+template gives it, and one invocation at a time in each process. An invocation that comes
+while all of a function's processes are busy gets another process, as Lambda starts
+another execution environment, up to four per function; the further processes stay for
+the next invocations, and each holds its own copy of the function's code in the `lma`
+container's memory. What a stack does with AWS services, the local deployment does in that container:
 
 - **Amazon Kinesis** (the call data stream): a queue in the server that hands the
   records to the call event processor in order, in the event shape Lambda uses.
