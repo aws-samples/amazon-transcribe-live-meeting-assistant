@@ -222,7 +222,11 @@ def verify(event: Dict[str, Any]) -> Dict[str, Any]:
         "Readable": parsed["Readable"],
         "NoticeVisible": parsed["NoticeVisible"],
         "NoticeMatches": parsed["NoticeMatches"],
-        "Replies": parsed["Replies"],
+        # ReadName (the letters an avatar showed) is for the check only.
+        "Replies": [
+            {key: value for key, value in reply.items() if key != "ReadName"}
+            for reply in parsed["Replies"]
+        ],
         "AnyObjection": parsed["AnyObjection"],
         "Details": {
             "ModelId": model_id,
