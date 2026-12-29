@@ -92,7 +92,7 @@ AREAS: dict[str, str] = {
     "agent_instructions": "CLAUDE.md, AGENTS.md and .claude/ at any depth (instructions)",
     "docs_site": "the docs site's build: its package files, scripts and Astro config",
     "demo_recorder": "product demo recorder, its helpers and the synthetic meeting kit",
-    "local_mode": "local mode (scripts/local): the local API server, its bootstrap and tests",
+    "local": "scripts/local: the local API server's parts and their tests",
     "release_tooling": "the release script (scripts/release.py, make release)",
     "solution_profile": (
         "the solution profile, its vendored contract and its check, and every file the "
@@ -342,11 +342,11 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
     ("integ-tests/**", "integ_plumbing"),
     ("scripts/security/**", "security_tests"),
     # --- demo recorder and tooling -------------------------------------------
-    ("scripts/local/**", "local_mode"),
+    ("scripts/local/**", "local"),
     # The local deployment (docs/local-deployment.md): its compose files and
     # images are read by scripts/local/test_local_deployment.py.
-    ("local-deployment/**", "local_mode"),
-    ("lma-local", "local_mode"),
+    ("local-deployment/**", "local"),
+    ("lma-local", "local"),
     ("scripts/ux_recorder*.py", "demo_recorder"),
     ("scripts/ux_test_session.py", "demo_recorder"),
     ("scripts/demo_storyboards.yaml", "demo_recorder"),
@@ -584,28 +584,28 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # WebSocket START frame to the schema, the configuration layer and the
     # transcriber's CallMetaData (scripts/tests/test_synthetic_meetings.py).
     ("lma-ai-stack/source/api/schema.graphql", "demo_recorder"),
-    # Local mode runs the API's own handlers in process and imports one resolver
-    # (scripts/local/test_local_mode.py).
-    (f"{FUNCTIONS}/api_authorizer/**", "local_mode"),
-    (f"{FUNCTIONS}/api_dispatcher/**", "local_mode"),
-    (f"{FUNCTIONS}/realtime_handler/**", "local_mode"),
-    (f"{FUNCTIONS}/meeting_reopen_resolver/**", "local_mode"),
+    # The local API server runs the API's own handlers in process and imports one
+    # resolver (scripts/local/test_local_api.py).
+    (f"{FUNCTIONS}/api_authorizer/**", "local"),
+    (f"{FUNCTIONS}/api_dispatcher/**", "local"),
+    (f"{FUNCTIONS}/realtime_handler/**", "local"),
+    (f"{FUNCTIONS}/meeting_reopen_resolver/**", "local"),
     # The local deployment stands in for the launch calls the Virtual Participant
     # Manager makes (scripts/local/local_vp.py, scripts/local/test_local_vp.py).
-    (f"{FUNCTIONS}/virtual_participant_manager/**", "local_mode"),
+    (f"{FUNCTIONS}/virtual_participant_manager/**", "local"),
     # The local deployment's tests read the functions it runs from the templates
     # (scripts/local/test_local_deployment.py), the meeting assistant's included.
-    ("lma-meetingassist-setup-stack/template.yaml", "local_mode"),
-    ("lma-cognito-stack/deployment/lma-cognito-stack.yaml", "local_mode"),
+    ("lma-meetingassist-setup-stack/template.yaml", "local"),
+    ("lma-cognito-stack/deployment/lma-cognito-stack.yaml", "local"),
     # The local deployment's MCP server builds the events the MCP authorizer and
     # server functions read, and its scripted meeting is checked against speaker
     # naming's rules (scripts/local/test_local_ai_mcp.py).
-    (f"{FUNCTIONS}/mcp_api_key_authorizer/**", "local_mode"),
-    (f"{FUNCTIONS}/mcp_analytics/**", "local_mode"),
-    (f"{FUNCTIONS}/speaker_name_resolver/**", "local_mode"),
+    (f"{FUNCTIONS}/mcp_api_key_authorizer/**", "local"),
+    (f"{FUNCTIONS}/mcp_analytics/**", "local"),
+    (f"{FUNCTIONS}/speaker_name_resolver/**", "local"),
     # The local deployment's server image must install every package the
     # functions require (scripts/local/test_local_deployment.py reads each one).
-    (f"{FUNCTIONS}/*/requirements.txt", "local_mode"),
+    (f"{FUNCTIONS}/*/requirements.txt", "local"),
     (f"{LAYERS}/configuration_layer/lma_channels/__init__.py", "demo_recorder"),
     (f"{TRANSCRIBER}/source/app/src/calleventdata/eventtypes.ts", "demo_recorder"),
     # ...and its cleanup to the partitions the meeting delete removes.
@@ -763,7 +763,7 @@ STEPS: dict[str, Step] = {
         "layers",
         "pr_review",
         "demo_recorder",
-        "local_mode",
+        "local",
         "python_tooling",
         "solution_profile_check",
         "release_tooling",
@@ -833,12 +833,11 @@ STEPS: dict[str, Step] = {
         "docs",
         "templates",
     ),
-    # Local mode's unit tests import the API's authorizer, dispatcher and realtime
-    # handler, the configuration layer, and read the templates' tables and
-    # functions and the route map; the emulator smoke test skips in CI (no
-    # emulator), and is run locally.
-    "local_mode": _step(
-        "Local mode tests", "local_mode", "layers", "templates", "config_stacks", "api_definition"
+    # The scripts/local unit tests import the API's authorizer, dispatcher and
+    # realtime handler, the configuration layer, and read the templates' tables
+    # and functions and the route map.
+    "local": _step(
+        "scripts/local tests", "local", "layers", "templates", "config_stacks", "api_definition"
     ),
     # Seconds. Runs for the profile and its check, for the files its cross-checks
     # read, and for any file the profile cites as evidence (a deleted or renamed

@@ -395,11 +395,6 @@ Region that writes access logs, not only LMA's.
 update commands keep working, but they have no effect. They will be removed in
 a later release.
 
-## Running the API locally
-
-For development, `make local-api` runs the same dispatcher and realtime handler
-on your machine, bound to `127.0.0.1`. See [Local mode](local-mode.md).
-
 ## Related
 
 - [LMA SDK](lma-sdk.md): `client.api` calls the REST API from Python.

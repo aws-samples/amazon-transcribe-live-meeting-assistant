@@ -1,4 +1,4 @@
-# Local mode (scripts/local): what the local API server adds to the repository's
+# scripts/local: what the local API server and its tests add to the repository's
 # virtual environment, which already has boto3, PyYAML and pytest (make setup-python).
 aiohttp==3.14.5
 # The API authorizer verifies ID tokens with PyJWT (its own requirements.txt).

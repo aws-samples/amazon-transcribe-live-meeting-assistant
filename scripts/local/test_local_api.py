@@ -1,10 +1,9 @@
 # Copyright (c) 2025 Amazon.com
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
-"""Unit tests of local mode (scripts/local): the bind and endpoint checks, the
-dev tokens, the IAM route's signature check, the template reader, the local
-invoker and the server's Host and Origin checks. No AWS and no emulator; the
-round trip through a running server is test_local_smoke.py."""
+"""Unit tests of the local API server's parts (scripts/local): the dev tokens,
+the IAM route's signature check, the template reader, the local invoker and
+the server's Host and Origin checks. No AWS."""
 
 from __future__ import annotations
 
@@ -23,85 +22,12 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import api_server  # noqa: E402
-import bootstrap_tables  # noqa: E402
 import local_auth  # noqa: E402
 import templates  # noqa: E402
 from local_invoker import LocalInvoker  # noqa: E402
 
 sys.path.insert(0, str(templates.CONFIGURATION_LAYER))
 sys.path.insert(0, str(templates.AI_STACK / "source" / "lambda_functions" / "api_authorizer"))
-
-
-# ── binding and endpoints ───────────────────────────────────────────────────
-
-
-def test_binds_loopback_only():
-    assert api_server.check_bind("127.0.0.1") == "127.0.0.1"
-
-
-@pytest.mark.parametrize(
-    "host", ["0.0.0.0", "::", "::1", "192.168.1.10", "10.0.0.1", "localhost", "", "127.0.0.2"]
-)
-def test_refuses_every_other_bind_address(host):
-    with pytest.raises(api_server.StartupRefused):
-        api_server.check_bind(host)
-
-
-def test_cli_refuses_a_non_loopback_host(monkeypatch):
-    monkeypatch.setenv("AWS_ENDPOINT_URL", "https://127.0.0.1:9297")
-    with pytest.raises(api_server.StartupRefused):
-        api_server.main(["serve", "--host", "0.0.0.0", "--auth", "dev"])
-
-
-def test_requires_local_endpoints_for_every_service():
-    local = {"AWS_ENDPOINT_URL": "https://127.0.0.1:9297"}
-    bootstrap_tables.require_local_endpoints(environ=local)
-    bootstrap_tables.require_local_endpoints(
-        environ={**local, "AWS_ENDPOINT_URL_DYNAMODB": "http://localhost:8000"}
-    )
-    with pytest.raises(SystemExit):
-        bootstrap_tables.require_local_endpoints(environ={})
-    with pytest.raises(SystemExit):
-        bootstrap_tables.require_local_endpoints(
-            environ={
-                **local,
-                "AWS_ENDPOINT_URL_DYNAMODB": "https://dynamodb.us-east-1.amazonaws.com",
-            }
-        )
-    with pytest.raises(SystemExit):
-        bootstrap_tables.require_local_endpoints(
-            environ={
-                **local,
-                "AWS_ENDPOINT_URL_COGNITO_IDENTITY_PROVIDER": "https://cognito-idp.us-east-1.amazonaws.com",
-            }
-        )
-    with pytest.raises(SystemExit):
-        # Service-specific local endpoints alone leave every other service on AWS.
-        bootstrap_tables.require_local_endpoints(
-            environ={
-                "AWS_ENDPOINT_URL_DYNAMODB": "http://localhost:8000",
-                "AWS_ENDPOINT_URL_S3": "https://127.0.0.1:9297",
-                "AWS_ENDPOINT_URL_SECRETSMANAGER": "https://127.0.0.1:9297",
-            }
-        )
-
-
-def test_cognito_mode_needs_a_pool_and_client(monkeypatch):
-    monkeypatch.setenv("AWS_ENDPOINT_URL", "https://127.0.0.1:9297")
-    monkeypatch.delenv("LMA_LOCAL_USER_POOL_ID", raising=False)
-    monkeypatch.delenv("LMA_LOCAL_CLIENT_ID", raising=False)
-    monkeypatch.delenv("LMA_LOCAL_AUTH", raising=False)
-    with pytest.raises(api_server.StartupRefused):
-        api_server.main(["serve"])
-
-
-def test_cognito_issuer():
-    assert (
-        api_server.cognito_issuer("us-west-2_AbC123")
-        == "https://cognito-idp.us-west-2.amazonaws.com/us-west-2_AbC123"
-    )
-    with pytest.raises(api_server.StartupRefused):
-        api_server.cognito_issuer("not-a-pool")
 
 
 # ── dev tokens ──────────────────────────────────────────────────────────────
@@ -332,7 +258,7 @@ def test_invoker_answers_a_function_it_cannot_import():
     from lma_api.errors import ApiError  # noqa: PLC0415
 
     def loader(_name, _spec):
-        raise ImportError("needs a package local mode does not install")
+        raise ImportError("needs a package that is not installed")
 
     invoker = LocalInvoker({}, functions=SPEC, loader=loader)
     with pytest.raises(ApiError) as raised:

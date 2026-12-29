@@ -1,14 +1,11 @@
-#!/usr/bin/env python3
 # Copyright (c) 2025 Amazon.com
 # This file is licensed under the MIT-0 License.
 # See the LICENSE file in the project root for full license information.
-"""The LMA API on this machine: the REST routes and the realtime WebSocket,
-served by the same code as a deployed stack, against local tables.
+"""The LMA API in one process: the REST routes and the realtime WebSocket,
+served by the same code as a deployed stack, against local tables
+(``LocalApi``, and ``make_app`` for its HTTP and WebSocket routes).
 
-    python3 scripts/local/api_server.py serve [--port 8787]
-    python3 scripts/local/api_server.py token --username alice --role Admin   # dev auth only
-
-What it serves (on ``127.0.0.1`` only; any other address is refused):
+What ``make_app`` serves:
 
 ``POST /op/{field}``
     An ID token in ``Authorization``, checked by the API's authorizer
@@ -16,7 +13,7 @@ What it serves (on ``127.0.0.1`` only; any other address is refused):
     dispatcher (``api_dispatcher``), as API Gateway would hand it over.
 ``POST /iam/op/{field}``
     A SigV4 signature (service ``execute-api``) made with this server's own AWS
-    credentials, which in local mode are the AWS Emulator's (``local_auth``).
+    credentials (``local_auth``).
 ``GET /ws``
     The realtime WebSocket: the authorizer checks the token the client offers
     as a subprotocol, then each frame goes to the realtime handler
@@ -29,32 +26,17 @@ run in process (``local_invoker.LocalInvoker``) and realtime frames go to the
 sockets of this server. Everything else -- authorization, validation, the
 resolvers, projection, publishing, the journal -- is the deployed code.
 
-Tables, buckets and the pagination secret come from ``bootstrap_tables.py``,
-in the AWS endpoint ``AWS_ENDPOINT_URL`` names; the server refuses to start
-unless that endpoint, and every ``AWS_ENDPOINT_URL_<SERVICE>`` override, is a
-loopback endpoint, so every AWS call it and the resolvers make stays local.
-
-Auth (``--auth`` or ``LMA_LOCAL_AUTH``):
-
-* ``cognito`` (default): tokens from the user pool given by
-  ``--user-pool-id`` / ``LMA_LOCAL_USER_POOL_ID`` and app client
-  ``--client-id`` / ``LMA_LOCAL_CLIENT_ID``, verified with the pool's
-  published keys.
-* ``dev``: tokens minted by ``api_server.py token`` with a key kept in
-  ``~/.lma-local`` (``local_auth``). A banner says so at startup.
-
-Requests from a browser must come from an allowed origin (``--allow-origin``,
-by default the vite dev server, ``http://localhost:5173`` and
-``http://127.0.0.1:5173``), and every request must name this server as its
-``Host``.
+Requests from a browser must come from an allowed origin, and every request
+must name this server as its ``Host``. This module starts no server: whatever
+serves ``make_app`` keeps it reachable from this machine only, and points
+``LocalApi``'s DynamoDB client at a local DynamoDB, not at an AWS account's
+tables.
 """
 
 from __future__ import annotations
 
-import argparse
 import asyncio
 import importlib.util
-import ipaddress
 import json
 import logging
 import os
@@ -70,8 +52,6 @@ sys.path.insert(0, str(HERE))
 import templates  # noqa: E402
 
 FUNCTIONS_DIR = templates.AI_STACK / "source" / "lambda_functions"
-DEFAULT_PORT = 8787
-DEFAULT_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
 LOCAL_ACCOUNT = "000000000000"
 REST_STAGE = "prod"
 REALTIME_STAGE = "live"
@@ -83,42 +63,6 @@ MAX_WS_MESSAGE_BYTES = 128 * 1024
 CORS_HEADERS = "authorization,content-type,x-amz-date,x-amz-security-token,x-amz-content-sha256"
 
 LOGGER = logging.getLogger("lma.local")
-
-
-class StartupRefused(SystemExit):
-    """The server will not start with these settings."""
-
-
-# ── settings ────────────────────────────────────────────────────────────────
-
-
-def check_bind(host: str) -> str:
-    """The bind address: 127.0.0.1, and nothing else."""
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        raise StartupRefused(
-            f"refusing to bind {host!r}: local mode binds 127.0.0.1 only"
-        ) from None
-    if str(address) != "127.0.0.1":
-        raise StartupRefused(f"refusing to bind {host}: local mode binds 127.0.0.1 only")
-    return "127.0.0.1"
-
-
-def cognito_issuer(user_pool_id: str) -> str:
-    region = user_pool_id.split("_", 1)[0]
-    if not region or "_" not in user_pool_id:
-        raise StartupRefused(f"{user_pool_id!r} is not a user pool id (<region>_<id>)")
-    return f"https://cognito-idp.{region}.amazonaws.com/{user_pool_id}"
-
-
-DEV_BANNER = """
-=====================================================================
- LMA local API: DEV AUTH (LMA_LOCAL_AUTH=dev)
- Tokens are minted on this machine with the key in {key}
- by `api_server.py token`. Not Cognito. Loopback and local data only.
-=====================================================================
-"""
 
 
 def local_names(prefix: str, api_url: str, tables: dict, buckets: dict, region: str) -> dict:
@@ -536,124 +480,3 @@ def make_app(api: LocalApi, host_names: Callable[[], set], *, iam_route: bool = 
         app.router.add_post(f"/{REST_STAGE}/iam/op/{{field}}", iam)
     app.router.add_get("/ws", websocket)
     return app
-
-
-async def serve(api: LocalApi, port: int, ready: Callable[[int], None] | None = None) -> None:
-    from aiohttp import web  # noqa: PLC0415
-
-    bound = {"port": port}
-
-    def host_names() -> set:
-        return {f"127.0.0.1:{bound['port']}", f"localhost:{bound['port']}"}
-
-    runner = web.AppRunner(make_app(api, host_names), access_log=None)
-    await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", port)
-    await site.start()
-    bound["port"] = site._server.sockets[0].getsockname()[1]  # noqa: SLF001
-    if ready:
-        ready(bound["port"])
-    try:
-        await asyncio.Event().wait()
-    finally:
-        await runner.cleanup()
-
-
-# ── the command line ────────────────────────────────────────────────────────
-
-
-def build_api(args: argparse.Namespace, out=print) -> LocalApi:
-    import bootstrap_tables  # noqa: PLC0415
-
-    check_bind(args.host)
-    bootstrap_tables.require_local_endpoints()
-    auth = (args.auth or os.environ.get("LMA_LOCAL_AUTH") or "cognito").strip().lower()
-    dev_jwks = None
-    user_pool_id = ""
-    if auth == "dev":
-        import local_auth  # noqa: PLC0415
-
-        key_path = local_auth.default_key_path()
-        dev_jwks = local_auth.dev_jwks_document(local_auth.load_or_create_dev_key(key_path))
-        issuer, client_ids = local_auth.DEV_ISSUER, [local_auth.DEV_CLIENT_ID]
-        print(DEV_BANNER.format(key=key_path), file=sys.stderr)
-    elif auth == "cognito":
-        pool = args.user_pool_id or os.environ.get("LMA_LOCAL_USER_POOL_ID", "")
-        client = args.client_id or os.environ.get("LMA_LOCAL_CLIENT_ID", "")
-        if not pool or not client:
-            raise StartupRefused(
-                "cognito auth needs --user-pool-id and --client-id (or LMA_LOCAL_USER_POOL_ID "
-                "and LMA_LOCAL_CLIENT_ID), the stack's user pool and web UI app client; "
-                "or set LMA_LOCAL_AUTH=dev to try the API with locally minted tokens"
-            )
-        issuer, client_ids = cognito_issuer(pool), [client]
-        user_pool_id = pool
-    else:
-        raise StartupRefused(f"--auth must be cognito or dev, not {auth!r}")
-    return LocalApi(
-        port=args.port,
-        prefix=args.prefix,
-        auth=auth,
-        issuer=issuer,
-        client_ids=client_ids,
-        allowed_origins=args.allow_origin or list(DEFAULT_ORIGINS),
-        dev_jwks=dev_jwks,
-        user_pool_id=user_pool_id,
-    )
-
-
-def announce(port: int) -> None:
-    print(
-        f"LMA local API listening on 127.0.0.1:{port}\n"
-        f"  VITE_LMA_API_URL=http://127.0.0.1:{port}\n"
-        f"  VITE_LMA_REALTIME_URL=ws://127.0.0.1:{port}/ws\n",
-        flush=True,
-    )
-
-
-def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(
-        description="The LMA API on this machine (see docs/local-mode.md)"
-    )
-    commands = parser.add_subparsers(dest="command", required=True)
-    run = commands.add_parser("serve", help="serve the REST routes and the realtime WebSocket")
-    run.add_argument("--host", default="127.0.0.1", help="must be 127.0.0.1")
-    run.add_argument("--port", type=int, default=DEFAULT_PORT)
-    run.add_argument("--prefix", default=templates.DEFAULT_PREFIX)
-    run.add_argument(
-        "--auth", choices=("cognito", "dev"), help="default: LMA_LOCAL_AUTH, else cognito"
-    )
-    run.add_argument("--user-pool-id")
-    run.add_argument("--client-id")
-    run.add_argument("--allow-origin", action="append", help="a browser origin (repeatable)")
-    token = commands.add_parser("token", help="mint a dev ID token (LMA_LOCAL_AUTH=dev only)")
-    token.add_argument("--username", required=True)
-    token.add_argument("--role", choices=("Admin", "User", "Participant"), default="User")
-    token.add_argument("--email")
-    token.add_argument("--seconds", type=int, default=3600)
-    args = parser.parse_args(argv)
-
-    if args.command == "token":
-        import local_auth  # noqa: PLC0415
-
-        key = local_auth.load_or_create_dev_key()
-        print(
-            local_auth.mint_dev_token(
-                key, args.username, args.role, email=args.email, seconds=args.seconds
-            )
-        )
-        return 0
-
-    logging.basicConfig(
-        level=os.environ.get("LOG_LEVEL", "INFO"), format="%(levelname)s %(name)s %(message)s"
-    )
-    api = build_api(args)
-    try:
-        asyncio.run(serve(api, args.port, announce))
-    except KeyboardInterrupt:
-        pass
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

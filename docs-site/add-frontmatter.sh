@@ -21,7 +21,7 @@ echo "📝 Adding frontmatter to documentation files..."
 DEFAULT_DEPLOYMENT="[cloud]"
 # Pages the deployment field is not required on (the same list as
 # NO_DEPLOYMENT_FIELD in lma-ai-stack/test/test_docs_deployment_frontmatter.py).
-NO_DEPLOYMENT_FIELD=" local-mode.md "
+NO_DEPLOYMENT_FIELD=" "
 
 count=0
 skipped=0
