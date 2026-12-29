@@ -489,7 +489,8 @@ def test_a_public_publish_makes_sources_as_readable_as_the_images():
 
 
 def test_the_publish_sets_no_lifecycle_rule_on_the_release_bucket():
-    """Release artifacts and sources/ are kept indefinitely (docs/deployment-artifacts.md)."""
+    """A tripwire, not a proof: no SDK code names the lifecycle configuration calls.
+    Release artifacts and sources/ are kept indefinitely (docs/deployment-artifacts.md)."""
     for path in (REPO / "lib" / "lma_sdk" / "lma_sdk").rglob("*.py"):
         assert "lifecycle_configuration" not in path.read_text(encoding="utf-8"), path
     assert "sources/" in (REPO / "docs" / "deployment-artifacts.md").read_text(encoding="utf-8")
@@ -543,3 +544,10 @@ def test_a_source_rpm_or_an_archive_is_not_guessed(tmp_path):
     entry, _ = _archive_package(tmp_path)
     with pytest.raises(SourcesError, match="by hand"):
         cli.new_entry(entry, "7:1.0-2")
+
+
+def test_every_container_image_has_a_sources_group():
+    keys = {key for images in publish_module.CONTAINER_IMAGES.values() for key, _, _ in images}
+    assert keys == set(publish_module.SOURCES_IMAGE_GROUPS)
+    spec = spec_module.load_spec(REPO)
+    assert set(publish_module.SOURCES_IMAGE_GROUPS.values()) | {publish_module.SOURCES_LAMBDA_GROUP} <= set(spec.groups)

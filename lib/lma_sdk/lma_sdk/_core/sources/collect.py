@@ -223,7 +223,8 @@ def materialize(package: Package, project_dir: Path, cache_dir: Path, fetch: Fet
             f"{package.build_from['dockerfile']} changed (generatedSha256 {found}); run "
             "`python -m lma_sdk._core.sources pin` and commit the spec and notices"
         )
-    path = cache_dir / f"{package.file_name}.{found[:16]}.tar"
+    inputs = hashlib.sha256((found + "".join(d.sha256 for d in package.downloads)).encode()).hexdigest()
+    path = cache_dir / f"{package.file_name}.{inputs[:16]}.tar"
     if not path.is_file():
         assemble_archive(package, members, generated, cache_dir / ".archive.part").replace(path)
     if check:

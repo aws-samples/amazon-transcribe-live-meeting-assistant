@@ -725,6 +725,11 @@ def test_an_image_context_carries_the_repository_notices(tmp_path):
 
     for name in lambda_build.NOTICE_FILES:
         assert (spec.context / "notices" / name).read_bytes() == (REPO_ROOT / name).read_bytes()
+    # ...and the SOURCES.txt of the spec's lambda group.
+    from lma_sdk._core.sources import spec as sources_spec
+
+    expected = sources_spec.render_notice(sources_spec.load_spec(REPO_ROOT), lambda_build.SOURCES_GROUP)
+    assert (spec.context / "notices" / "SOURCES.txt").read_text(encoding="utf-8") == expected
 
 
 def test_a_checkout_without_the_notices_is_refused_by_name(stack, tmp_path):

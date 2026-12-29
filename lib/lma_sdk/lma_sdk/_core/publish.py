@@ -1561,6 +1561,12 @@ class Publisher:
                     )
                 else:
                     check_runtime_image(layout_dir, record["digest"], key)
+            unmapped = sorted(set(records) - set(SOURCES_IMAGE_GROUPS))
+            if unmapped:
+                raise LMAPublishError(
+                    f"{stack_def.name}: SOURCES_IMAGE_GROUPS names no third-party-sources.json group for "
+                    f"{', '.join(unmapped)}"
+                )
             for group in sorted({SOURCES_IMAGE_GROUPS[key] for key in records}):
                 check_shipped_sources(
                     project_dir,

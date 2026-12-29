@@ -406,8 +406,8 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     (f"{VP}/backend/deploy-time-debian-packages.json", "vp_template"),
     # The SDK's third-party sources tests (test_sources.py) hold the spec to the
     # lockfiles it names, the notices rendered from it and the transcriber's ffmpeg
-    # build stage; the VP's notice test reads the spec's SOURCES.txt copy line.
-    ("third-party-sources.json", ("sdk_cli", "vp_template")),
+    # build stage.
+    ("third-party-sources.json", "sdk_cli"),
     (f"{UI}/package-lock.json", "sdk_cli"),
     ("lma-browser-extension-stack/package-lock.json", "sdk_cli"),
     (f"{VP}/backend/package-lock.json", "sdk_cli"),
