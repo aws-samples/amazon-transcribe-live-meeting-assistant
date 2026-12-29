@@ -13,7 +13,8 @@
 #   ./lma-local status     show the containers and the server's health
 #   ./lma-local logs [service]
 #   ./lma-local settings   print the LMA_LOCAL_* settings docker compose will see
-#   ./lma-local check-aws  check that your AWS credentials can use Amazon Bedrock
+#   ./lma-local check-aws  check that your AWS credentials (or Amazon Bedrock API key)
+#                          can use Amazon Bedrock
 #   ./lma-local smoke      stream a test recording and check the transcript, the MCP
 #                          server and (with Amazon Bedrock on) the AI features
 #   ./lma-local vp-smoke [--platform TEAMS|ZOOM|GOOGLE_MEET]
@@ -29,9 +30,10 @@
 #   LMA_LOCAL_TRANSCRIBER_PORT  the transcriber's port on 127.0.0.1 (8081)
 #                               (the MCP server is http://127.0.0.1:$LMA_LOCAL_PORT/mcp)
 #   LMA_LOCAL_SPEECH            asr (the local ASR engine, default) or transcribe
-#   LMA_LOCAL_AWS               on (default): use your AWS credentials for Amazon
-#                               Bedrock, which the AI features need; `up` checks them
-#                               first and refuses to start if they cannot be used.
+#   LMA_LOCAL_AWS               on (default): use your AWS credentials, or an Amazon
+#                               Bedrock API key, for Amazon Bedrock, which the AI
+#                               features need; `up` checks them first and refuses to
+#                               start if they cannot be used.
 #                               off: for tests only, with no AI features
 #   LMA_LOCAL_AWS_REGION        the Region for Amazon Bedrock and Transcribe (us-east-1)
 #   LMA_LOCAL_ASR_BUNDLE        the ASR model bundle (fastconformer-titanet-small)
@@ -41,6 +43,11 @@
 #   LMA_LOCAL_VP_SLOTS          how many Virtual Participants can be in meetings at once (1)
 #   LMA_LOCAL_IMAGE_TAG         the tag of the images it builds (latest), for a second checkout
 #   AWS_PROFILE, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN
+#   AWS_BEARER_TOKEN_BEDROCK    an Amazon Bedrock API key instead of AWS credentials,
+#                               for Amazon Bedrock only (not LMA_LOCAL_SPEECH=transcribe).
+#                               When credentials are set too, Amazon Bedrock uses the
+#                               key. Set it in the shell: it is passed to the server
+#                               container only, never written to a file or printed.
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -56,6 +63,11 @@ fail() { printf 'lma-local: %s\n' "$*" >&2; exit 1; }
 LMA_LOCAL_CONFIG=${LMA_LOCAL_CONFIG:-$STATE_DIR/config.env}
 if [ -f "$LMA_LOCAL_CONFIG" ]; then
     file_names=$(sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)=.*/\2/p' "$LMA_LOCAL_CONFIG")
+    # An Amazon Bedrock API key is a credential: it is taken from the shell only.
+    case " $(printf '%s ' $file_names)" in
+        *" AWS_BEARER_TOKEN_BEDROCK "*)
+            fail "$LMA_LOCAL_CONFIG sets AWS_BEARER_TOKEN_BEDROCK: remove that line and export the key in your shell instead (an Amazon Bedrock API key is never kept in a file)" ;;
+    esac
     shell_names=
     for name in $file_names; do
         if eval "[ -n \"\${$name+set}\" ]"; then
@@ -81,6 +93,8 @@ LMA_LOCAL_AWS=${LMA_LOCAL_AWS:-on}
 LMA_LOCAL_AWS_DIR=${LMA_LOCAL_AWS_DIR:-${HOME:-}/.aws}
 LMA_LOCAL_VP=${LMA_LOCAL_VP:-on}
 LMA_LOCAL_VP_SLOTS=${LMA_LOCAL_VP_SLOTS:-1}
+# What Amazon Bedrock is called with; prepare() decides it.
+BEDROCK_AUTH="AWS credentials"
 
 case "$LMA_LOCAL_SPEECH" in
     asr|transcribe) ;;
@@ -122,18 +136,18 @@ aws_on() {
     esac
 }
 
-# Your credentials must resolve and the default models must answer Amazon
-# Bedrock in LMA_LOCAL_AWS_REGION. Checked in a one-off container of the
+# Your credentials must resolve (or an Amazon Bedrock API key be set) and the
+# default models must answer Amazon Bedrock in LMA_LOCAL_AWS_REGION. Checked in a one-off container of the
 # server's image, with the credentials the server gets, so this machine needs
 # only Docker; it sends only Bedrock requests and the credential lookups they
 # need (scripts/local/aws_check.py).
 check_aws() {
     [ "$AWS_STATE" = "on" ] || return 0
-    say "Checking that your AWS credentials can use Amazon Bedrock in ${LMA_LOCAL_AWS_REGION:-us-east-1}..."
+    say "Checking that your $BEDROCK_AUTH can use Amazon Bedrock in ${LMA_LOCAL_AWS_REGION:-us-east-1}..."
     if ! compose run --rm --no-deps -T --entrypoint python3 \
             --user "$LMA_LOCAL_UID:$LMA_LOCAL_GID" \
             lma /opt/lma/scripts/local/aws_check.py; then
-        fail "${1:-}the AI features need Amazon Bedrock with your AWS credentials (see above). Fix them and run ./lma-local up again. (LMA_LOCAL_AWS=off starts it without any AI features; it is meant for tests only.)"
+        fail "${1:-}the AI features need Amazon Bedrock with your AWS credentials or an Amazon Bedrock API key (see above). Fix them and run ./lma-local up again. (LMA_LOCAL_AWS=off starts it without any AI features; it is meant for tests only.)"
     fi
 }
 
@@ -155,10 +169,19 @@ prepare() {
     if aws_on; then
         AWS_STATE=on
         # An empty AWS_PROFILE is not "no profile": pass only the ones that are set.
-        for name in AWS_PROFILE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN; do
+        for name in AWS_PROFILE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN \
+                AWS_BEARER_TOKEN_BEDROCK; do
             eval "value=\${$name:-}"
             [ -z "$value" ] && unset "$name"
         done
+        unset value
+        # With a key, Amazon Bedrock uses it (botocore's rule when both are set);
+        # credentials are then needed only for LMA_LOCAL_SPEECH=transcribe.
+        if [ -n "${AWS_BEARER_TOKEN_BEDROCK:-}" ]; then
+            BEDROCK_AUTH="Amazon Bedrock API key"
+        else
+            BEDROCK_AUTH="AWS credentials"
+        fi
         if [ ! -d "$LMA_LOCAL_AWS_DIR" ]; then
             mkdir -p "$STATE_DIR/no-aws-dir"
             LMA_LOCAL_AWS_DIR="$STATE_DIR/no-aws-dir"
@@ -167,6 +190,7 @@ prepare() {
         [ "$LMA_LOCAL_SPEECH" = "transcribe" ] && FILES="$FILES -f $COMPOSE_DIR/docker-compose.transcribe.yml"
     else
         AWS_STATE=off
+        BEDROCK_AUTH=
         [ "$LMA_LOCAL_SPEECH" = "transcribe" ] && fail "LMA_LOCAL_SPEECH=transcribe needs your AWS credentials (LMA_LOCAL_AWS=on)."
     fi
     # The Virtual Participant streams to the local speech engine, so it runs
@@ -236,7 +260,9 @@ case "$command" in
         say "  Username:  admin"
         say "  Password:  $(password)"
         say "  MCP:       http://127.0.0.1:$LMA_LOCAL_PORT/mcp (with an API key from the MCP Servers page)"
-        say "  Speech:    $LMA_LOCAL_SPEECH    Amazon Bedrock: $AWS_STATE    Virtual Participant: $VP_STATE"
+        bedrock_state=$AWS_STATE
+        [ "$AWS_STATE" = "on" ] && bedrock_state="on ($BEDROCK_AUTH)"
+        say "  Speech:    $LMA_LOCAL_SPEECH    Amazon Bedrock: $bedrock_state    Virtual Participant: $VP_STATE"
         say "Stop it with ./lma-local down (data is kept) or ./lma-local reset (data is deleted)."
         ;;
     down)
@@ -294,7 +320,7 @@ case "$command" in
         [ "$AWS_STATE" = "on" ] || fail "LMA_LOCAL_AWS=off: there is nothing to check"
         compose build lma
         check_aws
-        say "Your AWS credentials can use Amazon Bedrock."
+        say "Your $BEDROCK_AUTH can use Amazon Bedrock."
         ;;
     vp-smoke)
         docker_compose_ok

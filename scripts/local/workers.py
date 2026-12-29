@@ -390,6 +390,7 @@ def child_main(connection: Any, spec: dict, guard: dict) -> None:
         level=os.environ.get("LOG_LEVEL", "INFO"),
         format=f"%(levelname)s [{spec['id']}] %(name)s %(message)s",
     )
+    aws_guard.redact_logs()
     for name in spec.get("unset", []):
         os.environ.pop(name, None)
     os.environ.update({k: str(v) for k, v in spec["environment"].items()})
