@@ -2735,10 +2735,10 @@ from the image itself, never on the model's say-so alone:
 - **A typed reply.** The reply the record holds must be listed under its
   sender's name, its words must be in the transcript (at least 80% of them, in
   runs of 2 or more) and so must every word of the sender's name, and those
-  words, read with the same consent and objection
-  phrases the record's replies are read with (and the replies the Virtual
-  Participant always reads: *"LMA consent"*, *"LMA object"* and *"LMA no
-  consent"*), must say what the record holds.
+  words, read with the same consent and objection phrases the record's
+  replies are read with (and the replies the Virtual Participant always
+  reads: *"LMA consent"*, *"LMA object"* and *"LMA no consent"*), must say
+  what the record holds.
   A reply the model labels as consent whose words contain no consent phrase
   does not confirm a consent. Replies are looked for in the transcript with
   the notices in it taken out (every copy, since the notice is posted again
@@ -2751,9 +2751,9 @@ Everything else is `not_visible`: an image that does not decode, is too small,
 too large or blank (judged before any model call); a model answer that holds
 no JSON; a judging answer (the second call) that was cut off at the token
 limit, or either call's answer replaced by a content filter or guardrail; a
-confidence below 0.5; and any answer that
-claims the notice or a reply without the words to show it. A transcript (the
-first call) cut off at its token limit keeps the text it wrote before the cut. A model call that
+confidence below 0.5; and any answer that claims the notice or a reply
+without the words to show it. A transcript (the first call) cut off at its
+token limit keeps the text it wrote before the cut. A model call that
 fails outright (an error from Amazon Bedrock, such as throttling or a model
 not enabled) stores no result at all: the request reports that the evidence
 could not be checked, the entry keeps whatever check it had before (none, for
