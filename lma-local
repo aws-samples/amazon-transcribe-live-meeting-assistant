@@ -216,6 +216,39 @@ compose() {
     docker compose --project-directory "$COMPOSE_DIR" $FILES "$@"
 }
 
+# Registries limit anonymous pulls (public.ecr.aws answers "toomanyrequests:
+# Rate exceeded"), and CI runners share addresses. A command that fails with
+# that answer is run again after a wait (20, 40, 80 and 160 seconds); any other
+# failure ends the script at once. Its output is read through a file in the state
+# directory, so with --tty the command runs straight to the terminal instead,
+# keeping docker compose's progress display, and is not retried.
+retry_rate_limited() {
+    if [ "${1:-}" = "--tty" ]; then
+        shift
+        if [ -t 1 ]; then
+            "$@"
+            return
+        fi
+    fi
+    log="$STATE_DIR/registry-retry.log"
+    attempt=1
+    wait_s=20
+    while :; do
+        { rc=0; "$@" 2>&1 || rc=$?; echo "$rc" >"$log.status"; } | tee "$log"
+        status=$(cat "$log.status")
+        [ "$status" -eq 0 ] && break
+        if [ $attempt -ge 5 ] || ! grep -Eqi 'toomanyrequests|rate exceeded|429 too many requests' "$log"; then
+            rm -f "$log" "$log.status"
+            return "$status"
+        fi
+        say "lma-local: the image registry asked to slow down; trying again in $wait_s seconds (attempt $((attempt + 1)) of 5)..." >&2
+        sleep "$wait_s"
+        attempt=$((attempt + 1))
+        wait_s=$((wait_s * 2))
+    done
+    rm -f "$log" "$log.status"
+}
+
 health() {
     # Asked inside the container: the host may have no HTTP client.
     docker compose --project-directory "$COMPOSE_DIR" $FILES exec -T lma python3 -c \
@@ -249,7 +282,11 @@ case "$command" in
         docker_compose_ok
         prepare
         say "Building the local deployment (the first build takes several minutes)..."
-        compose build "$@"
+        # The images it does not build (DynamoDB Local) are pulled once each,
+        # before they are needed, and only when this machine does not have them.
+        retry_rate_limited compose pull --ignore-buildable --policy missing --quiet "$@"
+        # On a terminal the build keeps its progress display; in CI it is retried.
+        retry_rate_limited --tty compose build "$@"
         check_aws "not starting: "
         [ "$AWS_STATE" = "off" ] && say "LMA_LOCAL_AWS=off: starting without Amazon Bedrock, so with no AI features (for tests only)."
         compose up -d --remove-orphans "$@"

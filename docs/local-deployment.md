@@ -50,11 +50,14 @@ on your machine against the AWS Emulator, for developing the API and the web UI.
   what Amazon Transcribe uses if you choose it in place of the local speech engine.
   See [AWS credentials](#aws-credentials).
 
-The first `make local-up` builds five images and takes several minutes (about ten on a
+The first `make local-up` builds four images and takes several minutes (about ten on a
 recent laptop; most of it is the transcriber's media tools, the web UI and the Virtual Participant's
 browser). Later starts
 take seconds. The images are built on your machine for its own architecture,
-`linux/amd64` or `linux/arm64`.
+`linux/amd64` or `linux/arm64`. DynamoDB Local is not built: it runs from AWS's own
+image, `public.ecr.aws/aws-dynamodb-local/aws-dynamodb-local`, which Docker pulls on
+each machine the first time, and which is used under its own
+[licence](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocal.html).
 
 ## Commands
 
@@ -104,7 +107,7 @@ When a variable is set in both places, the value in your shell is used, so
 | `transcriber` | built from `lma-websocket-transcriber-stack/source/app` | The same WebSocket transcriber a stack runs on AWS Fargate |
 | `asr` | built from `local-deployment/asr/Dockerfile` | LMA's streaming speech recognition and diarization server ([MicroVM ASR](microvm-asr.md)) |
 | `vp` | built from `lma-virtual-participant-stack/backend` | The [Virtual Participant](virtual-participant.md), the same image a stack runs; waits for a meeting to join |
-| `dynamodb` | DynamoDB Local | The tables: meetings, transcripts, configuration |
+| `dynamodb` | AWS's DynamoDB Local image (`public.ecr.aws/aws-dynamodb-local/aws-dynamodb-local`), pulled, not built | The tables: meetings, transcripts, configuration |
 
 The browser connects to two ports, both on `127.0.0.1`: the web UI and API, and the
 transcriber, which the **Stream Audio** page streams to. Meeting audio goes from the

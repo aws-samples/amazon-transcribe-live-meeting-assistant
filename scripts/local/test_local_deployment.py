@@ -623,6 +623,79 @@ def test_a_setting_in_the_shell_wins_over_the_same_line_in_config_env(tmp_path) 
     assert "LMA_LOCAL_AWS_REGION=eu-west-1" in lines
 
 
+def _launcher_function(name: str) -> str:
+    text = (REPO / "lma-local").read_text()
+    start = text.index(f"\n{name}() {{\n") + 1
+    return text[start : text.index("\n}\n", start) + 3]
+
+
+def _run_with_retry(tmp_path, command_body: str) -> subprocess.CompletedProcess:
+    script = tmp_path / "retry.sh"
+    script.write_text(
+        "set -eu\n"
+        'say() { printf "%s\\n" "$*"; }\n'
+        f'sleep() {{ echo "$1" >>"{tmp_path}/waits"; }}\n'
+        f'STATE_DIR="{tmp_path}"\n'
+        f"{_launcher_function('retry_rate_limited')}"
+        f"fake() {{\n{command_body}\n}}\n"
+        'rc=0; retry_rate_limited fake || rc=$?; echo "exit=$rc"\n'
+    )
+    return subprocess.run(
+        ["sh", str(script)], capture_output=True, text=True, timeout=30, check=True, cwd=tmp_path
+    )
+
+
+def test_the_launcher_pulls_again_when_the_registry_rate_limits_it(tmp_path) -> None:
+    result = _run_with_retry(
+        tmp_path,
+        'n=$(( $(cat calls 2>/dev/null || echo 0) + 1 )); echo "$n" >calls\n'
+        '[ "$n" -ge 3 ] && return 0\n'
+        'echo "Error response from daemon: toomanyrequests: Rate exceeded"; return 1',
+    )
+    assert "exit=0" in result.stdout
+    assert (tmp_path / "calls").read_text().strip() == "3"
+    assert (tmp_path / "waits").read_text().split() == ["20", "40"]
+
+
+def test_the_launcher_stops_at_once_on_any_other_failure(tmp_path) -> None:
+    result = _run_with_retry(tmp_path, 'echo "no such service"; return 7')
+    assert "exit=7" in result.stdout
+    assert not (tmp_path / "waits").exists()
+
+
+def test_the_launcher_gives_up_after_five_rate_limited_attempts(tmp_path) -> None:
+    result = _run_with_retry(tmp_path, 'echo "toomanyrequests: Rate exceeded"; return 1')
+    assert "exit=1" in result.stdout
+    assert (tmp_path / "waits").read_text().split() == ["20", "40", "80", "160"]
+
+
+def test_a_command_run_for_a_terminal_is_retried_when_its_output_is_not_one(tmp_path) -> None:
+    # --tty runs the command straight to a terminal; here stdout is a pipe, so the
+    # command's output is read and a rate-limited attempt is run again.
+    script = tmp_path / "retry.sh"
+    script.write_text(
+        "set -eu\n"
+        'say() { printf "%s\\n" "$*"; }\n'
+        "sleep() { :; }\n"
+        f'STATE_DIR="{tmp_path}"\n'
+        f"{_launcher_function('retry_rate_limited')}"
+        'fake() { n=$(( $(cat calls 2>/dev/null || echo 0) + 1 )); echo "$n" >calls; '
+        '[ "$n" -ge 2 ] && return 0; echo "toomanyrequests"; return 1; }\n'
+        "retry_rate_limited --tty fake\n"
+    )
+    subprocess.run(["sh", str(script)], capture_output=True, timeout=30, check=True, cwd=tmp_path)
+    assert (tmp_path / "calls").read_text().strip() == "2"
+    assert not list(tmp_path.glob("registry-retry.log*"))
+
+
+def test_up_pulls_the_images_it_does_not_build_with_the_retry() -> None:
+    text = (REPO / "lma-local").read_text()
+    up = text[text.index("\n    up)\n") : text.index("\n        ;;\n", text.index("\n    up)\n"))]
+    assert "retry_rate_limited compose pull --ignore-buildable --policy missing" in up
+    assert "retry_rate_limited --tty compose build" in up
+    assert up.index("compose pull") < up.index("compose up")
+
+
 def test_an_unknown_command_lists_every_command() -> None:
     result = subprocess.run(
         ["sh", str(REPO / "lma-local"), "no-such-command"],
@@ -665,6 +738,25 @@ def test_only_the_ui_and_the_transcriber_are_published_and_only_on_loopback() ->
     for overlay in ("docker-compose.aws.yml", "docker-compose.transcribe.yml"):
         for name, service in _compose(overlay)["services"].items():
             assert not service.get("ports"), f"{overlay} publishes a port for {name}"
+
+
+def test_dynamodb_local_runs_from_the_aws_image_and_is_not_built() -> None:
+    services = _compose("docker-compose.yml")["services"]
+    official = "public.ecr.aws/aws-dynamodb-local/aws-dynamodb-local:"
+    for name in ("dynamodb", "dynamodb-volume"):
+        assert services[name]["image"].startswith(official), name
+        assert "build" not in services[name], name
+    assert not (COMPOSE_DIR / "dynamodb").exists()
+    # Only the one-time ownership step runs as root, and it has no network.
+    assert "user" not in services["dynamodb"]
+    assert services["dynamodb-volume"]["network_mode"] == "none"
+    assert services["dynamodb"]["depends_on"] == {
+        "dynamodb-volume": {"condition": "service_completed_successfully"}
+    }
+    # Every other image the deployment builds is built from this repository.
+    for name, service in services.items():
+        if name not in ("dynamodb", "dynamodb-volume"):
+            assert "build" in service, name
 
 
 def test_the_server_binds_all_addresses_only_in_its_container_behind_a_loopback_publish() -> None:
