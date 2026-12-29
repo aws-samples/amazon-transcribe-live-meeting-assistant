@@ -98,3 +98,13 @@ def test_a_summary_with_no_such_sections_lists_nothing():
         meeting = {"CallSummaryText": text}
         assert get_summary.parse_action_items(meeting) == []
         assert get_summary.parse_topics(meeting) == []
+
+
+def test_a_titled_section_without_items_falls_back_to_a_heading_elsewhere():
+    summary = json.dumps(
+        {
+            "ACTIONS": "Nothing was assigned in writing.",
+            "NOTES": "**Action Items**\n- Book the room",
+        }
+    )
+    assert get_summary.parse_action_items({"CallSummaryText": summary}) == ["Book the room"]

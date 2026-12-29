@@ -489,7 +489,11 @@ def test_each_function_has_its_template_timeout() -> None:
     found = templates.functions(extra=local_deployment.BACKEND_FUNCTIONS)
     assert specs["MeetingWhiteboardsFunction"]["timeout"] == 120
     for name, spec in specs.items():
-        assert spec["timeout"] == found[name]["timeout"], name
+        timeout = found[name]["timeout"]
+        expected = (
+            timeout if isinstance(timeout, int) else local_deployment.function_timeout(timeout, {})
+        )
+        assert spec["timeout"] == expected, name
 
 
 def test_a_function_timeout_is_read_as_lambda_reads_it() -> None:

@@ -252,7 +252,11 @@ LAMBDA_DEFAULT_TIMEOUT_SECONDS = 3
 
 def function_timeout(value, names: dict) -> int:
     """A function's timeout in seconds, as its template gives it to Lambda: a
-    number, or a reference to a parameter's default; Lambda's default otherwise."""
+    number, or a reference to a parameter's default; Lambda's default otherwise.
+
+    Lambda's default is 3 seconds, so a function added to the local deployment
+    from a template that gives it no Timeout (and no Globals one) times out after
+    3 seconds here as it would on a stack: give it a Timeout in its template."""
     if isinstance(value, bool):
         return LAMBDA_DEFAULT_TIMEOUT_SECONDS
     if isinstance(value, int):

@@ -202,13 +202,16 @@ def summary_sections(meeting: Dict[str, Any]) -> list:
 def listed_under(meeting: Dict[str, Any], titles: frozenset) -> list:
     """The list items of the summary's part titled with one of ``titles``.
 
-    A section with such a title is read whole first; otherwise the part of any
-    section under such a heading, up to the next heading.
+    A section with such a title is read whole first; when it has no list items, or
+    there is none, the part of any section under such a heading, up to the next
+    heading.
     """
     sections = summary_sections(meeting)
     for title, text in sections:
         if _title_key(title) in titles:
-            return _items(text.splitlines())
+            items = _items(text.splitlines())
+            if items:
+                return items
     for _title, text in sections:
         lines = text.splitlines()
         for index, line in enumerate(lines):
