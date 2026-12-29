@@ -25,6 +25,11 @@ Read-only, seconds:
     architecture, with a dpkg status record for each in ``/var/lib/dpkg/status.d``.
     Streams that part of the layer from ECR (about 65 MB) and stops.
 
+``test_the_completed_image_holds_each_listed_licence_file``
+    Each file a component lists (the CloakBrowser Binary License) is in that
+    component's directory in the added layer, with the SHA-256 the template pins.
+    Streams the layer up to the last such file (about 280 MB) and stops.
+
 The stack must use ``VPLaunchType`` ``EC2`` or ``FARGATE``; on ``MICROVM`` (the
 default) the test skips, as Lambda builds that image in the account with the
 components installed.
@@ -34,6 +39,7 @@ components installed.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import tarfile
@@ -194,3 +200,48 @@ def test_the_completed_image_holds_ffmpegs_debian_packages(stack_name: str, regi
     assert all(r[4].startswith("https://snapshot.debian.org/archive/") for r in rows)
     if component.get("statusDirectory"):
         assert records == {p["package"] for p in pinned}
+
+
+def _spec(cfn, vp_stack: str) -> dict:
+    template = cfn.get_template(StackName=vp_stack, TemplateStage="Processed")["TemplateBody"]
+    body = template if isinstance(template, dict) else json.loads(template)
+    return json.loads(body["Resources"]["ImageBootstrap"]["Properties"]["Components"])
+
+
+def test_the_completed_image_holds_each_listed_licence_file(stack_name: str, region: str | None) -> None:
+    session = boto3.Session(region_name=region)
+    cfn, ecs, ecr = session.client("cloudformation"), session.client("ecs"), session.client("ecr")
+    vp_stack = _ecs_vp_stack(cfn, stack_name)
+    repository, digest = _task_image(cfn, ecs, vp_stack)
+    index = _manifest(ecr, repository, digest)
+    (entry,) = [m for m in index["manifests"] if SOCI_IMAGE not in (m.get("annotations") or {})]
+    manifest = _manifest(ecr, repository, entry["digest"])
+    config = manifest["config"]["digest"]
+    arch = json.loads(
+        urllib.request.urlopen(  # nosec B310 - an ECR presigned https URL
+            ecr.get_download_url_for_layer(repositoryName=repository, layerDigest=config)["downloadUrl"],
+            timeout=60,
+        ).read()
+    )["architecture"]
+    wanted = {}
+    for component in _spec(cfn, vp_stack)["components"]:
+        fields = {**component, **(component.get("architectures") or {}).get(arch, {})}
+        for item in component.get("files") or []:
+            wanted[f"{fields['path']}/{item['name']}"] = item["sha256"]
+    if not wanted:
+        pytest.skip(f"{vp_stack}'s release lists no licence file for a component")
+    url = ecr.get_download_url_for_layer(
+        repositoryName=repository, layerDigest=manifest["layers"][-1]["digest"]
+    )["downloadUrl"]
+
+    found = {}
+    with urllib.request.urlopen(url, timeout=300) as response, tarfile.open(  # nosec B310 - ECR presigned https URL
+        fileobj=response, mode="r|gz"
+    ) as layer:
+        for member in layer:
+            if member.name in wanted and member.isreg():
+                found[member.name] = (hashlib.sha256(layer.extractfile(member).read()).hexdigest(), member.mode)
+                if len(found) == len(wanted):
+                    break
+    assert {name: value[0] for name, value in found.items()} == wanted
+    assert all(mode == 0o644 for _, mode in found.values())

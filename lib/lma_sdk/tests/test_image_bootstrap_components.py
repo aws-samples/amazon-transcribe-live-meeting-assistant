@@ -372,6 +372,61 @@ def test_a_missing_executable_is_refused(tmp_path):
         _layer(tmp_path, browser=browser)
 
 
+LICENSE_TEXT = b"Browser Binary License, Version 1\n"
+LICENSE_URL = "https://github.com/o/r/raw/0123abc/BINARY-LICENSE.md"
+
+
+def _with_licence(spec_doc, data=LICENSE_TEXT):
+    spec_doc["components"][0]["files"] = [
+        {"name": "BINARY-LICENSE.md", "url": LICENSE_URL,
+         "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+    ]
+    return spec_doc
+
+
+def test_a_listed_file_is_downloaded_checked_and_written_into_the_component_directory(tmp_path):
+    spec_doc = _with_licence(spec_for())
+    components = comp.resolve_components(spec_doc, "amd64")
+    opener = opener_for(spec_doc, {LICENSE_URL: LICENSE_TEXT})
+    archives = {
+        c.name: comp.download_component(c, str(tmp_path), opener=opener, log=lambda _m: None)
+        for c in components.components
+    }
+    layer = comp.build_layer(components, archives, str(tmp_path / "layer.tar.gz"))
+    entries = read_layer(layer.path)
+
+    member, data = entries["opt/browser/v1/BINARY-LICENSE.md"]
+    assert data == LICENSE_TEXT
+    assert (member.uid, member.gid, member.mode) == (1000, 1000, 0o644)
+    assert LICENSE_URL in opener.requests
+    assert layer.files == 6
+
+
+def test_a_listed_file_whose_sha256_differs_is_refused(tmp_path):
+    spec_doc = _with_licence(spec_for())
+    components = comp.resolve_components(spec_doc, "amd64")
+    opener = opener_for(spec_doc, {LICENSE_URL: b"other text, same length!!!!!!!!!!"})
+
+    with pytest.raises(comp.ChecksumError, match="BINARY-LICENSE.md"):
+        comp.download_component(components.components[0], str(tmp_path), opener=opener, log=lambda _m: None)
+
+
+@pytest.mark.parametrize("name", ["", "sub/LICENSE", "..", "LICENSE\n"])
+def test_a_listed_file_needs_a_plain_file_name(name):
+    spec_doc = _with_licence(spec_for())
+    spec_doc["components"][0]["files"][0]["name"] = name
+
+    with pytest.raises(comp.ComponentError):
+        comp.resolve_components(spec_doc, "amd64")
+
+
+def test_a_listed_file_is_part_of_the_completion_key():
+    plain = comp.resolve_components(spec_for(), "amd64")
+    licensed = comp.resolve_components(_with_licence(spec_for()), "amd64")
+
+    assert comp.completion_key(sha(b"img"), plain) != comp.completion_key(sha(b"img"), licensed)
+
+
 # --- the manifest ------------------------------------------------------------------
 
 

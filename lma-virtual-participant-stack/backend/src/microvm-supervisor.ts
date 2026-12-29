@@ -11,7 +11,7 @@
  *
  *  - MicroVMs boot from a memory+disk snapshot taken at image-build time. The
  *    snapshot is captured when the `/ready` hook returns 200, so everything that
- *    should be pre-warmed (Xvfb, fluxbox, x11vnc, websockify, PulseAudio) must
+ *    should be pre-warmed (Xvfb, x11vnc, websockify, PulseAudio) must
  *    be running BEFORE that. That is the whole startup-latency win.
  *  - Per-meeting config is NOT available at snapshot time. Image environment
  *    variables are shared by every MicroVM launched from the image, so the

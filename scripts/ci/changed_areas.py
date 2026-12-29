@@ -404,6 +404,13 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     (f"{VP}/backend/scripts/*.py", "vp_template"),
     (f"{VP}/backend/scripts/*.sh", "vp_template"),
     (f"{VP}/backend/deploy-time-debian-packages.json", "vp_template"),
+    # ...and the VP's entrypoint, sources (window flags, X11 calls, no npm or npx),
+    # package.json and the bootstrap's reading of the components spec
+    # (test_image_packages.py)...
+    (f"{VP}/backend/entrypoint.sh", "vp_template"),
+    (f"{VP}/backend/src/*.ts", "vp_template"),
+    (f"{VP}/backend/package.json", "vp_template"),
+    ("lib/lma_sdk/lma_sdk/_core/image_bootstrap/components.py", "vp_template"),
     # ...and the SDK's Lambda build tests hold each image's notices to them.
     ("THIRD-PARTY-LICENSES.txt", "sdk_cli"),
     ("NOTICE", "sdk_cli"),

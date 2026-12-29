@@ -53,7 +53,13 @@ The spec (``Components`` on the custom resource, a JSON string)::
                                     "path": ...}}}]}
 
 ``path`` is relative to the image's root; ``strip`` is a prefix every archive entry
-must have and that is removed (``package/`` for an npm tarball).
+must have and that is removed (``package/`` for an npm tarball). An archive
+component may also list ``files``, single files downloaded and checked the same way
+and written into the component's directory under ``name`` (a publisher's licence
+that its archive does not contain)::
+
+    "files": [{"name": "BINARY-LICENSE.md", "url": "https://...",
+               "sha256": "<hex>", "size": <bytes>}]
 
 A component of ``"kind": "debian"`` is a set of Debian binary packages, unpacked
 together under ``path`` (an ``ar`` archive's ``data.tar.*``; no maintainer script is
@@ -202,6 +208,16 @@ class DebianPackage:
 
 
 @dataclass(frozen=True)
+class ExtraFile:
+    """A single file written into an archive component's directory."""
+
+    name: str
+    url: str
+    sha256: str
+    size: int
+
+
+@dataclass(frozen=True)
 class Component:
     name: str
     url: str
@@ -221,6 +237,8 @@ class Component:
     gid: int | None = None
     #: Where a Debian component writes each package's status record ("" for none).
     status_directory: str = ""
+    #: Single files written into an archive component's directory (``ExtraFile``).
+    files: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -326,6 +344,23 @@ def _debian_component(name: str, fields: dict, path: str) -> Component:
     )
 
 
+def _extra_files(fields: dict, name: str) -> tuple:
+    files = []
+    for raw in fields.get("files") or []:
+        if not isinstance(raw, dict):
+            raise ComponentError(f"{name}: a file is not an object")
+        file_name = str(raw.get("name") or "")
+        if file_name in (".", "..") or not _PATH_PART.fullmatch(file_name):
+            raise ComponentError(f"{name}: file name {file_name!r} is not a plain file name")
+        what = f"{name}: {file_name}"
+        url = _https_url(str(raw.get("url") or ""), what)
+        sha256, size = _sha256_and_size(raw, what)
+        files.append(ExtraFile(file_name, url, sha256, size))
+    if len({f.name for f in files}) != len(files):
+        raise ComponentError(f"{name}: names a file twice")
+    return tuple(files)
+
+
 def _entry_path(value: str, name: str) -> str:
     """An archive entry's name, refused if it is absolute or would leave its directory."""
     text = value.rstrip("/")
@@ -415,6 +450,7 @@ def resolve_components(spec: dict[str, Any], architecture: str) -> ComponentSet:
                 executables=executables,
                 uid=own_uid,
                 gid=own_gid,
+                files=_extra_files(fields, name),
             )
         )
     directories = {}
@@ -453,6 +489,8 @@ def _key_entry(c: Component) -> list:
     entry = [c.name, c.url, c.sha256, c.size, c.path, c.strip, c.integrity, list(c.executables)]
     if c.uid is not None or c.gid is not None:
         entry.append(["owner", c.uid, c.gid])
+    if c.files:
+        entry.append(["files", [[f.name, f.url, f.sha256, f.size] for f in c.files]])
     if c.kind == "debian":
         entry.append(
             ["debian", [[p.package, p.version, p.url, p.sha256, p.size] for p in c.packages],
@@ -634,7 +672,21 @@ def download_component(
     target = os.path.join(directory, f"{component.sha256}.download")
     _download(component.name, component, target, opener, log, deadline)
     log(f"{component.name}: {component.size} bytes from {component.url}, SHA-256 verified")
+    if component.files:
+        extra = extra_files_directory(target)
+        os.makedirs(extra, exist_ok=True)
+        for item in component.files:
+            _download(
+                f"{component.name}: {item.name}", item, os.path.join(extra, item.name),
+                opener, log, deadline,
+            )
+            log(f"{component.name}: {item.name}, {item.size} bytes from {item.url}, SHA-256 verified")
     return target
+
+
+def extra_files_directory(archive: str) -> str:
+    """Where :func:`download_component` puts an archive component's ``files``."""
+    return archive + ".files"
 
 
 # --- the layer ------------------------------------------------------------------
@@ -969,6 +1021,16 @@ class _LayerWriter:
         missing = sorted(executables - placed)
         if missing:
             raise ComponentError(f"{component.name}: the archive has no {', '.join(missing)}")
+        for item in component.files:
+            target = f"{component.path}/{item.name}"
+            if target in self.entries:
+                raise ComponentError(f"{component.name}: the archive already has {item.name}")
+            self.entries.add(target)
+            source_path = os.path.join(extra_files_directory(archive), item.name)
+            info = self._info(target, tarfile.REGTYPE, FILE_MODE, 0, os.path.getsize(source_path))
+            with open(source_path, "rb") as handle:
+                self.out.addfile(info, handle)
+            self.files += 1
 
 
 def build_layer(components: ComponentSet, archives: dict[str, str], out_path: str) -> Layer:

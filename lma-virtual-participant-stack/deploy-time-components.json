@@ -244,6 +244,13 @@
               "size": 8170032
             },
             {
+              "package": "libdav1d7",
+              "version": "1.5.1-1",
+              "url": "debian/20250123T210549Z/pool/main/d/dav1d/libdav1d7_1.5.1-1_amd64.deb",
+              "sha256": "8c64de4465a8ae1ca23e1dada1dfc73d7b431540fd5ae18f21430928576d5b05",
+              "size": 558612
+            },
+            {
               "package": "libdc1394-25",
               "version": "2.2.6-5",
               "url": "debian/20250401T143957Z/pool/main/libd/libdc1394/libdc1394-25_2.2.6-5_amd64.deb",
@@ -293,11 +300,32 @@
               "size": 130908
             },
             {
+              "package": "libhwy1t64",
+              "version": "1.2.0-2+b2",
+              "url": "debian/20250105T040337Z/pool/main/h/highway/libhwy1t64_1.2.0-2+b2_amd64.deb",
+              "sha256": "540c4ff28255fbfa89468061b722dfc2b773b0c1ecf163a063202482dea5b119",
+              "size": 676044
+            },
+            {
               "package": "libiec61883-0",
               "version": "1.2.0-7",
               "url": "debian/20241113T203919Z/pool/main/libi/libiec61883/libiec61883-0_1.2.0-7_amd64.deb",
               "sha256": "688dd2a0f65997d915acbd4ee5415e3b7704caf7854f20fd6b685bc56e254944",
               "size": 30580
+            },
+            {
+              "package": "libjack-jackd2-0",
+              "version": "1.9.22~dfsg-4",
+              "url": "debian/20241223T024448Z/pool/main/j/jackd2/libjack-jackd2-0_1.9.22~dfsg-4_amd64.deb",
+              "sha256": "64ec8d64ae0149bfa17b43d414cc8ae9032a27f76123864d185b275681666c45",
+              "size": 286512
+            },
+            {
+              "package": "libjxl0.11",
+              "version": "0.11.2-0.1~deb13u3",
+              "url": "debian-security/20261015T200449Z/pool/updates/main/j/jpeg-xl/libjxl0.11_0.11.2-0.1~deb13u3_amd64.deb",
+              "sha256": "ddcb149f875b2ed6ab9160c59c1f46eef48b821005033e574dc829e6deacc26e",
+              "size": 1133480
             },
             {
               "package": "liblilv-0-0",
@@ -347,6 +375,13 @@
               "url": "debian/20250117T150945Z/pool/main/o/openal-soft/libopenal1_1.24.2-1_amd64.deb",
               "sha256": "7b888c0854bdf8e61fb000aa2816ea5ed76cf52da85dba94e463cce5e182662d",
               "size": 637304
+            },
+            {
+              "package": "libopenjp2-7",
+              "version": "2.5.3-2.1~deb13u2",
+              "url": "debian-security/20260515T214514Z/pool/updates/main/o/openjpeg2/libopenjp2-7_2.5.3-2.1~deb13u2_amd64.deb",
+              "sha256": "7ddf6360e8845853ba3c9cfaefc2ad6b92b2627eb8564a257f5f2a4c857f8748",
+              "size": 204616
             },
             {
               "package": "libopenmpt0t64",
@@ -410,6 +445,13 @@
               "url": "debian/20241123T144055Z/pool/main/libr/librist/librist4_0.2.11+dfsg-1_amd64.deb",
               "sha256": "a3f66bd87fdd95561ec41894a782ca9e2e9272ed72c925be8a44da95e41a03b2",
               "size": 72092
+            },
+            {
+              "package": "librsvg2-2",
+              "version": "2.60.0+dfsg-1+deb13u1",
+              "url": "debian-security/20261012T204506Z/pool/updates/main/libr/librsvg/librsvg2-2_2.60.0+dfsg-1+deb13u1_amd64.deb",
+              "sha256": "5f68f720eccefebda3855a30007cab9d7662042ccbc01c126aa5f697ae6e5791",
+              "size": 1794824
             },
             {
               "package": "librubberband2",
@@ -829,6 +871,13 @@
               "size": 8163476
             },
             {
+              "package": "libdav1d7",
+              "version": "1.5.1-1",
+              "url": "debian/20250123T210549Z/pool/main/d/dav1d/libdav1d7_1.5.1-1_arm64.deb",
+              "sha256": "bcb430fa4c5f05bc3fa4dd9f18b7b0498ec9701c23e83bf57a29996216c3a245",
+              "size": 252128
+            },
+            {
               "package": "libdc1394-25",
               "version": "2.2.6-5",
               "url": "debian/20250401T143957Z/pool/main/libd/libdc1394/libdc1394-25_2.2.6-5_arm64.deb",
@@ -878,11 +927,32 @@
               "size": 120416
             },
             {
+              "package": "libhwy1t64",
+              "version": "1.2.0-2+b2",
+              "url": "debian/20250105T040337Z/pool/main/h/highway/libhwy1t64_1.2.0-2+b2_arm64.deb",
+              "sha256": "05d6a112f091902db1155b8ebf355e78f92889d97394eef242736ec326199da3",
+              "size": 499300
+            },
+            {
               "package": "libiec61883-0",
               "version": "1.2.0-7",
               "url": "debian/20241113T203919Z/pool/main/libi/libiec61883/libiec61883-0_1.2.0-7_arm64.deb",
               "sha256": "d8c098b0fcee27a96a46d31155d63101e9d1e830e632127f6e26b241fb09c49e",
               "size": 29116
+            },
+            {
+              "package": "libjack-jackd2-0",
+              "version": "1.9.22~dfsg-4",
+              "url": "debian/20241223T024448Z/pool/main/j/jackd2/libjack-jackd2-0_1.9.22~dfsg-4_arm64.deb",
+              "sha256": "c6bd35ff8a539a24957b95bae936aeed868a7865ff7227c0ec8dcccd69cebbda",
+              "size": 265068
+            },
+            {
+              "package": "libjxl0.11",
+              "version": "0.11.2-0.1~deb13u3",
+              "url": "debian-security/20261015T200449Z/pool/updates/main/j/jpeg-xl/libjxl0.11_0.11.2-0.1~deb13u3_arm64.deb",
+              "sha256": "b2a7a44db46cc9519b8ec60ee4c274e2bf1d2029a0d591e57e2885dced4e4080",
+              "size": 886772
             },
             {
               "package": "liblilv-0-0",
@@ -932,6 +1002,13 @@
               "url": "debian/20250117T150945Z/pool/main/o/openal-soft/libopenal1_1.24.2-1_arm64.deb",
               "sha256": "2431891da0bce880529768817087a7789000f07d24e201f13ff07a1ace9b40b5",
               "size": 577344
+            },
+            {
+              "package": "libopenjp2-7",
+              "version": "2.5.3-2.1~deb13u2",
+              "url": "debian-security/20260515T214514Z/pool/updates/main/o/openjpeg2/libopenjp2-7_2.5.3-2.1~deb13u2_arm64.deb",
+              "sha256": "e27f4d03d4b5836473be3210b16567aa9435a337f8c4537868773a123f9c9e57",
+              "size": 189464
             },
             {
               "package": "libopenmpt0t64",
@@ -995,6 +1072,13 @@
               "url": "debian/20241123T144055Z/pool/main/libr/librist/librist4_0.2.11+dfsg-1_arm64.deb",
               "sha256": "c0614f5e8696430801e201d958bc00d442008e9bd58915313a314cac475b295c",
               "size": 69008
+            },
+            {
+              "package": "librsvg2-2",
+              "version": "2.60.0+dfsg-1+deb13u1",
+              "url": "debian-security/20261012T204506Z/pool/updates/main/libr/librsvg/librsvg2-2_2.60.0+dfsg-1+deb13u1_arm64.deb",
+              "sha256": "f0ce936ee724964f62d7c31a4f826a5f13e13b7d44cd44ccae2f241c1b08ad2b",
+              "size": 1583652
             },
             {
               "package": "librubberband2",
@@ -1298,6 +1382,15 @@
       },
       "executables": [
         "chrome"
+      ],
+      "files": [
+        {
+          "name": "BINARY-LICENSE.md",
+          "url": "https://github.com/CloakHQ/CloakBrowser/raw/2e379e402b52838d37e469a40e6195e887e314d1/BINARY-LICENSE.md",
+          "sha256": "a959b6f9db58f7e273694368659140e9d82960d964ab48b5f6cf9c4545cc2981",
+          "size": 16465,
+          "license": "CloakBrowser Binary License, Version 1.3"
+        }
       ]
     },
     {
