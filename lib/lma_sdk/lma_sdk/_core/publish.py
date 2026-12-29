@@ -191,8 +191,8 @@ STALE_DEBIAN_PINS_VARIABLE = "LMA_STALE_DEBIAN_PINS"
 IMAGE_LAYOUT_DIR = Path(".lma-publish", "images")
 #: Where the release's third-party sources are kept once downloaded (by SHA-256).
 SOURCES_CACHE_DIR = Path(".lma-publish", "sources")
-#: The images checked against third-party-sources.json under their own group; every
-#: other image the publish builds is a Lambda function's (the "lambda" group).
+#: The group of third-party-sources.json each container image is checked against.
+#: The Lambda images are checked as the "lambda" group by the AI stack's publish.
 SOURCES_IMAGE_GROUPS = {"websocket-transcriber": "websocket-transcriber", "virtual-participant": "virtual-participant"}
 SOURCES_LAMBDA_GROUP = "lambda"
 #: The Lambda function builds' work directory: layer and zip trees, generated
@@ -1561,7 +1561,7 @@ class Publisher:
                     )
                 else:
                     check_runtime_image(layout_dir, record["digest"], key)
-            for group in sorted({SOURCES_IMAGE_GROUPS.get(key, SOURCES_LAMBDA_GROUP) for key in records}):
+            for group in sorted({SOURCES_IMAGE_GROUPS[key] for key in records}):
                 check_shipped_sources(
                     project_dir,
                     group,
@@ -1569,7 +1569,7 @@ class Publisher:
                     images={
                         key: record["digest"]
                         for key, record in records.items()
-                        if SOURCES_IMAGE_GROUPS.get(key, SOURCES_LAMBDA_GROUP) == group
+                        if SOURCES_IMAGE_GROUPS[key] == group
                     },
                 )
             list_path, list_sha256 = image_build.write_image_list(

@@ -5,22 +5,27 @@
 """Maintain third-party-sources.json and the notices rendered from it.
 
   python -m lma_sdk._core.sources check            # the offline checks CI runs
-  python -m lma_sdk._core.sources notices          # rewrite every group's SOURCES.txt
-  python -m lma_sdk._core.sources pin              # re-pin the archives (after a
-                                                   #   Dockerfile change), then notices
+  python -m lma_sdk._core.sources notices          # rewrite every group's notice
+  python -m lma_sdk._core.sources pin              # fetch and pin every entry whose
+                                                   #   sha256 is 64 zeros, and re-pin
+                                                   #   the archives (after a change to
+                                                   #   their Dockerfile stage), then notices
   python -m lma_sdk._core.sources pin NAME NEW --like OLD
-                                                   # add NAME at version NEW, copied
-                                                   #   from its entry at OLD with the
-                                                   #   version replaced in its URLs and
-                                                   #   file names, downloaded and pinned
+                                                   # add NAME at version NEW (PyPI, npm,
+                                                   #   Node.js and CPython entries), copied
+                                                   #   from its entry at OLD
   python -m lma_sdk._core.sources collect DIR      # fetch and check every source into DIR
   python -m lma_sdk._core.sources scan LAYOUT DIGEST GROUP
                                                    # check one image of a local OCI layout
 
-Run from the repository root (or pass --project-dir). A new version's entry is
-downloaded and its SHA-256 recorded as found; check it against the publisher's
-own checksum (nodejs.org's SHASUMS256.txt, PyPI's or npm's registry metadata,
-``rpm -K`` on a source RPM) before committing.
+Run from the repository root (or pass --project-dir). ``pin NAME NEW --like OLD``
+looks the new file up in the publisher's own index (PyPI's JSON API, the npm
+registry, nodejs.org's SHASUMS256.txt), downloads it and stops if it differs from
+the index's SHA-256 or SHA-512 integrity; python.org publishes no such index, so a
+CPython tarball is checked by HTTPS alone. A source RPM or an archive (the ffmpeg
+one) is added by hand: copy its entry, set the new file names and addresses with a
+sha256 of 64 zeros, and run ``pin`` with no arguments. Review the copied ``where``
+text before committing.
 """
 
 from __future__ import annotations

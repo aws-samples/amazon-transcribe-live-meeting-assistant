@@ -11,8 +11,9 @@
 * ``lockfiles``: the npm lockfiles whose runtime packages are checked, and the
   group each one ships in;
 * ``detectors``: how a component and its version are found in an image;
-* ``notShipped``: npm or PyPI packages under such a licence that the check skips,
-  each with the reason it is not part of what LMA ships;
+* ``notShipped``: packages (npm, PyPI, or a detector's ecosystem such as
+  ``amazonlinux``) that the check skips, each with the reason: its code is not part
+  of what LMA ships, or its licence asks for no source;
 * ``packages``: every component, at one exact version, with its licence, the groups
   it is in, the file the release publishes (``<file name>-<version>.<ext>``, its
   SHA-256 and size) and where that file comes from: one upstream download, or, for
