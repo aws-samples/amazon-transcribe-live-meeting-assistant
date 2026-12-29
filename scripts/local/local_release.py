@@ -324,21 +324,38 @@ def asr_models_notice(asr_bundle: str, entry: dict, models: list) -> str:
     return "\n".join(lines)
 
 
-def resolve_upstream_digest(ref: str, attempts: int = 4) -> str:
-    """The digest an upstream image's tag names now, read from its registry."""
-    for attempt in range(attempts):
-        result = subprocess.run(
-            ["docker", "buildx", "imagetools", "inspect", ref],
+def resolve_upstream_digest(
+    ref: str, waits=(5, 15, 30, 60, 120), run=subprocess.run, sleep=time.sleep
+) -> str:
+    """The digest an upstream image's tag names now, read from its registry.
+
+    Only the top-level descriptor is asked for (the default output also fetches
+    every platform's manifest), and a refusal is tried again after a longer pause
+    each time: a public registry may throttle a machine that pulls a lot."""
+    result = None
+    for wait in (*waits, None):
+        result = run(
+            ["docker", "buildx", "imagetools", "inspect", "--format", "{{json .Manifest}}", ref],
             check=False,
             capture_output=True,
             text=True,
         )
-        m = re.search(r"^Digest:\s+(sha256:[0-9a-f]{64})\s*$", result.stdout, re.MULTILINE)
-        if result.returncode == 0 and m:
-            return m.group(1)
-        if attempt + 1 < attempts:
-            time.sleep(5 * (attempt + 1))
-    raise ReleaseError(f"could not read the digest of {ref}: {result.stderr.strip()[-300:]}")
+        if result.returncode == 0:
+            try:
+                digest = json.loads(result.stdout).get("digest", "")
+            except ValueError:
+                digest = ""
+            if DIGEST_RE.match(digest):
+                return digest
+        if wait is None:
+            break
+        print(
+            f"local_release: reading the digest of {ref} failed; trying again in {wait} s",
+            flush=True,
+        )
+        sleep(wait)
+    detail = (result.stderr or result.stdout).strip()[-300:] if result else ""
+    raise ReleaseError(f"could not read the digest of {ref}: {detail}")
 
 
 # --- the bake file ----------------------------------------------------------

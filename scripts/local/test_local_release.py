@@ -983,3 +983,31 @@ def test_bundle_refuses_a_checkout_at_another_commit_than_the_release(
     images.write_text(json.dumps({"commit": "0" * 40}))
     monkeypatch.setattr(local_release, "git_commit", lambda allow_dirty: "f" * 40)
     assert local_release.main(["bundle", "--images", str(images)]) == 2
+
+
+def test_an_upstream_digest_is_read_from_the_top_level_descriptor_and_retried() -> None:
+    calls = []
+    answers = [
+        subprocess.CompletedProcess([], 1, "", "toomanyrequests: Data limit exceeded"),
+        subprocess.CompletedProcess([], 0, json.dumps({"digest": UPSTREAM[DYNAMODB]}), ""),
+    ]
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        return answers.pop(0)
+
+    slept = []
+    assert (
+        local_release.resolve_upstream_digest(DYNAMODB, run=run, sleep=slept.append)
+        == UPSTREAM[DYNAMODB]
+    )
+    assert calls[0][-3:] == ["--format", "{{json .Manifest}}", DYNAMODB]
+    assert slept == [5]
+
+
+def test_an_upstream_digest_that_cannot_be_read_stops_the_release() -> None:
+    def run(cmd, **kw):
+        return subprocess.CompletedProcess([], 1, "", "toomanyrequests")
+
+    with pytest.raises(local_release.ReleaseError, match="toomanyrequests"):
+        local_release.resolve_upstream_digest(DYNAMODB, waits=(1, 2), run=run, sleep=lambda s: None)
