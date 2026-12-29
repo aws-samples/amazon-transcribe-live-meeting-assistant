@@ -8,7 +8,15 @@ import { test } from 'node:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
-import { ComponentMissingError, assertBrowserInstalled, packageDirectory, packageFile } from './deploy-time-components.js';
+import {
+    ComponentMissingError,
+    DEPLOY_TIME_FFMPEG,
+    SYSTEM_FFMPEG,
+    assertBrowserInstalled,
+    assertFfmpegInstalled,
+    packageDirectory,
+    packageFile,
+} from './deploy-time-components.js';
 import { ACS_SCRIPTS, resolveAcsScripts } from './teams-sdk-server.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -52,7 +60,7 @@ const backend = path.resolve(here, '..');
 test('the browser build pinned for deployment is the one the installed wrapper launches', () => {
     const spec = JSON.parse(fs.readFileSync(path.join(backend, '..', 'deploy-time-components.json'), 'utf-8'));
     const config = fs.readFileSync(path.join(backend, 'node_modules', 'cloakbrowser', 'dist', 'config.js'), 'utf-8');
-    const browser = spec.components.find((c: { architectures?: unknown }) => c.architectures);
+    const browser = spec.components.find((c: { name: string }) => c.name === 'CloakBrowser Chromium');
     for (const [arch, tag] of [['amd64', 'linux-x64'], ['arm64', 'linux-arm64']]) {
         const version = new RegExp(`"${tag}": "([0-9.]+)"`).exec(config)?.[1];
         assert.ok(version, `the wrapper names no ${tag} build`);
@@ -84,4 +92,16 @@ test('the Teams page bundle holds none of the calling SDK and reads it from its 
     assert.ok(bundle.length < 4_000_000, `the bundle is ${bundle.length} bytes`);
     assert.ok(bundle.includes('globalThis["azure-communication-calling"]'));
     assert.ok(bundle.includes('/acs/communication-calling.js'));
+});
+
+test('the ffmpeg check accepts the deploy-time tree or apt\'s, and names a missing one', () => {
+    assert.doesNotThrow(() => assertFfmpegInstalled((file) => file === DEPLOY_TIME_FFMPEG));
+    assert.doesNotThrow(() => assertFfmpegInstalled((file) => file === SYSTEM_FFMPEG));
+    assert.throws(
+        () => assertFfmpegInstalled(() => false),
+        (err: unknown) =>
+            err instanceof ComponentMissingError &&
+            err.component === 'ffmpeg' &&
+            err.message.includes(DEPLOY_TIME_FFMPEG),
+    );
 });

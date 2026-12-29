@@ -38,12 +38,13 @@ PLACEHOLDER = "<IMAGE_BOOTSTRAP_CODE_TOKEN>"
 #: Spaces per indentation level in the inline code.
 INDENT = 2
 #: The virtual participant template, the largest of those that carry the code, was
-#: about 220 KB in December 2026, so 96 KB of inline code leaves it near 320 KB of
-#: CloudFormation's 1 MB limit. The code was 55 KB before the deploy-time
-#: components (``components.py``) and about 85 KB after. ``ZipFile`` itself is
-#: bounded only by the 4 MB zip CloudFormation builds from it, so the template body
-#: is the limit that binds.
-INLINE_BUDGET_BYTES = 96 * 1024
+#: about 220 KB in December 2026 before its deploy-time components spec (about 42 KB
+#: with ffmpeg's Debian packages) was stamped in, so 112 KB of inline code leaves it
+#: near 400 KB of CloudFormation's 1 MB limit. The code was 55 KB before the
+#: deploy-time components (``components.py``), about 85 KB after, and about 97 KB with
+#: the Debian packages. ``ZipFile`` itself is bounded only by the 4 MB zip
+#: CloudFormation builds from it, so the template body is the limit that binds.
+INLINE_BUDGET_BYTES = 112 * 1024
 BEGIN_MARKER = "# lma-inline: begin source-only imports"
 END_MARKER = "# lma-inline: end source-only imports"
 

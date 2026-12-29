@@ -33,12 +33,17 @@ def _layer(entries):
     return buffer.getvalue()
 
 
+def _status(*packages, state="install ok installed"):
+    return "".join(f"Package: {p}\nStatus: {state}\nVersion: 1\n\n" for p in packages).encode()
+
+
+STATUS = ("var/lib/dpkg/status", _status("libc6", "pulseaudio", "libasound2-plugins"))
 BASE_DIRS = [("opt", None, 0), ("opt/cloakbrowser", None), ("srv", None), ("srv/node_modules", None),
              ("srv/node_modules/@zoom", None), ("srv/node_modules/@azure", None),
-             ("srv/node_modules/@azure/communication-react", None)]
+             ("srv/node_modules/@azure/communication-react", None), STATUS]
 
 
-def _layout(tmp_path, *layers, soci=True):
+def _layout(tmp_path, *layers, soci=True, arch="amd64"):
     blobs = tmp_path / "blobs" / "sha256"
     blobs.mkdir(parents=True)
 
@@ -49,7 +54,7 @@ def _layout(tmp_path, *layers, soci=True):
 
     descriptors = [{"mediaType": "application/vnd.oci.image.layer.v1.tar+gzip", "digest": put(data),
                     "size": len(data)} for data in layers]
-    config = b'{"architecture":"amd64"}'
+    config = json.dumps({"architecture": arch}).encode()
     manifest = json.dumps({"schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json",
                            "config": {"digest": put(config), "size": len(config)},
                            "layers": descriptors}).encode()
@@ -80,6 +85,11 @@ def test_an_image_without_the_components_passes(tmp_path):
         "srv/node_modules/@azure/communication-calling-effects/dist/sdk.bundle.js",
         "srv/node_modules/other/node_modules/@azure/communication-calling/LICENSE",
         "opt/cloakbrowser/chromium-999.0.0.0.1",
+        "usr/bin/ffmpeg",
+        "usr/lib/x86_64-linux-gnu/libavcodec.so.61.19.101",
+        "usr/lib/x86_64-linux-gnu/libx264.so.164",
+        "usr/lib/aarch64-linux-gnu/libx265.so.215",
+        "opt/lma-ffmpeg/usr/bin/ffmpeg",
     ],
 )
 def test_a_component_in_any_layer_is_refused(tmp_path, path):
@@ -136,3 +146,52 @@ def test_the_publish_refuses_the_image_and_records_a_pass(tmp_path):
     good_top = _layout(good / "oci", _layer(BASE_DIRS), soci=False)
     publish_module.check_published_without_components(good, good_top, spec_path, "virtual-participant")
     assert len(list((good / "scans").iterdir())) == 1
+
+
+# --- ffmpeg's Debian packages: the image's dpkg database --------------------------
+
+
+@pytest.mark.parametrize("package", ["ffmpeg", "libavcodec61", "libx264-164", "libx265-215", "libvpl2"])
+def test_an_image_whose_dpkg_database_lists_a_deploy_time_package_is_refused(tmp_path, package):
+    status = ("var/lib/dpkg/status", _status("libc6", package))
+    top = _layout(tmp_path, _layer([d for d in BASE_DIRS if d is not STATUS] + [status]))
+
+    with pytest.raises(image_scan.ImageScanError, match=f"dpkg database lists 1 .*{package}"):
+        image_scan.check_image(tmp_path, top, SPEC)
+
+
+def test_the_top_most_dpkg_status_is_the_one_checked(tmp_path):
+    early = [d for d in BASE_DIRS if d is not STATUS] + [("var/lib/dpkg/status", _status("libc6", "ffmpeg"))]
+    top = _layout(tmp_path, _layer(early), _layer([STATUS]))
+
+    result = image_scan.check_image(tmp_path, top, SPEC)
+
+    assert result.architecture == "amd64" and b"ffmpeg" not in result.dpkg_status
+
+
+def test_a_purged_package_dpkg_still_mentions_does_not_count(tmp_path):
+    status = ("var/lib/dpkg/status", _status("libc6") + _status("ffmpeg", state="purge ok not-installed"))
+    top = _layout(tmp_path, _layer([d for d in BASE_DIRS if d is not STATUS] + [status]))
+
+    image_scan.check_image(tmp_path, top, SPEC)
+
+
+def test_the_pins_of_the_images_own_architecture_are_checked(tmp_path):
+    """libvpl2 (Intel's video library) is pinned for amd64 only."""
+    status = ("var/lib/dpkg/status", _status("libc6", "libvpl2"))
+    top = _layout(tmp_path, _layer([d for d in BASE_DIRS if d is not STATUS] + [status]), arch="arm64")
+
+    assert image_scan.check_image(tmp_path, top, SPEC).architecture == "arm64"
+
+
+def test_an_image_without_a_dpkg_database_is_refused(tmp_path):
+    top = _layout(tmp_path, _layer([d for d in BASE_DIRS if d is not STATUS]))
+
+    with pytest.raises(image_scan.ImageScanError, match="no dpkg status"):
+        image_scan.check_image(tmp_path, top, SPEC)
+
+
+def test_installed_packages_reads_only_installed_stanzas():
+    text = _status("a", "b") + _status("c", state="deinstall ok config-files")
+
+    assert image_scan.installed_packages(text) == {"a", "b"}

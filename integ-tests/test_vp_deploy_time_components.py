@@ -4,9 +4,9 @@
 """The Virtual Participant runs the image its stack completed at deployment.
 
 On the ``EC2`` and ``FARGATE`` launch types the stack's ``ImageBootstrap`` adds the
-components the published image leaves out (the CloakBrowser Chromium build, the Zoom
-Meeting SDK and the Azure Communication Services calling SDK and effects package;
-``lma-virtual-participant-stack/deploy-time-components.json``) and answers the
+components the published image leaves out (ffmpeg's Debian packages, the CloakBrowser
+Chromium build, the Zoom Meeting SDK and the Azure Communication Services calling SDK
+and effects package; ``lma-virtual-participant-stack/deploy-time-components.json``) and answers the
 completed image's digest. Only a deployed stack shows that the bootstrap reached the
 publishers, built the layer and put the image, and that the task definition runs it.
 
@@ -17,6 +17,12 @@ Read-only, seconds:
     ``lma-components-<key>``; it is an image index whose image manifest has exactly
     one layer more than the published image's, and whose SOCI index annotation
     names that manifest.
+
+``test_the_completed_image_holds_ffmpegs_debian_packages``
+    The added layer opens with ``/opt/lma-ffmpeg``: ``usr/bin/ffmpeg`` and its
+    libraries, owned by root, and ``DEBIAN-PACKAGES.txt`` naming exactly the
+    packages, versions and SHA-256s the stack's template pins for the image's
+    architecture. Streams that part of the layer from ECR (about 50 MB) and stops.
 
 The stack must use ``VPLaunchType`` ``EC2`` or ``FARGATE``; on ``MICROVM`` (the
 default) the test skips, as Lambda builds that image in the account with the
@@ -29,6 +35,8 @@ from __future__ import annotations
 
 import json
 import re
+import tarfile
+import urllib.request
 
 import boto3
 import pytest
@@ -61,9 +69,7 @@ def _manifest(ecr, repository: str, digest: str) -> dict:
     return json.loads(images[0]["imageManifest"])
 
 
-def test_the_task_definition_runs_the_completed_image(stack_name: str, region: str | None) -> None:
-    session = boto3.Session(region_name=region)
-    cfn, ecs, ecr = session.client("cloudformation"), session.client("ecs"), session.client("ecr")
+def _ecs_vp_stack(cfn, stack_name: str) -> str:
     vp_stack = _nested_stack(cfn, stack_name, "VIRTUALPARTICIPANTSTACK")
     parameters = {
         p["ParameterKey"]: p.get("ParameterValue") or ""
@@ -73,6 +79,11 @@ def test_the_task_definition_runs_the_completed_image(stack_name: str, region: s
         pytest.skip(
             f"VPLaunchType is {parameters.get('VPLaunchType') or 'unknown'}; this test needs EC2 or FARGATE"
         )
+    return vp_stack
+
+
+def _task_image(cfn, ecs, vp_stack: str) -> tuple[str, str]:
+    """``(repository, digest)`` of the image the task definition runs."""
     resources = {
         r["LogicalResourceId"]: r["PhysicalResourceId"]
         for page in cfn.get_paginator("list_stack_resources").paginate(StackName=vp_stack)
@@ -84,6 +95,14 @@ def test_the_task_definition_runs_the_completed_image(stack_name: str, region: s
     ]["containerDefinitions"][0]["image"]
     uri, _, digest = image.partition("@")
     assert uri.endswith("/" + repository) and digest.startswith("sha256:"), image
+    return repository, digest
+
+
+def test_the_task_definition_runs_the_completed_image(stack_name: str, region: str | None) -> None:
+    session = boto3.Session(region_name=region)
+    cfn, ecs, ecr = session.client("cloudformation"), session.client("ecs"), session.client("ecr")
+    vp_stack = _ecs_vp_stack(cfn, stack_name)
+    repository, digest = _task_image(cfn, ecs, vp_stack)
 
     tags = ecr.describe_images(repositoryName=repository, imageIds=[{"imageDigest": digest}])[
         "imageDetails"
@@ -112,3 +131,60 @@ def test_the_task_definition_runs_the_completed_image(stack_name: str, region: s
     if soci:
         assert soci[0]["annotations"][SOCI_IMAGE] == completed["digest"]
         assert completed["annotations"][SOCI_INDEX] == soci[0]["digest"]
+
+
+def _pinned_debian(cfn, vp_stack: str) -> dict:
+    """The Debian component of the spec stamped into the VP template."""
+    template = cfn.get_template(StackName=vp_stack, TemplateStage="Processed")["TemplateBody"]
+    body = template if isinstance(template, dict) else json.loads(template)
+    spec = json.loads(body["Resources"]["ImageBootstrap"]["Properties"]["Components"])
+    found = [c for c in spec["components"] if c.get("kind") == "debian"]
+    if not found:
+        pytest.skip(f"{vp_stack}'s release adds no Debian packages at deployment")
+    return found[0]
+
+
+def test_the_completed_image_holds_ffmpegs_debian_packages(stack_name: str, region: str | None) -> None:
+    session = boto3.Session(region_name=region)
+    cfn, ecs, ecr = session.client("cloudformation"), session.client("ecs"), session.client("ecr")
+    vp_stack = _ecs_vp_stack(cfn, stack_name)
+    repository, digest = _task_image(cfn, ecs, vp_stack)
+    component = _pinned_debian(cfn, vp_stack)
+    index = _manifest(ecr, repository, digest)
+    (entry,) = [m for m in index["manifests"] if SOCI_IMAGE not in (m.get("annotations") or {})]
+    manifest = _manifest(ecr, repository, entry["digest"])
+    config = manifest["config"]["digest"]
+    arch = json.loads(
+        urllib.request.urlopen(  # nosec B310 - an ECR presigned https URL
+            ecr.get_download_url_for_layer(repositoryName=repository, layerDigest=config)["downloadUrl"],
+            timeout=60,
+        ).read()
+    )["architecture"]
+    pinned = component["architectures"][arch]["packages"]
+    root = component["path"]
+    url = ecr.get_download_url_for_layer(
+        repositoryName=repository, layerDigest=manifest["layers"][-1]["digest"]
+    )["downloadUrl"]
+
+    found: dict = {}
+    listing = ""
+    with urllib.request.urlopen(url, timeout=120) as response, tarfile.open(  # nosec B310 - ECR presigned https URL
+        fileobj=response, mode="r|gz"
+    ) as layer:
+        for member in layer:
+            if member.name == f"{root}/DEBIAN-PACKAGES.txt":
+                listing = layer.extractfile(member).read().decode()
+                break
+            if member.name.startswith(root + "/"):
+                found[member.name[len(root) + 1 :]] = member
+    assert listing, f"the added layer has no {root}/DEBIAN-PACKAGES.txt"
+
+    ffmpeg = found["usr/bin/ffmpeg"]
+    assert ffmpeg.isreg() and ffmpeg.mode == 0o755 and (ffmpeg.uid, ffmpeg.gid) == (0, 0)
+    triplet = {"amd64": "x86_64-linux-gnu", "arm64": "aarch64-linux-gnu"}[arch]
+    for library in ("libavcodec.so.61", "libx264.so.164", "libx265.so.215"):
+        assert f"usr/lib/{triplet}/{library}" in found, library
+    assert "usr/share/doc/ffmpeg/copyright" in found
+    rows = [line.split() for line in listing.splitlines() if line and not line.startswith("#")]
+    assert [(r[0], r[1], r[3]) for r in rows] == [(p["package"], p["version"], p["sha256"]) for p in pinned]
+    assert all(r[4].startswith("https://snapshot.debian.org/archive/") for r in rows)

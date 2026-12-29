@@ -1,5 +1,5 @@
 import { binaryInfo, launchPersistentContext } from 'cloakbrowser';
-import { assertBrowserInstalled } from './deploy-time-components.js';
+import { assertBrowserInstalled, assertFfmpegInstalled } from './deploy-time-components.js';
 import { promises as fs, readFileSync } from 'fs';
 import Chime from './chime.js';
 import Zoom from './zoom.js';
@@ -593,9 +593,11 @@ const main = async (): Promise<void> => {
     // (~142s vs ~1-3s for the identical image and args locally), and the launch
     // is a single opaque await. Logging the elapsed time makes any regression
     // visible in CloudWatch instead of requiring a log-timestamp reconstruction.
-    // EC2 and FARGATE images get the browser at deployment; refuse clearly if it
-    // is absent rather than letting the wrapper download it now.
+    // EC2 and FARGATE images get the browser and ffmpeg at deployment; refuse
+    // clearly if one is absent rather than letting the wrapper download the
+    // browser now, or joining a meeting that cannot be transcribed.
     assertBrowserInstalled(binaryInfo);
+    assertFfmpegInstalled();
     const browserLaunchStart = Date.now();
     const context = await launchPersistentContext({
         headless: false,

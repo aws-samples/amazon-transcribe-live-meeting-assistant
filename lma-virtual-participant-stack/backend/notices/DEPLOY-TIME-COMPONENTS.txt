@@ -14,8 +14,17 @@ copy of the image in your stack's Amazon ECR repository:
   /srv/node_modules/@azure/communication-calling/          Azure Communication
   /srv/node_modules/@azure/communication-calling-effects/  Services calling SDK
       and effects package, from https://registry.npmjs.org/
+  /opt/lma-ffmpeg/                               ffmpeg and the Debian packages
+      only it uses (among them the codec libraries libx264 and libx265), from
+      https://snapshot.debian.org/. /usr/local/bin/ffmpeg runs it.
 
 Each component is subject to its publisher's licence terms, which are in the
 component's directory (LICENSE, LICENSE.md or BINARY-LICENSE.md) or on the
-publisher's site. Under the MICROVM launch type the image is built in your
-account, and that build downloads the same components from the same publishers.
+publisher's site. For the Debian packages, the licence of each is in
+/opt/lma-ffmpeg/usr/share/doc/<package>/copyright, and
+/opt/lma-ffmpeg/DEBIAN-PACKAGES.txt lists each package, its version and the
+address it was downloaded from; its source package, at the same version, is at
+https://snapshot.debian.org/package/<source package>/<version>/. Under the
+MICROVM launch type the image is built in your account, and that build
+downloads the same components from the same publishers (ffmpeg from the Debian
+archive, with apt).

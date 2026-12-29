@@ -54,12 +54,37 @@ The spec (``Components`` on the custom resource, a JSON string)::
 
 ``path`` is relative to the image's root; ``strip`` is a prefix every archive entry
 must have and that is removed (``package/`` for an npm tarball).
+
+A component of ``"kind": "debian"`` is a set of Debian binary packages, unpacked
+together under ``path`` (an ``ar`` archive's ``data.tar.*``; no maintainer script is
+run, and no package database is written)::
+
+    {"name": "...", "kind": "debian", "path": "opt/lma-ffmpeg", "uid": 0, "gid": 0,
+     "baseUrl": "https://snapshot.debian.org/archive/",
+     "exclude": ["usr/share/doc/*"], "include": ["usr/share/doc/*/copyright"],
+     "architectures": {"amd64": {"packages": [
+        {"package": "ffmpeg", "version": "7:7.1.6-0+deb13u1",
+         "url": "debian/<timestamp>/pool/main/f/ffmpeg/ffmpeg_..._amd64.deb",
+         "sha256": "<hex>", "size": <bytes>}]}}}
+
+Each package's ``url`` is relative to ``baseUrl``. Its control file must name the
+pinned package and version. Entries keep their place under ``path``, with ``bin``,
+``sbin`` and ``lib*`` moved under ``usr`` (the image's merged ``/usr``); a file
+matching an ``exclude`` pattern and no ``include`` pattern is left out (the slim
+Debian image's dpkg rules); symbolic links are kept, an absolute target rewritten as a
+relative one inside ``path``; owner ``uid``/``gid``, directories 0755, files 0755 if the
+package marks them executable and 0644 otherwise. A file two packages hold, an entry
+below a link, a hard link or a device stops the build. ``DEBIAN-PACKAGES.txt`` at
+``path`` lists what was unpacked.
 """
 
 import base64
+import concurrent.futures
+import fnmatch
 import gzip
 import hashlib
 import http.client
+import io
 import json
 import os
 import re
@@ -93,11 +118,13 @@ COMPONENT_TAG_PREFIX = "lma-components-"
 BUILDER_VERSION = "1"
 #: Hosts a component's URL may name. Redirects (to the hosts' download CDNs) must
 #: stay on HTTPS.
-ALLOWED_DOWNLOAD_HOSTS = frozenset({"github.com", "registry.npmjs.org"})
+ALLOWED_DOWNLOAD_HOSTS = frozenset({"github.com", "registry.npmjs.org", "snapshot.debian.org"})
 MAX_DOWNLOAD_BYTES = 1 << 30
 DOWNLOAD_ATTEMPTS = 3
 DOWNLOAD_TIMEOUT_SECONDS = 60
 DOWNLOAD_CHUNK = 1 << 20
+#: Downloads of a Debian component's packages run this many at a time.
+PACKAGE_DOWNLOAD_WORKERS = 8
 GZIP_LEVEL = 6
 #: The seconds an invocation must have left to start building. Measured on the
 #: Virtual Participant image (December 2026): about 60 s to download and build
@@ -131,6 +158,11 @@ SOCI_IMAGE_ANNOTATION = "com.amazon.soci.image-manifest-digest"
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _PATH_PART = re.compile(r"^[A-Za-z0-9@+_.,=-]+$")
 _ARCH = re.compile(r"^[a-z0-9]+$")
+_DEB_NAME = re.compile(r"^[a-z0-9][a-z0-9+.-]+$")
+_DEB_VERSION = re.compile(r"^[0-9A-Za-z.+~:-]+$")
+#: The image's merged /usr: these top-level directories are links into usr/.
+_USR_MERGED = frozenset({"bin", "sbin", "lib", "lib32", "lib64", "libx32"})
+DEBIAN_LIST = "DEBIAN-PACKAGES.txt"
 
 
 class ComponentError(OciEcrError):
@@ -149,6 +181,15 @@ class NeedsTime(Exception):
 
 
 @dataclass(frozen=True)
+class DebianPackage:
+    package: str
+    version: str
+    url: str
+    sha256: str
+    size: int
+
+
+@dataclass(frozen=True)
 class Component:
     name: str
     url: str
@@ -158,6 +199,14 @@ class Component:
     strip: str = ""
     integrity: str = ""
     executables: tuple = ()
+    #: "archive" (a gzip tarball) or "debian" (``packages``, unpacked under ``path``).
+    kind: str = "archive"
+    packages: tuple = ()
+    exclude: tuple = ()
+    include: tuple = ()
+    #: The owner of the component's files, if not the spec's.
+    uid: int | None = None
+    gid: int | None = None
 
 
 @dataclass(frozen=True)
@@ -187,6 +236,78 @@ def _relative_path(value: Any, what: str, allow_empty: bool = False) -> str:
         if part in ("", ".", "..") or not _PATH_PART.match(part):
             raise ComponentError(f"{what} {value!r} is not a plain relative path")
     return "/".join(parts)
+
+
+def _https_url(url: str, name: str) -> str:
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https" or parsed.hostname not in ALLOWED_DOWNLOAD_HOSTS:
+        raise ComponentError(
+            f"{name}: the URL {url!r} is not https on one of "
+            f"{', '.join(sorted(ALLOWED_DOWNLOAD_HOSTS))}"
+        )
+    return url
+
+
+def _sha256_and_size(fields: dict, name: str) -> tuple[str, int]:
+    sha256 = str(fields.get("sha256") or "").lower()
+    if not _HEX64.match(sha256):
+        raise ComponentError(f"{name}: sha256 {sha256!r} is not 64 hex digits")
+    try:
+        size = int(fields.get("size") or 0)
+    except (TypeError, ValueError):
+        size = 0
+    if not 0 < size <= MAX_DOWNLOAD_BYTES:
+        raise ComponentError(f"{name}: size {fields.get('size')!r} is not a byte count")
+    return sha256, size
+
+
+def _owner(fields: dict, name: str) -> tuple[int | None, int | None]:
+    try:
+        return tuple(  # type: ignore[return-value]
+            None if fields.get(k) is None else int(fields[k]) for k in ("uid", "gid")
+        )
+    except (TypeError, ValueError):
+        raise ComponentError(f"{name}: uid and gid must be numbers") from None
+
+
+def _debian_component(name: str, fields: dict, path: str) -> Component:
+    base = str(fields.get("baseUrl") or "")
+    packages = []
+    for raw in fields.get("packages") or []:
+        if not isinstance(raw, dict):
+            raise ComponentError(f"{name}: a package is not an object")
+        package, version = str(raw.get("package") or ""), str(raw.get("version") or "")
+        if not _DEB_NAME.match(package) or not _DEB_VERSION.match(version):
+            raise ComponentError(f"{name}: package {package!r} {version!r} is not a Debian name and version")
+        what = f"{name}: {package}"
+        url = _https_url(urllib.parse.urljoin(base, str(raw.get("url") or "")), what)
+        sha256, size = _sha256_and_size(raw, what)
+        packages.append(DebianPackage(package, version, url, sha256, size))
+    if not packages:
+        raise ComponentError(f"{name}: lists no package")
+    if len({p.package for p in packages}) != len(packages):
+        raise ComponentError(f"{name}: names a package twice")
+    patterns = {}
+    for key in ("exclude", "include"):
+        values = fields.get(key) or []
+        if not isinstance(values, list) or not all(isinstance(v, str) and v for v in values):
+            raise ComponentError(f"{name}: {key} must be a list of patterns")
+        patterns[key] = tuple(values)
+    uid, gid = _owner(fields, name)
+    digest = hashlib.sha256(" ".join(p.sha256 for p in packages).encode()).hexdigest()
+    return Component(
+        name=name,
+        url=base,
+        sha256=digest,
+        size=sum(p.size for p in packages),
+        path=path,
+        kind="debian",
+        packages=tuple(packages),
+        exclude=patterns["exclude"],
+        include=patterns["include"],
+        uid=uid,
+        gid=gid,
+    )
 
 
 def _entry_path(value: str, name: str) -> str:
@@ -245,30 +366,23 @@ def resolve_components(spec: dict[str, Any], architecture: str) -> ComponentSet:
                     f"(it has {known})"
                 )
             fields.update(arches[architecture])
-        url = str(fields.get("url") or "")
-        parsed = urllib.parse.urlsplit(url)
-        if parsed.scheme != "https" or parsed.hostname not in ALLOWED_DOWNLOAD_HOSTS:
-            raise ComponentError(
-                f"{name}: the URL {url!r} is not https on one of "
-                f"{', '.join(sorted(ALLOWED_DOWNLOAD_HOSTS))}"
-            )
-        sha256 = str(fields.get("sha256") or "").lower()
-        if not _HEX64.match(sha256):
-            raise ComponentError(f"{name}: sha256 {sha256!r} is not 64 hex digits")
-        try:
-            size = int(fields.get("size") or 0)
-        except (TypeError, ValueError):
-            size = 0
-        if not 0 < size <= MAX_DOWNLOAD_BYTES:
-            raise ComponentError(f"{name}: size {fields.get('size')!r} is not a byte count")
-        integrity = str(fields.get("integrity") or "")
-        if integrity and not integrity.startswith("sha512-"):
-            raise ComponentError(f"{name}: integrity must be a sha512- value")
+        kind = str(fields.get("kind") or "archive")
+        if kind not in ("archive", "debian"):
+            raise ComponentError(f"{name}: kind {kind!r} is not archive or debian")
         path = _relative_path(fields.get("path"), f"{name}: path")
         for other in paths:
             if path == other or path.startswith(other + "/") or other.startswith(path + "/"):
                 raise ComponentError(f"{name}: path {path} overlaps {other}")
         paths.append(path)
+        if kind == "debian":
+            items.append(_debian_component(name, fields, path))
+            continue
+        url = _https_url(str(fields.get("url") or ""), name)
+        sha256, size = _sha256_and_size(fields, name)
+        integrity = str(fields.get("integrity") or "")
+        if integrity and not integrity.startswith("sha512-"):
+            raise ComponentError(f"{name}: integrity must be a sha512- value")
+        own_uid, own_gid = _owner(fields, name)
         strip = _relative_path(fields.get("strip"), f"{name}: strip", allow_empty=True)
         executables = tuple(
             _relative_path(e, f"{name}: executable") for e in fields.get("executables") or ()
@@ -283,6 +397,8 @@ def resolve_components(spec: dict[str, Any], architecture: str) -> ComponentSet:
                 strip=strip + "/" if strip else "",
                 integrity=integrity,
                 executables=executables,
+                uid=own_uid,
+                gid=own_gid,
             )
         )
     directories = {}
@@ -316,6 +432,18 @@ def resolve_components(spec: dict[str, Any], architecture: str) -> ComponentSet:
     )
 
 
+def _key_entry(c: Component) -> list:
+    entry = [c.name, c.url, c.sha256, c.size, c.path, c.strip, c.integrity, list(c.executables)]
+    if c.uid is not None or c.gid is not None:
+        entry.append(["owner", c.uid, c.gid])
+    if c.kind == "debian":
+        entry.append(
+            ["debian", [[p.package, p.version, p.url, p.sha256, p.size] for p in c.packages],
+             list(c.exclude), list(c.include)]
+        )
+    return entry
+
+
 def completion_key(source_digest: str, components: ComponentSet) -> str:
     """The hex SHA-256 naming the completed image of ``source_digest``."""
     document = {
@@ -324,10 +452,7 @@ def completion_key(source_digest: str, components: ComponentSet) -> str:
         "architecture": components.architecture,
         "owner": [components.uid, components.gid, components.user, components.group],
         "directories": [list(d) for d in components.directories],
-        "components": [
-            [c.name, c.url, c.sha256, c.size, c.path, c.strip, c.integrity, list(c.executables)]
-            for c in components.components
-        ],
+        "components": [_key_entry(c) for c in components.components],
     }
     text = json.dumps(document, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode()).hexdigest()
@@ -351,11 +476,11 @@ def default_opener() -> Any:
     return urllib.request.build_opener(_HttpsRedirects())
 
 
-def _fetch(opener: Any, component: Component, target: str) -> tuple[int, Any, Any]:
+def _fetch(opener: Any, item: Any, target: str, name: str) -> tuple[int, Any, Any]:
     sha256 = hashlib.sha256()
     sha512 = hashlib.sha512()
     size = 0
-    request = urllib.request.Request(component.url, headers={"User-Agent": "lma-image-bootstrap"})
+    request = urllib.request.Request(item.url, headers={"User-Agent": "lma-image-bootstrap"})
     with opener.open(request, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response, open(
         target, "wb"
     ) as handle:
@@ -365,27 +490,18 @@ def _fetch(opener: Any, component: Component, target: str) -> tuple[int, Any, An
                 return size, sha256, sha512
             size += len(chunk)
             if size > MAX_DOWNLOAD_BYTES:
-                raise ComponentError(
-                    f"{component.name}: {component.url} is larger than {MAX_DOWNLOAD_BYTES} bytes"
-                )
+                raise ComponentError(f"{name}: {item.url} is larger than {MAX_DOWNLOAD_BYTES} bytes")
             sha256.update(chunk)
             sha512.update(chunk)
             handle.write(chunk)
 
 
-def download_component(
-    component: Component,
-    directory: str,
-    opener: Any = None,
-    log: Callable[[str], None] = print,
-) -> str:
-    """Download ``component`` into ``directory`` and check it; the file's path."""
-    opener = opener or default_opener()
-    target = os.path.join(directory, f"{component.sha256}.download")
+def _download(name: str, item: Any, target: str, opener: Any, log: Callable[[str], None]) -> None:
+    """Download ``item`` (``url``, ``sha256``, ``size``, optional ``integrity``) to ``target``."""
     last_error: Exception | None = None
     for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
         try:
-            size, sha256, sha512 = _fetch(opener, component, target)
+            size, sha256, sha512 = _fetch(opener, item, target, name)
             last_error = None
             break
         except urllib.error.HTTPError as error:
@@ -395,30 +511,69 @@ def download_component(
         except (urllib.error.URLError, http.client.HTTPException, OSError) as error:
             last_error = error
         if attempt < DOWNLOAD_ATTEMPTS:
-            log(f"{component.name}: download attempt {attempt} failed ({last_error}); retrying")
+            log(f"{name}: download attempt {attempt} failed ({last_error}); retrying")
             time.sleep(2 * attempt)
     if last_error is not None:
         raise ComponentError(
-            f"{component.name}: cannot download {component.url}: {last_error}. The "
+            f"{name}: cannot download {item.url}: {last_error}. The "
             "function needs outbound HTTPS access to that host."
         )
     actual = sha256.hexdigest()
-    if actual != component.sha256 or size != component.size:
+    if actual != item.sha256 or size != item.size:
         os.remove(target)
         raise ChecksumError(
-            f"{component.name}: {component.url} has SHA-256 {actual} and {size} bytes; "
-            f"the release pins {component.sha256} and {component.size} bytes. Nothing was "
+            f"{name}: {item.url} has SHA-256 {actual} and {size} bytes; "
+            f"the release pins {item.sha256} and {item.size} bytes. Nothing was "
             "added to the image; the download was not used."
         )
-    if component.integrity:
-        expected = component.integrity[len("sha512-") :]
+    integrity = getattr(item, "integrity", "")
+    if integrity:
+        expected = integrity[len("sha512-") :]
         if base64.b64encode(sha512.digest()).decode() != expected:
             os.remove(target)
             raise ChecksumError(
-                f"{component.name}: {component.url} does not match the lockfile's "
+                f"{name}: {item.url} does not match the lockfile's "
                 "integrity value; the download was not used."
             )
-    log(f"{component.name}: {size} bytes from {component.url}, SHA-256 verified")
+
+
+def download_component(
+    component: Component,
+    directory: str,
+    opener: Any = None,
+    log: Callable[[str], None] = print,
+) -> str:
+    """Download ``component`` into ``directory`` and check it; the file's path.
+
+    For a Debian component, the path of a directory holding each package as
+    ``<sha256>.deb``.
+    """
+    opener = opener or default_opener()
+    if component.kind == "debian":
+        target = os.path.join(directory, f"{component.sha256}.debs")
+        os.makedirs(target, exist_ok=True)
+        with concurrent.futures.ThreadPoolExecutor(PACKAGE_DOWNLOAD_WORKERS) as pool:
+            jobs = [
+                pool.submit(
+                    _download,
+                    f"{component.name}: {p.package}",
+                    p,
+                    os.path.join(target, f"{p.sha256}.deb"),
+                    opener,
+                    log,
+                )
+                for p in component.packages
+            ]
+            for job in jobs:
+                job.result()
+        log(
+            f"{component.name}: {len(component.packages)} packages, {component.size} bytes "
+            f"from {component.url}, SHA-256 verified"
+        )
+        return target
+    target = os.path.join(directory, f"{component.sha256}.download")
+    _download(component.name, component, target, opener, log)
+    log(f"{component.name}: {component.size} bytes from {component.url}, SHA-256 verified")
     return target
 
 
@@ -453,12 +608,80 @@ class _Counted:
         pass
 
 
+class _Slice(io.RawIOBase):
+    """``size`` bytes of ``handle`` from its current position."""
+
+    def __init__(self, handle: Any, size: int):
+        self.handle, self.left = handle, size
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int:
+        data = self.handle.read(min(len(buffer), self.left))
+        self.left -= len(data)
+        buffer[: len(data)] = data
+        return len(data)
+
+
+def _ar_member(handle: Any, prefix: str, name: str) -> tuple[str, int]:
+    """Seek ``handle`` (a .deb) to its member named ``prefix``*; ``(name, size)``."""
+    handle.seek(0)
+    if handle.read(8) != b"!<arch>\n":
+        raise ComponentError(f"{name}: not a Debian package (no ar header)")
+    while True:
+        header = handle.read(60)
+        if len(header) < 60:
+            raise ComponentError(f"{name}: the package has no {prefix}* member")
+        member = header[:16].decode("ascii", "replace").strip().rstrip("/")
+        try:
+            size = int(header[48:58].decode("ascii").strip())
+        except ValueError:
+            raise ComponentError(f"{name}: the package's ar header is damaged") from None
+        if member.startswith(prefix):
+            return member, size
+        handle.seek(size + (size & 1), os.SEEK_CUR)
+
+
+def _deb_tar(handle: Any, prefix: str, name: str) -> tarfile.TarFile:
+    member, size = _ar_member(handle, prefix, name)
+    modes = {"": "r|", ".gz": "r|gz", ".xz": "r|xz", ".bz2": "r|bz2"}
+    suffix = member[len(prefix) :]
+    if suffix not in modes:
+        raise ComponentError(f"{name}: the package's {member} is not tar, gzip, xz or bzip2")
+    reader = io.BufferedReader(_Slice(handle, size), DOWNLOAD_CHUNK)
+    return tarfile.open(fileobj=reader, mode=modes[suffix])
+
+
+def deb_control(path: str, name: str) -> dict[str, str]:
+    """The fields of a .deb's control file."""
+    with open(path, "rb") as handle, _deb_tar(handle, "control.tar", name) as tar:
+        for member in tar:
+            if member.name.lstrip("./") == "control" and member.isreg():
+                text = tar.extractfile(member).read().decode("utf-8", "replace")
+                fields, last = {}, ""
+                for line in text.splitlines():
+                    if line[:1] in (" ", "\t") and last:
+                        fields[last] += "\n" + line
+                    elif ":" in line:
+                        last, _, value = line.partition(":")
+                        fields[last] = value.strip()
+                return fields
+    raise ComponentError(f"{name}: the package has no control file")
+
+
+def _usr_merged(path: str) -> str:
+    return "usr/" + path if path.split("/", 1)[0] in _USR_MERGED else path
+
+
 class _LayerWriter:
     def __init__(self, out: tarfile.TarFile, components: ComponentSet):
         self.out = out
         self.components = components
         self.entries: set = set()
+        self.links: set = set()
         self.files = 0
+        self.owner: tuple = (components.uid, components.gid)
 
     def _info(self, name: str, kind: bytes, mode: int, mtime: int, size: int = 0) -> Any:
         info = tarfile.TarInfo(name)
@@ -466,15 +689,109 @@ class _LayerWriter:
         info.mode = mode
         info.mtime = mtime
         info.size = size
-        info.uid, info.gid = self.components.uid, self.components.gid
-        info.uname, info.gname = self.components.user, self.components.group
+        info.uid, info.gid = self.owner
+        info.uname = self.components.user if info.uid == self.components.uid else ""
+        info.gname = self.components.group if info.gid == self.components.gid else ""
+        if info.uid == 0:
+            info.uname = "root"
+        if info.gid == 0:
+            info.gname = "root"
         return info
+
+    def use_owner_of(self, component: Component) -> None:
+        self.owner = (
+            self.components.uid if component.uid is None else component.uid,
+            self.components.gid if component.gid is None else component.gid,
+        )
 
     def directory(self, name: str, mtime: int = 0) -> None:
         if name in self.entries:
             return
         self.entries.add(name)
         self.out.addfile(self._info(name, tarfile.DIRTYPE, DIRECTORY_MODE, mtime))
+
+    def _parents(self, component: Component, target: str, what: str) -> None:
+        parts = target.split("/")
+        for depth in range(len(component.path.split("/")) + 1, len(parts)):
+            parent = "/".join(parts[:depth])
+            if parent in self.links:
+                raise ComponentError(f"{what} is below the link {parent}")
+            self.directory(parent)
+
+    def add_debian(self, component: Component, directory: str) -> None:
+        self.use_owner_of(component)
+        self.directory(component.path)
+        listed = []
+        for package in component.packages:
+            what = f"{component.name}: {package.package}"
+            path = os.path.join(directory, f"{package.sha256}.deb")
+            control = deb_control(path, what)
+            if (control.get("Package"), control.get("Version")) != (package.package, package.version):
+                raise ComponentError(
+                    f"{what}: the package is {control.get('Package')} {control.get('Version')}, "
+                    f"and the spec pins {package.package} {package.version}"
+                )
+            if control.get("Architecture") not in (self.components.architecture, "all"):
+                raise ComponentError(
+                    f"{what}: the package is for {control.get('Architecture')}, and the image "
+                    f"is {self.components.architecture}"
+                )
+            with open(path, "rb") as handle, _deb_tar(handle, "data.tar", what) as source:
+                for member in source:
+                    name = member.name
+                    while name.startswith("./"):
+                        name = name[2:]
+                    if not name.strip("/") or member.isdir():
+                        continue
+                    relative = _usr_merged(_entry_path(name, what))
+                    if any(fnmatch.fnmatchcase(relative, p) for p in component.exclude) and not any(
+                        fnmatch.fnmatchcase(relative, p) for p in component.include
+                    ):
+                        continue
+                    target = f"{component.path}/{relative}"
+                    self._parents(component, target, f"{what}: {member.name!r}")
+                    if target in self.entries:
+                        raise ComponentError(f"{what}: {relative} is also in another package")
+                    self.entries.add(target)
+                    if member.issym():
+                        link = member.linkname
+                        if not link or "\x00" in link:
+                            raise ComponentError(f"{what}: {member.name!r} is an empty link")
+                        if link.startswith("/"):
+                            link = os.path.relpath(
+                                f"{component.path}/{_usr_merged(link.lstrip('/'))}",
+                                os.path.dirname(target),
+                            )
+                        info = self._info(target, tarfile.SYMTYPE, 0o777, int(member.mtime))
+                        info.linkname = link
+                        self.out.addfile(info)
+                        self.links.add(target)
+                        continue
+                    if not member.isreg():
+                        raise ComponentError(
+                            f"{what}: {member.name!r} is not a regular file, a directory or a "
+                            "symbolic link"
+                        )
+                    mode = EXECUTABLE_MODE if member.mode & 0o111 else FILE_MODE
+                    info = self._info(target, tarfile.REGTYPE, mode, int(member.mtime), member.size)
+                    self.out.addfile(info, source.extractfile(member))
+                    self.files += 1
+            listed.append(
+                f"{package.package} {package.version} {control.get('Architecture')} "
+                f"{package.sha256} {package.url}"
+            )
+        text = (
+            "# The Debian packages unpacked here, in the deploying account: package, version,\n"
+            "# architecture, SHA-256 of the .deb and where it was downloaded from.\n"
+            + "\n".join(listed)
+            + "\n"
+        ).encode()
+        target = f"{component.path}/{DEBIAN_LIST}"
+        if target in self.entries:
+            raise ComponentError(f"{component.name}: a package holds {DEBIAN_LIST}")
+        self.entries.add(target)
+        self.out.addfile(self._info(target, tarfile.REGTYPE, FILE_MODE, 0, len(text)), io.BytesIO(text))
+        self.files += 1
 
     def parent(self, name: str, uid: int, gid: int, mode: int) -> None:
         """A directory above the components, as the image already has it."""
@@ -486,6 +803,10 @@ class _LayerWriter:
         self.out.addfile(info)
 
     def add(self, component: Component, archive: str) -> None:
+        if component.kind == "debian":
+            self.add_debian(component, archive)
+            return
+        self.use_owner_of(component)
         self.directory(component.path)
         executables = set(component.executables)
         placed = set()
@@ -831,7 +1152,10 @@ def complete(
         mark = time.monotonic()
         layer = build_layer(components, archives, os.path.join(work_dir, "layer.tar.gz"))
         for path in archives.values():
-            os.remove(path)
+            if os.path.isdir(path):
+                shutil.rmtree(path)
+            else:
+                os.remove(path)
         seconds["build"] = time.monotonic() - mark
         log(
             f"layer {layer.digest}: {layer.files} files, {layer.uncompressed} bytes, "
