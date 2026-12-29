@@ -364,6 +364,10 @@ def test_a_pass_recorded_by_an_earlier_check_version_does_not_skip_the_check(tmp
         ("usr/lib/node_modules/npm/package.json", json.dumps({"name": "npm", "version": "10.9.9"}).encode()),
         ("usr/local/lib/node_modules/corepack/package.json", json.dumps({"name": "corepack"}).encode()),
         ("opt/elsewhere/package.json", json.dumps({"name": "npm"}).encode()),
+        ("usr/local/bin/yarn", b"x"),
+        ("opt/yarn-v1.22.22/bin/yarnpkg", b"x"),
+        ("usr/local/bin/pnpm", b"x"),
+        ("usr/local/lib/node_modules/yarn/package.json", json.dumps({"name": "yarn"}).encode()),
     ],
 )
 def test_an_image_that_holds_a_package_manager_is_refused(tmp_path, path, data):
@@ -398,3 +402,9 @@ def test_the_publish_checks_an_image_without_components_for_package_managers(tmp
     clean = _layout(tmp_path / "clean" / "oci", _layer([("usr/local/bin/node", b"x")]), soci=False)
     publish_module.check_runtime_image(tmp_path / "clean", clean, "websocket-transcriber")
     assert list((tmp_path / "clean" / "scans").glob("*-runtime-v*.json"))
+
+
+def test_a_package_json_whose_name_is_not_a_string_is_not_an_error(tmp_path):
+    top = _layout(tmp_path, _layer([("srv/odd/package.json", json.dumps({"name": ["npm"]}).encode())]), soci=False)
+
+    assert not image_scan.check_runtime_image(tmp_path, top).matches

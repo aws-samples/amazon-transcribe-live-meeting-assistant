@@ -40,8 +40,9 @@ wherever it is in the image (:func:`component_forms`):
 
 Every published image is also refused if it holds a JavaScript package manager
 (:data:`PACKAGE_MANAGERS`, which images only use while they are built): an entry
-named ``npm``, ``npx`` or ``corepack`` in a ``bin`` or ``.bin`` directory, or a
-``package.json`` whose ``name`` is ``npm`` or ``corepack``. :func:`check_runtime_image`
+named like one of their commands (``npm``, ``npx``, ``corepack``, ``yarn``,
+``yarnpkg``, ``pnpm``, ``pnpx``) in a ``bin`` or ``.bin`` directory, or a
+``package.json`` whose ``name`` is ``npm``, ``corepack``, ``yarn`` or ``pnpm``. :func:`check_runtime_image`
 runs that check alone, for an image with no components spec (the transcriber).
 """
 
@@ -65,7 +66,12 @@ _SOCI_TYPE = "application/vnd.amazon.soci.index.v2+json"
 #: to what the check looks for reads again an image the earlier check passed.
 CHECK_VERSION = 3
 #: Package managers no published image holds; the commands each one installs.
-PACKAGE_MANAGERS = {"npm": ("npm", "npx"), "corepack": ("corepack",)}
+PACKAGE_MANAGERS = {
+    "npm": ("npm", "npx"),
+    "corepack": ("corepack",),
+    "yarn": ("yarn", "yarnpkg"),
+    "pnpm": ("pnpm", "pnpx"),
+}
 _PACKAGE_MANAGER_COMMANDS = frozenset(c for commands in PACKAGE_MANAGERS.values() for c in commands)
 #: Larger files of these kinds are not read for package names (an npm cache index
 #: entry or a package.json is a few kilobytes).
@@ -252,7 +258,7 @@ def _form_of(name: str, member: tarfile.TarInfo, archive: tarfile.TarFile, forms
         package = json.loads(data).get("name")
     except (ValueError, AttributeError):
         return ""
-    if package in PACKAGE_MANAGERS:
+    if isinstance(package, str) and package in PACKAGE_MANAGERS:
         return f"the {package} package, and no published image holds a package manager"
     component = forms.packages.get(package) if isinstance(package, str) else None
     return f"the package {package} ({component})" if component else ""
