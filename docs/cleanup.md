@@ -1,5 +1,6 @@
 ---
 title: "Cleanup"
+deployment: [cloud]
 ---
 
 # Cleanup

@@ -1,5 +1,6 @@
 ---
 title: "MCP API Key Authentication"
+deployment: [cloud, local]
 ---
 
 # MCP Server API Key Authentication

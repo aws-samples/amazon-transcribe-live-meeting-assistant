@@ -1,0 +1,72 @@
+---
+/**
+ * The site-wide deployment switch: All, Cloud or Local.
+ *
+ * Choosing Cloud or Local sets `data-lma-deployment` on the <html> element and keeps
+ * the choice in localStorage; src/styles/custom.css then hides the sidebar links
+ * that do not apply to it (the links are marked by src/routeData.ts). The page you
+ * are on stays in the sidebar whatever you choose, and All shows every page.
+ *
+ * The switch is a group of native radio buttons, so it is reached with Tab and
+ * changed with the arrow keys. It is hidden until its script runs: without
+ * JavaScript there is nothing to switch and every page is listed. The inline
+ * script in astro.config.mjs's `head` applies a stored choice before the page is
+ * painted.
+ */
+const OPTIONS = [
+  { value: "all", label: "All" },
+  { value: "cloud", label: "Cloud" },
+  { value: "local", label: "Local" },
+];
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+---
+
+<lma-deployment-switch hidden>
+  <fieldset class="lma-deployment-switch">
+    <legend>Show the docs for</legend>
+    <div class="lma-deployment-switch__options">
+      {
+        OPTIONS.map(({ value, label }) => (
+          <label>
+            <input type="radio" name="lma-deployment" value={value} checked={value === "all"} />
+            <span>{label}</span>
+          </label>
+        ))
+      }
+    </div>
+    <a class="lma-deployment-switch__help" href={`${base}/deployment-options/`}>Cloud or local?</a>
+  </fieldset>
+</lma-deployment-switch>
+
+<script>
+  const STORAGE_KEY = "lma-docs-deployment";
+  const MODES = new Set(["cloud", "local"]);
+
+  function apply(value: string): void {
+    const root = document.documentElement;
+    if (MODES.has(value)) root.dataset.lmaDeployment = value;
+    else delete root.dataset.lmaDeployment;
+    try {
+      localStorage.setItem(STORAGE_KEY, MODES.has(value) ? value : "all");
+    } catch {
+      // Storage can be unavailable (private browsing); the choice then lasts for this page.
+    }
+  }
+
+  class DeploymentSwitch extends HTMLElement {
+    connectedCallback(): void {
+      const current = document.documentElement.dataset.lmaDeployment ?? "all";
+      for (const input of this.querySelectorAll<HTMLInputElement>("input[name='lma-deployment']")) {
+        input.checked = input.value === current;
+        input.addEventListener("change", () => {
+          if (input.checked) apply(input.value);
+        });
+      }
+      this.hidden = false;
+    }
+  }
+
+  if (!customElements.get("lma-deployment-switch")) {
+    customElements.define("lma-deployment-switch", DeploymentSwitch);
+  }
+</script>

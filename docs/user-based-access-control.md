@@ -1,8 +1,15 @@
 ---
 title: "User-Based Access Control"
+deployment: [cloud, local]
 ---
 
 # User-Based Access Control
+
+:::local
+In a local deployment, the only user is `admin`, an Admin, so it can see and change
+every meeting, and there is no one to share a meeting with. The roles below apply to
+the cloud deployment.
+:::
 
 ## Table of Contents
 

@@ -1,5 +1,6 @@
 ---
 title: "LMA SDK — Python SDK for AWS Live Meeting Assistant"
+deployment: [cloud]
 ---
 
 # LMA SDK — Python SDK for AWS Live Meeting Assistant

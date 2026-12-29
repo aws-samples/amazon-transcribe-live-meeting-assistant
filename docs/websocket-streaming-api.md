@@ -1,5 +1,6 @@
 ---
 title: "LMA WebSocket Audio Streaming API Specification"
+deployment: [cloud, local]
 ---
 
 # LMA WebSocket Audio Streaming API Specification

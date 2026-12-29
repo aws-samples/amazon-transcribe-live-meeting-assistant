@@ -1,5 +1,6 @@
 ---
 title: "Meeting Sources"
+deployment: [cloud, local]
 ---
 
 # Meeting Sources — Choosing a Capture Option

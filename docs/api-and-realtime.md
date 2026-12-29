@@ -1,5 +1,6 @@
 ---
 title: "LMA API: REST and Realtime WebSocket"
+deployment: [cloud, local]
 ---
 
 # LMA API: REST and Realtime WebSocket

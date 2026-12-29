@@ -1,5 +1,6 @@
 ---
 title: "Local Deployment"
+deployment: [local]
 ---
 
 # Local Deployment: LMA on your computer, in one step

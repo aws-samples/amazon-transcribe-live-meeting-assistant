@@ -1,5 +1,6 @@
 ---
 title: "LMA CLI — Command-Line Interface for AWS Live Meeting Assistant"
+deployment: [cloud]
 ---
 
 # LMA CLI — Command-Line Interface for AWS Live Meeting Assistant

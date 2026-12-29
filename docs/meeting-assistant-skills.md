@@ -1,5 +1,6 @@
 ---
 title: "Meeting Assistant Skills"
+deployment: [cloud, local]
 ---
 
 # Meeting Assistant Skills

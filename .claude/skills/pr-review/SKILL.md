@@ -218,7 +218,9 @@ for stack-specific conventions.
 ### 5. Well documented?
 - User-facing changes update `CHANGELOG.md` (Keep-a-Changelog format)
 - Feature docs added/updated under `docs/` with:
-  - YAML frontmatter (`title:` required, used by Astro/Starlight site)
+  - YAML frontmatter (`title:` required, used by Astro/Starlight site, and
+    `deployment:` `[cloud]`, `[local]` or `[cloud, local]`, required by
+    `lma-ai-stack/test/test_docs_deployment_frontmatter.py`)
   - License/copyright line after frontmatter
 - New entries linked from `docs/INDEX.md` where appropriate
 - Public functions/classes have docstrings

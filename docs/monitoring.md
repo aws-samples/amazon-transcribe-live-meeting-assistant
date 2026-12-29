@@ -1,5 +1,6 @@
 ---
 title: "Monitoring & Alerting"
+deployment: [cloud]
 ---
 
 Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.

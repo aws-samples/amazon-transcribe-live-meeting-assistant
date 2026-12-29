@@ -1,5 +1,6 @@
 ---
 title: "Browser Extension"
+deployment: [cloud]
 ---
 
 # Chrome Extension

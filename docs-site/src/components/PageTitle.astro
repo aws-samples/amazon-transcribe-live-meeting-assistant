@@ -1,0 +1,39 @@
+---
+/**
+ * Starlight's page title, followed by the page's "Applies to" badges (from its
+ * `deployment` frontmatter) and a note, shown only when the deployment switch is
+ * set to a deployment the page does not apply to (see src/styles/custom.css).
+ */
+import Default from "@astrojs/starlight/components/PageTitle.astro";
+
+const LABELS = { cloud: "Cloud", local: "Local" } as const;
+const NAMES = { cloud: "the cloud deployment", local: "a local deployment" } as const;
+const modes = (Astro.locals.starlightRoute.entry.data.deployment ?? []) as Array<keyof typeof LABELS>;
+// A page without the field is listed in every mode (src/routeData.ts), so it gets no note.
+const missing =
+  modes.length === 0
+    ? []
+    : (Object.keys(LABELS) as Array<keyof typeof LABELS>).filter((mode) => !modes.includes(mode));
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const optionsHref = `${base}/deployment-options/`;
+---
+
+<Default />
+{
+  modes.length > 0 && (
+    <p class="lma-applies-to">
+      <a href={optionsHref}>Applies to:</a>
+      {modes.map((mode) => (
+        <span class:list={["lma-applies-to__mode", `lma-applies-to__mode--${mode}`]}>{LABELS[mode]}</span>
+      ))}
+    </p>
+  )
+}
+{
+  missing.map((mode) => (
+    <p class="lma-mode-mismatch" data-missing={mode}>
+      This page does not apply to {NAMES[mode]}, which you chose in the sidebar. It is shown because you
+      opened it; see <a href={optionsHref}>Choose how to run LMA</a> for what each deployment offers.
+    </p>
+  ))
+}

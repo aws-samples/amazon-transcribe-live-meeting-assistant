@@ -1,5 +1,6 @@
 ---
 title: "Quick Start Guide"
+deployment: [cloud, local]
 ---
 
 # Quick Start Guide
@@ -7,6 +8,13 @@ title: "Quick Start Guide"
 This guide walks you through your first meeting with the Live Meeting Assistant (LMA). You will learn how to stream audio, view transcripts, interact with the meeting assistant, and generate summaries.
 
 If you have not deployed LMA yet, start with [Prerequisites and Deployment](prerequisites-and-deployment.md#quick-deploy), which has a one-click **Launch Stack** button for each supported Region.
+
+:::local
+In a local deployment, start it with `make local-up` (see
+[Local Deployment](local-deployment.md)), open `http://127.0.0.1:8787` and sign in as
+`admin` with the password it prints. Stream Audio/Video and the Virtual Participant
+then work as below; recording, translation and the knowledge base tools do not.
+:::
 
 ## Table of Contents
 

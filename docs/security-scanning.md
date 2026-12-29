@@ -1,5 +1,6 @@
 ---
 title: "Security Scanning (SRT)"
+deployment: [cloud]
 ---
 
 # Security Scanning with SRT

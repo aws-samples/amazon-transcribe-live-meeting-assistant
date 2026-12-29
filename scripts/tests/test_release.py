@@ -748,7 +748,7 @@ def test_docs_are_deployed_only_from_the_tag(repo):
 
 def test_the_runbook_is_reachable_and_names_the_script_and_skills():
     doc = (REPO_ROOT / "docs" / "release-runbook.md").read_text()
-    assert doc.startswith('---\ntitle: "Release Runbook"\n---')
+    assert doc.startswith('---\ntitle: "Release Runbook"\n')
     for cited in (
         "scripts/release.py",
         "aws-release.sh",

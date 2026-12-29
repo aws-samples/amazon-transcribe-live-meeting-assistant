@@ -1,5 +1,6 @@
 ---
 title: "Stream Audio/Video"
+deployment: [cloud, local]
 ---
 
 # Stream Audio/Video

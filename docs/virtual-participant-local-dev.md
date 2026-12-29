@@ -1,5 +1,6 @@
 ---
 title: "Virtual Participant Local Development"
+deployment: [cloud]
 ---
 
 # Virtual Participant Local Development

@@ -1,5 +1,6 @@
 ---
 title: "Scheduled Integration Tests"
+deployment: [cloud]
 ---
 
 <!--

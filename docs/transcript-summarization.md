@@ -1,5 +1,6 @@
 ---
 title: "Transcript Summarization"
+deployment: [cloud, local]
 ---
 
 # Transcript Summarization

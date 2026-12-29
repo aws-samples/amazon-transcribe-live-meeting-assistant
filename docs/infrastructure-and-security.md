@@ -1,5 +1,6 @@
 ---
 title: "Infrastructure & Security"
+deployment: [cloud]
 ---
 
 # Infrastructure & Security

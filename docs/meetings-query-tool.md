@@ -1,5 +1,6 @@
 ---
 title: "Meetings Query Tool"
+deployment: [cloud]
 ---
 
 # Meetings Query Tool

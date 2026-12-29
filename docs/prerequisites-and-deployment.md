@@ -1,5 +1,6 @@
 ---
 title: "Prerequisites and Deployment Guide"
+deployment: [cloud]
 ---
 
 # Prerequisites and Deployment Guide

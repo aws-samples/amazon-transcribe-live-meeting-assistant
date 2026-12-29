@@ -1,5 +1,6 @@
 ---
 title: "Stack Updates & Upgrades"
+deployment: [cloud]
 ---
 
 # Stack Updates & Upgrades

@@ -1,0 +1,11 @@
+---
+/**
+ * Starlight's sidebar with the deployment switch above it (DeploymentSwitch.astro).
+ * The links are marked with their pages' deployments by src/routeData.ts.
+ */
+import Default from "@astrojs/starlight/components/Sidebar.astro";
+import DeploymentSwitch from "./DeploymentSwitch.astro";
+---
+
+<DeploymentSwitch />
+<Default />

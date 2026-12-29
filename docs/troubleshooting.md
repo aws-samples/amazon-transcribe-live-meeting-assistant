@@ -1,5 +1,6 @@
 ---
 title: "Troubleshooting"
+deployment: [cloud]
 ---
 
 # Troubleshooting

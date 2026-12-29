@@ -1,5 +1,6 @@
 ---
 title: "CloudFormation Service Role"
+deployment: [cloud]
 ---
 
 # CloudFormation Service Role for LMA Deployment

@@ -1,5 +1,6 @@
 ---
 title: "Salesforce MCP Server Setup Guide"
+deployment: [cloud]
 ---
 
 # Salesforce MCP Server Setup Guide

@@ -1,5 +1,6 @@
 ---
 title: "Meeting Consent"
+deployment: [cloud, local]
 ---
 
 <!-- Copyright (c) 2025 Amazon.com. This file is licensed under the MIT-0 License. -->
@@ -42,6 +43,15 @@ transcriber treats a client that shows no consent step is a setting. See
 [Flows by capture method](#flows-by-capture-method).
 A person on a meeting's participant list can also consent before the meeting, signed in to LMA, and withdraw it on the **My consents** page (see
 [Consent given in advance](#consent-given-in-advance)).
+
+:::local
+In a local deployment, meeting consent is on from the first start, in **Notify**
+mode: the Virtual Participant posts the notice when it joins, and Stream Audio/Video
+asks you to confirm before it streams. The evidence screenshots the Virtual
+Participant takes are kept with the meeting; those sent by Stream Audio/Video are
+not. Change the mode on the **Configuration** page as on a stack. See
+[Local Deployment › Meeting consent](local-deployment.md#meeting-consent).
+:::
 
 ## The three modes
 

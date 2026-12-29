@@ -1,5 +1,6 @@
 ---
 title: "Blog Update Proposal — Native Desktop Capture Apps"
+deployment: [cloud]
 ---
 
 # Blog Update Proposal — Adding the Native Desktop Capture Apps
