@@ -248,8 +248,10 @@ jobs:
 
       # The product demo recorder (scripts/ux_recorder*.py), its stack-session
       # helper and the demo skill's storyboard file. No AWS, Chrome or network.
-      # Pillow and ffmpeg are not installed here, so the render tests skip and the
-      # rendering path is covered only by a local `make test-ux-recorder`.
+      # `make setup-cli-dev` installs Pillow (for the consent evidence verifier's
+      # tests), so the recorder's Pillow-only tests run here; ffmpeg is not
+      # installed, so the tests that render video skip and that path is covered
+      # only by a local `make test-ux-recorder`.
       - name: Demo recorder tests
         if: steps.areas.outputs.demo_recorder != 'false'
         run: make test-ux-recorder
