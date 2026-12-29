@@ -1,0 +1,44 @@
+---
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+#
+# Nightly runs of workflows that are not on the default branch yet. GitHub
+# starts a `schedule:` trigger only from the default branch's copy of a
+# workflow, so a workflow that exists only on a long-lived integration branch
+# is started from here instead, with workflow_dispatch on that branch (which
+# the API accepts for a workflow file on any branch). Remove an entry once its
+# workflow is on develop: its own schedule then runs it.
+#
+#   local-deployment.yml on staging_local_dep: the local deployment's build and
+#   smoke test (docs/scheduled-integration-tests.md#the-local-deployment-nightly)
+name: Scheduled dispatch
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    name: Dispatch ${{ matrix.workflow }} on ${{ matrix.ref }}
+    if: github.repository == 'aws-samples/amazon-transcribe-live-meeting-assistant'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - workflow: local-deployment.yml
+            ref: staging_local_dep
+    steps:
+      - name: Start the workflow on its branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW: ${{ matrix.workflow }}
+          REF: ${{ matrix.ref }}
+        run: gh workflow run "$WORKFLOW" --ref "$REF" --repo "$GITHUB_REPOSITORY"
