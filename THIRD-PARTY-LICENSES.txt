@@ -704,3 +704,45 @@ are included in utilities/load-simulator/lma_load/asr_benchmark/datasets/ami/ fo
 ASR model benchmark, with the changes described in that directory's README.md. No AMI
 audio is redistributed: the benchmark downloads the headset recordings from the AMI
 mirror on first use and verifies each against a pinned SHA-256.
+
+----------------
+
+** GNU Readline - https://tiswww.case.edu/php/chet/readline/rltop.html
+
+GNU General Public License v3.0 or later (GPL-3.0-or-later)
+
+Version 8.1 (the Amazon Linux 2023 package readline-8.1-2.amzn2023.0.2) is part of
+AWS's Lambda Python 3.12 base image, which every LMA Lambda container image is built
+on (/var/lang/lib/libreadline.so.8.1). The image carries its licence text at
+/usr/share/licenses/readline/COPYING. Its complete source, the source RPM
+readline-8.1-2.amzn2023.0.2.src.rpm, is published with each LMA release, as
+/usr/share/doc/lma/SOURCES.txt in the image describes.
+
+----------------
+
+** GNU dbm (gdbm) - https://www.gnu.org.ua/software/gdbm/
+
+GNU General Public License v3.0 or later (GPL-3.0-or-later)
+
+Version 1.19 (the Amazon Linux 2023 package gdbm-1.19-2.amzn2023.0.2) is part of
+AWS's Lambda Python 3.12 base image, which every LMA Lambda container image is built
+on (/var/lang/lib/libgdbm.so.6.0.0 and libgdbm_compat.so.4.0.0). The image carries
+its licence text at /usr/share/doc/lma/gdbm/COPYING, taken unmodified from the
+source RPM gdbm-1.19-2.amzn2023.0.2.src.rpm. That source RPM is published with each
+LMA release, as /usr/share/doc/lma/SOURCES.txt in the image describes.
+
+----------------
+
+** libxcrypt - https://github.com/besser82/libxcrypt
+
+GNU Lesser General Public License v2.1 or later (LGPL-2.1-or-later), with parts
+under the BSD-3-Clause, BSD-2-Clause, 0BSD and CC0-1.0 licences and in the public
+domain, as its LICENSING file sets out
+
+Version 4.4.33 (the Amazon Linux 2023 package libxcrypt-4.4.33-7.amzn2023) is part
+of AWS's Lambda Python 3.12 base image, which every LMA Lambda container image is
+built on (/var/lang/lib/libcrypt.so.2.0.0, and libcrypt.so.1.1.0 in the x86_64
+images). The image carries its licence files, AUTHORS, COPYING.LIB and LICENSING, in
+/usr/share/doc/lma/libxcrypt/, taken unmodified from the source RPM
+libxcrypt-4.4.33-7.amzn2023.src.rpm. That source RPM is published with each LMA
+release, as /usr/share/doc/lma/SOURCES.txt in the image describes.

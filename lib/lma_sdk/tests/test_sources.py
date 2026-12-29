@@ -252,6 +252,11 @@ def test_a_new_copyleft_runtime_package_in_a_lockfile_fails_the_offline_check(tm
     # The ffmpeg archive's build script is generated from a Dockerfile this copy lacks.
     data["packages"] = [p for p in data["packages"] if not p.get("buildFrom")]
     (tmp_path / spec_module.SPEC_FILE).write_text(json.dumps(data))
+    # ...and the licence files the Lambda images copy.
+    copies = {f["copy"] for p in data["packages"] for f in p.get("licenceFiles", []) if f.get("copy")}
+    for relative in copies:
+        (tmp_path / relative).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / relative).write_bytes((REPO / relative).read_bytes())
     problems = cli.offline_problems(tmp_path)
     assert len(problems) == 1 and "new-mpl-thing 1.0.0" in problems[0]
 
@@ -288,6 +293,95 @@ def test_the_publish_refuses_an_image_with_a_component_without_a_source(tmp_path
     found = publish_module.check_shipped_sources(tmp_path, "lambda", layout_dir=tmp_path / "layout",
                                                  images={"fn.x86_64": digest})
     assert [f.name for f in found["fn.x86_64"]] == ["certifi"]
+
+
+# ── Licence files ────────────────────────────────────────────
+
+GPL_TEXT = b"GNU GENERAL PUBLIC LICENSE\nVersion 3\n"
+GDBM = b'\x7fELF..{"type":"rpm","name":"gdbm","version":"1.19-2.amzn2023.0.2","architecture":"x86_64"}'
+GDBM_COPYING = "usr/share/doc/lma/gdbm/COPYING"
+
+
+def _gdbm(**extra):
+    licence_files = [{"path": GDBM_COPYING, "sha256": _sha(GPL_TEXT), "from": "gdbm-1.19/COPYING",
+                      "copy": "notices/gdbm/COPYING"}]
+    return _package("gdbm", "1.19-2.amzn2023.0.2", b"src", ext="src.rpm", ecosystem="amazonlinux",
+                    licenceFiles=licence_files, **extra)
+
+
+def test_an_image_that_holds_a_package_carries_its_pinned_licence_files(tmp_path):
+    spec = _spec(_gdbm())
+    layout, digest = _image(tmp_path, [("var/lang/lib/libgdbm.so.6.0.0", GDBM)], [(GDBM_COPYING, GPL_TEXT)])
+    findings = detect.scan_image(layout, digest, spec)
+    assert {(f.kind, f.name) for f in findings} == {("amazonlinux", "gdbm"), ("licence-file", "gdbm")}
+    assert detect.check_group(spec, "lambda", {"fn.x86_64": findings}, complete=True) == []
+
+
+def test_an_image_without_a_packages_licence_file_is_a_problem(tmp_path):
+    spec = _spec(_gdbm())
+    layout, digest = _image(tmp_path, [("var/lang/lib/libgdbm.so.6.0.0", GDBM)])
+    findings = {"fn.x86_64": detect.scan_image(layout, digest, spec)}
+    (problem,) = detect.check_group(spec, "lambda", findings, complete=True)
+    assert "fn.x86_64 holds gdbm 1.19-2.amzn2023.0.2 but not its licence file /" + GDBM_COPYING in problem
+
+
+def test_a_licence_file_with_other_bytes_is_a_problem(tmp_path):
+    spec = _spec(_gdbm())
+    layout, digest = _image(tmp_path, [("var/lang/lib/libgdbm.so.6.0.0", GDBM), (GDBM_COPYING, b"other")])
+    findings = {"fn.arm64": detect.scan_image(layout, digest, spec)}
+    (problem,) = detect.check_group(spec, "lambda", findings, complete=True)
+    assert "does not have the SHA-256" in problem and "gdbm-1.19/COPYING" in problem
+
+
+def test_a_licence_file_alone_does_not_count_as_holding_the_package(tmp_path):
+    """A zip or image without the library needs no licence file, and the licence file
+    does not stand in for the library in the completeness check."""
+    spec = _spec(_gdbm())
+    layout, digest = _image(tmp_path, [(GDBM_COPYING, GPL_TEXT)])
+    findings = {"fn.x86_64": detect.scan_image(layout, digest, spec)}
+    (problem,) = detect.check_group(spec, "lambda", findings, complete=True)
+    assert "which none of its 1 artifact(s) holds" in problem
+
+
+def test_the_publish_refuses_a_lambda_image_without_the_licence_files(tmp_path):
+    (tmp_path / spec_module.SPEC_FILE).write_text(json.dumps(_spec_data(_gdbm())))
+    _, digest = _image(tmp_path / "layout", [("var/lang/lib/libgdbm.so.6.0.0", GDBM)])
+    with pytest.raises(LMAPublishError, match="not its licence file /usr/share/doc/lma/gdbm/COPYING"):
+        publish_module.check_shipped_sources(tmp_path, "lambda", layout_dir=tmp_path / "layout",
+                                             images={"fn.x86_64": digest})
+
+
+def test_a_checked_in_licence_copy_that_differs_from_its_pin_fails_the_offline_check(tmp_path):
+    spec = _spec(_gdbm())
+    assert spec_module.stale_licence_copies(spec, tmp_path) == [
+        "gdbm 1.19-2.amzn2023.0.2: notices/gdbm/COPYING is missing"
+    ]
+    (tmp_path / "notices" / "gdbm").mkdir(parents=True)
+    (tmp_path / "notices" / "gdbm" / "COPYING").write_bytes(GPL_TEXT)
+    assert spec_module.stale_licence_copies(spec, tmp_path) == []
+    (tmp_path / "notices" / "gdbm" / "COPYING").write_bytes(b"edited")
+    assert "does not have the SHA-256" in spec_module.stale_licence_copies(spec, tmp_path)[0]
+
+
+def test_a_licence_file_path_outside_the_image_tree_is_refused():
+    bad = _gdbm()
+    bad["licenceFiles"][0]["copy"] = "../outside"
+    with pytest.raises(SourcesError, match="without '..'"):
+        parse_spec(json.dumps(_spec_data(bad)))
+
+
+def test_the_repository_pins_the_base_images_licence_files_from_its_source_rpms():
+    spec = spec_module.load_spec(REPO)
+    pinned = {p.name: [f.path for f in p.licence_files] for p in spec.packages if p.licence_files}
+    assert pinned == {
+        "readline": ["usr/share/licenses/readline/COPYING"],
+        "gdbm": ["usr/share/doc/lma/gdbm/COPYING"],
+        "libxcrypt": [f"usr/share/doc/lma/libxcrypt/{n}" for n in ("AUTHORS", "COPYING.LIB", "LICENSING")],
+    }
+    for package in spec.packages:
+        for item in package.licence_files:
+            assert package.downloads[0].name in item.origin
+    assert spec_module.stale_licence_copies(spec, REPO) == []
 
 
 # ── Collection ───────────────────────────────────────────────

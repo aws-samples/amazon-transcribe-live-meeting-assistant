@@ -439,10 +439,17 @@
     }
    ],
    "where": {
-    "lambda": "/var/lang/lib/libreadline.so.8.1 (AWS's Python runtime in the base image)"
+    "lambda": "/var/lang/lib/libreadline.so.8.1 (AWS's Python runtime in the base image); licence in /usr/share/licenses/readline/COPYING"
    },
    "description": "the Amazon Linux 2023 source RPM readline-8.1-2.amzn2023.0.2.src.rpm, as `dnf download --source` fetches it from the Amazon Linux 2023.12.20261109 repository",
-   "upstream": "https://docs.aws.amazon.com/linux/al2023/ug/"
+   "upstream": "https://docs.aws.amazon.com/linux/al2023/ug/",
+   "licenceFiles": [
+    {
+     "path": "usr/share/licenses/readline/COPYING",
+     "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+     "from": "the base image's readline 8.1-2.amzn2023.0.2 package; readline-8.1/COPYING in readline-8.1.tar.gz, in the source RPM readline-8.1-2.amzn2023.0.2.src.rpm"
+    }
+   ]
   },
   {
    "name": "gdbm",
@@ -466,10 +473,18 @@
     }
    ],
    "where": {
-    "lambda": "/var/lang/lib/libgdbm.so.6.0.0 and libgdbm_compat.so.4.0.0 (AWS's Python runtime in the base image)"
+    "lambda": "/var/lang/lib/libgdbm.so.6.0.0 and libgdbm_compat.so.4.0.0 (AWS's Python runtime in the base image); licence in /usr/share/doc/lma/gdbm/"
    },
    "description": "the Amazon Linux 2023 source RPM gdbm-1.19-2.amzn2023.0.2.src.rpm, as `dnf download --source` fetches it from the Amazon Linux 2023.12.20261109 repository",
-   "upstream": "https://docs.aws.amazon.com/linux/al2023/ug/"
+   "upstream": "https://docs.aws.amazon.com/linux/al2023/ug/",
+   "licenceFiles": [
+    {
+     "path": "usr/share/doc/lma/gdbm/COPYING",
+     "sha256": "690d762f2e8e149ab1e2d6a409a3853b6151a2533b2382fae549a176d6bedecf",
+     "from": "gdbm-1.19/COPYING in gdbm-1.19.tar.gz, in the source RPM gdbm-1.19-2.amzn2023.0.2.src.rpm",
+     "copy": "lib/lma_sdk/lma_sdk/_core/lambda_notices/gdbm/COPYING"
+    }
+   ]
   },
   {
    "name": "libxcrypt",
@@ -493,10 +508,30 @@
     }
    ],
    "where": {
-    "lambda": "/var/lang/lib/libcrypt.so.2.0.0, and libcrypt.so.1.1.0 in the x86_64 images (AWS's Python runtime in the base image)"
+    "lambda": "/var/lang/lib/libcrypt.so.2.0.0, and libcrypt.so.1.1.0 in the x86_64 images (AWS's Python runtime in the base image); licence in /usr/share/doc/lma/libxcrypt/"
    },
    "description": "the Amazon Linux 2023 source RPM libxcrypt-4.4.33-7.amzn2023.src.rpm, as `dnf download --source` fetches it from the Amazon Linux 2023.12.20261109 repository",
-   "upstream": "https://docs.aws.amazon.com/linux/al2023/ug/"
+   "upstream": "https://docs.aws.amazon.com/linux/al2023/ug/",
+   "licenceFiles": [
+    {
+     "path": "usr/share/doc/lma/libxcrypt/AUTHORS",
+     "sha256": "6d1e45c055b6d9e9bf4e9521419eb3dee4ca42a02dd4d824beaaad476dacfdca",
+     "from": "libxcrypt-4.4.33/AUTHORS in libxcrypt-4.4.33.tar.xz, in the source RPM libxcrypt-4.4.33-7.amzn2023.src.rpm",
+     "copy": "lib/lma_sdk/lma_sdk/_core/lambda_notices/libxcrypt/AUTHORS"
+    },
+    {
+     "path": "usr/share/doc/lma/libxcrypt/COPYING.LIB",
+     "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
+     "from": "libxcrypt-4.4.33/COPYING.LIB in libxcrypt-4.4.33.tar.xz, in the source RPM libxcrypt-4.4.33-7.amzn2023.src.rpm",
+     "copy": "lib/lma_sdk/lma_sdk/_core/lambda_notices/libxcrypt/COPYING.LIB"
+    },
+    {
+     "path": "usr/share/doc/lma/libxcrypt/LICENSING",
+     "sha256": "f9b48b0bc67a92b752780710aa774cf08b62ec2ebaa3f4aebd00069fba6effd2",
+     "from": "libxcrypt-4.4.33/LICENSING in libxcrypt-4.4.33.tar.xz, in the source RPM libxcrypt-4.4.33-7.amzn2023.src.rpm",
+     "copy": "lib/lma_sdk/lma_sdk/_core/lambda_notices/libxcrypt/LICENSING"
+    }
+   ]
   }
  ]
 }

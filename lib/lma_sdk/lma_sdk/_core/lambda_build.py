@@ -455,6 +455,30 @@ def _copy_tree(source: Path, target: Path, skip: Iterable[str] = ()) -> None:
             shutil.copy2(path, here / name)
 
 
+def _copy_licence_files(spec: Any, project_dir: Path, notices: Path) -> None:
+    """The licence files third-party-sources.json has the Lambda images carry for the
+    components of AWS's base image that ship without one (``licenceFiles`` with a
+    ``copy``), into ``notices`` (``NOTICES_ROOT`` in the image), each checked against
+    its pinned SHA-256. The publish's source check then requires them in every image."""
+    root = NOTICES_ROOT.strip("/") + "/"
+    for package in spec.for_group(SOURCES_GROUP):
+        for item in package.licence_files:
+            if not item.copy:
+                continue
+            if not item.path.startswith(root):
+                raise LambdaBuildError(f"{package.name}: a licence file LMA copies goes in {NOTICES_ROOT}")
+            source = Path(project_dir) / item.copy
+            data = source.read_bytes() if source.is_file() else None
+            if data is None or hashlib.sha256(data).hexdigest() != item.sha256:
+                raise LambdaBuildError(
+                    f"{package.name} {package.version}: {item.copy} is missing or does not have the "
+                    f"SHA-256 {sources_spec.SPEC_FILE} pins"
+                )
+            target = notices / item.path[len(root) :]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+
+
 @dataclass
 class BuildResult:
     #: Image key to its record, as ``images.build_images`` returns them.
@@ -529,6 +553,7 @@ class Builder:
                 )
             except (sources_spec.SourcesError, KeyError) as error:
                 raise LambdaBuildError(f"the Lambda images' {sources_spec.NOTICE_NAME}: {error}") from error
+            _copy_licence_files(spec, self.stack_dir.parent, notices)
         return image_build.ImageSpec(
             key=key,
             context=context,
