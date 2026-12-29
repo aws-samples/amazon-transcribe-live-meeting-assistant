@@ -813,6 +813,8 @@ def has_transcript(meeting: Dict[str, Any]) -> bool:
     The call event processor sets TotalConversationDurationMillis from the
     meeting's final speech segments, whether or not its audio was recorded, so a
     duration means there are segments; TranscriptDeletedAt means they were deleted.
+    The duration counts the speech channels only, so a meeting whose transcript
+    holds nothing but meeting chat is listed without one.
     """
     if meeting.get("TranscriptDeletedAt"):
         return False
