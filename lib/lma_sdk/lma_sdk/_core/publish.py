@@ -586,12 +586,13 @@ def check_published_without_components(layout_dir: Path, digest: str, spec_path:
     """Refuse to publish an image that holds a component the bootstrap adds at deployment.
 
     Reads every layer of the built image (``image_scan``). A passing scan is recorded
-    under ``<layout>/scans/`` by image digest and spec, so an image reused from the
-    cache is not read again.
+    under ``<layout>/scans/`` by image digest, spec and check version, so an image
+    reused from the cache is not read again until the spec or the check changes.
     """
     text = spec_path.read_text(encoding="utf-8")
     marker = layout_dir / "scans" / (
-        f"{digest.split(':')[-1]}-{hashlib.sha256(text.encode()).hexdigest()[:16]}.json"
+        f"{digest.split(':')[-1]}-{hashlib.sha256(text.encode()).hexdigest()[:16]}"
+        f"-v{image_scan.CHECK_VERSION}.json"
     )
     if marker.is_file():
         return

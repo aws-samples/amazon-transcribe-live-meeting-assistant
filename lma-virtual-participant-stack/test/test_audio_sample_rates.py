@@ -139,9 +139,9 @@ def test_daemon_config_is_owned_by_the_running_user(dockerfile: str) -> None:
     48 kHz default would come straight back.
     """
     assert "/home/appuser/.config/pulse/daemon.conf" in dockerfile
-    chown = re.search(r"chown -R appuser:appuser ([^\n]+)", dockerfile)
-    assert chown, "expected a chown for appuser"
-    assert "/home/appuser/.config" in chown.group(1)
+    chowns = re.findall(r"chown -R appuser:appuser ([^\n]+)", dockerfile)
+    assert chowns, "expected a chown for appuser"
+    assert any("/home/appuser/.config" in targets for targets in chowns)
 
 
 def test_entrypoint_warns_if_the_sinks_are_not_16k_mono(entrypoint: str) -> None:

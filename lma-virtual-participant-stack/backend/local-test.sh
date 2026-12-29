@@ -44,6 +44,13 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+# The image prunes the devDependencies (the TypeScript compiler and the build
+# tools); --dev rebuilds dist/ inside the container, so it keeps them.
+DEV_BUILD_ARGS=""
+if [ "$DEV_MODE" = true ]; then
+    DEV_BUILD_ARGS="--build-arg LMA_VP_DEV_DEPENDENCIES=keep"
+fi
+
 # Check arguments
 if [ $# -lt 3 ]; then
     echo -e "${RED}Usage: $0 [OPTIONS] <STACK_NAME> <MEETING_PLATFORM> <MEETING_ID> [MEETING_PASSWORD]${NC}"
@@ -128,7 +135,7 @@ if [ "$REUSE_ENV" = true ]; then
     # Skip to Docker build
     echo -e "${GREEN}=== Building Docker Image ===${NC}"
     cd "$(dirname "$0")"
-    docker build -t lma-vp-local .
+    docker build -t lma-vp-local $DEV_BUILD_ARGS .
     
     echo ""
     echo -e "${GREEN}=== Starting Virtual Participant Container ===${NC}"
@@ -431,7 +438,7 @@ EOF
 
     echo -e "${GREEN}=== Building Docker Image ===${NC}"
     cd "$(dirname "$0")"
-    docker build -t lma-vp-local .
+    docker build -t lma-vp-local $DEV_BUILD_ARGS .
 
     echo ""
     echo -e "${GREEN}=== Starting Virtual Participant Container ===${NC}"
