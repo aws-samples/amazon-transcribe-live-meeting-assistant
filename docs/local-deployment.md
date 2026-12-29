@@ -9,7 +9,9 @@ The local deployment runs Live Meeting Assistant on your own computer, in Docker
 one user. You do not deploy a CloudFormation stack: speech is transcribed on your
 machine by LMA's own speech recognition engine, and the AI features (the meeting
 assistant, the summary, speaker naming, live guidance, whiteboards and the agenda)
-use Amazon Bedrock with your own AWS credentials, which it needs to start. It also
+use Amazon Bedrock with your own AWS credentials, or with an Amazon Bedrock API key
+instead (see [Amazon Bedrock API key](#amazon-bedrock-api-key)), which it needs to
+start. It also
 serves LMA's MCP server on your machine, so AI agents running there can read and
 work with your meetings.
 
@@ -19,8 +21,8 @@ cd amazon-transcribe-live-meeting-assistant
 make local-up          # or ./lma-local up
 ```
 
-Before it starts, it checks that your AWS credentials can call Amazon Bedrock (see
-[AWS credentials](#aws-credentials)). When it is ready it prints the address,
+Before it starts, it checks that your AWS credentials (or your key) can call Amazon
+Bedrock (see [AWS credentials](#aws-credentials)). When it is ready it prints the address,
 `http://127.0.0.1:8787`, the password of the local user, `admin`, and the address of
 the MCP server, `http://127.0.0.1:8787/mcp`. Open the address, sign in, open **Stream Audio/Video**, start
 streaming, and the transcript appears in the meeting page as you speak. Or open
@@ -83,7 +85,7 @@ When a variable is set in both places, the value in your shell is used, so
 | `LMA_LOCAL_PORT` | `8787` | The web UI's port on `127.0.0.1`, which also serves the API and the MCP server (`/mcp`) |
 | `LMA_LOCAL_TRANSCRIBER_PORT` | `8081` | The WebSocket transcriber's port on `127.0.0.1` |
 | `LMA_LOCAL_SPEECH` | `asr` | `asr`: the local speech engine. `transcribe`: Amazon Transcribe, with your AWS credentials |
-| `LMA_LOCAL_AWS` | `on` | `on`: the AI features use Amazon Bedrock with your credentials, which `up` checks first. `off` is for tests only (the public CI has no AWS credentials): it starts with no AI feature working |
+| `LMA_LOCAL_AWS` | `on` | `on`: the AI features use Amazon Bedrock with your credentials or your Amazon Bedrock API key, which `up` checks first. `off` is for tests only (the public CI has no AWS credentials): it starts with no AI feature working |
 | `LMA_LOCAL_AWS_DIR` | `~/.aws` | The AWS configuration directory mounted (read-only) for the server; on Windows with WSL 2, see [Windows](#windows) |
 | `LMA_LOCAL_AWS_REGION` | `us-east-1` | The Region for Amazon Bedrock and Amazon Transcribe |
 | `LMA_LOCAL_ASR_BUNDLE` | `fastconformer-titanet-small` | The speech model bundle, an id in `lma-asr-microvm-stack/source/catalog.json` |
@@ -91,6 +93,7 @@ When a variable is set in both places, the value in your shell is used, so
 | `LMA_LOCAL_PASSWORD` | generated | A sign-in password of your choice, 8 characters or more |
 | `LMA_LOCAL_VP` | `on` | `off` leaves the Virtual Participant container out, which saves its image build and memory |
 | `LMA_LOCAL_VP_SLOTS` | `1` | How many Virtual Participants can be in meetings at the same time; each needs its own memory |
+| `AWS_BEARER_TOKEN_BEDROCK` | unset | An Amazon Bedrock API key to use instead of AWS credentials, for Amazon Bedrock only; set it in the shell, never in `config.env` (see [Amazon Bedrock API key](#amazon-bedrock-api-key)) |
 | `LMA_LOCAL_IMAGE_TAG` | `latest` | The tag of the images it builds, for a second checkout on the same machine (with `COMPOSE_PROJECT_NAME` and other ports) |
 
 ## What runs
@@ -157,10 +160,11 @@ restarts. The UI says **(local)** in its title bar while signed in to a local de
 
 ## AWS credentials
 
-The AI features need Amazon Bedrock, so `./lma-local up` needs AWS credentials. It gives
-the `lma` container your `~/.aws` directory, mounted read-only, and `AWS_PROFILE` or the
-`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN` variables if they
-are set in your shell.
+The AI features need Amazon Bedrock, so `./lma-local up` needs AWS credentials, or an
+Amazon Bedrock API key instead (see [Amazon Bedrock API key](#amazon-bedrock-api-key)).
+It gives the `lma` container your `~/.aws` directory, mounted read-only, and
+`AWS_PROFILE` or the `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and
+`AWS_SESSION_TOKEN` variables if they are set in your shell.
 
 Before it starts anything, `up` checks them in a one-off container of the server's
 image, with exactly what the server would get, so your computer needs nothing but
@@ -208,6 +212,94 @@ with your credentials.
 It is meant for tests only, such as the GitHub workflow, which has no AWS credentials:
 the transcript, the meeting pages, configuration and the MCP server work, and every AI
 feature fails at its first Amazon Bedrock request.
+
+## Amazon Bedrock API key
+
+If you need AWS for Amazon Bedrock only, which is the case with the default speech engine
+(`LMA_LOCAL_SPEECH=asr`), an Amazon Bedrock API key can stand in for AWS credentials.
+Export it in your shell as `AWS_BEARER_TOKEN_BEDROCK` before `./lma-local up`. The AWS
+SDK in the `lma` container sends it to Amazon Bedrock as a bearer token, and sends
+nothing else to AWS with it.
+
+```bash
+export AWS_BEARER_TOKEN_BEDROCK=bedrock-api-key-...   # the key you generated
+./lma-local up
+```
+
+`up` runs the same check as with credentials, a request of at most four output tokens
+to each of the two default models, but sends them with the key. When it is ready it
+prints `Amazon Bedrock: on (Amazon Bedrock API key)`.
+
+### Creating a short-term key
+
+Use a short-term key. It is valid for up to 12 hours, and never longer than the AWS
+session that generated it. It works only in the Region it was generated for, so generate
+it for `LMA_LOCAL_AWS_REGION` (`us-east-1` unless you changed it). Either:
+
+- in the [Amazon Bedrock console](https://console.aws.amazon.com/bedrock/), in that
+  Region, open **API keys** and generate a short-term API key, then copy it; or
+- with the `aws-bedrock-token-generator` package for Python, on a computer where your AWS
+  credentials work:
+
+  ```bash
+  pip install aws-bedrock-token-generator
+  export AWS_BEARER_TOKEN_BEDROCK=$(python3 -c \
+    'from aws_bedrock_token_generator import provide_token; print(provide_token(region="us-east-1"))')
+  ```
+
+The identity that generates the key needs `bedrock:CallWithBearerToken`, and the model
+permissions it would need without a key: `bedrock:InvokeModel` and
+`bedrock:InvokeModelWithResponseStream` on the default models and their inference
+profiles. When the key expires, the assistant and the other AI features start answering
+with an error. Generate a new key, export it, and run `./lma-local up` again, which
+restarts the server with the new key.
+
+Avoid long-term API keys. A long-term key belongs to an IAM user and stays valid until it
+expires or is deleted, so it is a long-lived secret that gives whoever holds it Amazon
+Bedrock access billed to your account. AWS recommends long-term keys only for exploring
+Amazon Bedrock. If you use one anyway, give it the shortest expiry you can, give its IAM
+user nothing but the Amazon Bedrock permissions above, and delete the key when you have
+finished.
+
+### What the key covers
+
+The key is used only for Amazon Bedrock, and it covers every AI feature of the local
+deployment: the meeting assistant and its wake phrase, the end-of-meeting summary, speaker
+naming, the agenda, live guidance, whiteboards and the check of meeting consent evidence.
+The transcript, the meeting pages, the Virtual Participant and the MCP server need no AWS
+at all.
+
+The key does not cover Amazon Transcribe. With `LMA_LOCAL_SPEECH=transcribe` you also need
+AWS credentials; with a key alone, `up` refuses to start and says so. The features that
+stay off in a local deployment (see [What it does not do](#what-it-does-not-do)), such as
+knowledge bases, would not work with a key either, because they use other AWS services,
+which do not accept one.
+
+### When credentials are also set
+
+When the key and AWS credentials are both available, Amazon Bedrock uses the key. That is
+the AWS SDK's own rule: whenever `AWS_BEARER_TOKEN_BEDROCK` is set, it authenticates
+Amazon Bedrock requests with the key instead of signing them with credentials. Your
+credentials are then used only by the transcriber, with `LMA_LOCAL_SPEECH=transcribe`. To
+use your credentials for Amazon Bedrock, run `unset AWS_BEARER_TOKEN_BEDROCK` and then
+`./lma-local up` again.
+
+### How the key is handled
+
+The key is passed from your shell to the `lma` container only, as the AWS key variables
+are. It is not given to the transcriber or the Virtual Participant, and it is not written
+to a file: `up` refuses a `.lma-local/config.env` that sets it. The launcher and the
+check never print it, and every log handler of the server and of the functions it
+runs replaces a key in a log line, a logged error or a logged field with
+`<redacted Amazon Bedrock API key>`. The server's guard (`scripts/local/aws_guard.py`)
+decides where a call goes from its service and operation, before the AWS SDK
+authenticates the request, so a request made with the key is routed in the same way as
+one signed with credentials, and only Amazon Bedrock requests reach AWS. As with exported
+credentials, anyone who can use Docker on your computer can read the key from the
+container's environment (`docker inspect`).
+
+The AWS SDK for Python sends the key from botocore 1.39.0 on; the server's image has a
+later botocore (1.45).
 
 ## AI features
 
@@ -518,7 +610,8 @@ with `LMA_LOCAL_AWS=off`, so steps 6 and 7 run only where you run it with creden
   [AWS credentials](#aws-credentials). `./lma-local check-aws` runs the check again.
 - **The assistant answers with an error**: check `./lma-local logs lma` for the Amazon
   Bedrock error. The usual cause is credentials that expired after `up` (`aws sso
-  login`, or export them again, then `./lma-local up`), or a model you chose on the
+  login`, or export them again, then `./lma-local up`), an Amazon Bedrock API key that
+  expired (generate a new one, export it, then `./lma-local up`), or a model you chose on the
   Configuration page that your account cannot use in `LMA_LOCAL_AWS_REGION`.
 - **An MCP client gets `403`**: the key is missing, revoked or mistyped (send it as
   `x-api-key`), or the client sends an `Origin` header of another site. `421` means the

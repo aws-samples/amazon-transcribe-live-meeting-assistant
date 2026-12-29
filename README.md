@@ -77,7 +77,7 @@ There are two ways to run LMA: the **cloud deployment**, a CloudFormation stack 
 
 Deployment takes about 35–40 minutes. See [Prerequisites & Deployment](./docs/prerequisites-and-deployment.md) for prerequisites and parameters, then the [Quick Start Guide](./docs/quick-start-guide.md) for your first meeting. If you're updating a stack from 0.3.x, read the [v0.4.0 upgrade notes](./docs/stack-updates-and-upgrades.md#v040) first: several stack parameters moved to the Configuration page.
 
-To run LMA on your own computer instead, in Docker with `make local-up` and no stack, see [Local Deployment](./docs/local-deployment.md). It needs Docker and AWS credentials for Amazon Bedrock, and leaves out the features that need other AWS services (see the [comparison](./docs/deployment-options.md#feature-comparison)).
+To run LMA on your own computer instead, in Docker with `make local-up` and no stack, see [Local Deployment](./docs/local-deployment.md). It needs Docker, and AWS credentials or an Amazon Bedrock API key for Amazon Bedrock, and leaves out the features that need other AWS services (see the [comparison](./docs/deployment-options.md#feature-comparison)).
 
 You are responsible for complying with legal, corporate and ethical restrictions that apply to recording meetings and calls. Do not use this solution to stream, record or transcribe calls if otherwise prohibited. LMA's [meeting consent](./docs/meeting-consent.md) features help you inform participants and record their agreement.
 

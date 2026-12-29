@@ -5,15 +5,21 @@
 """The AWS check ``./lma-local up`` runs before it starts a local deployment.
 
 A local deployment's AI features use Amazon Bedrock with the user's own AWS
-credentials (``docs/local-deployment.md``). This check runs in a one-off
-container of the server's image, with the credentials the server would get,
-and passes only when:
+credentials, or with an Amazon Bedrock API key (``AWS_BEARER_TOKEN_BEDROCK``)
+instead (``docs/local-deployment.md``). This check runs in a one-off container
+of the server's image, with what the server would get, and passes only when:
 
-1. credentials resolve: keys in the environment, or a profile in the mounted
-   ``~/.aws``, including IAM Identity Center (SSO) and role profiles; and
+1. there is something to authenticate with: an Amazon Bedrock API key, or
+   credentials that resolve (keys in the environment, or a profile in the
+   mounted ``~/.aws``, including IAM Identity Center (SSO) and role profiles).
+   With a key, Amazon Bedrock uses the key, as botocore does whenever the
+   variable is set, and credentials are needed only for Amazon Transcribe
+   (``LMA_LOCAL_SPEECH=transcribe``), which does not accept a key; and
 2. each model the shipped configuration uses (``default_models()``) answers an
    Amazon Bedrock ``Converse`` request of at most ``PROBE_MAX_TOKENS`` output
    tokens in the Region.
+
+The key is never printed: every message goes through ``aws_guard.redact``.
 
 It sends nothing but those requests and the credential lookups botocore makes
 to resolve a profile: the calls go through ``aws_guard`` with Amazon Bedrock as
@@ -67,6 +73,14 @@ CREDENTIAL_CODES = frozenset(
         "IncompleteSignature",
     }
 )
+
+
+#: The first botocore release that sends ``AWS_BEARER_TOKEN_BEDROCK`` to Amazon
+#: Bedrock; an earlier one ignores the variable and looks for credentials.
+BEARER_MIN_BOTOCORE = (1, 39, 0)
+#: Words of an AccessDeniedException message that mean the key itself was
+#: refused (mistyped, expired, or made for another Region).
+KEY_REFUSED_WORDS = ("api key", "bearer token")
 
 
 class CheckFailed(Exception):
@@ -146,6 +160,62 @@ def credentials_failure(error: Exception, environ=os.environ) -> CheckFailed:
     )
 
 
+def speech_needs_credentials(environ=os.environ) -> bool:
+    """Whether the transcriber streams to Amazon Transcribe, which takes credentials only."""
+    return (environ.get("LMA_LOCAL_SPEECH") or "asr").strip().lower() == "transcribe"
+
+
+def transcribe_needs_credentials() -> CheckFailed:
+    return CheckFailed(
+        "LMA_LOCAL_SPEECH=transcribe needs AWS credentials: Amazon Transcribe does not "
+        "accept an Amazon Bedrock API key, which works for Amazon Bedrock only. Set "
+        "AWS_PROFILE or export AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and "
+        "AWS_SESSION_TOKEN as well as the key, or use the local speech engine "
+        "(LMA_LOCAL_SPEECH=asr, the default)."
+    )
+
+
+def botocore_supports_keys(version: str | None = None) -> bool:
+    """Whether this botocore sends ``AWS_BEARER_TOKEN_BEDROCK`` to Amazon Bedrock."""
+    if version is None:
+        import botocore  # noqa: PLC0415
+
+        version = botocore.__version__
+    parts = []
+    for part in version.split(".")[:3]:
+        digits = "".join(c for c in part if c.isdigit())
+        parts.append(int(digits or 0))
+    return tuple(parts) >= BEARER_MIN_BOTOCORE
+
+
+def key_failure(model: str, region: str, error: Any) -> CheckFailed | None:
+    """What to tell the user when Amazon Bedrock refuses a call made with the key,
+    or None when the refusal is not about authentication."""
+    from botocore.exceptions import ClientError  # noqa: PLC0415
+
+    if not isinstance(error, ClientError):
+        return None
+    code = error.response.get("Error", {}).get("Code", "")
+    message = error.response.get("Error", {}).get("Message", "")
+    if code != "AccessDeniedException" and code not in CREDENTIAL_CODES:
+        return None
+    if code in CREDENTIAL_CODES or any(word in message.lower() for word in KEY_REFUSED_WORDS):
+        return CheckFailed(
+            f"Amazon Bedrock refused your API key ({message}): it has expired, is "
+            "mistyped, or was made for another Region. A short-term key works only in the "
+            f"Region it was made for (LMA_LOCAL_AWS_REGION is {region}) and for at most "
+            "12 hours. Make a new one (see docs/local-deployment.md), export it as "
+            "AWS_BEARER_TOKEN_BEDROCK, and run `./lma-local up` again."
+        )
+    return CheckFailed(
+        f"Your Amazon Bedrock API key may not invoke {model} in {region} ({message}). The "
+        "identity the key was made for needs bedrock:CallWithBearerToken, and "
+        "bedrock:InvokeModel and bedrock:InvokeModelWithResponseStream on the model and its "
+        "inference profile; check the model is available to your account in the Amazon "
+        "Bedrock console (Model access), or set LMA_LOCAL_AWS_REGION to a Region where it is."
+    )
+
+
 def model_failure(model: str, region: str, error: Any, environ=os.environ) -> CheckFailed:
     """What to tell the user when a model call is refused."""
     from botocore.exceptions import ClientError, EndpointConnectionError  # noqa: PLC0415
@@ -193,25 +263,41 @@ def check(
     environ=os.environ,
     out: Callable[[str], None] = print,
 ) -> list:
-    """Raise ``CheckFailed`` unless credentials resolve and every model answers.
+    """Raise ``CheckFailed`` unless there is a key or credentials resolve, and
+    every model answers.
 
     Returns the models checked.
     """
     import boto3  # noqa: PLC0415
     from botocore.config import Config  # noqa: PLC0415
 
+    key = aws_guard.bedrock_api_key(environ)
+    if key:
+        if not botocore_supports_keys():
+            raise CheckFailed(
+                "This image's botocore does not support Amazon Bedrock API keys (1.39.0 or "
+                "later is needed). Rebuild it with `./lma-local up`."
+            )
+        out(
+            "Amazon Bedrock API key found (AWS_BEARER_TOKEN_BEDROCK): Amazon Bedrock is "
+            "called with it, not with AWS credentials."
+        )
     session = (session_factory or boto3.Session)(region_name=region)
-    try:
-        credentials = session.get_credentials()
-        frozen = credentials.get_frozen_credentials() if credentials is not None else None
-    except Exception as error:  # noqa: BLE001 - every resolution failure is reported
-        raise credentials_failure(error, environ) from None
-    if frozen is None or not frozen.access_key:
-        from botocore.exceptions import NoCredentialsError  # noqa: PLC0415
+    if not key or speech_needs_credentials(environ):
+        try:
+            credentials = session.get_credentials()
+            frozen = credentials.get_frozen_credentials() if credentials is not None else None
+        except Exception as error:  # noqa: BLE001 - every resolution failure is reported
+            raise credentials_failure(error, environ) from None
+        if frozen is None or not frozen.access_key:
+            if key:
+                raise transcribe_needs_credentials()
+            from botocore.exceptions import NoCredentialsError  # noqa: PLC0415
 
-        raise credentials_failure(NoCredentialsError(), environ)
-    source = getattr(credentials, "method", "") or "unknown"
-    out(f"AWS credentials found ({source}).")
+            raise credentials_failure(NoCredentialsError(), environ)
+        source = getattr(credentials, "method", "") or "unknown"
+        purpose = " for Amazon Transcribe" if key else ""
+        out(f"AWS credentials found ({source}){purpose}.")
     client = session.client(
         "bedrock-runtime",
         config=Config(connect_timeout=5, read_timeout=60, retries={"total_max_attempts": 2}),
@@ -227,7 +313,11 @@ def check(
         except Exception as error:  # noqa: BLE001 - reported with what to do
             # Refreshing credentials (an SSO token, a role session) can fail at
             # the first request rather than when they were resolved.
-            if is_resolution_error(error):
+            if key:
+                refused = key_failure(model, region, error)
+                if refused is not None:
+                    raise refused from None
+            elif is_resolution_error(error):
                 raise credentials_failure(error, environ) from None
             raise model_failure(model, region, error, environ) from None
         out(f"Amazon Bedrock answered with {model} in {region}.")
@@ -250,9 +340,14 @@ def main(argv=None, environ=os.environ) -> int:
         local_endpoints={}, handlers={}, real_services=aws_guard.AI_SERVICES, region=args.region
     )
     try:
-        check(args.region, args.model or default_models(), environ=environ)
+        check(
+            args.region,
+            args.model or default_models(),
+            environ=environ,
+            out=lambda line: print(aws_guard.redact(line, environ)),
+        )
     except CheckFailed as failed:
-        print(f"lma-local: {failed}", file=sys.stderr)
+        print(f"lma-local: {aws_guard.redact(str(failed), environ)}", file=sys.stderr)
         return 1
     return 0
 

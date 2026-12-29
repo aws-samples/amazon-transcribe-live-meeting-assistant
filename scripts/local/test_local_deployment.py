@@ -690,6 +690,18 @@ def test_credential_variables_are_passed_from_the_shell_and_written_to_no_file()
     assert {name: lma["environment"][name] for name in names} == dict.fromkeys(names)
 
 
+def test_the_bedrock_api_key_is_passed_from_the_shell_to_the_server_only() -> None:
+    lma = _compose("docker-compose.aws.yml")["services"]["lma"]
+    assert "AWS_BEARER_TOKEN_BEDROCK" in lma["environment"]
+    assert lma["environment"]["AWS_BEARER_TOKEN_BEDROCK"] is None
+    # Nothing else is given the key: not the transcriber, in any mode, nor the VP.
+    for name in ("docker-compose.yml", "docker-compose.aws.yml", "docker-compose.transcribe.yml"):
+        for service_name, service in _compose(name)["services"].items():
+            if service_name == "lma" and name == "docker-compose.aws.yml":
+                continue
+            assert "AWS_BEARER_TOKEN_BEDROCK" not in json.dumps(service), (name, service_name)
+
+
 def test_the_transcriber_reads_only_the_published_key_and_its_own_api_key() -> None:
     services = _compose("docker-compose.yml")["services"]
     assert services["transcriber"]["volumes"] == [

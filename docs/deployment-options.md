@@ -18,7 +18,8 @@ There are two ways to run Live Meeting Assistant (LMA):
   [Deploying in AWS GovCloud (US)](govcloud-deployment.md).
 - **The local deployment**: LMA on your own computer, in Docker, for one person. You
   run one command (`make local-up`) and do not deploy a stack. Speech is transcribed on
-  your computer, and the AI features use Amazon Bedrock with your own AWS credentials.
+  your computer, and the AI features use Amazon Bedrock with your own AWS credentials
+  or an Amazon Bedrock API key.
 
 Both run the same code from the same source tree: the web UI, the LMA API, the call
 event processor, the meeting assistant and the summary, the MCP server and the
@@ -61,12 +62,12 @@ the computer it runs on, and keeps everything in Docker volumes there. Start wit
 
 | | Cloud deployment | Local deployment |
 |---|---|---|
-| What you need | An AWS account and a user or role that may create the stack's resources (IAM roles, VPC, ECS, Lambda, API Gateway, CloudFront, Cognito and the others in [Prerequisites & Deployment](prerequisites-and-deployment.md#aws-account-requirements)), and an email address for the first Admin user | Docker with the Compose plugin 2.24 or later, with at least 4 GB of memory and 10 GB of disk (6 GB of memory with the Virtual Participant), `git` and `make`, and AWS credentials that may call Amazon Bedrock's default models in one Region. Tested on Linux and macOS; Windows with WSL 2 has not been tested yet |
+| What you need | An AWS account and a user or role that may create the stack's resources (IAM roles, VPC, ECS, Lambda, API Gateway, CloudFront, Cognito and the others in [Prerequisites & Deployment](prerequisites-and-deployment.md#aws-account-requirements)), and an email address for the first Admin user | Docker with the Compose plugin 2.24 or later, with at least 4 GB of memory and 10 GB of disk (6 GB of memory with the Virtual Participant), `git` and `make`, and AWS credentials that may call Amazon Bedrock's default models in one Region, or an [Amazon Bedrock API key](local-deployment.md#amazon-bedrock-api-key) in their place. Tested on Linux and macOS; Windows with WSL 2 has not been tested yet |
 | Amazon Bedrock | The models the stack uses, available to the account in its Region | The two default models (summary and meeting assistant), which `make local-up` checks with two very small requests before it starts |
 | Time to first meeting | About 35–40 minutes for the stack to deploy | About ten minutes for the first image build on a recent laptop; later starts take seconds |
 | Where it runs | Your AWS account, in the Region you deploy to: the four Regions with one-click templates, or another you [publish to](developer-guide.md#building-and-publishing), or AWS GovCloud (US-West) as a preview | Your computer, `linux/amd64` or `linux/arm64` (Apple silicon included) |
 | Fixed cost | About $10 a month for the transcriber service on AWS Fargate and VPC networking, plus a small amount for the CloudWatch alarms and dashboard | None in AWS: nothing is deployed to your account |
-| Per meeting | Speech recognition (Amazon Transcribe or ASR MicroVMs), Amazon Bedrock tokens, the voice assistant, and the Virtual Participant's compute while it is in a meeting; each meeting's page shows an itemised [cost estimate](meeting-cost-estimate.md) | Amazon Bedrock tokens for the AI features, billed to the account of your credentials; Amazon Transcribe only if you choose it in place of the local speech engine. Speech recognition and the Virtual Participant run on your computer |
+| Per meeting | Speech recognition (Amazon Transcribe or ASR MicroVMs), Amazon Bedrock tokens, the voice assistant, and the Virtual Participant's compute while it is in a meeting; each meeting's page shows an itemised [cost estimate](meeting-cost-estimate.md) | Amazon Bedrock tokens for the AI features, billed to the account of your credentials or key; Amazon Transcribe only if you choose it in place of the local speech engine. Speech recognition and the Virtual Participant run on your computer |
 
 ## Feature comparison
 
@@ -114,7 +115,7 @@ deployment leaves out is in
 
 | Feature | Cloud | Local | Notes |
 |---|---|---|---|
-| [Meeting assistant](meeting-assistant.md): chat panel and wake phrase | Yes | Yes | Amazon Bedrock, with your credentials locally |
+| [Meeting assistant](meeting-assistant.md): chat panel and wake phrase | Yes | Yes | Amazon Bedrock, with your credentials or API key locally |
 | Assistant tools: document search and meeting history (Amazon Bedrock Knowledge Bases), web search | When configured | No | |
 | Bedrock Guardrails for the assistant | When configured | No | |
 | Files attached to the assistant chat | Yes | No | Attachments are uploaded to Amazon S3, which a local deployment does not provide |

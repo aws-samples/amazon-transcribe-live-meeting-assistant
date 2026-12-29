@@ -7,7 +7,7 @@ deployment: [cloud, local]
 
 :::local
 In a local deployment, the assistant panel and the wake phrase work as described
-here, with Amazon Bedrock called with your own AWS credentials. The tools that need
+here, with Amazon Bedrock called with your own AWS credentials or Amazon Bedrock API key. The tools that need
 other AWS services are not available: document search and meeting history (Amazon
 Bedrock Knowledge Bases), web search, external MCP servers and AWS context, and
 Bedrock Guardrails are not applied. Files cannot be attached to the chat, because
