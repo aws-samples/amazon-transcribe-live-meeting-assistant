@@ -45,7 +45,10 @@ that name two topics and two action items, END) straight after the first is
 created, so that its summary is written while the steps above run. With the
 read-write key, list_meetings must then list it with hasTranscript true, and,
 once its summary is stored, get_meeting_summary must list action items and
-topics from it. That is one summary model call.
+topics from it. That is one summary model call. The check expects the summary
+the shipped Transcript Summary prompts write (an ACTIONS section and a Key Topics
+heading); on a stack whose summary prompts were changed, or whose summarizer
+stored an error text, it fails with the summary it read in the message.
 
 Each key is revoked in a ``finally``, and whatever is left of both meetings is
 removed at the end, by its CallId only. The result is a dict of observations;
@@ -195,7 +198,7 @@ class Probe:
                 self.streamed_id,
                 {
                     "EventType": "ADD_TRANSCRIPT_SEGMENT",
-                    "Channel": "CALLER" if speaker == "Ana" else "AGENT",
+                    "Channel": "REMOTE" if speaker == "Ana" else "LOCAL",
                     "SegmentId": f"{self.streamed_id}-s{number}",
                     "StartTime": number * 6.0,
                     "EndTime": number * 6.0 + 5.0,
@@ -658,7 +661,7 @@ class Probe:
                 "error": error,
                 "actionItems": None if error else summary.get("actionItems"),
                 "topics": None if error else summary.get("topics"),
-                "text": str(summary)[:600],
+                "text": str(summary)[:2000],
             }
 
     def _delete(self, key: str) -> None:

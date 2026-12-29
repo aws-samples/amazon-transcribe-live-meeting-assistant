@@ -121,3 +121,13 @@ def test_a_bold_line_that_starts_with_a_figure_is_not_a_numbered_item():
         "Send the budget",
         "Book the room",
     ]
+
+
+def test_a_heading_that_ends_in_a_known_title_is_read():
+    text = (
+        "Discussion Topics:\n- Budget\n- Hiring\n\nFollow-up items:\n- Send the budget\n"
+        "Transactions:\n- Not an action\n"
+    )
+    meeting = {"CallSummaryText": text}
+    assert get_summary.parse_topics(meeting) == ["Budget", "Hiring"]
+    assert get_summary.parse_action_items(meeting) == ["Send the budget"]

@@ -11,7 +11,7 @@ import json
 import logging
 import os
 import re
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import boto3
 
@@ -136,9 +136,12 @@ def can_access_meeting(meeting_id: str, user_id: str, is_admin: bool) -> bool:
 
 #: Section titles (a summary section's key, or a heading inside a section) whose
 #: list is the meeting's action items, and those whose list is its topics, compared
-#: without case or punctuation. The shipped templates name ACTIONS and ACTION ITEMS
+#: without case or punctuation; a title that ends in one of them ("Discussion
+#: Topics") matches too. The shipped templates name ACTIONS and ACTION ITEMS
 #: sections, and a "Key Topics" heading in DETAILS.
-ACTION_TITLES = frozenset({"actions", "action items", "action item", "next steps"})
+ACTION_TITLES = frozenset(
+    {"actions", "action items", "action item", "next steps", "follow ups", "follow up items"}
+)
 TOPIC_TITLES = frozenset({"topics", "key topics", "key points", "main topics"})
 # A list item: "- x", "* x", "• x", "1. x" or "1) x".
 _LIST_ITEM = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+(.+)$")
@@ -148,14 +151,20 @@ _LIST_ITEM = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+(.+)$")
 _BOLD_NUMBERED = re.compile(r"^\s*\*\*\s*\d+\s*[.)](?=\s|\[)\s*\[?(.+?)\]?\s*$")
 _MARKDOWN_HEADING = re.compile(r"^\s*#{1,6}\s+(.+?)\s*#*\s*$")
 _BOLD_LINE = re.compile(r"^\s*\*\*([^*]+?)\*\*\s*:?\s*$")
-_PLAIN_HEADING = re.compile(r"^\s*([A-Za-z][^:*#\-•]{0,60}):\s*$")
+_PLAIN_HEADING = re.compile(r"^\s*([A-Za-z][^:*#•]{0,60}):\s*$")
 
 
 def _title_key(title: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9]+", " ", title.lower()).split())
 
 
-def _heading_of(line: str) -> Any:
+def _titled(title: str, titles: frozenset) -> bool:
+    """Whether a title is one of ``titles``, or ends in one of them."""
+    key = _title_key(title)
+    return key in titles or any(key.endswith(" " + known) for known in titles)
+
+
+def _heading_of(line: str) -> Optional[str]:
     """The title a line heads a part of a section with, or None."""
     if _BOLD_NUMBERED.match(line):
         return None
@@ -209,7 +218,7 @@ def listed_under(meeting: Dict[str, Any], titles: frozenset) -> list:
     """
     sections = summary_sections(meeting)
     for title, text in sections:
-        if _title_key(title) in titles:
+        if _titled(title, titles):
             items = _items(text.splitlines())
             if items:
                 return items
@@ -217,7 +226,7 @@ def listed_under(meeting: Dict[str, Any], titles: frozenset) -> list:
         lines = text.splitlines()
         for index, line in enumerate(lines):
             heading = _heading_of(line)
-            if heading is None or _title_key(heading) not in titles:
+            if heading is None or not _titled(heading, titles):
                 continue
             part = []
             for following in lines[index + 1 :]:
