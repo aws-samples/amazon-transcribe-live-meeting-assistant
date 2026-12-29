@@ -853,12 +853,12 @@ Resources:
       cfn_nag:
         rules_to_suppress:
           - id: W89
-            reason: Function does not require VPC access as it only interacts with AWS services via APIs
+            reason: Function runs outside a VPC; it calls AWS service APIs and downloads the pinned deploy-time components over HTTPS from github.com and registry.npmjs.org
           - id: W92
             reason: Function does not require reserved concurrency as it runs only during stack operations
     # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency as it runs only during stack operations"
     # checkov:skip=CKV_AWS_116: "DLQ not required for Cfn Custom Resource function"
-    # checkov:skip=CKV_AWS_117: "Function does not require VPC access as it only interacts with AWS services via APIs"
+    # checkov:skip=CKV_AWS_117: "Function runs outside a VPC; it calls AWS service APIs and downloads the pinned deploy-time components over HTTPS from github.com and registry.npmjs.org"
     # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data"
     Properties:
       Role: !GetAtt ImageBootstrapRole.Arn
