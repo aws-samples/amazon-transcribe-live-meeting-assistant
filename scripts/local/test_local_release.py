@@ -148,7 +148,17 @@ def test_the_transcribers_ffmpeg_source_is_taken_once_from_its_own_build_stage()
     ).read_text()
     assert "AS ffmpeg-build" in dockerfile
     assert "apt-get source ffmpeg" in dockerfile
-    assert "/usr/share/doc/lma/ffmpeg/" in dockerfile
+    # Where Dockerfile.ffmpeg-source reads the stage's files, and where the image has them.
+    assert "mkdir -p /src && cd /src" in dockerfile
+    assert "> /usr/local/share/doc/ffmpeg/SOURCE.txt" in dockerfile
+    assert (
+        "COPY --from=ffmpeg-build /usr/local/share/doc/ffmpeg/ /usr/share/doc/lma/ffmpeg/"
+        in dockerfile
+    )
+    stage_file = (REPO / "local-deployment" / "release" / "Dockerfile.ffmpeg-source").read_text()
+    assert "FROM ffmpeg-build AS build" in stage_file
+    assert "cd /src" in stage_file
+    assert "/usr/local/share/doc/ffmpeg/SOURCE.txt" in stage_file
     sources = (REPO / "local-deployment" / "release" / "Dockerfile.sources").read_text()
     assert "/usr/share/doc/lma/ffmpeg/SOURCE.txt" in sources
     assert "ffmpeg-source.txt" in sources
@@ -690,6 +700,15 @@ def test_a_bundle_is_refused_when_a_file_does_not_match_the_source_packages_dsc(
     (sources / "ffmpeg" / "notes.txt").write_text("not part of the source package")
     with pytest.raises(local_release.ReleaseError, match="does not"):
         _write_bundle(tmp_path / "c" / "out", sources_dir=sources)
+
+
+def test_a_bundle_is_refused_when_one_platforms_transcriber_names_no_ffmpeg_source(
+    tmp_path,
+) -> None:
+    sources = _sources(tmp_path)
+    (sources / "transcriber" / "linux_arm64" / "ffmpeg-source.txt").unlink()
+    with pytest.raises(local_release.ReleaseError, match="linux_arm64"):
+        _write_bundle(tmp_path / "out", sources_dir=sources)
 
 
 def test_a_bundle_is_refused_without_the_transcribers_ffmpeg_source(tmp_path) -> None:

@@ -673,8 +673,9 @@ def check_ffmpeg_source(sources_dir: Path) -> None:
     one .dsc and every file it lists, at the SHA-256 it gives, and no other file
     but SOURCE.txt. The .orig.tar.xz, .debian.tar.xz and .dsc must be named with
     their SHA-256s in that SOURCE.txt and in the SOURCE.txt of every transcriber
-    image built (its source list's ffmpeg-source.txt), so the source a bundle
-    ships is the one each platform's FFmpeg was built from."""
+    image built (the ffmpeg-source.txt in each of its source lists, one per
+    platform), so the source a bundle ships is the one each platform's FFmpeg
+    was built from."""
     folder = sources_dir / FFMPEG_SOURCE_DIR
     found = {}
     for suffix in FFMPEG_SOURCE_SUFFIXES:
@@ -697,11 +698,21 @@ def check_ffmpeg_source(sources_dir: Path) -> None:
     extra = {p.name for p in folder.iterdir()} - set(listed) - {dsc, "SOURCE.txt"}
     if extra:
         raise ReleaseError(f"{folder} holds files the source package does not: {sorted(extra)}")
-    built = sorted(sources_dir.rglob("ffmpeg-source.txt"))
-    if not built:
-        raise ReleaseError(
-            f"no transcriber image's source list in {sources_dir} names its FFmpeg source"
-        )
+    # One source list per transcriber image built: sources/transcriber/<platform>/
+    # from a push, sources/<arch>/transcriber/ from archives only.
+    lists = sorted(
+        p.parent
+        for p in sources_dir.rglob("debian-packages.tsv")
+        if "transcriber" in p.relative_to(sources_dir).parts
+    )
+    if not lists:
+        raise ReleaseError(f"{sources_dir} holds no source list of a transcriber image")
+    built = [d / "ffmpeg-source.txt" for d in lists]
+    for listing in built:
+        if not listing.is_file():
+            raise ReleaseError(
+                f"{listing} is missing: that transcriber image names no FFmpeg source"
+            )
     for listing in (folder / "SOURCE.txt", *built):
         text = listing.read_text() if listing.is_file() else ""
         for file_name, digest in found.items():
