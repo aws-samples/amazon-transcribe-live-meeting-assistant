@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "image": "virtual-participant",
+  "description": "Third-party components the publish leaves out of the Virtual Participant image (EC2 and FARGATE launch types). The stack's ImageBootstrap downloads each one from its publisher in the deploying account, checks the SHA-256 pinned here, and adds them to the image as one layer. Keep the versions in step with backend/package-lock.json and the cloakbrowser wrapper's PLATFORM_CHROMIUM_VERSIONS; see docs/deployment-artifacts.md.",
+  "owner": {
+    "uid": 1000,
+    "gid": 1000,
+    "user": "appuser",
+    "group": "appuser"
+  },
+  "directories": [
+    {
+      "path": "opt",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0755"
+    },
+    {
+      "path": "opt/cloakbrowser",
+      "uid": 1000,
+      "gid": 1000,
+      "mode": "0755"
+    },
+    {
+      "path": "srv",
+      "uid": 1000,
+      "gid": 1000,
+      "mode": "0755"
+    },
+    {
+      "path": "srv/node_modules",
+      "uid": 1000,
+      "gid": 1000,
+      "mode": "0755"
+    },
+    {
+      "path": "srv/node_modules/@azure",
+      "uid": 1000,
+      "gid": 1000,
+      "mode": "0755"
+    },
+    {
+      "path": "srv/node_modules/@zoom",
+      "uid": 1000,
+      "gid": 1000,
+      "mode": "0755"
+    }
+  ],
+  "publishedImageExcludes": [
+    "opt/cloakbrowser/chromium-*",
+    "*node_modules/@zoom/meetingsdk",
+    "*node_modules/@azure/communication-calling",
+    "*node_modules/@azure/communication-calling-effects"
+  ],
+  "components": [
+    {
+      "name": "CloakBrowser Chromium",
+      "architectures": {
+        "amd64": {
+          "url": "https://github.com/CloakHQ/cloakbrowser/releases/download/chromium-v146.0.7680.177.5/cloakbrowser-linux-x64.tar.gz",
+          "sha256": "4a12bcde95fa1bb1beef2b41ab5e5c27c36be78e3be3d0dac8c64d705216670e",
+          "size": 216890134,
+          "path": "opt/cloakbrowser/chromium-146.0.7680.177.5"
+        },
+        "arm64": {
+          "url": "https://github.com/CloakHQ/cloakbrowser/releases/download/chromium-v146.0.7680.177.3/cloakbrowser-linux-arm64.tar.gz",
+          "sha256": "8b71ce53b4fd131327331a31fba3835d71882d19bfaabde78dd0f5390bd16f45",
+          "size": 208053005,
+          "path": "opt/cloakbrowser/chromium-146.0.7680.177.3"
+        }
+      },
+      "executables": [
+        "chrome"
+      ]
+    },
+    {
+      "name": "@zoom/meetingsdk 6.10.5",
+      "url": "https://registry.npmjs.org/@zoom/meetingsdk/-/meetingsdk-6.10.5.tgz",
+      "sha256": "49505a0e407486a60325b4e1a45e1551a7b706022d75d0fbf7da97d80930679f",
+      "size": 57059357,
+      "integrity": "sha512-hOjamM6fw7rHMDwHfrbhxVKek+YstlGG+72HPa4YjGVjpakK8WYDsVkS1p3gVzA9hsel/ru+iS1s/h8W9ph2pw==",
+      "path": "srv/node_modules/@zoom/meetingsdk",
+      "strip": "package/"
+    },
+    {
+      "name": "@azure/communication-calling 2.0.0",
+      "url": "https://registry.npmjs.org/@azure/communication-calling/-/communication-calling-2.0.0.tgz",
+      "sha256": "4baca4f34b2fcef3ccc3063d83ea9d5cc93b7dc5eb856cb43cfa1515f752c3ab",
+      "size": 3722739,
+      "integrity": "sha512-KnRWg3brTsLvKGb/jKXxki5jHV/QUG5Kavvu1Ne4pCSbcek2yT5m/7QbNnabFILUiCnLf/iHS8sGTwD5HqExbg==",
+      "path": "srv/node_modules/@azure/communication-calling",
+      "strip": "package/"
+    },
+    {
+      "name": "@azure/communication-calling-effects 1.3.2",
+      "url": "https://registry.npmjs.org/@azure/communication-calling-effects/-/communication-calling-effects-1.3.2.tgz",
+      "sha256": "47658f048330f3d37a8b2abfba7c91b78b7c08b7f78b10097d45abc5ee5d433c",
+      "size": 14407763,
+      "integrity": "sha512-LjVHrIBU1lrzmfjyNuG+eUlRc5HmgWtLzkQQUjzMzSWshPXUO00sGEEb/UurQ4X5WOWV709xJGdSN6pJdeCXAQ==",
+      "path": "srv/node_modules/@azure/communication-calling-effects",
+      "strip": "package/"
+    }
+  ]
+}

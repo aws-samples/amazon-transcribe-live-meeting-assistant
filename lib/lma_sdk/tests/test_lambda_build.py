@@ -80,6 +80,9 @@ Resources:
 @pytest.fixture
 def stack(tmp_path):
     root = tmp_path / "stack"
+    # The checkout's licence notices, which every image carries.
+    for name in lambda_build.NOTICE_FILES:
+        (tmp_path / name).write_text(f"{name}\n")
     for name in ("alpha", "beta"):
         source = root / "source" / "lambda_functions" / name
         source.mkdir(parents=True)
@@ -178,6 +181,7 @@ def test_the_image_dockerfile_copies_the_layers_in_order_then_the_function():
     text = lambda_build.image_dockerfile(["first_layer", "second_layer"])
     final = text.split("\nFROM public.ecr.aws/lambda/python:3.12\n", 1)[1]
     assert final.splitlines() == [
+        "COPY notices/ /usr/share/doc/lma/",
         "COPY --from=layer_first_layer /out/ /opt/python/",
         "COPY --from=layer_second_layer /out/ /opt/python/",
         "COPY --from=function /out/ /var/task/",
@@ -708,3 +712,22 @@ def test_the_meeting_assistant_setup_stack_is_buildable():
     assert found["ConfigurationLayer"].skip == ()
     definition = next(d for d in publish_module.STACK_DEFINITIONS if d.name == stack.name)
     assert definition.package_type == publish_module.StackPackageType.LAMBDA_ZIPS
+
+
+def test_an_image_context_carries_the_repository_notices(tmp_path):
+    """Every Lambda image holds LMA's THIRD-PARTY-LICENSES.txt, NOTICE and LICENSE."""
+    builder = lambda_build.Builder(REPO_ROOT / "lma-ai-stack", tmp_path)
+    image = next(p for p in lambda_build.discover(AI_DEPLOYMENT) if p.kind == "image")
+
+    spec = builder._spec(image.image_key, image, lambda_build.image_dockerfile(image.layers))
+
+    for name in lambda_build.NOTICE_FILES:
+        assert (spec.context / "notices" / name).read_bytes() == (REPO_ROOT / name).read_bytes()
+
+
+def test_a_checkout_without_the_notices_is_refused_by_name(stack, tmp_path):
+    (tmp_path / "NOTICE").unlink()
+    builder = _builder(stack, tmp_path, FakeDocker())
+
+    with pytest.raises(lambda_build.LambdaBuildError, match="NOTICE"):
+        builder.build(_discover(stack), tmp_path / "layout")

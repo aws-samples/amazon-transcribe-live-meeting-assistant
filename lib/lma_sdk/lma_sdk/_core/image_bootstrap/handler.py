@@ -22,6 +22,13 @@ the GenAI IDP accelerator's bootstrap, reduced to its copy mode.
     image list cannot be read, nothing is deleted. The physical id is a function of
     the image digests, and ``Data`` carries ``RepositoryUri`` and ``ImageCount``.
 
+    With ``Components`` (a JSON spec, see ``components.py``), the image the spec
+    names is then completed in the repository with the components the publish left
+    out, downloaded here from their publishers, and ``Data.ImageDigest`` is the
+    completed image's digest, which the task definition pins. A completed image is
+    tagged with a hash of its inputs, so a repeated run finds it and downloads
+    nothing, and the garbage collection keeps the previous generation's.
+
 Delete is a no-op in every stack status. On a stack delete the repository is emptied
 by the stack's own resources; during a rollback, or when an update replaces or
 renames the resource, the images must stay. The stack status is still read and
@@ -80,6 +87,13 @@ from lma_sdk._core.image_bootstrap.oci_ecr import (
     select_images,
     split_manifest_key,
 )
+from lma_sdk._core.image_bootstrap.components import (
+    COMPONENT_TAG_PREFIX,
+    NeedsTime,
+    complete,
+    existing_completion,
+    parse_components,
+)
 
 # lma-inline: end source-only imports
 
@@ -109,6 +123,9 @@ FAILED = "FAILED"
 #: CloudFormation refuses a response body over 4096 bytes; the reason is kept short.
 MAX_REASON = 1500
 MANIFEST_NAME = "images.json"
+#: Where the components are downloaded and their layer written (raise the
+#: function's EphemeralStorage for them).
+COMPONENTS_WORK_DIR = "/tmp/lma-components"  # nosec B108 - the Lambda function's own /tmp
 
 _CLIENTS: dict[str, Any] = {}
 
@@ -384,6 +401,7 @@ def copy(event: dict[str, Any], context: Any, stack: Stack) -> Result | None:
             {"RepositoryUri": ref.uri, "ImageCount": "0"},
         )
     records = selected_records(source, props)
+    spec = parse_components(props.get("Components"))
     copier = Copier(
         ref,
         source,
@@ -412,6 +430,30 @@ def copy(event: dict[str, Any], context: Any, stack: Stack) -> Result | None:
         start_continuation(event, context, stack)
         return None
     digests = {r["digest"] for r in records}
+    data = {"RepositoryUri": ref.uri, "ImageCount": str(len(digests))}
+    completed = ""
+    if spec is not None:
+        record = component_record(records, spec)
+        try:
+            completion = complete(
+                copier,
+                source,
+                record,
+                spec,
+                work_dir=COMPONENTS_WORK_DIR,
+                deadline=deadline_of(context, event),
+                log=LOG.info,
+            )
+        except NeedsTime:
+            completion = None
+        if completion is not None:
+            LOG.info("components: %s", json.dumps(completion.to_dict(), default=str))
+        if completion is None or not completion.complete:
+            start_continuation(event, context, stack)
+            return None
+        digests.add(completion.digest)
+        data["ImageDigest"] = completion.digest
+        completed = f"; {completion.components} added as {completion.digest}"
     collected = "no previous generation"
     state = event.get(CONTINUATION_KEY) or {}
     began = state.get("stackOperation") or stack.operation()
@@ -434,8 +476,18 @@ def copy(event: dict[str, Any], context: Any, stack: Stack) -> Result | None:
         SUCCESS,
         generation_id(digests),
         f"{len(digests)} images in {ref.uri} ({outcome.blobs_uploaded} blobs, "
-        f"{outcome.bytes_uploaded} bytes copied); {collected}",
-        {"RepositoryUri": ref.uri, "ImageCount": str(len(digests))},
+        f"{outcome.bytes_uploaded} bytes copied){completed}; {collected}",
+        data,
+    )
+
+
+def component_record(records: list[dict[str, Any]], spec: dict[str, Any]) -> dict[str, Any]:
+    """The record of the image the components spec names."""
+    for record in records:
+        if record["key"] == spec["image"]:
+            return record
+    raise BootstrapError(
+        f"Components names the image {spec['image']!r}, which the image list does not hold"
     )
 
 
@@ -447,7 +499,15 @@ def collect_garbage(copier: Copier, current: set[str], old: Any, region: str) ->
     try:
         old_source = source_for(old, region)
         if old_source is not None:
-            previous = {r["digest"] for r in selected_records(old_source, old)}
+            old_records = selected_records(old_source, old)
+            previous = {r["digest"] for r in old_records}
+            old_spec = parse_components(old.get("Components"))
+            if old_spec is not None:
+                found, _ = existing_completion(
+                    copier, old_source, component_record(old_records, old_spec), old_spec
+                )
+                if found:
+                    previous.add(found)
     except (OciEcrError, BootstrapError, ValueError) as error:
         LOG.warning("previous image list unreadable: %s", error)
         return f"previous image list unreadable, nothing deleted ({error})"
@@ -455,7 +515,7 @@ def collect_garbage(copier: Copier, current: set[str], old: Any, region: str) ->
     if not keep:
         return "no image to keep, nothing deleted"
     try:
-        result = garbage_collect(copier, keep)
+        result = garbage_collect(copier, keep, managed_tag_prefixes=(COMPONENT_TAG_PREFIX,))
     except OciEcrError as error:
         LOG.warning("garbage collection failed: %s", error)
         return f"garbage collection failed, nothing more deleted ({error})"
@@ -562,13 +622,34 @@ def handle(event: dict[str, Any], context: Any) -> Result | None:
         if not in_rollback(status):
             raise
         LOG.warning("ignored during %s: %s", status, error)
+        data = {"RepositoryUri": str(props.get("RepositoryUri") or "")}
+        digest = rollback_image_digest(props, stack)
+        if digest:
+            data["ImageDigest"] = digest
         return Result(
             SUCCESS,
             stable_physical_id(event),
             f"{status}: {error}; ignored so that the rollback completes (the previous "
             "generation's images were kept)",
-            {"RepositoryUri": str(props.get("RepositoryUri") or "")},
+            data,
         )
+
+
+def rollback_image_digest(props: dict[str, Any], stack: Stack) -> str:
+    """The completed image of ``props``, if the repository has it; else ``""``."""
+    try:
+        spec = parse_components(props.get("Components"))
+        source = source_for(props, stack.region)
+        if spec is None or source is None:
+            return ""
+        ref = repository(props, stack.region)
+        copier = Copier(ref, source, ecr_client=client("ecr", stack.region), log=LOG.info)
+        record = component_record(selected_records(source, props), spec)
+        found, _ = existing_completion(copier, source, record, spec)
+        return found or ""
+    except (OciEcrError, BootstrapError, ClientError, BotoCoreError, ValueError) as error:
+        LOG.warning("the completed image could not be looked up: %s", error)
+        return ""
 
 
 def copy_with_retry(event: dict[str, Any], context: Any, stack: Stack) -> Result | None:

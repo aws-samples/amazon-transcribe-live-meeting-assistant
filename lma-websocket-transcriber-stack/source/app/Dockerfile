@@ -66,7 +66,26 @@ RUN set -eux; \
     make -j"$(nproc)"; \
     strip ffmpeg; \
     cp ffmpeg /usr/local/bin/ffmpeg; \
-    /usr/local/bin/ffmpeg -version
+    /usr/local/bin/ffmpeg -version; \
+    # The licence (LGPL 2.1 or later: no GPL or nonfree part is enabled above)
+    # and where the corresponding source is, copied into the runtime image.
+    mkdir -p /usr/local/share/doc/ffmpeg; \
+    cp COPYING.LGPLv2.1 /usr/local/share/doc/ffmpeg/; \
+    version="$(dpkg-parsechangelog -S Version)"; \
+    { printf '%s\n' \
+        "ffmpeg in this image (/usr/local/bin/ffmpeg)" "" \
+        "This ffmpeg is built from the Debian source package ffmpeg ${version} with the" \
+        "configuration below, which enables no GPL or nonfree component, so it is" \
+        "licensed under the GNU Lesser General Public License, version 2.1 or later" \
+        "(COPYING.LGPLv2.1, beside this file)." "" \
+        "The complete corresponding source code is that source package, at" \
+        "https://snapshot.debian.org/package/ffmpeg/${version}/ . You may also obtain a" \
+        "copy of it, for three years from the date of the Live Meeting Assistant release" \
+        "that contains this image, by opening an issue at" \
+        "https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant/issues." \
+        "" "Build configuration:"; \
+      /usr/local/bin/ffmpeg -hide_banner -buildconf; \
+    } > /usr/local/share/doc/ffmpeg/SOURCE.txt
 
 # Now create the runtime image and copy the build artifacts into it
 FROM public.ecr.aws/docker/library/node:${NODE_VERSION}-slim AS runtime
@@ -116,6 +135,11 @@ COPY --from=builder "/app/node_modules/" "/app/node_modules"
 COPY --from=builder "/app/dist" "/app/dist"
 # Static, dependency-free ffmpeg for the end-of-call video mux (see note above).
 COPY --from=ffmpeg-build /usr/local/bin/ffmpeg /usr/local/bin/ffmpeg
+# Licence notices: ffmpeg's licence and source, and LMA's own (copies of the
+# repository's THIRD-PARTY-LICENSES.txt, NOTICE and LICENSE, kept identical by
+# lma-virtual-participant-stack/test/test_image_notices.py).
+COPY --from=ffmpeg-build /usr/local/share/doc/ffmpeg/ /usr/share/doc/lma/ffmpeg/
+COPY notices/ /usr/share/doc/lma/
 
 USER node
 ENTRYPOINT ["node", "/app/dist/index.js"]

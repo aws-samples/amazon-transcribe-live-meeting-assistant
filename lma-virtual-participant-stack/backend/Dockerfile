@@ -40,9 +40,7 @@ RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && rm -rf /var/lib/apt/lists/*
 
 # This pip package is BUILD-TIME ONLY: it downloads the patched Chromium into
-# CLOAKBROWSER_CACHE_DIR. (An image built with VP_BROWSER_INSTALL=first-start,
-# below, runs the same `cloakbrowser install` where it runs, once, instead of
-# here.) Nothing at runtime imports it — the VP drives the
+# CLOAKBROWSER_CACHE_DIR. Nothing at runtime imports it — the VP drives the
 # browser through the *npm* `cloakbrowser` client (src/index.ts), so this pin
 # and package.json must stay on the same version line to keep the wrapper that
 # lays the binary down in step with the client that launches it.
@@ -71,20 +69,25 @@ ARG CLOAKBROWSER_PIP_VERSION=0.6.5
 # release of the npm `playwright-core` in package-lock.json. Move the two
 # together: bumping playwright-core in package.json does not update this pin.
 ARG PLAYWRIGHT_PIP_VERSION=1.64.1
-# VP_BROWSER_INSTALL=build (the default; not named CLOAKBROWSER_*, which the
-# wrapper reads, see above) puts the patched Chromium in the image.
-# first-start leaves it out: the image then holds only the wrapper, and the
-# binary is installed where the image runs, by the same `cloakbrowser install`,
-# into CLOAKBROWSER_CACHE_DIR (the local deployment's release images do this,
-# docs/local-deployment-distribution.md).
-ARG VP_BROWSER_INSTALL=build
+# Third-party components that are fetched by each deployment from their
+# publishers, in the deploying account: the CloakBrowser Chromium build, the Zoom
+# Meeting SDK and the Azure Communication Services calling SDK and effects
+# package.
+#   install (the default): this build installs them, as before. The MICROVM
+#     launch type's image is built this way, by Lambda in the deploying account.
+#   omit: `lma publish` builds the EC2 and FARGATE image this way. The files are
+#     never written to a layer of the image; the stack's ImageBootstrap downloads
+#     them in the deploying account and adds them at the same paths, owned by
+#     appuser (../deploy-time-components.json pins each one; keep its versions in
+#     step with package-lock.json and the cloakbrowser wrapper's Chromium build).
+ARG LMA_DEPLOY_TIME_COMPONENTS=install
+RUN case "${LMA_DEPLOY_TIME_COMPONENTS}" in install|omit) ;; \
+      *) echo "LMA_DEPLOY_TIME_COMPONENTS must be install or omit" >&2; exit 1 ;; esac
 RUN pip install --no-cache-dir "cloakbrowser[geoip]==${CLOAKBROWSER_PIP_VERSION}" "playwright==${PLAYWRIGHT_PIP_VERSION}" \
     && mkdir -p "${CLOAKBROWSER_CACHE_DIR}" \
-    && case "${VP_BROWSER_INSTALL}" in \
-         build) python -m cloakbrowser install && python -m cloakbrowser info ;; \
-         first-start) echo "CloakBrowser binary left out of the image (VP_BROWSER_INSTALL=first-start)" ;; \
-         *) echo "VP_BROWSER_INSTALL must be build or first-start" >&2; exit 1 ;; \
-       esac
+    && if [ "${LMA_DEPLOY_TIME_COMPONENTS}" = install ]; then \
+         python -m cloakbrowser install && python -m cloakbrowser info; \
+       fi
 
 COPY . /srv
 
@@ -95,9 +98,19 @@ RUN mkdir -p /etc/chromium/policies/managed/ && \
     echo '{ "AutoSelectCertificateForUrls": [], "DefaultBrowserSettingEnabled": false }' > /etc/chromium/policies/managed/browser-policy.json && \
     echo '{ "PasswordManagerEnabled": false, "AutofillCreditCardEnabled": false, "AutofillAddressEnabled": false, "BrowserSignin": 0, "SyncDisabled": true, "SafeBrowsingEnabled": false, "TranslateEnabled": false, "PromptForDownloadLocation": false, "DefaultNotificationsSetting": 2, "MetricsReportingEnabled": false }' > /etc/chromium/policies/managed/automation-policy.json
 
+# The Teams page bundle leaves the Azure Communication Services calling SDK and
+# its effects package out (scripts/build-teams-page.mjs); the page loads them
+# from node_modules at run time. Under LMA_DEPLOY_TIME_COMPONENTS=omit those two
+# packages and the Zoom Meeting SDK are removed in this same step, so no layer
+# holds them.
 RUN npm ci && \
     npm run build && \
-    npx esbuild node_modules/simli-client/dist/index.js --bundle --format=esm --platform=browser --outfile=dist/simli-client.bundle.mjs
+    npx esbuild node_modules/simli-client/dist/index.js --bundle --format=esm --platform=browser --outfile=dist/simli-client.bundle.mjs && \
+    if [ "${LMA_DEPLOY_TIME_COMPONENTS}" = omit ]; then \
+      rm -rf node_modules/@zoom/meetingsdk \
+             node_modules/@azure/communication-calling \
+             node_modules/@azure/communication-calling-effects; \
+    fi
 
 # Build stamp — lets logs/UI identify exactly which image a task is running.
 # BUILD_DATE defaults to the in-build `date` (the true image build time);
@@ -118,6 +131,21 @@ RUN mkdir -p /srv/cloakbrowser-profiles
 EXPOSE 5900 5901 9000
 
 RUN chmod +x /srv/entrypoint.sh
+
+# Licence notices, in /usr/share/doc/lma: LMA's own (copies of the repository's
+# THIRD-PARTY-LICENSES.txt, NOTICE and LICENSE, kept identical by
+# test/test_image_notices.py), the components added at deployment, and where the
+# source of every Debian package in the image is, generated from what is installed.
+RUN set -eu; \
+    mkdir -p /usr/share/doc/lma; \
+    cp /srv/notices/THIRD-PARTY-LICENSES.txt /srv/notices/NOTICE /srv/notices/LICENSE \
+       /srv/notices/DEPLOY-TIME-COMPONENTS.txt /usr/share/doc/lma/; \
+    { cat /srv/notices/SOURCE-OFFER.txt.in; \
+      dpkg-query -W -f='${source:Package} ${source:Version}\n' | sort -u | awk '\
+        $2 ~ /nodesource/ { printf "  %s %s  https://github.com/nodejs/node (built by NodeSource, https://deb.nodesource.com/)\n", $1, $2; next } \
+        { printf "  %s %s  https://snapshot.debian.org/package/%s/%s/\n", $1, $2, $1, $2 }'; \
+    } > /usr/share/doc/lma/SOURCE-OFFER.txt; \
+    grep -q " ffmpeg " /usr/share/doc/lma/SOURCE-OFFER.txt
 RUN useradd -m -d /home/appuser -s /bin/bash appuser
 
 # Pin PulseAudio to the pipeline's native format: 16 kHz mono.

@@ -1,0 +1,20 @@
+Source code of the Debian packages in this image
+
+This image contains binary packages from Debian GNU/Linux, some of them licensed
+under the GNU General Public License (GPL) or the GNU Lesser General Public
+License (LGPL). Among them is ffmpeg, which Debian builds with GPL-licensed codec
+libraries (libx264, libx265 and others), so the ffmpeg in this image is licensed
+under the GPL, version 2 or later. The licence of each package is in
+/usr/share/doc/<package>/copyright, and the texts of the GPL and the LGPL are in
+/usr/share/common-licenses/.
+
+The complete corresponding source code of each package is available from the
+Debian archive at the address given beside it below. You may also obtain a copy
+of the complete corresponding source code of any of these packages, for three
+years from the date of the Live Meeting Assistant release that contains this
+image, by opening an issue at
+https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant/issues.
+
+Source package, version and archive address, as installed when this image was
+built:
+

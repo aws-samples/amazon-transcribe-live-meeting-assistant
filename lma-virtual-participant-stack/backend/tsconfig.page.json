@@ -8,6 +8,6 @@
     "jsx": "react-jsx",
     "types": ["node"]
   },
-  "include": ["src/teams-sdk-page.ts"],
+  "include": ["src/teams-sdk-page.ts", "src/teams-sdk-entry.ts"],
   "exclude": []
 }

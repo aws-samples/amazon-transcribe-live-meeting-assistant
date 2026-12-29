@@ -760,10 +760,15 @@ Resources:
         KmsKey: !Ref CustomerManagedEncryptionKeyArn
 
   # Copies the image the publish built (an OCI layout in the artifacts bucket)
-  # into ImageRepo, byte for byte, so the task definition can pin its digest.
-  # Nothing is built while the stack deploys. Only the ECS launch types run the
-  # image; under MICROVM the MicroVM image is built by Lambda (VPMicrovmImage)
-  # and nothing is copied. The code is lib/lma_sdk/lma_sdk/_core/image_bootstrap/,
+  # into ImageRepo, byte for byte, then completes it with the third-party
+  # components the publish leaves out (deploy-time-components.json: the
+  # CloakBrowser Chromium build and the Zoom and Azure Communication Services
+  # SDKs): it downloads each from its publisher in this account, checks the
+  # pinned SHA-256, and adds them as one more layer, with no Docker build. The
+  # task definition pins the completed image's digest (ImageDigest). Only the
+  # ECS launch types run the image; under MICROVM the MicroVM image is built by
+  # Lambda (VPMicrovmImage), which installs the same components itself, and
+  # nothing is copied. The code is lib/lma_sdk/lma_sdk/_core/image_bootstrap/,
   # inlined by the publish.
   ImageBootstrapRole:
     Type: AWS::IAM::Role
@@ -862,7 +867,11 @@ Resources:
       # The copier's measured sizing: 16 upload threads need about 1 GB.
       MemorySize: 2048
       Timeout: 900
-      Description: Copies the published container image into this stack's image repository.
+      # The components' downloads (about 290 MB) and the layer built from them
+      # (about 290 MB) are written to /tmp; 512 MB, the default, is too little.
+      EphemeralStorage:
+        Size: 4096
+      Description: Copies the published container image into this stack's image repository and adds the components fetched at deployment.
       TracingConfig:
         Mode: Active
       Environment:
@@ -889,6 +898,10 @@ Resources:
       SourceBucket: <IMAGES_SOURCE_BUCKET_TOKEN>
       ManifestKey: <IMAGES_MANIFEST_KEY_TOKEN>
       ManifestSha256: <IMAGES_MANIFEST_SHA256_TOKEN>
+      # The image the publish built, before the components are added.
+      PublishedImageDigest: <IMAGE_DIGEST:virtual-participant>
+      # deploy-time-components.json, as JSON text, stamped by the publish.
+      Components: <DEPLOY_TIME_COMPONENTS_TOKEN>
 
   ECSRoleCustomResourceRole:
     Type: AWS::IAM::Role
@@ -1574,10 +1587,11 @@ Resources:
             fi
             if command -v aws >/dev/null 2>&1; then
               aws ecr get-login-password --region ${AWS::Region} | docker login --username AWS --password-stdin ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com >> /var/log/lma-vp-ecr-login.log 2>&1 || true
-              # The digest the task definition pins, so the first task on this
-              # host starts from the cache (ECS_IMAGE_PULL_BEHAVIOR=prefer-cached
-              # pulls any digest it does not have, so a newer one still arrives).
-              docker pull ${AWS::AccountId}.dkr.ecr.${AWS::Region}.${AWS::URLSuffix}/${ImageRepo}@<IMAGE_DIGEST:virtual-participant> >> /var/log/lma-vp-docker-pull.log 2>&1 || true
+              # The digest the task definition pins (the image ImageBootstrap
+              # completed), so the first task on this host starts from the cache
+              # (ECS_IMAGE_PULL_BEHAVIOR=prefer-cached pulls any digest it does
+              # not have, so a newer one still arrives).
+              docker pull ${AWS::AccountId}.dkr.ecr.${AWS::Region}.${AWS::URLSuffix}/${ImageRepo}@${ImageBootstrap.ImageDigest} >> /var/log/lma-vp-docker-pull.log 2>&1 || true
             fi
             # ecs.service is already enabled on the AMI; using --now would deadlock
             # against cloud-final.service (ecs.service has After=cloud-final.service).
@@ -2786,13 +2800,15 @@ Resources:
                 - !Ref AWS::NoValue
             - !Ref AWS::NoValue
           Essential: true
-          # Pinned by digest: the image ImageBootstrap copied, which is the one
-          # the publish built. A new image is a new digest, so a new revision,
-          # which the service and the RunTask paths then use. Under MICROVM
-          # this task definition is never run and nothing is copied.
+          # Pinned by digest: the image ImageBootstrap completed in this
+          # account, which is the one the publish built plus the components
+          # added at deployment (deploy-time-components.json). A new image is a
+          # new digest, so a new revision, which the service and the RunTask
+          # paths then use. Under MICROVM this task definition is never run and
+          # nothing is copied.
           Image: !If
             - UseECSLaunchType
-            - !Sub "${ImageBootstrap.RepositoryUri}@<IMAGE_DIGEST:virtual-participant>"
+            - !Sub "${ImageBootstrap.RepositoryUri}@${ImageBootstrap.ImageDigest}"
             - !Sub "${ImageRepo.RepositoryUri}@<IMAGE_DIGEST:virtual-participant>"
           PortMappings:
             - ContainerPort: 5901
