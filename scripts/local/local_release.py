@@ -129,10 +129,11 @@ RELEASE_LICENSE_FILES = ("THIRD_PARTY_NOTICES.md", "GPL-2.0.txt", "LGPL-2.1.txt"
 # (lma-websocket-transcriber-stack/source/app/Dockerfile, stage `ffmpeg-build`);
 # a bundle ships that source package (its .dsc and every file the .dsc lists)
 # in licenses/sources/<FFMPEG_SOURCE_DIR>/, beside the SOURCE.txt that names
-# the SHA-256s.
+# the four files (the upstream release, its signature, Debian's patches and the
+# .dsc) with their SHA-256s.
 FFMPEG_SOURCE_DIR = "ffmpeg"
 FFMPEG_BUILD_STAGE = "ffmpeg-build"
-FFMPEG_SOURCE_SUFFIXES = (".orig.tar.xz", ".debian.tar.xz", ".dsc")
+FFMPEG_SOURCE_SUFFIXES = (".orig.tar.xz", ".orig.tar.xz.asc", ".debian.tar.xz", ".dsc")
 
 # Settings that hold a credential or a password: never in a shipped file.
 SECRET_SETTINGS = (
@@ -671,8 +672,8 @@ def dsc_files(text: str) -> dict:
 def check_ffmpeg_source(sources_dir: Path) -> None:
     """The transcriber's FFmpeg source package in sources_dir/FFMPEG_SOURCE_DIR:
     one .dsc and every file it lists, at the SHA-256 it gives, and no other file
-    but SOURCE.txt. The .orig.tar.xz, .debian.tar.xz and .dsc must be named with
-    their SHA-256s in that SOURCE.txt and in the SOURCE.txt of every transcriber
+    but SOURCE.txt. The .orig.tar.xz, its .orig.tar.xz.asc signature, the
+    .debian.tar.xz and the .dsc must be named with their SHA-256s in that SOURCE.txt and in the SOURCE.txt of every transcriber
     image built (the ffmpeg-source.txt in each of its source lists, one per
     platform), so the source a bundle ships is the one each platform's FFmpeg
     was built from."""

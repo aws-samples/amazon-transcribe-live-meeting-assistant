@@ -308,7 +308,7 @@ Some components are not in the images at all.
 
 - **The Virtual Participant's deploy-time components**: CloakBrowser's Chromium build,
   the Zoom Meeting SDK, the Azure Communication Services calling SDK and its effects
-  package, and ffmpeg with the Debian packages only it uses (83 on x86_64, among them
+  package, and ffmpeg with the Debian packages only it uses (89 on x86_64 and 88 on arm64, among them
   the GPL codec libraries libx264 and libx265), which are unpacked under
   `/opt/lma-ffmpeg` from the exact `.deb` files pinned at `snapshot.debian.org`. The release builds the `vp` image with `LMA_DEPLOY_TIME_COMPONENTS=omit`, as
   `lma publish` does for a stack's image, so no layer holds them. On each user's machine,

@@ -635,12 +635,12 @@ def _dsc(listed: dict) -> bytes:
 FFMPEG_FILES = {**FFMPEG_LISTED, "ffmpeg_5.1.8-0+deb12u1.dsc": _dsc(FFMPEG_LISTED)}
 
 
-def _source_txt(files: dict) -> str:
-    """The SOURCE.txt the transcriber's ffmpeg-build stage writes (it does not
-    name the signature)."""
+def _source_txt(files: dict, *, leave_out: str = "") -> str:
+    """The SOURCE.txt the transcriber's ffmpeg-build stage writes: each of the four
+    files, the signature included, with its SHA-256 (less ``leave_out``)."""
     lines = [f"built from the Debian source package ffmpeg {FFMPEG_VERSION}"]
     for name, data in files.items():
-        if not name.endswith(".asc"):
+        if name != leave_out:
             lines += [f"  {name}", f"    SHA-256 {hashlib.sha256(data).hexdigest()}"]
     return "\n".join(lines) + "\n"
 
@@ -685,6 +685,14 @@ def test_a_bundle_is_refused_when_its_ffmpeg_source_is_not_the_one_the_image_nam
         _write_bundle(tmp_path / "out", sources_dir=_sources(tmp_path, other))
 
 
+def test_a_bundle_is_refused_when_the_image_does_not_name_the_signature(tmp_path) -> None:
+    sources = _sources(tmp_path)
+    listing = sources / "transcriber" / "linux_amd64" / "ffmpeg-source.txt"
+    listing.write_text(_source_txt(FFMPEG_FILES, leave_out="ffmpeg_5.1.8.orig.tar.xz.asc"))
+    with pytest.raises(local_release.ReleaseError, match=r"orig\.tar\.xz\.asc"):
+        _write_bundle(tmp_path / "out", sources_dir=sources)
+
+
 def test_a_bundle_is_refused_when_a_file_does_not_match_the_source_packages_dsc(
     tmp_path,
 ) -> None:
@@ -694,7 +702,9 @@ def test_a_bundle_is_refused_when_a_file_does_not_match_the_source_packages_dsc(
         _write_bundle(tmp_path / "a" / "out", sources_dir=sources)
     sources = _sources(tmp_path / "b")
     (sources / "ffmpeg" / "ffmpeg_5.1.8.orig.tar.xz.asc").unlink()
-    with pytest.raises(local_release.ReleaseError, match="is missing"):
+    with pytest.raises(
+        local_release.ReleaseError, match=r"expected one ffmpeg_\*\.orig\.tar\.xz\.asc"
+    ):
         _write_bundle(tmp_path / "b" / "out", sources_dir=sources)
     sources = _sources(tmp_path / "c")
     (sources / "ffmpeg" / "notes.txt").write_text("not part of the source package")
