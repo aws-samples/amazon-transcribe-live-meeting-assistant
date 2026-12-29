@@ -15,6 +15,7 @@ title: "Troubleshooting"
   - [Deployment Fails on Nested Stack](#deployment-fails-on-nested-stack)
   - [Update Rolls Back With "MicroVM terminated before it started"](#update-rolls-back-with-microvm-terminated-before-it-started)
   - [Update Fails Because a Log Group Already Exists](#update-fails-because-a-log-group-already-exists)
+  - [Virtual Participant Stack Fails Downloading a Component](#virtual-participant-stack-fails-downloading-a-component)
   - [Meeting Stuck In Progress](#meeting-stuck-in-progress)
   - [No Transcription Appearing](#no-transcription-appearing)
   - [Capture Never Starts (CloudFront 502 on the WebSocket Endpoint)](#capture-never-starts-cloudfront-502-on-the-websocket-endpoint)
@@ -193,6 +194,10 @@ The rollback deleted the function's log group, and the function's last log lines
 3. Run the update again.
 
 If the event names a different log group under `/<stack name>/lambda/`, the same steps apply to it.
+
+### Virtual Participant Stack Fails Downloading a Component
+
+With `VPLaunchType` `EC2` or `FARGATE`, the first create or update of a release downloads the Virtual Participant's third-party components in your account (see [Components added at deployment](deployment-artifacts.md#components-added-at-deployment)). If a publisher cannot be reached, the Virtual Participant nested stack fails at `ImageBootstrap` with a reason such as `ffmpeg (Debian packages): libavcodec61: cannot download https://snapshot.debian.org/... The function needs outbound HTTPS access to that host.` Each download is tried five times, with pauses of 2 to 16 seconds between attempts, and stops earlier when the function has too little time left to build and upload the image. `snapshot.debian.org`, where ffmpeg's packages come from, is sometimes slow to answer; when the reason names it and the account's outbound access is unchanged, wait for the rollback to finish and run the same update again. A reason that says a download *has SHA-256* ... *the release pins* another means the publisher served different bytes; nothing was added to the image, and a retry does not help. Report it as an issue, with the component and address the reason names.
 
 ### Meeting Stuck In Progress
 

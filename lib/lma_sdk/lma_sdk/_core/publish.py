@@ -183,6 +183,9 @@ DEPLOY_TIME_COMPONENTS = {
     "virtual-participant": ("deploy-time-components.json", {"LMA_DEPLOY_TIME_COMPONENTS": "omit"}),
 }
 DEPLOY_TIME_COMPONENTS_TOKEN = "<DEPLOY_TIME_COMPONENTS_TOKEN>"
+#: Set to ``warn`` in the publish's environment to build the Virtual Participant
+#: image although Debian's security archive has a newer version of a pinned package.
+STALE_DEBIAN_PINS_VARIABLE = "LMA_STALE_DEBIAN_PINS"
 #: The local OCI layout and build cache, under the checkout (gitignored).
 IMAGE_LAYOUT_DIR = Path(".lma-publish", "images")
 #: The Lambda function builds' work directory: layer and zip trees, generated
@@ -1408,6 +1411,10 @@ class Publisher:
                 }
             if key in DEPLOY_TIME_COMPONENTS:
                 build_args.update(DEPLOY_TIME_COMPONENTS[key][1])
+                # Rebuilding a release whose Debian pins have a newer security
+                # update (backend/scripts/deploy_time_debs.py stops otherwise).
+                if os.environ.get(STALE_DEBIAN_PINS_VARIABLE):
+                    build_args[STALE_DEBIAN_PINS_VARIABLE] = os.environ[STALE_DEBIAN_PINS_VARIABLE]
             specs.append(
                 image_build.ImageSpec(
                     key=key,

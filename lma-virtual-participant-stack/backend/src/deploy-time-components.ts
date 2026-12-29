@@ -6,8 +6,8 @@
 /**
  * The third-party components that are fetched by each deployment from their
  * publishers, in the deploying account: the CloakBrowser Chromium build,
- * the Zoom Meeting SDK, and the Azure Communication Services calling SDK and its
- * effects package.
+ * the Zoom Meeting SDK, the Azure Communication Services calling SDK and its
+ * effects package, and ffmpeg with the Debian packages only it uses.
  *
  * Under the MICROVM launch type the image build (in the deploying account)
  * installs them. Under EC2 and FARGATE the published image is built without them
@@ -84,4 +84,20 @@ export function assertBrowserInstalled(
             `${found.binaryPath} is absent`,
         );
     }
+}
+
+/** Where ImageBootstrap unpacks ffmpeg's Debian packages (deploy-time-components.json). */
+export const DEPLOY_TIME_FFMPEG = '/opt/lma-ffmpeg/usr/bin/ffmpeg';
+/** Where apt installs it, in an image built with the components (MICROVM). */
+export const SYSTEM_FFMPEG = '/usr/bin/ffmpeg';
+
+/**
+ * Refuse to start a meeting when ffmpeg is absent: it captures every audio stream
+ * the VP sends to Amazon Transcribe and records, and without it a meeting would be
+ * joined and then go silent. `ffmpeg` on the PATH is apt's under MICROVM and, under
+ * EC2 and FARGATE, /usr/local/bin/ffmpeg, which runs the one added at deployment.
+ */
+export function assertFfmpegInstalled(exists: (file: string) => boolean = fs.existsSync): void {
+    if (exists(DEPLOY_TIME_FFMPEG) || exists(SYSTEM_FFMPEG)) return;
+    throw new ComponentMissingError('ffmpeg', `${DEPLOY_TIME_FFMPEG} is absent`);
 }

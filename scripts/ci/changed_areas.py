@@ -298,6 +298,9 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
     (f"{VP}/template.yaml", ("vp_template", "templates")),
     (f"{VP}/lambda_functions/**", "vp_template"),
     (f"{VP}/test/**", "vp_template"),
+    # The Debian pin script (pin_deploy_time_debs.py), run by hand; its output is
+    # read by the VP template tests.
+    (f"{VP}/scripts/**", "vp_template"),
     # What the image bootstrap adds to the VP image at deployment; read by the VP
     # template tests, the SDK's publish and image scan tests, and the VP unit tests
     # (deploy-time-components.test.ts, which hold it to the installed wrapper).
@@ -394,6 +397,13 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     ("LICENSE", "vp_template"),
     (f"{TRANSCRIBER}/source/app/notices/**", "vp_template"),
     (f"{TRANSCRIBER}/source/app/Dockerfile", "vp_template"),
+    # ...the VP image's notices, Dockerfile and Debian package scripts and lock
+    # (test_image_notices.py, test_deploy_time_debs.py)...
+    (f"{VP}/backend/notices/**", "vp_template"),
+    (f"{VP}/backend/Dockerfile", "vp_template"),
+    (f"{VP}/backend/scripts/*.py", "vp_template"),
+    (f"{VP}/backend/scripts/*.sh", "vp_template"),
+    (f"{VP}/backend/deploy-time-debian-packages.json", "vp_template"),
     # ...and the SDK's Lambda build tests hold each image's notices to them.
     ("THIRD-PARTY-LICENSES.txt", "sdk_cli"),
     ("NOTICE", "sdk_cli"),
