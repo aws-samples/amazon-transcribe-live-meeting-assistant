@@ -22,9 +22,17 @@ RUN npm run build
 
 RUN npm prune --production
 
-# Static ffmpeg builder. Produces ONE self-contained binary with only the
-# features the mux needs, so the runtime image keeps its full security purge
-# (see the note in the runtime stage).
+# The Node.js licence in notices/ is from this release; a newer node image is
+# reported here, so that the text can be refreshed.
+ARG NODEJS_LICENSE_VERSION=v22.24.0
+RUN [ "$(node --version)" = "${NODEJS_LICENSE_VERSION}" ] \
+    || echo "WARNING: node is $(node --version); notices/NODEJS-LICENSE is from ${NODEJS_LICENSE_VERSION}" >&2
+
+# ffmpeg builder. Builds the ffmpeg program and its own shared libraries
+# (libavcodec, libavformat and the others it enables) with only the features the
+# mux and the key frames need, so the runtime image needs no ffmpeg packages (see
+# the note in the runtime stage). The libraries are installed in
+# /usr/local/lib/lma-ffmpeg, which the program finds through its RUNPATH.
 #
 # The source comes from Debian's own ffmpeg SOURCE PACKAGE via `apt-get source`,
 # NOT from ffmpeg.org. That matters: fetching from ffmpeg.org failed in
@@ -47,11 +55,13 @@ RUN set -eux; \
     # use. The mux: read fragmented MP4 + WAV, write MP4, copy H.264, encode
     # AAC. The key frames (src/videokeyframes.ts): decode H.264, scale, write
     # raw grayscale samples to a pipe and JPEGs to files. No network protocols
-    # and no external libs, so the binary links none of the purged
-    # gnutls/gcrypt stack.
+    # and no external libs, so the binary links no shared library beyond libc.
     ./configure \
         --disable-everything \
-        --disable-shared --enable-static \
+        --prefix=/usr/local \
+        --libdir=/usr/local/lib/lma-ffmpeg --shlibdir=/usr/local/lib/lma-ffmpeg \
+        --enable-shared --disable-static \
+        --extra-ldflags=-Wl,-rpath,/usr/local/lib/lma-ffmpeg \
         --disable-doc --disable-debug \
         --disable-network --disable-autodetect \
         --enable-protocol=file,pipe \
@@ -64,9 +74,13 @@ RUN set -eux; \
         --enable-filter=aresample,anull,null,scale,format,split,showinfo \
         --disable-ffplay --disable-ffprobe; \
     make -j"$(nproc)"; \
-    strip ffmpeg; \
-    cp ffmpeg /usr/local/bin/ffmpeg; \
+    make install; \
+    strip /usr/local/bin/ffmpeg /usr/local/lib/lma-ffmpeg/lib*.so.*; \
+    rm -rf /usr/local/lib/lma-ffmpeg/pkgconfig /usr/local/include /usr/local/share/ffmpeg; \
     /usr/local/bin/ffmpeg -version; \
+    # Only the C library and libm besides ffmpeg's own libraries.
+    ! ldd /usr/local/bin/ffmpeg /usr/local/lib/lma-ffmpeg/lib*.so.* | grep "=>" \
+        | grep -v -E "/usr/local/lib/lma-ffmpeg/|/lib/[^ ]*-linux-gnu/(libc|libm)\.so"; \
     # The licence (LGPL 2.1 or later: no GPL or nonfree part is enabled above)
     # and the exact source it was built from, with checksums, copied into the
     # runtime image: the files `apt-get source` downloaded into /src above.
@@ -77,21 +91,27 @@ RUN set -eux; \
     sum() { sha256sum "/src/$1" | cut -d' ' -f1; }; \
     orig="ffmpeg_${upstream}.orig.tar.xz"; \
     patches="ffmpeg_${version#*:}.debian.tar.xz"; \
+    signature="${orig}.asc"; \
     dsc="ffmpeg_${version#*:}.dsc"; \
-    for f in "${orig}" "${patches}" "${dsc}"; do test -s "/src/${f}"; done; \
+    for f in "${orig}" "${signature}" "${patches}" "${dsc}"; do test -s "/src/${f}"; done; \
     { printf '%s\n' \
-        "ffmpeg in this image (/usr/local/bin/ffmpeg)" "" \
+        "ffmpeg in this image (/usr/local/bin/ffmpeg and its shared libraries in" \
+        "/usr/local/lib/lma-ffmpeg)" "" \
         "This ffmpeg is built from the Debian source package ffmpeg ${version}, with" \
         "the configuration below, which enables no GPL or nonfree component, so it is" \
         "licensed under the GNU Lesser General Public License, version 2.1 or later" \
-        "(COPYING.LGPLv2.1, beside this file)." "" \
-        "Its complete corresponding source code is that source package: these three" \
+        "(COPYING.LGPLv2.1, beside this file). The libraries are shared libraries, and" \
+        "the program loads them from /usr/local/lib/lma-ffmpeg, so they can be" \
+        "replaced with libraries built from modified source." "" \
+        "Its complete corresponding source code is that source package: these four" \
         "files, unpacked with dpkg-source -x ${dsc}, which applies Debian's patches" \
         "to the upstream release." "" \
         "  ${orig}" \
         "    the upstream FFmpeg ${upstream} release, which Debian ships unchanged:" \
         "    https://ffmpeg.org/releases/ffmpeg-${upstream}.tar.xz" \
         "    SHA-256 $(sum "${orig}")" \
+        "  ${signature}" \
+        "    the FFmpeg developers' signature of that release, SHA-256 $(sum "${signature}")" \
         "  ${patches}" \
         "    Debian's patches and packaging, SHA-256 $(sum "${patches}")" \
         "  ${dsc}" \
@@ -102,42 +122,32 @@ RUN set -eux; \
       /usr/local/bin/ffmpeg -hide_banner -buildconf; \
     } > /usr/local/share/doc/ffmpeg/SOURCE.txt
 
-# Now create the runtime image and copy the build artifacts into it
-FROM public.ecr.aws/docker/library/node:${NODE_VERSION}-slim AS runtime
+# Now create the runtime image and copy the build artifacts into it. The runtime
+# is Debian's slim image with only the Node.js program copied in from the build
+# stage: the node image also holds npm, npx, corepack and yarn, which the
+# transcriber does not use, and no layer of this image holds them.
+FROM public.ecr.aws/docker/library/debian:bookworm-slim AS runtime
 
-# Apply all pending security patches to resolve Mirador/ECR container findings.
+# Apply all pending Debian updates, then remove apt's downloaded package lists
+# and caches. apt, dpkg and the libraries they use stay installed, with nothing
+# removed around the package manager, so the package database matches the files
+# in the image (`dpkg --audit` and `apt-get check` report nothing; the build
+# stops otherwise).
 #
-# The ORIGINAL hardening purge is restored in full here (including libgnutls30,
-# libgcrypt20, libnettle8, libhogweed6, libp11-kit0, libtasn1-6, libgpg-error0)
-# because ffmpeg is NOT installed from apt. Installing Debian's ffmpeg would
-# link that whole gnutls/gcrypt stack — the recurring high-severity CVE surface
-# this purge exists to remove — and pull ~250 MB of codecs, SDL2, Vulkan, etc.
-# into an internet-facing container that only needs a stream copy plus one AAC
-# encode. Instead a STATIC ffmpeg is built in the stage above and copied in as a
-# single self-contained binary: no shared-library footprint, no CVE surface, and
-# the purge below can stay exactly as it was before video support existed.
+# ffmpeg is NOT installed from apt: Debian's ffmpeg would add about 250 MB of
+# codecs, SDL2, Vulkan and their libraries to a container that only needs a
+# stream copy plus one AAC encode. ffmpeg is built in the stage above instead,
+# with only those features, and copied in with its own shared libraries.
 RUN set -eux; \
     apt-get update; \
     apt-get -y upgrade; \
-    apt-get -y --purge remove systemd libsystemd-shared || true; \
-    apt-get -y autoremove --purge || true; \
-    apt-get -y clean || true; \
-    dpkg --purge --force-remove-essential --force-depends \
-        apt apt-utils libapt-pkg6.0 \
-        libgnutls30 libhogweed6 libnettle8 libp11-kit0 libtasn1-6 \
-        libgcrypt20 libgpg-error0 \
-        gpgv \
-        || true; \
-    rm -rf /var/lib/apt /var/lib/dpkg/info/apt.* /var/lib/dpkg/info/libapt-pkg*.* \
-           /var/cache/apt /var/cache/debconf/* \
-           /usr/lib/*/libgnutls.so.* /usr/lib/*/libgcrypt.so.* \
-           /usr/lib/*/libhogweed.so.* /usr/lib/*/libnettle.so.* \
-           /usr/lib/*/libp11-kit.so.* /usr/lib/*/libtasn1.so.* \
-           /usr/lib/*/libgpg-error.so.* \
-           /usr/bin/apt /usr/bin/apt-* /usr/bin/gpgv \
-           /usr/share/doc/libgnutls30 /usr/share/doc/libgcrypt20 \
-           /usr/share/doc/apt /usr/share/doc/libapt-pkg* \
-           2>/dev/null || true
+    apt-get -y autoremove --purge; \
+    apt-get -y clean; \
+    test -z "$(dpkg --audit)"; \
+    apt-get check; \
+    rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /var/cache/debconf/*-old; \
+    groupadd --gid 1000 node; \
+    useradd --uid 1000 --gid node --shell /bin/bash --create-home node
 
 WORKDIR /app
 ENV NODE_ENV=production
@@ -146,13 +156,16 @@ ENV SERVERPORT=8080
 ENV SERVERHOST=0.0.0.0
 EXPOSE $SERVERPORT
 
+COPY --from=builder /usr/local/bin/node /usr/local/bin/node
 COPY --from=builder "/app/node_modules/" "/app/node_modules"
 COPY --from=builder "/app/dist" "/app/dist"
-# Static, dependency-free ffmpeg for the end-of-call video mux (see note above).
+# ffmpeg for the end-of-call video mux and the key frames, and its libraries.
 COPY --from=ffmpeg-build /usr/local/bin/ffmpeg /usr/local/bin/ffmpeg
-# Licence notices: ffmpeg's licence and source, and LMA's own (copies of the
-# repository's THIRD-PARTY-LICENSES.txt, NOTICE and LICENSE, kept identical by
-# lma-virtual-participant-stack/test/test_image_notices.py).
+COPY --from=ffmpeg-build /usr/local/lib/lma-ffmpeg/ /usr/local/lib/lma-ffmpeg/
+# Licence notices: ffmpeg's licence and source, Node.js's licence
+# (notices/NODEJS-LICENSE, from the Node.js release the node image provides), and
+# LMA's own (copies of the repository's THIRD-PARTY-LICENSES.txt, NOTICE and
+# LICENSE, kept identical by lma-virtual-participant-stack/test/test_image_notices.py).
 COPY --from=ffmpeg-build /usr/local/share/doc/ffmpeg/ /usr/share/doc/lma/ffmpeg/
 COPY notices/ /usr/share/doc/lma/
 

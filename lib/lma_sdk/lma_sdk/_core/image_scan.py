@@ -37,6 +37,12 @@ wherever it is in the image (:func:`component_forms`):
   ``index-v5`` entry that names the package, its tarball or that integrity;
 * an npm package directory under any name: a ``package.json`` whose ``name`` is
   an npm component's package.
+
+Every published image is also refused if it holds a JavaScript package manager
+(:data:`PACKAGE_MANAGERS`, which images only use while they are built): an entry
+named ``npm``, ``npx`` or ``corepack`` in a ``bin`` or ``.bin`` directory, or a
+``package.json`` whose ``name`` is ``npm`` or ``corepack``. :func:`check_runtime_image`
+runs that check alone, for an image with no components spec (the transcriber).
 """
 
 from __future__ import annotations
@@ -57,7 +63,10 @@ _INDEX_TYPES = (
 _SOCI_TYPE = "application/vnd.amazon.soci.index.v2+json"
 #: Part of the name of the record of a passing check (publish.py), so that a change
 #: to what the check looks for reads again an image the earlier check passed.
-CHECK_VERSION = 2
+CHECK_VERSION = 3
+#: Package managers no published image holds; the commands each one installs.
+PACKAGE_MANAGERS = {"npm": ("npm", "npx"), "corepack": ("corepack",)}
+_PACKAGE_MANAGER_COMMANDS = frozenset(c for commands in PACKAGE_MANAGERS.values() for c in commands)
 #: Larger files of these kinds are not read for package names (an npm cache index
 #: entry or a package.json is a few kilobytes).
 _SMALL_FILE = 4 * 1024 * 1024
@@ -206,6 +215,9 @@ def component_forms(spec: dict) -> ComponentForms:
 def _form_of(name: str, member: tarfile.TarInfo, archive: tarfile.TarFile, forms: ComponentForms) -> str:
     """Why the entry ``name`` holds a component in another form, or an empty string."""
     base = name.rsplit("/", 1)[-1]
+    parent = name.rsplit("/", 2)[-2] if name.count("/") else ""
+    if base in _PACKAGE_MANAGER_COMMANDS and parent in ("bin", ".bin"):
+        return f"the {base} command, and no published image holds a package manager"
     for pattern, component in forms.names.items():
         if fnmatch.fnmatchcase(base, pattern):
             return f"a file named like a download of {component}"
@@ -240,6 +252,8 @@ def _form_of(name: str, member: tarfile.TarInfo, archive: tarfile.TarFile, forms
         package = json.loads(data).get("name")
     except (ValueError, AttributeError):
         return ""
+    if package in PACKAGE_MANAGERS:
+        return f"the {package} package, and no published image holds a package manager"
     component = forms.packages.get(package) if isinstance(package, str) else None
     return f"the package {package} ({component})" if component else ""
 
@@ -353,4 +367,17 @@ def check_image(
                 f"and the components spec says {want[0]}:{want[1]} mode {want[2]:o}; the layer "
                 "the bootstrap adds would change it, so make them agree"
             )
+    return result
+
+
+def check_runtime_image(layout: Path, digest: str, *, key: str = "image") -> ScanResult:
+    """Refuse an image that holds a package manager (:data:`PACKAGE_MANAGERS`)."""
+    result = scan_image(layout, digest, [], ComponentForms())
+    result.architecture = image_architecture(Path(layout), digest)
+    if result.matches:
+        shown = ", ".join(f"{path} ({why})" for _, path, why in result.matches[:10])
+        raise ImageScanError(
+            f"{key}: the image holds {len(result.matches)} entries of a package manager "
+            f"(for example {shown}); remove them in the step that installs them"
+        )
     return result

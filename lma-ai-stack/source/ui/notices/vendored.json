@@ -1,0 +1,28 @@
+[
+  {
+    "name": "DOMPurify",
+    "version": "3.4.15",
+    "url": "https://github.com/cure53/DOMPurify",
+    "license": "MPL-2.0 OR Apache-2.0",
+    "copyrights": ["(c) Cure53 and other contributors"],
+    "licenseFiles": ["dompurify-3.4.15-LICENSE"],
+    "note": "Copied unmodified into the web UI as js/purify.min.js."
+  },
+  {
+    "name": "marked",
+    "version": "11.1.1",
+    "url": "https://github.com/markedjs/marked",
+    "license": "MIT",
+    "licenseFiles": ["marked-11.1.1-LICENSE.md"],
+    "note": "Copied unmodified into the web UI as js/marked.min.js."
+  },
+  {
+    "name": "web-audio-samples",
+    "version": "d57bb6b49d680e13118db74daffbcc6f003bdeb2",
+    "url": "https://github.com/GoogleChromeLabs/web-audio-samples",
+    "license": "Apache-2.0",
+    "copyrights": ["Copyright (c) 2022 The Chromium Authors. All rights reserved."],
+    "licenseFiles": ["web-audio-samples-LICENSE"],
+    "note": "worklets/recording-processor.js is based on src/audio-worklet/migration/worklet-recorder/recording-processor.js of this repository."
+  }
+]

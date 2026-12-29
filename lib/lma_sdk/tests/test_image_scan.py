@@ -349,3 +349,52 @@ def test_a_pass_recorded_by_an_earlier_check_version_does_not_skip_the_check(tmp
 
     with pytest.raises(LMAPublishError, match="npm's cached copy"):
         publish_module.check_published_without_components(tmp_path, top, spec_path, "virtual-participant")
+
+
+# --- package managers ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("path", "data"),
+    [
+        ("usr/bin/npm", b"#!/usr/bin/env node"),
+        ("usr/local/bin/npx", b"x"),
+        ("usr/local/bin/corepack", b"x"),
+        ("srv/node_modules/.bin/npm", b"x"),
+        ("usr/lib/node_modules/npm/package.json", json.dumps({"name": "npm", "version": "10.9.9"}).encode()),
+        ("usr/local/lib/node_modules/corepack/package.json", json.dumps({"name": "corepack"}).encode()),
+        ("opt/elsewhere/package.json", json.dumps({"name": "npm"}).encode()),
+    ],
+)
+def test_an_image_that_holds_a_package_manager_is_refused(tmp_path, path, data):
+    top = _layout(tmp_path, _layer(BASE_DIRS), _layer([(path, data)]))
+
+    with pytest.raises(image_scan.ImageScanError, match="package manager"):
+        image_scan.check_image(tmp_path, top, SPEC)
+    with pytest.raises(image_scan.ImageScanError, match="package manager"):
+        image_scan.check_runtime_image(tmp_path, top, key="websocket-transcriber")
+
+
+def test_files_that_only_mention_a_package_manager_pass(tmp_path):
+    top = _layout(
+        tmp_path,
+        _layer(BASE_DIRS + [
+            ("srv/node_modules/npm-run-path/package.json", json.dumps({"name": "npm-run-path"}).encode()),
+            ("srv/docs/npm", b"not a command"),
+            ("usr/bin/node", b"x"),
+        ]),
+    )
+
+    assert not image_scan.check_runtime_image(tmp_path, top).matches
+
+
+def test_the_publish_checks_an_image_without_components_for_package_managers(tmp_path):
+    layout = tmp_path / "layout"
+    top = _layout(layout / "oci", _layer([("usr/local/bin/npm", b"x")]), soci=False)
+
+    with pytest.raises(LMAPublishError, match="package manager"):
+        publish_module.check_runtime_image(layout, top, "websocket-transcriber")
+
+    clean = _layout(tmp_path / "clean" / "oci", _layer([("usr/local/bin/node", b"x")]), soci=False)
+    publish_module.check_runtime_image(tmp_path / "clean", clean, "websocket-transcriber")
+    assert list((tmp_path / "clean" / "scans").glob("*-runtime-v*.json"))
