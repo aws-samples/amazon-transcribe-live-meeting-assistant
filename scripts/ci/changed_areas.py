@@ -299,8 +299,9 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
     (f"{VP}/lambda_functions/**", "vp_template"),
     (f"{VP}/test/**", "vp_template"),
     # What the image bootstrap adds to the VP image at deployment; read by the VP
-    # template tests and by the SDK's publish and image scan tests.
-    (f"{VP}/deploy-time-components.json", ("vp_template", "sdk_cli")),
+    # template tests, the SDK's publish and image scan tests, and the VP unit tests
+    # (deploy-time-components.test.ts, which hold it to the installed wrapper).
+    (f"{VP}/deploy-time-components.json", ("vp_template", "sdk_cli", "vp")),
     # --- transcriber, ASR, extension, clients --------------------------------
     (f"{TRANSCRIBER}/deployment/**", ("transcriber", "templates")),
     (f"{TRANSCRIBER}/**", "transcriber"),

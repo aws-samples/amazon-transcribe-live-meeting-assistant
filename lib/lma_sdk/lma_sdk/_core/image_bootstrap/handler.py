@@ -88,6 +88,7 @@ from lma_sdk._core.image_bootstrap.oci_ecr import (
     split_manifest_key,
 )
 from lma_sdk._core.image_bootstrap.components import (
+    COMPONENT_SECONDS,
     COMPONENT_TAG_PREFIX,
     NeedsTime,
     complete,
@@ -445,6 +446,12 @@ def copy(event: dict[str, Any], context: Any, stack: Stack) -> Result | None:
                 log=LOG.info,
             )
         except NeedsTime:
+            chain_left = chain_start(event) + chain_limit(props) - now()
+            if chain_left < COMPONENT_SECONDS + DEFAULT_RESERVE_SECONDS:
+                raise BootstrapError(
+                    "the components could not be added before the resource's "
+                    f"ServiceTimeout: {int(chain_left)} s were left after the copy"
+                ) from None
             completion = None
         if completion is not None:
             LOG.info("components: %s", json.dumps(completion.to_dict(), default=str))

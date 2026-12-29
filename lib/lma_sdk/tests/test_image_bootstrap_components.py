@@ -576,3 +576,15 @@ def test_the_garbage_collection_counts_a_component_tag_as_its_own(tmp_path):
                                       managed_tag_prefixes=(comp.COMPONENT_TAG_PREFIX,))
 
     assert sha(index) in plain.kept_foreign and sha(index) in managed.deleted
+
+
+def test_too_little_time_left_in_the_chain_fails_by_name(aws):
+    props = _props(aws["s3"], soci_image("v1"), "lma/0.5.0/images")
+    event = _event("Create", props)
+    limit = bootstrap.chain_limit(props)
+    event[bootstrap.CONTINUATION_KEY] = {"invocation": 2, "startedAt": bootstrap.now() - (limit - 300)}
+
+    out = bootstrap.handler(event, Context())
+
+    assert out["Status"] == "FAILED" and "could not be added before the resource's ServiceTimeout" in out["Reason"]
+    assert aws["lambda"].invocations == [] and aws["opener"].requests == []

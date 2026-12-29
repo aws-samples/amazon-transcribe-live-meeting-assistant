@@ -47,6 +47,35 @@ test('the browser check refuses an absent build and leaves overrides to the wrap
     assert.throws(() => assertBrowserInstalled(present, {}, () => false), ComponentMissingError);
 });
 
+const backend = path.resolve(here, '..');
+
+test('the browser build pinned for deployment is the one the installed wrapper launches', () => {
+    const spec = JSON.parse(fs.readFileSync(path.join(backend, '..', 'deploy-time-components.json'), 'utf-8'));
+    const config = fs.readFileSync(path.join(backend, 'node_modules', 'cloakbrowser', 'dist', 'config.js'), 'utf-8');
+    const browser = spec.components.find((c: { architectures?: unknown }) => c.architectures);
+    for (const [arch, tag] of [['amd64', 'linux-x64'], ['arm64', 'linux-arm64']]) {
+        const version = new RegExp(`"${tag}": "([0-9.]+)"`).exec(config)?.[1];
+        assert.ok(version, `the wrapper names no ${tag} build`);
+        assert.equal(browser.architectures[arch].path, `opt/cloakbrowser/chromium-${version}`);
+        assert.equal(
+            browser.architectures[arch].url,
+            `https://github.com/CloakHQ/cloakbrowser/releases/download/chromium-v${version}/cloakbrowser-${tag}.tar.gz`,
+        );
+    }
+});
+
+test('the calling SDK build reads the globals the Teams entry sets', () => {
+    const bundle = fs.readFileSync(
+        path.join(backend, 'node_modules', '@azure', 'communication-calling', 'dist', 'sdk.bundle.js'),
+        'utf-8',
+    );
+    const branch = /\["azure-communication-calling"\]=\{\},(\w+)\.([\w$]+),\1\.([\w$]+)\)/.exec(bundle);
+    assert.ok(branch, "the calling SDK's UMD build has no global branch of the expected form");
+    assert.deepEqual([branch[2], branch[3]], ['logger$1', 'communicationCommon']);
+    const entry = fs.readFileSync(path.join(backend, 'src', 'teams-sdk-entry.ts'), 'utf-8');
+    assert.ok(entry.includes("w['logger$1'] = azureLogger;") && entry.includes('w.communicationCommon = communicationCommon;'));
+});
+
 test('the Teams page bundle holds none of the calling SDK and reads it from its global', () => {
     const bundle = fs.readFileSync(path.join(here, 'teams-sdk-page.bundle.js'), 'utf-8');
     // A string literal of the SDK's own code (minifying drops its licence header);

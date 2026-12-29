@@ -28,6 +28,7 @@ components installed.
 from __future__ import annotations
 
 import json
+import re
 
 import boto3
 import pytest
@@ -92,7 +93,9 @@ def test_the_task_definition_runs_the_completed_image(stack_name: str, region: s
     # The published image is the one the template names before the components.
     template = cfn.get_template(StackName=vp_stack, TemplateStage="Processed")["TemplateBody"]
     text = template if isinstance(template, str) else json.dumps(template)
-    published = text.split("PublishedImageDigest", 1)[1].split("sha256:", 1)[1][:64]
+    found = re.search(r'"?PublishedImageDigest"?\s*:\s*"?sha256:([0-9a-f]{64})', text)
+    assert found, f"{vp_stack}'s template names no PublishedImageDigest"
+    published = found.group(1)
     completed_index = _manifest(ecr, repository, digest)
     published_index = _manifest(ecr, repository, "sha256:" + published)
 
