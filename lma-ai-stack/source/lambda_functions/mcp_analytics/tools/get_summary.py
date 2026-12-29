@@ -7,6 +7,7 @@ Tool 3: get_meeting_summary
 Retrieve AI-generated meeting summary from DynamoDB
 """
 
+import json
 import logging
 import os
 import re
@@ -133,71 +134,118 @@ def can_access_meeting(meeting_id: str, user_id: str, is_admin: bool) -> bool:
         return False
 
 
-def parse_action_items(meeting: Dict[str, Any]) -> list:
+#: Section titles (a summary section's key, or a heading inside a section) whose
+#: list is the meeting's action items, and those whose list is its topics, compared
+#: without case or punctuation. The shipped templates name ACTIONS and ACTION ITEMS
+#: sections, and a "Key Topics" heading in DETAILS.
+ACTION_TITLES = frozenset({"actions", "action items", "action item", "next steps"})
+TOPIC_TITLES = frozenset({"topics", "key topics", "key points", "main topics"})
+# A list item: "- x", "* x", "• x", "1. x" or "1) x".
+_LIST_ITEM = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+(.+)$")
+# A numbered item written as a bold line, as the shipped ACTIONS section writes it:
+# "**1. Title**" or "**1.[Title**]". The number is followed by a space or "[", so a
+# bold line that starts with a figure ("**1.5 million users**") is not an item.
+_BOLD_NUMBERED = re.compile(r"^\s*\*\*\s*\d+\s*[.)](?=\s|\[)\s*\[?(.+?)\]?\s*$")
+_MARKDOWN_HEADING = re.compile(r"^\s*#{1,6}\s+(.+?)\s*#*\s*$")
+_BOLD_LINE = re.compile(r"^\s*\*\*([^*]+?)\*\*\s*:?\s*$")
+_PLAIN_HEADING = re.compile(r"^\s*([A-Za-z][^:*#\-•]{0,60}):\s*$")
+
+
+def _title_key(title: str) -> str:
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", title.lower()).split())
+
+
+def _heading_of(line: str) -> Any:
+    """The title a line heads a part of a section with, or None."""
+    if _BOLD_NUMBERED.match(line):
+        return None
+    for pattern in (_MARKDOWN_HEADING, _BOLD_LINE, _PLAIN_HEADING):
+        match = pattern.match(line)
+        if match:
+            return match.group(1).strip().rstrip(":")
+    return None
+
+
+def _plain(text: str) -> str:
+    """An item's text without Markdown emphasis."""
+    return " ".join(text.replace("**", "").replace("__", "").split()).strip(" []")
+
+
+def _items(lines: list) -> list:
+    found = []
+    for line in lines:
+        match = _BOLD_NUMBERED.match(line) or _LIST_ITEM.match(line)
+        if match:
+            text = _plain(match.group(1))
+            if text:
+                found.append(text)
+    return found
+
+
+def summary_sections(meeting: Dict[str, Any]) -> list:
+    """``[(title, text)]``: the meeting's summary as the summarizer stored it.
+
+    A summary of several sections is stored as a JSON object of section title to
+    Markdown; one of a single section, or written by another summarizer, as text.
     """
-    Extract action items from meeting data.
-    Action items may be in Summary field or separate ActionItems field.
+    text = meeting.get("CallSummaryText", meeting.get("Summary", ""))
+    if not isinstance(text, str) or not text.strip():
+        return []
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, dict):
+        return [(str(k), v) for k, v in parsed.items() if isinstance(v, str)]
+    return [("", text)]
+
+
+def listed_under(meeting: Dict[str, Any], titles: frozenset) -> list:
+    """The list items of the summary's part titled with one of ``titles``.
+
+    A section with such a title is read whole first; when it has no list items, or
+    there is none, the part of any section under such a heading, up to the next
+    heading.
     """
-    # Check for explicit ActionItems field
-    if "ActionItems" in meeting:
-        return meeting["ActionItems"]
-
-    # Try to extract from CallSummaryText or Summary field
-    summary = meeting.get("CallSummaryText", meeting.get("Summary", ""))
-    action_items = []
-
-    # Look for action items section in summary
-    if "Action Items:" in summary or "ACTION ITEMS:" in summary:
-        lines = summary.split("\n")
-        in_action_section = False
-
-        for line in lines:
-            if "Action Items:" in line or "ACTION ITEMS:" in line:
-                in_action_section = True
+    sections = summary_sections(meeting)
+    for title, text in sections:
+        if _title_key(title) in titles:
+            items = _items(text.splitlines())
+            if items:
+                return items
+    for _title, text in sections:
+        lines = text.splitlines()
+        for index, line in enumerate(lines):
+            heading = _heading_of(line)
+            if heading is None or _title_key(heading) not in titles:
                 continue
-
-            if in_action_section:
-                # Stop at next section
-                if line.strip() and line.strip().endswith(":"):
+            part = []
+            for following in lines[index + 1 :]:
+                if _heading_of(following) is not None:
                     break
+                part.append(following)
+            items = _items(part)
+            if items:
+                return items
+    return []
 
-                # Add action item
-                if line.strip() and (line.strip().startswith("-") or line.strip().startswith("•")):
-                    action_items.append(line.strip().lstrip("-•").strip())
 
-    return action_items
+def parse_action_items(meeting: Dict[str, Any]) -> list:
+    """The meeting's action items.
+
+    The structured ones a summary profile lists (``ActionItems``) when the meeting
+    holds any; otherwise the items of the summary's action items section, by title.
+    """
+    structured = meeting.get("ActionItems")
+    if isinstance(structured, list) and structured:
+        return structured
+    return listed_under(meeting, ACTION_TITLES)
 
 
 def parse_topics(meeting: Dict[str, Any]) -> list:
-    """
-    Extract key topics from meeting data.
-    Topics may be in Summary field or separate Topics field.
-    """
-    # Check for explicit Topics field
-    if "Topics" in meeting:
-        return meeting["Topics"]
-
-    # Try to extract from CallSummaryText or Summary field
-    summary = meeting.get("CallSummaryText", meeting.get("Summary", ""))
-    topics = []
-
-    # Look for topics/key points section in summary
-    if "Key Topics:" in summary or "Topics:" in summary or "KEY POINTS:" in summary:
-        lines = summary.split("\n")
-        in_topics_section = False
-
-        for line in lines:
-            if any(marker in line for marker in ["Key Topics:", "Topics:", "KEY POINTS:"]):
-                in_topics_section = True
-                continue
-
-            if in_topics_section:
-                # Stop at next section
-                if line.strip() and line.strip().endswith(":"):
-                    break
-
-                # Add topic
-                if line.strip() and (line.strip().startswith("-") or line.strip().startswith("•")):
-                    topics.append(line.strip().lstrip("-•").strip())
-
-    return topics
+    """The meeting's key topics: a ``Topics`` list when the meeting holds one,
+    otherwise the items of the summary's topics section or heading."""
+    topics = meeting.get("Topics")
+    if isinstance(topics, list) and topics:
+        return topics
+    return listed_under(meeting, TOPIC_TITLES)
