@@ -26,7 +26,8 @@ Behind those, it runs the stack's functions in processes of their own
 the resolver functions the API routes to; the meeting assistant, its
 orchestrator and the summary. Tables are in DynamoDB Local; every other AWS
 call is answered here or refused (``aws_guard``), except Amazon Bedrock, which
-is called with the user's own AWS credentials when ``LMA_LOCAL_AWS=on``.
+is called with the user's own AWS credentials, or their Amazon Bedrock API key,
+when ``LMA_LOCAL_AWS=on``.
 
 On first start it creates the tables, seeds the configuration, and generates
 the local user's password and the token-signing key in the state directory.
@@ -134,6 +135,15 @@ def local_endpoints(environ=os.environ) -> dict:
 
 def bedrock_enabled(environ=os.environ) -> bool:
     return (environ.get("LMA_LOCAL_AWS") or "off").strip().lower() in ("on", "true", "1", "yes")
+
+
+def bedrock_description(enabled: bool, environ=os.environ) -> str:
+    """How Amazon Bedrock is reached, for the banner (never the key itself)."""
+    if not enabled:
+        return "off (LMA_LOCAL_AWS=on to use it)"
+    if aws_guard.bedrock_api_key(environ):
+        return "on, with your Amazon Bedrock API key"
+    return "on, with your AWS credentials"
 
 
 # ── what the functions run with ─────────────────────────────────────────────
@@ -557,9 +567,7 @@ class Deployment:
         return BANNER.format(
             url=f"http://127.0.0.1:{self.browser_port}",
             user=self.signin.username,
-            bedrock="on, with your AWS credentials"
-            if self.bedrock
-            else "off (LMA_LOCAL_AWS=on to use it)",
+            bedrock=bedrock_description(self.bedrock),
         )
 
     def stop(self) -> None:
@@ -801,6 +809,8 @@ def main(argv=None) -> int:
     logging.basicConfig(
         level=os.environ.get("LOG_LEVEL", "INFO"), format="%(levelname)s %(name)s %(message)s"
     )
+    # An Amazon Bedrock API key in the environment never reaches the log.
+    aws_guard.redact_logs()
     host = check_bind(args.host)
     deployment = Deployment(args)
     try:

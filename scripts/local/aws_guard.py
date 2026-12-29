@@ -15,7 +15,12 @@ process, by ``install()``:
   ``kinesis.PutRecord`` queues the record for the call event processor. The
   handler's return value is the operation's response.
 * **AWS AI services** (``real_services``, Amazon Bedrock): sent to AWS with the
-  credentials the process finds, only when the user turned that on. The
+  credentials the process finds, or with an Amazon Bedrock API key
+  (``BEDROCK_API_KEY_VARIABLE``, which botocore sends as a bearer token instead
+  of signing, and prefers to credentials for Amazon Bedrock), only when the
+  user turned that on. The route is chosen from the service and the operation
+  before botocore authenticates the request, so a key and credentials are
+  routed alike. The
   operations botocore's credential providers call to resolve a profile
   (``CREDENTIAL_OPERATIONS``: STS role assumption, IAM Identity Center role
   credentials and token refresh) are allowed with them, and no other
@@ -29,6 +34,9 @@ process, by ``install()``:
 from __future__ import annotations
 
 import inspect
+import logging
+import os
+import re
 import threading
 from typing import Any, Callable, Mapping
 from urllib.parse import urlparse
@@ -50,6 +58,15 @@ CREDENTIAL_OPERATIONS = frozenset(
 )
 #: The AI services a local deployment may call in AWS, when allowed.
 AI_SERVICES = frozenset({"bedrock-runtime"})
+
+#: The variable an Amazon Bedrock API key is given in. botocore (1.39.0 and
+#: later) sends it as a bearer token for Amazon Bedrock and for no other service.
+BEDROCK_API_KEY_VARIABLE = "AWS_BEARER_TOKEN_BEDROCK"
+#: What stands for the key wherever it would be printed.
+REDACTED = "<redacted Amazon Bedrock API key>"
+#: A short-term key's form (``bedrock-api-key-`` and base64), redacted even
+#: when it is not the one in the environment.
+_SHORT_TERM_KEY = re.compile(r"bedrock-api-key-[A-Za-z0-9+/=%_-]+")
 
 _LOCK = threading.Lock()
 _STATE: dict = {}
@@ -81,6 +98,108 @@ def not_available(service: str, operation: str) -> Exception:
         },
         operation,
     )
+
+
+def bedrock_api_key(environ=os.environ) -> str:
+    """The Amazon Bedrock API key in the environment, or ``""``."""
+    return (environ.get(BEDROCK_API_KEY_VARIABLE) or "").strip()
+
+
+def redact(text: str, environ=os.environ) -> str:
+    """``text`` with the Amazon Bedrock API key, and anything shaped like a
+    short-term key, replaced by ``REDACTED``."""
+    key = bedrock_api_key(environ)
+    text = str(text)
+    if key:
+        text = text.replace(key, REDACTED)
+    return _SHORT_TERM_KEY.sub(REDACTED, text)
+
+
+class RedactingFilter(logging.Filter):
+    """Redacts the Amazon Bedrock API key from each record a handler writes.
+
+    A traceback that holds the key is moved, redacted, into the message and the
+    record's exception dropped, so a formatter that formats the exception
+    itself (as AWS Lambda Powertools' does) has none left to print."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            self._redact_message(record)
+        except Exception:  # noqa: BLE001 - a malformed record is the handler's to report
+            # The handler reports it with its format string and arguments.
+            record.msg = redact(str(record.msg))
+            if isinstance(record.args, tuple):
+                record.args = tuple(_redact_value(a) for a in record.args)
+            elif record.args is not None:
+                record.args = _redact_value(record.args)
+        # The stack (stack_info=True) and any value given with extra=, which a
+        # structured formatter such as Powertools' writes beside the message.
+        for name, value in list(vars(record).items()):
+            if name not in ("msg", "args", "exc_info"):
+                redacted = _redact_value(value)
+                if redacted is not value:
+                    setattr(record, name, redacted)
+        return True
+
+    @staticmethod
+    def _redact_message(record: logging.LogRecord) -> None:
+        message = record.getMessage()
+        cleaned = redact(message)
+        traceback_text = record.exc_text or ""
+        if record.exc_info and not traceback_text:
+            traceback_text = logging.Formatter().formatException(record.exc_info)
+        if traceback_text and redact(traceback_text) != traceback_text:
+            cleaned = f"{cleaned}\n{redact(traceback_text)}"
+            record.exc_info, record.exc_text = None, None
+        if cleaned != message:
+            record.msg, record.args = cleaned, None
+
+
+def _redact_value(value: Any) -> Any:
+    """``value`` with the key redacted from it and from the strings, lists, tuples
+    and dicts it holds; ``value`` itself when there was nothing to redact."""
+    if isinstance(value, str):
+        redacted = redact(value)
+        return value if redacted == value else redacted
+    if isinstance(value, (list, tuple)):
+        items = [_redact_value(v) for v in value]
+        if all(a is b for a, b in zip(items, value)):
+            return value
+        return type(value)(items)
+    if isinstance(value, dict):
+        items = {k: _redact_value(v) for k, v in value.items()}
+        if all(items[k] is value[k] for k in value):
+            return value
+        return items
+    return value
+
+
+def _add_filter(handler: logging.Handler) -> None:
+    if not any(isinstance(f, RedactingFilter) for f in handler.filters):
+        handler.addFilter(RedactingFilter())
+
+
+def redact_logs() -> None:
+    """Add ``RedactingFilter`` to every log handler of this process: those of the
+    root logger and of every logger made so far, and every handler added to any
+    logger from now on. A function's own logger (AWS Lambda Powertools' writes
+    through a handler of its own, and does not pass records to the root logger)
+    is covered as well as the root logger's."""
+    loggers = [logging.getLogger(), *logging.Logger.manager.loggerDict.values()]
+    for logger in loggers:
+        for handler in getattr(logger, "handlers", []):
+            _add_filter(handler)
+    with _LOCK:
+        if _STATE.get("log_handlers_redacted"):
+            return
+        original_add = logging.Logger.addHandler
+
+        def add_handler(self, handler):
+            _add_filter(handler)
+            original_add(self, handler)
+
+        logging.Logger.addHandler = add_handler
+        _STATE["log_handlers_redacted"] = True
 
 
 def decide(
@@ -185,6 +304,10 @@ def install(
 
 __all__ = [
     "AI_SERVICES",
+    "BEDROCK_API_KEY_VARIABLE",
+    "REDACTED",
+    "RedactingFilter",
+    "bedrock_api_key",
     "CREDENTIAL_OPERATIONS",
     "LOCAL_ACCESS_KEY",
     "NOT_AVAILABLE",
@@ -192,4 +315,6 @@ __all__ = [
     "install",
     "is_local_endpoint",
     "not_available",
+    "redact",
+    "redact_logs",
 ]

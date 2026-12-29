@@ -127,6 +127,11 @@ def test_a_ui_change_does_not_run_the_other_stacks() -> None:
     assert not steps & {"vp", "transcriber", "browser_extension", "asr", "typescript", "cfn_lint"}
 
 
+def test_a_function_requirements_change_runs_the_local_mode_tests() -> None:
+    steps = ran(["lma-ai-stack/source/lambda_functions/consent_evidence_verifier/requirements.txt"])
+    assert {"local_mode", "lambdas"} <= steps
+
+
 def test_a_vp_backend_change_runs_the_vp_suites_and_not_the_ui() -> None:
     steps = ran(["lma-virtual-participant-stack/backend/src/teams.ts"])
     assert {"vp", "typescript", "vp_template", "ai_stack"} <= steps
