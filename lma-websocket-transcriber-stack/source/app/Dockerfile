@@ -79,8 +79,10 @@ RUN set -eux; \
     rm -rf /usr/local/lib/lma-ffmpeg/pkgconfig /usr/local/include /usr/local/share/ffmpeg; \
     /usr/local/bin/ffmpeg -version; \
     # Only the C library and libm besides ffmpeg's own libraries.
-    ! ldd /usr/local/bin/ffmpeg /usr/local/lib/lma-ffmpeg/lib*.so.* | grep "=>" \
-        | grep -v -E "/usr/local/lib/lma-ffmpeg/|/lib/[^ ]*-linux-gnu/(libc|libm)\.so"; \
+    if ldd /usr/local/bin/ffmpeg /usr/local/lib/lma-ffmpeg/lib*.so.* | grep "=>" \
+        | grep -v -E "/usr/local/lib/lma-ffmpeg/|/lib/[^ ]*-linux-gnu/(libc|libm)\.so"; then \
+      echo "ffmpeg links a library other than its own, libc and libm" >&2; exit 1; \
+    fi; \
     # The licence (LGPL 2.1 or later: no GPL or nonfree part is enabled above)
     # and the exact source it was built from, with checksums, copied into the
     # runtime image: the files `apt-get source` downloaded into /src above.

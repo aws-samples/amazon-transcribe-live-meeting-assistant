@@ -38,7 +38,8 @@ wherever it is in the image (:func:`component_forms`):
 * an npm package directory under any name: a ``package.json`` whose ``name`` is
   an npm component's package.
 
-Every published image is also refused if it holds a JavaScript package manager
+The transcriber and Virtual Participant images are also refused if they hold a
+JavaScript package manager
 (:data:`PACKAGE_MANAGERS`, which images only use while they are built): an entry
 named like one of their commands (``npm``, ``npx``, ``corepack``, ``yarn``,
 ``yarnpkg``, ``pnpm``, ``pnpx``) in a ``bin`` or ``.bin`` directory, or a
@@ -334,6 +335,13 @@ def check_image(
         raise ImageScanError(f"{key}: the components spec has no publishedImageExcludes")
     result = scan_image(layout, digest, patterns, component_forms(spec))
     result.architecture = image_architecture(Path(layout), digest)
+    managers = [m for m in result.matches if "package manager" in m[2]]
+    if managers:
+        shown = ", ".join(f"{path} ({why})" for _, path, why in managers[:10])
+        raise ImageScanError(
+            f"{key}: the image holds {len(managers)} entries of a package manager "
+            f"(for example {shown}); remove them in the step that installs them"
+        )
     if result.matches:
         shown = ", ".join(f"{path} ({why})" for _, path, why in result.matches[:10])
         raise ImageScanError(
@@ -377,7 +385,11 @@ def check_image(
 
 
 def check_runtime_image(layout: Path, digest: str, *, key: str = "image") -> ScanResult:
-    """Refuse an image that holds a package manager (:data:`PACKAGE_MANAGERS`)."""
+    """Refuse an image that holds a package manager (:data:`PACKAGE_MANAGERS`).
+
+    The publish runs this for the images it builds that have no components spec (the
+    transcriber); :func:`check_image` makes the same check for the Virtual Participant.
+    """
     result = scan_image(layout, digest, [], ComponentForms())
     result.architecture = image_architecture(Path(layout), digest)
     if result.matches:

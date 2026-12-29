@@ -408,3 +408,10 @@ def test_a_package_json_whose_name_is_not_a_string_is_not_an_error(tmp_path):
     top = _layout(tmp_path, _layer([("srv/odd/package.json", json.dumps({"name": ["npm"]}).encode())]), soci=False)
 
     assert not image_scan.check_runtime_image(tmp_path, top).matches
+
+
+def test_a_vp_image_refused_for_a_package_manager_says_where_to_remove_it(tmp_path):
+    top = _layout(tmp_path, _layer(BASE_DIRS), _layer([("usr/bin/npm", b"x")]))
+
+    with pytest.raises(image_scan.ImageScanError, match="remove them in the step that installs them"):
+        image_scan.check_image(tmp_path, top, SPEC)

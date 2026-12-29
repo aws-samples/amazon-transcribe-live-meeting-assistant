@@ -186,6 +186,10 @@ def test_the_transcriber_ffmpeg_uses_its_own_shared_libraries() -> None:
     assert "--enable-shared --disable-static" in stage
     assert "--disable-everything" in stage
     assert "--extra-ldflags=-Wl,-rpath,/usr/local/lib/lma-ffmpeg" in stage
+    # The link check is an if, so that it can stop the build (a pipeline that starts
+    # with ! never does under set -e).
+    assert "if ldd /usr/local/bin/ffmpeg /usr/local/lib/lma-ffmpeg/lib*.so.*" in stage
+    assert "! ldd" not in stage
     assert "--enable-gpl" not in stage and "--enable-nonfree" not in stage
     runtime = _runtime_stage(TRANSCRIBER_DOCKERFILE)
     assert "COPY --from=ffmpeg-build /usr/local/lib/lma-ffmpeg/ /usr/local/lib/lma-ffmpeg/" in runtime
