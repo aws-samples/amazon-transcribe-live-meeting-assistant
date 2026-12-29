@@ -497,6 +497,16 @@ def test_the_vp_publishes_no_port_and_gets_no_docker_socket_or_aws_credentials()
     assert vp["volumes"] == ["vp-api:/run/lma-local-vp:ro"]
 
 
+def test_the_vp_image_is_built_with_its_deploy_time_components_installed() -> None:
+    # A stack's ImageBootstrap adds ffmpeg, the browser and the meeting SDKs to an
+    # image built with LMA_DEPLOY_TIME_COMPONENTS=omit; a clone's local deployment
+    # has no ImageBootstrap, so its build installs them.
+    build = _services()["vp"]["build"]
+    assert build["args"]["LMA_DEPLOY_TIME_COMPONENTS"] == "install"
+    dockerfile = (COMPOSE.parents[1] / "lma-virtual-participant-stack" / "backend" / "Dockerfile").read_text()
+    assert "ARG LMA_DEPLOY_TIME_COMPONENTS=install" in dockerfile
+
+
 def test_every_aws_call_of_the_vp_goes_to_the_deployment() -> None:
     environment = _services()["vp"]["environment"]
     endpoints = {k: v for k, v in environment.items() if k.startswith("AWS_ENDPOINT_URL")}

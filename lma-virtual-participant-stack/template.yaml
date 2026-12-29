@@ -761,9 +761,10 @@ Resources:
 
   # Copies the image the publish built (an OCI layout in the artifacts bucket)
   # into ImageRepo, byte for byte, then completes it with the third-party
-  # components the publish leaves out (deploy-time-components.json: the
-  # CloakBrowser Chromium build and the Zoom and Azure Communication Services
-  # SDKs): it downloads each from its publisher in this account, checks the
+  # components the publish leaves out (deploy-time-components.json: ffmpeg's
+  # Debian packages, the CloakBrowser Chromium build and the Zoom and Azure
+  # Communication Services SDKs): it downloads each from its publisher in this
+  # account, checks the
   # pinned SHA-256, and adds them as one more layer, with no Docker build. The
   # task definition pins the completed image's digest (ImageDigest). Only the
   # ECS launch types run the image; under MICROVM the MicroVM image is built by
@@ -853,12 +854,12 @@ Resources:
       cfn_nag:
         rules_to_suppress:
           - id: W89
-            reason: Function does not require VPC access as it only interacts with AWS services via APIs
+            reason: Function runs outside a VPC; it calls AWS service APIs and downloads the pinned deploy-time components over HTTPS from github.com, registry.npmjs.org and snapshot.debian.org
           - id: W92
             reason: Function does not require reserved concurrency as it runs only during stack operations
     # checkov:skip=CKV_AWS_115: "Function does not require reserved concurrency as it runs only during stack operations"
     # checkov:skip=CKV_AWS_116: "DLQ not required for Cfn Custom Resource function"
-    # checkov:skip=CKV_AWS_117: "Function does not require VPC access as it only interacts with AWS services via APIs"
+    # checkov:skip=CKV_AWS_117: "Function runs outside a VPC; it calls AWS service APIs and downloads the pinned deploy-time components over HTTPS from github.com, registry.npmjs.org and snapshot.debian.org"
     # checkov:skip=CKV_AWS_173: "Environment variables do not contain sensitive data"
     Properties:
       Role: !GetAtt ImageBootstrapRole.Arn
@@ -867,8 +868,8 @@ Resources:
       # The copier's measured sizing: 16 upload threads need about 1 GB.
       MemorySize: 2048
       Timeout: 900
-      # The components' downloads (about 290 MB) and the layer built from them
-      # (about 290 MB) are written to /tmp; 512 MB, the default, is too little.
+      # The components' downloads (about 340 MB) and the layer built from them
+      # (about 340 MB) are written to /tmp; 512 MB, the default, is too little.
       EphemeralStorage:
         Size: 4096
       Description: Copies the published container image into this stack's image repository and adds the components fetched at deployment.

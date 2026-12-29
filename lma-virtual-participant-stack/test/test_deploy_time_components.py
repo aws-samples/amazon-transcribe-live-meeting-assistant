@@ -21,7 +21,13 @@ SPEC = json.loads((STACK / "deploy-time-components.json").read_text())
 LOCK = json.loads((STACK / "backend" / "package-lock.json").read_text())["packages"]
 DOCKERFILE = (STACK / "backend" / "Dockerfile").read_text()
 TEMPLATE = (STACK / "template.yaml").read_text()
-BROWSER = next(c for c in SPEC["components"] if "architectures" in c)
+BROWSER = next(c for c in SPEC["components"] if "architectures" in c and c.get("kind") != "debian")
+
+
+def _size(component: dict, arch: dict) -> int:
+    if component.get("kind") == "debian":
+        return sum(p["size"] for p in arch["packages"])
+    return arch["size"]
 
 
 def test_each_npm_component_is_the_package_the_lockfile_installs() -> None:
@@ -76,7 +82,7 @@ def test_the_template_passes_the_spec_and_room_for_it() -> None:
     function = TEMPLATE.split("  ImageBootstrapFunction:\n", 1)[1].split("\n  ImageBootstrap:\n", 1)[0]
     size = int(re.search(r"EphemeralStorage:\s+Size: (\d+)", function).group(1))
     downloads = sum(
-        max([c.get("size", 0)] + [a["size"] for a in (c.get("architectures") or {}).values()])
+        max([c.get("size", 0)] + [_size(c, a) for a in (c.get("architectures") or {}).values()])
         for c in SPEC["components"]
     )
     # components.SPACE_FACTOR (3) times the downloads, plus the 512 MB the runtime uses.

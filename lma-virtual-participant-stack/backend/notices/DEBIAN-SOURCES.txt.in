@@ -1,0 +1,15 @@
+Source code of the Debian packages in this image
+
+This image contains binary packages from Debian GNU/Linux 13 ("trixie"). Some of
+them are licensed under the GNU General Public License (GPL) or the GNU Lesser
+General Public License (LGPL). The licence of each package is in
+/usr/share/doc/<package>/copyright, and the texts of the GPL and the LGPL are in
+/usr/share/common-licenses/.
+
+The complete corresponding source code of each package is its Debian source
+package, at the version that was installed when this image was built. Debian
+keeps every source package it has published at snapshot.debian.org; the address
+beside each package below is that source package, at that version.
+
+Source package, version and source address:
+

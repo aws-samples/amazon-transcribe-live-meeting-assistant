@@ -1,8 +1,10 @@
 # checkov:skip=CKV_DOCKER_2: "ECS target-group health check on 5901"
 
 # CloakBrowser ships a glibc-only patched Chromium binary (see the pin below);
-# ECR Public mirror avoids Docker Hub anonymous rate limits in CodeBuild.
-FROM public.ecr.aws/docker/library/python:3.12-slim
+# ECR Public mirror avoids Docker Hub anonymous rate limits in CodeBuild. The
+# Debian release is named in the tag: deploy-time-debian-packages.json pins
+# packages of that release (scripts/pin_deploy_time_debs.py reads this line).
+FROM public.ecr.aws/docker/library/python:3.12-slim-trixie
 
 ENV DEBIAN_FRONTEND=noninteractive \
     DISPLAY=:99 \
@@ -16,28 +18,37 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 WORKDIR /srv
 
-# Do NOT install `chromium` from apt — we rely on the cloakbrowser binary
-# (newer patched Chromium that handles Zoom's video encoder reliably on
-# 2-vCPU hosts where stock Debian Chromium threw "Something went wrong").
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 \
-        libdbus-1-3 libdrm2 libxkbcommon0 libatspi2.0-0 libxcomposite1 \
-        libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 \
-        libcairo2 libasound2 libx11-xcb1 libfontconfig1 libx11-6 \
-        libxcb1 libxext6 libxshmfence1 \
-        libglib2.0-0 libgtk-3-0 libpangocairo-1.0-0 libcairo-gobject2 \
-        libgdk-pixbuf-2.0-0 libxss1 libxtst6 fonts-liberation \
-        libgl1-mesa-dri libegl-mesa0 \
-        xvfb x11vnc fluxbox novnc websockify xdotool \
-        fonts-noto-color-emoji fonts-freefont-ttf fonts-unifont \
-        fonts-ipafont-gothic fonts-wqy-zenhei \
-        pulseaudio pulseaudio-utils alsa-utils sox \
-        dbus-x11 ffmpeg net-tools procps wget curl ca-certificates git tar gzip \
-    && rm -rf /var/lib/apt/lists/*
+# Third-party components that are fetched by each deployment from their
+# publishers, in the deploying account: the CloakBrowser Chromium build, the Zoom
+# Meeting SDK, the Azure Communication Services calling SDK and effects package,
+# and ffmpeg (Debian builds it with GPL-licensed codec libraries) with the Debian
+# packages only it uses.
+#   install (the default): this build installs them, as before. The MICROVM
+#     launch type's image is built this way, by Lambda in the deploying account.
+#   omit: `lma publish` builds the EC2 and FARGATE image this way. The files are
+#     never written to a layer of the image; the stack's ImageBootstrap downloads
+#     them in the deploying account and adds them at the same paths, owned by
+#     appuser, and ffmpeg's packages under /opt/lma-ffmpeg, owned by root
+#     (../deploy-time-components.json pins each one; keep its versions in step
+#     with package-lock.json and the cloakbrowser wrapper's Chromium build, and
+#     regenerate the Debian pins with ../scripts/pin_deploy_time_debs.py).
+ARG LMA_DEPLOY_TIME_COMPONENTS=install
+RUN case "${LMA_DEPLOY_TIME_COMPONENTS}" in install|omit) ;; \
+      *) echo "LMA_DEPLOY_TIME_COMPONENTS must be install or omit" >&2; exit 1 ;; esac
 
-RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
-    && apt-get install -y --no-install-recommends nodejs \
-    && rm -rf /var/lib/apt/lists/*
+# The Debian packages and Node.js (scripts/install-os-packages.sh, also run by the
+# pin script). Under omit the packages only ffmpeg needs are purged in this same
+# step, after scripts/deploy_time_debs.py has checked them against
+# deploy-time-debian-packages.json, and /usr/local/bin/ffmpeg runs the ffmpeg
+# added at deployment.
+# LMA_STALE_DEBIAN_PINS=warn lets the omit build go on when Debian's security
+# archive has a newer version of a pinned package (deploy_time_debs.py); the
+# publish passes it from its own environment.
+ARG LMA_STALE_DEBIAN_PINS=stop
+COPY scripts/install-os-packages.sh scripts/deploy_time_debs.py scripts/ffmpeg-at-deploy.sh /tmp/lma-os/scripts/
+COPY deploy-time-debian-packages.json /tmp/lma-os/
+RUN bash /tmp/lma-os/scripts/install-os-packages.sh "${LMA_DEPLOY_TIME_COMPONENTS}" \
+    && rm -rf /tmp/lma-os
 
 # This pip package is BUILD-TIME ONLY: it downloads the patched Chromium into
 # CLOAKBROWSER_CACHE_DIR. Nothing at runtime imports it — the VP drives the
@@ -69,20 +80,6 @@ ARG CLOAKBROWSER_PIP_VERSION=0.6.5
 # release of the npm `playwright-core` in package-lock.json. Move the two
 # together: bumping playwright-core in package.json does not update this pin.
 ARG PLAYWRIGHT_PIP_VERSION=1.64.1
-# Third-party components that are fetched by each deployment from their
-# publishers, in the deploying account: the CloakBrowser Chromium build, the Zoom
-# Meeting SDK and the Azure Communication Services calling SDK and effects
-# package.
-#   install (the default): this build installs them, as before. The MICROVM
-#     launch type's image is built this way, by Lambda in the deploying account.
-#   omit: `lma publish` builds the EC2 and FARGATE image this way. The files are
-#     never written to a layer of the image; the stack's ImageBootstrap downloads
-#     them in the deploying account and adds them at the same paths, owned by
-#     appuser (../deploy-time-components.json pins each one; keep its versions in
-#     step with package-lock.json and the cloakbrowser wrapper's Chromium build).
-ARG LMA_DEPLOY_TIME_COMPONENTS=install
-RUN case "${LMA_DEPLOY_TIME_COMPONENTS}" in install|omit) ;; \
-      *) echo "LMA_DEPLOY_TIME_COMPONENTS must be install or omit" >&2; exit 1 ;; esac
 RUN pip install --no-cache-dir "cloakbrowser[geoip]==${CLOAKBROWSER_PIP_VERSION}" "playwright==${PLAYWRIGHT_PIP_VERSION}" \
     && mkdir -p "${CLOAKBROWSER_CACHE_DIR}" \
     && if [ "${LMA_DEPLOY_TIME_COMPONENTS}" = install ]; then \
@@ -134,18 +131,23 @@ RUN chmod +x /srv/entrypoint.sh
 
 # Licence notices, in /usr/share/doc/lma: LMA's own (copies of the repository's
 # THIRD-PARTY-LICENSES.txt, NOTICE and LICENSE, kept identical by
-# test/test_image_notices.py), the components added at deployment, and where the
-# source of every Debian package in the image is, generated from what is installed.
+# test/test_image_notices.py), the components added at deployment, and the source
+# package of every Debian package in the image, at its installed version,
+# generated from what is installed (under omit, after ffmpeg's packages are purged).
 RUN set -eu; \
     mkdir -p /usr/share/doc/lma; \
     cp /srv/notices/THIRD-PARTY-LICENSES.txt /srv/notices/NOTICE /srv/notices/LICENSE \
        /srv/notices/DEPLOY-TIME-COMPONENTS.txt /usr/share/doc/lma/; \
-    { cat /srv/notices/SOURCE-OFFER.txt.in; \
+    { cat /srv/notices/DEBIAN-SOURCES.txt.in; \
       dpkg-query -W -f='${source:Package} ${source:Version}\n' | sort -u | awk '\
         $2 ~ /nodesource/ { printf "  %s %s  https://github.com/nodejs/node (built by NodeSource, https://deb.nodesource.com/)\n", $1, $2; next } \
         { printf "  %s %s  https://snapshot.debian.org/package/%s/%s/\n", $1, $2, $1, $2 }'; \
-    } > /usr/share/doc/lma/SOURCE-OFFER.txt; \
-    grep -q " ffmpeg " /usr/share/doc/lma/SOURCE-OFFER.txt
+    } > /usr/share/doc/lma/DEBIAN-SOURCES.txt; \
+    grep -q " glibc " /usr/share/doc/lma/DEBIAN-SOURCES.txt; \
+    if [ "${LMA_DEPLOY_TIME_COMPONENTS}" = omit ] \
+       && grep -E "^  (ffmpeg|x264|x265|xvidcore) " /usr/share/doc/lma/DEBIAN-SOURCES.txt; then \
+      echo "ffmpeg's packages are still installed" >&2; exit 1; \
+    fi
 RUN useradd -m -d /home/appuser -s /bin/bash appuser
 
 # Pin PulseAudio to the pipeline's native format: 16 kHz mono.

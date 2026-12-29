@@ -108,3 +108,26 @@ def test_a_titled_section_without_items_falls_back_to_a_heading_elsewhere():
         }
     )
     assert get_summary.parse_action_items({"CallSummaryText": summary}) == ["Book the room"]
+
+
+def test_a_bold_line_that_starts_with_a_figure_is_not_a_numbered_item():
+    summary = json.dumps(
+        {
+            "ACTIONS": "**1.5 million users**\n\nSign-ups this quarter.\n\n"
+            "**2)3 regions**\n\n**1. Send the budget**\n\n**2.[Book the room**]",
+        }
+    )
+    assert get_summary.parse_action_items({"CallSummaryText": summary}) == [
+        "Send the budget",
+        "Book the room",
+    ]
+
+
+def test_a_heading_that_ends_in_a_known_title_is_read():
+    text = (
+        "Discussion Topics:\n- Budget\n- Hiring\n\nFollow-up items:\n- Send the budget\n"
+        "Transactions:\n- Not an action\n"
+    )
+    meeting = {"CallSummaryText": text}
+    assert get_summary.parse_topics(meeting) == ["Budget", "Hiring"]
+    assert get_summary.parse_action_items(meeting) == ["Send the budget"]

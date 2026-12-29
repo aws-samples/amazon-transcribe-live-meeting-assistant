@@ -1,3 +1,6 @@
+// Copyright (c) 2025 Amazon.com
+// This file is licensed under the MIT-0 License.
+// See the LICENSE file in the project root for full license information.
 // Bundle the Teams embed page (src/teams-sdk-entry.ts, which loads
 // src/teams-sdk-page.ts) for the browser, leaving out the Azure Communication
 // Services calling SDK and its effects package. Every import of either resolves to

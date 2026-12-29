@@ -36,16 +36,37 @@ def test_the_vp_image_carries_the_notices_and_the_debian_source_list() -> None:
     for name in ("THIRD-PARTY-LICENSES.txt", "NOTICE", "LICENSE", "DEPLOY-TIME-COMPONENTS.txt"):
         assert f"/srv/notices/{name}" in dockerfile
     assert "dpkg-query -W -f='${source:Package} ${source:Version}" in dockerfile
-    assert "https://snapshot.debian.org/package/" in dockerfile
-    offer = (CONTEXTS["virtual participant"] / "notices" / "SOURCE-OFFER.txt.in").read_text()
-    assert "ffmpeg" in offer and "/usr/share/common-licenses/" in offer
+    assert "https://snapshot.debian.org/package/%s/%s/" in dockerfile
+    assert "/usr/share/doc/lma/DEBIAN-SOURCES.txt" in dockerfile
+    sources = (CONTEXTS["virtual participant"] / "notices" / "DEBIAN-SOURCES.txt.in").read_text()
+    assert "/usr/share/common-licenses/" in sources and "snapshot.debian.org" in sources
+    components = (CONTEXTS["virtual participant"] / "notices" / "DEPLOY-TIME-COMPONENTS.txt").read_text()
+    assert "/opt/lma-ffmpeg/" in components and "https://snapshot.debian.org/" in components
 
 
-def test_the_transcriber_image_carries_ffmpegs_licence_and_source() -> None:
+@pytest.mark.parametrize("context", CONTEXTS.values(), ids=CONTEXTS.keys())
+def test_no_notice_makes_a_written_offer(context: Path) -> None:
+    texts = [f.read_text() for f in (context / "notices").iterdir()] + [(context / "Dockerfile").read_text()]
+    for text in texts:
+        assert "three years" not in text and "written offer" not in text.lower()
+
+
+def test_the_transcriber_image_carries_ffmpegs_licence_and_exact_source() -> None:
     dockerfile = (CONTEXTS["transcriber"] / "Dockerfile").read_text()
     assert "cp COPYING.LGPLv2.1 /usr/local/share/doc/ffmpeg/" in dockerfile
+    # The upstream release tarball, Debian's patches and the .dsc, each with its SHA-256.
+    assert "https://ffmpeg.org/releases/ffmpeg-${upstream}.tar.xz" in dockerfile
+    for name in ("${orig}", "${patches}", "${dsc}"):
+        assert f'SHA-256 $(sum "{name}")' in dockerfile
     assert "https://snapshot.debian.org/package/ffmpeg/${version}/" in dockerfile
     assert "COPY --from=ffmpeg-build /usr/local/share/doc/ffmpeg/ /usr/share/doc/lma/ffmpeg/" in dockerfile
     assert "COPY notices/ /usr/share/doc/lma/" in dockerfile
     # No GPL or nonfree part is enabled, which is what makes the LGPL text the right one.
     assert "--enable-gpl" not in dockerfile and "--enable-nonfree" not in dockerfile
+
+
+def test_the_notice_names_the_licence_the_repository_has() -> None:
+    notice = (ROOT / "NOTICE").read_text()
+    assert (ROOT / "LICENSE").read_text().startswith("MIT No Attribution")
+    assert "MIT No Attribution License (MIT-0)" in notice
+    assert "MIT License" not in notice

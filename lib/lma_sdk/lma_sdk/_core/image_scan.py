@@ -12,6 +12,11 @@ local OCI layout, and :func:`check_image` refuses it if any entry of any layer
 (including a file a later layer deletes, since the deleted file's bytes are still
 in the published blob) matches one of the spec's ``publishedImageExcludes``
 patterns, or if a directory a component is added under is missing from the image.
+For a component of Debian packages (``"kind": "debian"``, ffmpeg and the packages
+only it uses) the image's dpkg database must list none of the packages pinned for
+the image's architecture: the image build purges them
+(``backend/scripts/deploy_time_debs.py``), and the bootstrap adds them under the
+component's path.
 
 A pattern is an ``fnmatch`` pattern matched against an entry's path and each of
 its parent directories, relative to the image root; ``*`` also matches ``/``, so
@@ -46,6 +51,9 @@ class ScanResult:
     matches: list = field(default_factory=list)
     #: Every directory any layer holds: path -> (uid, gid, mode).
     directories: dict = field(default_factory=dict)
+    #: The top-most layer's var/lib/dpkg/status, if any layer holds one.
+    dpkg_status: bytes = b""
+    architecture: str = ""
 
 
 def _blob(layout: Path, digest: str) -> Path:
@@ -54,6 +62,43 @@ def _blob(layout: Path, digest: str) -> Path:
     if not path.is_file():
         raise ImageScanError(f"blob {digest} is missing from the layout at {layout}")
     return path
+
+
+def _image_manifests(layout: Path, digest: str) -> list[dict]:
+    document = json.loads(_blob(layout, digest).read_bytes())
+    if document.get("mediaType") in _INDEX_TYPES or "manifests" in document:
+        found: list[dict] = []
+        for d in document.get("manifests") or []:
+            if d.get("artifactType") != _SOCI_TYPE and "com.amazon.soci.image-manifest-digest" not in (
+                d.get("annotations") or {}
+            ):
+                found += _image_manifests(layout, d["digest"])
+        return found
+    return [document]
+
+
+def image_architecture(layout: Path, digest: str) -> str:
+    """The architecture the image's config names (its one image, for an index)."""
+    arches = {
+        json.loads(_blob(layout, m["config"]["digest"]).read_bytes()).get("architecture", "")
+        for m in _image_manifests(layout, digest)
+    }
+    if len(arches) != 1:
+        raise ImageScanError(f"the image {digest} names {len(arches)} architectures")
+    return arches.pop()
+
+
+def installed_packages(status: bytes) -> set[str]:
+    """The packages a dpkg status file lists as installed."""
+    names: set[str] = set()
+    for stanza in status.decode("utf-8", "replace").split("\n\n"):
+        fields = dict(
+            line.split(":", 1) for line in stanza.splitlines() if ":" in line and line[:1] not in " \t"
+        )
+        state = fields.get("Status", "").split()
+        if "Package" in fields and state[-1:] == ["installed"]:
+            names.add(fields["Package"].strip())
+    return names
 
 
 def image_layers(layout: Path, digest: str) -> list[str]:
@@ -106,6 +151,8 @@ def scan_image(layout: Path, digest: str, patterns: Iterable[str]) -> ScanResult
                         continue
                     if member.isdir():
                         result.directories[name] = (member.uid, member.gid, member.mode)
+                    elif name == "var/lib/dpkg/status" and member.isreg():
+                        result.dpkg_status = archive.extractfile(member).read()
                     if name and matches(name, patterns):
                         result.matches.append((layer, name))
         except (tarfile.TarError, OSError) as error:
@@ -131,12 +178,32 @@ def check_image(
     if not patterns:
         raise ImageScanError(f"{key}: the components spec has no publishedImageExcludes")
     result = scan_image(layout, digest, patterns)
+    result.architecture = image_architecture(Path(layout), digest)
     if result.matches:
         shown = ", ".join(path for _, path in result.matches[:10])
         raise ImageScanError(
             f"{key}: the image holds {len(result.matches)} entries it is published without "
             f"(for example {shown}); build it with the build arguments that leave them out"
         )
+    installed = installed_packages(result.dpkg_status)
+    for component in spec.get("components") or []:
+        if component.get("kind") != "debian":
+            continue
+        pinned = ((component.get("architectures") or {}).get(result.architecture) or {}).get("packages")
+        if not pinned:
+            raise ImageScanError(
+                f"{key}: {component.get('name')} pins no packages for the image's architecture "
+                f"{result.architecture}"
+            )
+        if not result.dpkg_status:
+            raise ImageScanError(f"{key}: the image has no dpkg status to check {component.get('name')} against")
+        held = sorted(installed & {p["package"] for p in pinned})
+        if held:
+            raise ImageScanError(
+                f"{key}: the image's dpkg database lists {len(held)} of the packages "
+                f"{component.get('name')} adds at deployment ({', '.join(held[:10])}); build it with "
+                "the build arguments that leave them out"
+            )
     for entry in spec.get("directories") or []:
         path = str(entry["path"]).strip("/")
         want = (int(entry["uid"]), int(entry["gid"]), int(str(entry["mode"]), 8))

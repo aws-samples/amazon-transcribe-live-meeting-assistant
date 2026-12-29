@@ -149,9 +149,12 @@ services:
 
   # The Virtual Participant (docs/local-deployment.md#virtual-participant): the
   # same image a stack runs, built from its source for this machine's
-  # architecture. Each container waits for a launch job from the server, runs
-  # one meeting, and exits; Compose starts it again, with empty temporary
-  # directories, for the next one. LMA_LOCAL_VP_SLOTS containers run at once.
+  # architecture, with the components a stack's ImageBootstrap adds at deploy time
+  # (ffmpeg, the CloakBrowser Chromium build, the Zoom and Azure Communication
+  # Services SDKs) installed by the build, so a launch downloads nothing. Each
+  # container waits for a launch job from the server, runs one meeting, and
+  # exits; Compose starts it again, with empty temporary directories, for the
+  # next one. LMA_LOCAL_VP_SLOTS containers run at once.
   # It publishes no port, and is given no Docker socket and no AWS credentials:
   # every AWS SDK call it makes goes to the deployment's own endpoints.
   vp:
@@ -160,6 +163,7 @@ services:
       context: ../lma-virtual-participant-stack/backend
       args:
         BUILD_SOURCE: lma-local
+        LMA_DEPLOY_TIME_COMPONENTS: install
     image: lma-local-vp:${LMA_LOCAL_IMAGE_TAG:-latest}
     init: true
     depends_on:

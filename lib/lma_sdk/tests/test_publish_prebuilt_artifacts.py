@@ -235,8 +235,30 @@ def test_container_image_build_inputs(client, tmp_path):
     assert spec.build_args["BUILD_SOURCE"] == "publish"
     # The published image leaves out the components the bootstrap adds at deployment.
     assert spec.build_args["LMA_DEPLOY_TIME_COMPONENTS"] == "omit"
+    assert "LMA_STALE_DEBIAN_PINS" not in spec.build_args
     assert captured["no_cache"] is True
     assert captured["layout_dir"] == REPO / ".lma-publish/images"
+
+
+def test_the_stale_debian_pins_setting_is_passed_to_the_vp_build(client, monkeypatch):
+    monkeypatch.setenv("LMA_STALE_DEBIAN_PINS", "warn")
+    captured = {}
+
+    def fake_build(specs, layout_dir, **kwargs):
+        captured["specs"] = list(specs)
+        raise publish_module.image_build.ImageBuildError("stop here")
+
+    with patch.object(publish_module.image_build, "build_images", side_effect=fake_build), patch.object(
+        Publisher, "_image_tar_builder", return_value=None
+    ), pytest.raises(LMAPublishError, match="stop here"):
+        Publisher(client)._publish_container_images(
+            stack_def=_stack("lma-virtual-participant-stack"),
+            project_dir=REPO,
+            bucket="b",
+            prefix_and_version="p/1",
+            force=True,
+        )
+    assert captured["specs"][0].build_args["LMA_STALE_DEBIAN_PINS"] == "warn"
 
 
 class TestDeployTimeComponents:
@@ -259,7 +281,7 @@ class TestDeployTimeComponents:
         import json
 
         spec = json.loads(self.SPEC.read_text())
-        spec["components"][1]["sha256"] = "not-a-hash"
+        next(c for c in spec["components"] if c["name"].startswith("@zoom/"))["sha256"] = "not-a-hash"
         bad = tmp_path / "spec.json"
         bad.write_text(json.dumps(spec))
         with pytest.raises(LMAPublishError, match="sha256"):
@@ -269,8 +291,20 @@ class TestDeployTimeComponents:
         import json
 
         spec = json.loads(self.SPEC.read_text())
-        spec["components"][0]["architectures"]["arm64"]["url"] = "https://example.com/x.tar.gz"
+        browser = next(c for c in spec["components"] if c["name"] == "CloakBrowser Chromium")
+        browser["architectures"]["arm64"]["url"] = "https://example.com/x.tar.gz"
         bad = tmp_path / "spec.json"
         bad.write_text(json.dumps(spec))
         with pytest.raises(LMAPublishError, match="not https on one of"):
+            publish_module.deploy_time_components_scalar(bad, "virtual-participant")
+
+    def test_a_malformed_debian_pin_of_either_architecture_stops_the_publish(self, tmp_path):
+        import json
+
+        spec = json.loads(self.SPEC.read_text())
+        debian = next(c for c in spec["components"] if c.get("kind") == "debian")
+        debian["architectures"]["arm64"]["packages"][0]["size"] = 0
+        bad = tmp_path / "spec.json"
+        bad.write_text(json.dumps(spec))
+        with pytest.raises(LMAPublishError, match="is not a byte count"):
             publish_module.deploy_time_components_scalar(bad, "virtual-participant")
