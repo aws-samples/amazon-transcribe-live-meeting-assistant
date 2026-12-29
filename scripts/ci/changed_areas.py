@@ -597,6 +597,11 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # (scripts/local/test_local_deployment.py), the meeting assistant's included.
     ("lma-meetingassist-setup-stack/template.yaml", "local"),
     ("lma-cognito-stack/deployment/lma-cognito-stack.yaml", "local"),
+    # The release's tests read the ASR model catalog and the Virtual Participant's
+    # Dockerfile, whose browser build argument a release sets
+    # (scripts/local/test_local_release.py).
+    ("lma-asr-microvm-stack/source/catalog.json", "local"),
+    (f"{VP}/backend/Dockerfile", "local"),
     # The local deployment's MCP server builds the events the MCP authorizer and
     # server functions read, and its scripted meeting is checked against speaker
     # naming's rules (scripts/local/test_local_ai_mcp.py).

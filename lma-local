@@ -714,8 +714,11 @@ case "$command" in
                 say "Release $current is the newest ($url)."
                 exit 0
             fi
+            # The bundle comes the way the pointer came: https://, or, for a
+            # pointer that is itself a file:// path, file://.
             case "$bundle_url" in
-                https://*|file://*) ;;
+                https://*) ;;
+                file://*) case "$url" in file://*) ;; *) fail "the update pointer names $bundle_url: only https:// is used" ;; esac ;;
                 *://*) fail "the update pointer names $bundle_url: only https:// is used" ;;
                 *) bundle_url="${url%/*}/$bundle_url" ;;
             esac

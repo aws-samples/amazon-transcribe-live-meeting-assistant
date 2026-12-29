@@ -30,7 +30,7 @@ The first start downloads several gigabytes and takes a few minutes; later start
 seconds. It checks your AWS credentials first and stops if Amazon Bedrock cannot be
 used with them. When it is ready it prints:
 
-- the address, `http://127.0.0.1:8787` (on this computer only),
+- the address (by default `http://127.0.0.1:8787`; on this computer only),
 - the user name, `admin`, and its password,
 - the MCP server's address, for AI agents on this computer.
 

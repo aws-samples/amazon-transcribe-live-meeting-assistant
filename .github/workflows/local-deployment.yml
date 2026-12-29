@@ -140,15 +140,20 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Start a registry on 127.0.0.1
-        # public.ecr.aws answers a burst of anonymous pulls from GitHub's runners
-        # with 429 Too Many Requests now and then: tried again after a pause.
+        # The registry image from Docker Hub, or its copy on ECR Public: either
+        # may refuse a runner that has made too many anonymous pulls, so each is
+        # tried, and tried again after a pause.
         run: |
-          for wait in 30 60 120 0; do
-            docker pull -q public.ecr.aws/docker/library/registry:2 && break
-            [ "$wait" -gt 0 ] || exit 1
+          image=
+          for wait in 30 60 0; do
+            for candidate in docker.io/library/registry:2 public.ecr.aws/docker/library/registry:2; do
+              if docker pull -q "$candidate"; then image=$candidate; break 2; fi
+            done
+            [ "$wait" -gt 0 ] || break
             sleep "$wait"
           done
-          docker run -d --name registry -p 127.0.0.1:5000:5000 public.ecr.aws/docker/library/registry:2
+          [ -n "$image" ] || { echo "Could not pull a registry image" >&2; exit 1; }
+          docker run -d --name registry -p 127.0.0.1:5000:5000 "$image"
 
       - name: Build two releases and their bundles
         # Once more after a pause, for the same reason (the base images come from

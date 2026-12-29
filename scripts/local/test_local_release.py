@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -716,3 +717,46 @@ def test_update_to_an_archive_release_says_to_load_it_instead_of_starting(tmp_pa
     )
     assert "./lma-local load" in result.stdout
     assert "Restarting" not in result.stdout
+
+
+def test_a_dry_run_release_prints_a_bake_file_with_string_labels(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(local_release, "compose_config", lambda asr_bundle: _compose_json())
+    monkeypatch.setattr(local_release, "git_commit", lambda allow_dirty: "abc123")
+    code = local_release.main(
+        [
+            "release",
+            "--registry",
+            REGISTRY,
+            "--version",
+            "1.2.3",
+            "--dry-run",
+            "--out",
+            str(tmp_path),
+        ]
+    )
+    assert code == 0
+    bake = json.loads(capsys.readouterr().out)
+    created = bake["target"]["server"]["labels"]["org.opencontainers.image.created"]
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", created)
+    assert bake["target"]["vp-base"]["args"]["VP_BROWSER_INSTALL"] == "first-start"
+
+
+def test_a_pointer_fetched_over_https_may_not_send_the_bundle_from_a_file(tmp_path) -> None:
+    root = _install(tmp_path, "1.2.3")
+    new = _write_bundle(tmp_path / "release-1.2.4", version="1.2.4")
+    pointer = tmp_path / "served-latest.env"
+    pointer.write_text(
+        "LMA_LOCAL_BUNDLE_VERSION=1.2.4\n"
+        f"LMA_LOCAL_BUNDLE_URL=file://{new['tar.gz']}\n"
+        f"LMA_LOCAL_BUNDLE_SHA256={_sha256(new['tar.gz'])}\n"
+    )
+    env = _environment(tmp_path, LMA_LOCAL_UPDATE_URL="https://updates.example.com/lma/latest.env")
+    # A stand-in curl that serves the pointer for the https:// address.
+    curl = tmp_path / "bin" / "curl"
+    curl.write_text(f'#!/bin/sh\nwhile [ "$1" != "-o" ]; do shift; done\ncp "{pointer}" "$2"\n')
+    curl.chmod(0o755)
+    result = _run(root, env, "update", check=False)
+    assert result.returncode != 0 and "only https://" in result.stderr
+    assert "LMA_LOCAL_RELEASE_VERSION=1.2.3" in (root / "images.env").read_text()

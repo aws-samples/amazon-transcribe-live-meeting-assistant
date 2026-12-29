@@ -839,7 +839,8 @@ def release(args) -> int:
     if args.no_push and not args.archive:
         raise ReleaseError("--no-push needs --archive: there would be nothing to hand out")
     commit = git_commit(args.allow_dirty)
-    created = _dt.datetime.now(_dt.timezone.utc)  # noqa: UP017 (datetime.UTC needs Python 3.11; this runs on 3.9).strftime("%Y-%m-%dT%H:%M:%SZ")
+    # datetime.UTC needs Python 3.11; this runs on 3.9.
+    created = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: UP017
     out_dir = Path(args.out).resolve() / version
     work = out_dir / "work"
     work.mkdir(parents=True, exist_ok=True)
