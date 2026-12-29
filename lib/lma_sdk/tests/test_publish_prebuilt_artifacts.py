@@ -73,6 +73,15 @@ def _fake_images(stack_name: str) -> dict:
             "<IMAGES_READ_PREFIX_TOKEN>": "prefix",
             "<IMAGES_MANIFEST_KEY_TOKEN>": "prefix/9.9.9/images/manifests/sha256-" + "c" * 64 + ".json",
             "<IMAGES_MANIFEST_SHA256_TOKEN>": "c" * 64,
+            **(
+                {
+                    publish_module.DEPLOY_TIME_COMPONENTS_TOKEN: publish_module.deploy_time_components_scalar(
+                        REPO / stack_name / "deploy-time-components.json", "virtual-participant"
+                    )
+                }
+                if "virtual-participant" in keys
+                else {}
+            ),
         },
     }
 
@@ -224,5 +233,44 @@ def test_container_image_build_inputs(client, tmp_path):
     assert spec.platform == "linux/amd64"
     assert spec.context == REPO / "lma-virtual-participant-stack/backend"
     assert spec.build_args["BUILD_SOURCE"] == "publish"
+    # The published image leaves out the components the bootstrap adds at deployment.
+    assert spec.build_args["LMA_DEPLOY_TIME_COMPONENTS"] == "omit"
     assert captured["no_cache"] is True
     assert captured["layout_dir"] == REPO / ".lma-publish/images"
+
+
+class TestDeployTimeComponents:
+    """The VP template carries the components spec the bootstrap reads."""
+
+    SPEC = REPO / "lma-virtual-participant-stack" / "deploy-time-components.json"
+
+    def test_the_spec_is_stamped_as_json_text_without_its_description(self):
+        import json
+
+        import yaml
+
+        text = yaml.safe_load("Components: " + publish_module.deploy_time_components_scalar(
+            self.SPEC, "virtual-participant"))["Components"]
+        spec = json.loads(text)
+        assert spec["image"] == "virtual-participant" and "description" not in spec
+        assert spec["components"] == json.loads(self.SPEC.read_text())["components"]
+
+    def test_a_malformed_pin_stops_the_publish(self, tmp_path):
+        import json
+
+        spec = json.loads(self.SPEC.read_text())
+        spec["components"][1]["sha256"] = "not-a-hash"
+        bad = tmp_path / "spec.json"
+        bad.write_text(json.dumps(spec))
+        with pytest.raises(LMAPublishError, match="sha256"):
+            publish_module.deploy_time_components_scalar(bad, "virtual-participant")
+
+    def test_every_architecture_the_spec_names_is_checked(self, tmp_path):
+        import json
+
+        spec = json.loads(self.SPEC.read_text())
+        spec["components"][0]["architectures"]["arm64"]["url"] = "https://example.com/x.tar.gz"
+        bad = tmp_path / "spec.json"
+        bad.write_text(json.dumps(spec))
+        with pytest.raises(LMAPublishError, match="not https on one of"):
+            publish_module.deploy_time_components_scalar(bad, "virtual-participant")

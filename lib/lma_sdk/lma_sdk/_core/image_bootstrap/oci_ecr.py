@@ -1379,6 +1379,7 @@ def garbage_collect(
     *,
     managed_only: bool = True,
     dry_run: bool = False,
+    managed_tag_prefixes: Sequence[str] = (),
 ) -> GarbageCollectResult:
     """Delete every image whose digest is in none of the sets the caller keeps.
 
@@ -1388,8 +1389,9 @@ def garbage_collect(
     (the default) an image is deleted only if it is untagged or carries nothing but
     content tags, so an image someone pushed under a tag of their own is kept and
     reported in ``kept_foreign``; only the exact tag ``content_tag(digest)`` counts
-    as the copier's, so ``sha256-<hex>.sig`` or ``sha256-release`` does not. Do not
-    call this on a customer-owned repository.
+    as the copier's, so ``sha256-<hex>.sig`` or ``sha256-release`` does not, besides
+    tags starting with one of ``managed_tag_prefixes`` (the bootstrap's
+    ``lma-components-<key>`` tags). Do not call this on a customer-owned repository.
     """
     keep = set(keep_digests)
     if not keep:
@@ -1402,7 +1404,9 @@ def garbage_collect(
     for digest, tags in sorted(copier.list_images().items()):
         if digest in keep:
             continue
-        if managed_only and not tags <= {content_tag(digest)}:
+        prefixes = tuple(managed_tag_prefixes)
+        own = {t for t in tags if prefixes and t.startswith(prefixes)}
+        if managed_only and not (tags - own) <= {content_tag(digest)}:
             result.kept_foreign.append(digest)
             continue
         candidates.append(digest)

@@ -84,6 +84,8 @@ def container_specs(project_dir: Path, stack_name: str) -> list[image_build.Imag
                 "BUILD_SOURCE": "publish",
                 "GIT_COMMIT": publish._calculate_dir_hash(context_dir),  # noqa: SLF001
             }
+        if key in publish.DEPLOY_TIME_COMPONENTS:
+            build_args.update(publish.DEPLOY_TIME_COMPONENTS[key][1])
         specs.append(
             image_build.ImageSpec(
                 key=key,
@@ -120,6 +122,16 @@ def build_stack(
     specs = container_specs(project_dir, stack.name)
     if specs:
         records = image_build.build_images(specs, layout_dir, no_cache=no_cache, log=log)
+        # The publish's check that the image holds none of the components the
+        # stack's ImageBootstrap adds at deployment.
+        for key, record in records.items():
+            if key in publish.DEPLOY_TIME_COMPONENTS:
+                publish.check_published_without_components(
+                    layout_dir,
+                    record["digest"],
+                    project_dir / stack.name / publish.DEPLOY_TIME_COMPONENTS[key][0],
+                    key,
+                )
         count += len(records)
     if stack.package_type in LAMBDA_BUILD_TYPES:
         packages = lambda_packages(project_dir, stack)

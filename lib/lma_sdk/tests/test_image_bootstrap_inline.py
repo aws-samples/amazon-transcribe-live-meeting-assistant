@@ -27,15 +27,21 @@ def test_the_code_is_under_budget_and_ascii(code):
 
 
 def test_the_code_is_the_sources_without_docstrings(code):
-    copier_path, handler_path = inline.source_paths(CHECKOUT)
+    copier_path, components_path, handler_path = inline.source_paths(CHECKOUT)
     copier_text = copier_path.read_text(encoding="utf-8")
+    components_body = inline.without_source_only_imports(components_path.read_text(encoding="utf-8"))
     handler_body = inline.without_source_only_imports(handler_path.read_text(encoding="utf-8"))
-    copier_part = inline.strip(copier_text)
-    handler_part = inline.strip(handler_body)
+    parts = [inline.strip(copier_text), inline.strip(components_body), inline.strip(handler_body)]
 
-    assert code == inline.HEADER + copier_part + "\n\n" + handler_part
-    assert inline.reference_tree(copier_part) == inline.reference_tree(copier_text)
-    assert inline.reference_tree(handler_part) == inline.reference_tree(handler_body)
+    assert code == inline.HEADER + "\n\n".join(parts)
+    for part, text in zip(parts, (copier_text, components_body, handler_body)):
+        assert inline.reference_tree(part) == inline.reference_tree(text)
+
+
+def test_the_code_defines_the_component_builder(code):
+    namespace = {}
+    exec(compile(code, "<inline>", "exec"), namespace)  # noqa: S102 - our own generated code
+    assert callable(namespace["complete"]) and callable(namespace["build_layer"])
 
 
 def test_stripping_that_would_change_the_code_is_refused(monkeypatch):
@@ -55,16 +61,20 @@ def test_the_checkout_sources_are_read_when_given(tmp_path):
     base = tmp_path / inline.SOURCE_DIR_IN_CHECKOUT
     base.mkdir(parents=True)
     (base / "oci_ecr.py").write_text("X = 1\n")
-    (base / "handler.py").write_text(
+    (base / "components.py").write_text(
         f"{inline.BEGIN_MARKER}\nfrom lma_sdk._core.image_bootstrap.oci_ecr import X\n"
-        f"{inline.END_MARKER}\n\ndef handler(event, context):\n    return X\n"
+        f"{inline.END_MARKER}\n\nY = X + 1\n"
+    )
+    (base / "handler.py").write_text(
+        f"{inline.BEGIN_MARKER}\nfrom lma_sdk._core.image_bootstrap.components import Y\n"
+        f"{inline.END_MARKER}\n\ndef handler(event, context):\n    return Y\n"
     )
 
     code = inline.build_inline_code(tmp_path)
     namespace = {}
     exec(code, namespace)  # noqa: S102
 
-    assert namespace["handler"](None, None) == 1
+    assert namespace["handler"](None, None) == 2
 
 
 def test_a_marker_block_with_other_imports_is_refused():

@@ -4,6 +4,7 @@ import * as path from 'path';
 import { fileURLToPath } from 'url';
 import { AddressInfo } from 'net';
 import { createLogger } from './logger.js';
+import { packageFile } from './deploy-time-components.js';
 
 const log = createLogger('teams-sdk-server');
 
@@ -40,12 +41,31 @@ const PAGE_HTML = `<!DOCTYPE html>
 </body>
 </html>`;
 
+/**
+ * The Azure Communication Services build the page loads before its bundle
+ * (teams-sdk-entry.ts): URL path -> [package, file in the package]. It is left out
+ * of the bundle and, on EC2 and FARGATE, added to the image at deployment.
+ */
+export const ACS_SCRIPTS: Readonly<Record<string, readonly [string, string]>> = {
+    '/acs/communication-calling.js': ['@azure/communication-calling', 'dist/sdk.bundle.js'],
+};
+
+/** The files ACS_SCRIPTS names; throws ComponentMissingError when one is absent. */
+export function resolveAcsScripts(resolve?: (id: string) => string): Map<string, string> {
+    const files = new Map<string, string>();
+    for (const [urlPath, [name, file]] of Object.entries(ACS_SCRIPTS)) {
+        files.set(urlPath, packageFile(name, file, resolve));
+    }
+    return files;
+}
+
 export interface TeamsSdkServerHandle {
     origin: string;
     close: () => Promise<void>;
 }
 
 export async function startTeamsSdkServer(): Promise<TeamsSdkServerHandle> {
+    const acsScripts = resolveAcsScripts();
     const server = http.createServer((req, res) => {
         const rawPath = (req.url || '/').split('?')[0];
         const urlPath = decodeURIComponent(rawPath);
@@ -53,6 +73,20 @@ export async function startTeamsSdkServer(): Promise<TeamsSdkServerHandle> {
         if (urlPath === '/' || urlPath === '/index.html') {
             res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
             res.end(PAGE_HTML);
+            return;
+        }
+
+        const acsScript = acsScripts.get(urlPath);
+        if (acsScript) {
+            fs.readFile(acsScript, (err, data) => {
+                if (err) {
+                    res.writeHead(404);
+                    res.end('not found');
+                    return;
+                }
+                res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+                res.end(data);
+            });
             return;
         }
 

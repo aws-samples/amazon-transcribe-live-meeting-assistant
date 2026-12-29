@@ -16,6 +16,7 @@ import { chatAddressing } from './chat-addressing.js';
 import { agentSpeakingDetector } from './agent-speaking-detector.js';
 import { simliAvatar } from './simli-avatar.js';
 import { startTeamsSdkServer, TeamsSdkServerHandle } from './teams-sdk-server.js';
+import { ComponentMissingError } from './deploy-time-components.js';
 import { createLogger } from './logger.js';
 import {
     ACS_FALLBACK_SUBCODES,
@@ -365,7 +366,15 @@ export default class TeamsSdk {
 
         await prepareAvatar();
 
-        this.server = await startTeamsSdkServer();
+        try {
+            this.server = await startTeamsSdkServer();
+        } catch (err) {
+            for (const [event, handler] of listeners) page.off(event as any, handler);
+            // The SDK files are added to EC2 and FARGATE images at deployment; an
+            // image without them joins with the browser instead.
+            if (err instanceof ComponentMissingError) throw new AcsUnavailableError('setup', err.message);
+            throw err;
+        }
         try {
             // An init script stays on the page for every later document, so it
             // hands the configuration (an ACS token among it) only to the
