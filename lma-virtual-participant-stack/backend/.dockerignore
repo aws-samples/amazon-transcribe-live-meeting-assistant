@@ -1,0 +1,13 @@
+# The image build installs and builds these itself (npm ci, npm run build), so a
+# copy in the checkout must not reach the image through COPY . /srv: its files
+# would stay in that layer even after npm ci replaces them. The same directories
+# the publish leaves out of the build context it sends to CodeBuild
+# (CACHE_SKIP_DIRS in lib/lma_sdk/lma_sdk/_core/images.py).
+node_modules
+dist
+build
+.git
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.venv

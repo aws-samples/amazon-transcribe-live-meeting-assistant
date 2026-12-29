@@ -66,7 +66,41 @@ RUN set -eux; \
     make -j"$(nproc)"; \
     strip ffmpeg; \
     cp ffmpeg /usr/local/bin/ffmpeg; \
-    /usr/local/bin/ffmpeg -version
+    /usr/local/bin/ffmpeg -version; \
+    # The licence (LGPL 2.1 or later: no GPL or nonfree part is enabled above)
+    # and the exact source it was built from, with checksums, copied into the
+    # runtime image: the files `apt-get source` downloaded into /src above.
+    mkdir -p /usr/local/share/doc/ffmpeg; \
+    cp COPYING.LGPLv2.1 /usr/local/share/doc/ffmpeg/; \
+    version="$(dpkg-parsechangelog -S Version)"; \
+    upstream="${version#*:}"; upstream="${upstream%-*}"; \
+    sum() { sha256sum "/src/$1" | cut -d' ' -f1; }; \
+    orig="ffmpeg_${upstream}.orig.tar.xz"; \
+    patches="ffmpeg_${version#*:}.debian.tar.xz"; \
+    dsc="ffmpeg_${version#*:}.dsc"; \
+    for f in "${orig}" "${patches}" "${dsc}"; do test -s "/src/${f}"; done; \
+    { printf '%s\n' \
+        "ffmpeg in this image (/usr/local/bin/ffmpeg)" "" \
+        "This ffmpeg is built from the Debian source package ffmpeg ${version}, with" \
+        "the configuration below, which enables no GPL or nonfree component, so it is" \
+        "licensed under the GNU Lesser General Public License, version 2.1 or later" \
+        "(COPYING.LGPLv2.1, beside this file)." "" \
+        "Its complete corresponding source code is that source package: these three" \
+        "files, unpacked with dpkg-source -x ${dsc}, which applies Debian's patches" \
+        "to the upstream release." "" \
+        "  ${orig}" \
+        "    the upstream FFmpeg ${upstream} release, which Debian ships unchanged:" \
+        "    https://ffmpeg.org/releases/ffmpeg-${upstream}.tar.xz" \
+        "    SHA-256 $(sum "${orig}")" \
+        "  ${patches}" \
+        "    Debian's patches and packaging, SHA-256 $(sum "${patches}")" \
+        "  ${dsc}" \
+        "    the source package's description, SHA-256 $(sum "${dsc}")" "" \
+        "Debian keeps every version of the source package at" \
+        "https://snapshot.debian.org/package/ffmpeg/${version}/ ." \
+        "" "Build configuration:"; \
+      /usr/local/bin/ffmpeg -hide_banner -buildconf; \
+    } > /usr/local/share/doc/ffmpeg/SOURCE.txt
 
 # Now create the runtime image and copy the build artifacts into it
 FROM public.ecr.aws/docker/library/node:${NODE_VERSION}-slim AS runtime
@@ -116,6 +150,11 @@ COPY --from=builder "/app/node_modules/" "/app/node_modules"
 COPY --from=builder "/app/dist" "/app/dist"
 # Static, dependency-free ffmpeg for the end-of-call video mux (see note above).
 COPY --from=ffmpeg-build /usr/local/bin/ffmpeg /usr/local/bin/ffmpeg
+# Licence notices: ffmpeg's licence and source, and LMA's own (copies of the
+# repository's THIRD-PARTY-LICENSES.txt, NOTICE and LICENSE, kept identical by
+# lma-virtual-participant-stack/test/test_image_notices.py).
+COPY --from=ffmpeg-build /usr/local/share/doc/ffmpeg/ /usr/share/doc/lma/ffmpeg/
+COPY notices/ /usr/share/doc/lma/
 
 USER node
 ENTRYPOINT ["node", "/app/dist/index.js"]

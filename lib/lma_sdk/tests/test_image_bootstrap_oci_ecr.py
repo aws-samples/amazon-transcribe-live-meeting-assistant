@@ -39,7 +39,7 @@ def _layout(tmp_path):
     return tmp_path / "layout", images, records
 
 
-@pytest.mark.parametrize("name", ["oci_ecr.py", "handler.py"])
+@pytest.mark.parametrize("name", ["oci_ecr.py", "components.py", "handler.py"])
 def test_inlined_sources_import_only_the_standard_library_and_boto(name):
     """The inline Lambda has only the runtime's own packages to import."""
     tree = ast.parse((PACKAGE / name).read_text(encoding="utf-8"))
