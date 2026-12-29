@@ -635,6 +635,7 @@ def _run_with_retry(tmp_path, command_body: str) -> subprocess.CompletedProcess:
         "set -eu\n"
         'say() { printf "%s\\n" "$*"; }\n'
         f'sleep() {{ echo "$1" >>"{tmp_path}/waits"; }}\n'
+        f'STATE_DIR="{tmp_path}"\n'
         f"{_launcher_function('retry_rate_limited')}"
         f"fake() {{\n{command_body}\n}}\n"
         'rc=0; retry_rate_limited fake || rc=$?; echo "exit=$rc"\n'
@@ -668,11 +669,30 @@ def test_the_launcher_gives_up_after_five_rate_limited_attempts(tmp_path) -> Non
     assert (tmp_path / "waits").read_text().split() == ["20", "40", "80", "160"]
 
 
+def test_a_command_run_for_a_terminal_is_retried_when_its_output_is_not_one(tmp_path) -> None:
+    # --tty runs the command straight to a terminal; here stdout is a pipe, so the
+    # command's output is read and a rate-limited attempt is run again.
+    script = tmp_path / "retry.sh"
+    script.write_text(
+        "set -eu\n"
+        'say() { printf "%s\\n" "$*"; }\n'
+        "sleep() { :; }\n"
+        f'STATE_DIR="{tmp_path}"\n'
+        f"{_launcher_function('retry_rate_limited')}"
+        'fake() { n=$(( $(cat calls 2>/dev/null || echo 0) + 1 )); echo "$n" >calls; '
+        '[ "$n" -ge 2 ] && return 0; echo "toomanyrequests"; return 1; }\n'
+        "retry_rate_limited --tty fake\n"
+    )
+    subprocess.run(["sh", str(script)], capture_output=True, timeout=30, check=True, cwd=tmp_path)
+    assert (tmp_path / "calls").read_text().strip() == "2"
+    assert not list(tmp_path.glob("registry-retry.log*"))
+
+
 def test_up_pulls_the_images_it_does_not_build_with_the_retry() -> None:
     text = (REPO / "lma-local").read_text()
     up = text[text.index("\n    up)\n") : text.index("\n        ;;\n", text.index("\n    up)\n"))]
     assert "retry_rate_limited compose pull --ignore-buildable --policy missing" in up
-    assert "retry_rate_limited compose build" in up
+    assert "retry_rate_limited --tty compose build" in up
     assert up.index("compose pull") < up.index("compose up")
 
 
