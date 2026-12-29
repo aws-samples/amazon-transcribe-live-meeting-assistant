@@ -298,6 +298,9 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
     (f"{VP}/template.yaml", ("vp_template", "templates")),
     (f"{VP}/lambda_functions/**", "vp_template"),
     (f"{VP}/test/**", "vp_template"),
+    # What the image bootstrap adds to the VP image at deployment; read by the VP
+    # template tests and by the SDK's publish and image scan tests.
+    (f"{VP}/deploy-time-components.json", ("vp_template", "sdk_cli")),
     # --- transcriber, ASR, extension, clients --------------------------------
     (f"{TRANSCRIBER}/deployment/**", ("transcriber", "templates")),
     (f"{TRANSCRIBER}/**", "transcriber"),
@@ -383,6 +386,17 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     # other step reads (no_ci_coverage) is still checked.
     *((f"**/*{suffix}", "partition_code") for suffix in PARTITION_CODE_SUFFIXES),
     ("**/*.asl.json", "partition_code"),
+    # The VP template tests hold the images' copies of the licence notices to the
+    # repository's (test_image_notices.py), and read the transcriber's Dockerfile.
+    ("THIRD-PARTY-LICENSES.txt", "vp_template"),
+    ("NOTICE", "vp_template"),
+    ("LICENSE", "vp_template"),
+    (f"{TRANSCRIBER}/source/app/notices/**", "vp_template"),
+    (f"{TRANSCRIBER}/source/app/Dockerfile", "vp_template"),
+    # ...and the SDK's Lambda build tests hold each image's notices to them.
+    ("THIRD-PARTY-LICENSES.txt", "sdk_cli"),
+    ("NOTICE", "sdk_cli"),
+    ("LICENSE", "sdk_cli"),
     # The transcriber's tests compare its key-frame detector with the VP's copy and
     # read the consent defaults and schema it mirrors.
     (f"{VP}/backend/src/keyframe-detector.ts", "transcriber"),

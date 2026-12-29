@@ -4,15 +4,17 @@ import * as path from 'path';
 import { createRequire } from 'module';
 import { AddressInfo } from 'net';
 import { createLogger } from './logger.js';
+import { packageDirectory } from './deploy-time-components.js';
 
 const log = createLogger('zoom-sdk-server');
 
 const require = createRequire(import.meta.url);
 
 function resolveSdk(): { distDir: string; version: string } {
-    const pkgJsonPath = require.resolve('@zoom/meetingsdk/package.json');
-    const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf-8')) as { version: string };
-    return { distDir: path.join(path.dirname(pkgJsonPath), 'dist'), version: pkg.version };
+    // Added to EC2 and FARGATE images at deployment (deploy-time-components.ts).
+    const packageDir = packageDirectory('@zoom/meetingsdk', require.resolve);
+    const pkg = JSON.parse(fs.readFileSync(path.join(packageDir, 'package.json'), 'utf-8')) as { version: string };
+    return { distDir: path.join(packageDir, 'dist'), version: pkg.version };
 }
 
 const CONTENT_TYPES: Record<string, string> = {
