@@ -235,16 +235,33 @@ def worker_specs(names: dict, region: str, environ=os.environ) -> dict:
             paths = [str(LAYERS_DIR / "configuration_layer")]
             environment["ENABLE_STREAMING"] = "true"
             environment["LMA_API_INPROCESS_FIELDS"] = ""
-        timeout = spec.get("timeout")
         specs[name] = {
             "source": str(spec["source"]),
             "handler": spec["handler"],
             "paths": paths,
             "environment": environment,
             "unset": list(UNSET),
-            "timeout": timeout if isinstance(timeout, int) else 300,
+            "timeout": function_timeout(spec.get("timeout"), names),
         }
     return specs
+
+
+#: Lambda's timeout for a function whose template gives none.
+LAMBDA_DEFAULT_TIMEOUT_SECONDS = 3
+
+
+def function_timeout(value, names: dict) -> int:
+    """A function's timeout in seconds, as its template gives it to Lambda: a
+    number, or a reference to a parameter's default; Lambda's default otherwise."""
+    if isinstance(value, bool):
+        return LAMBDA_DEFAULT_TIMEOUT_SECONDS
+    if isinstance(value, int):
+        return value
+    resolved = templates.resolve(value, names) if value is not None else None
+    try:
+        return int(str(resolved))
+    except ValueError:
+        return LAMBDA_DEFAULT_TIMEOUT_SECONDS
 
 
 # ── state ───────────────────────────────────────────────────────────────────
