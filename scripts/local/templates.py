@@ -169,7 +169,10 @@ def functions(extra=()) -> dict:
     searched = FUNCTION_TEMPLATES + (BACKEND_TEMPLATES if extra else ())
     for relative in searched:
         template_dir = (REPO / relative).parent
-        for logical_id, resource in (load(relative).get("Resources") or {}).items():
+        template = load(relative)
+        # A function with no Timeout of its own has the template's SAM Globals one.
+        global_timeout = ((template.get("Globals") or {}).get("Function") or {}).get("Timeout")
+        for logical_id, resource in (template.get("Resources") or {}).items():
             if logical_id not in wanted or "Function" not in str(resource.get("Type")):
                 continue
             properties = resource.get("Properties") or {}
@@ -192,7 +195,7 @@ def functions(extra=()) -> dict:
                 "handler": handler,
                 "layers": list(image.get("Layers") or zipped.get("Layers") or []),
                 "environment": dict(((properties.get("Environment") or {}).get("Variables") or {})),
-                "timeout": properties.get("Timeout"),
+                "timeout": properties.get("Timeout", global_timeout),
             }
     return found
 

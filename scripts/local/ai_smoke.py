@@ -19,7 +19,8 @@ the Amazon Bedrock use of each feature) and from the meeting itself:
 * ``MeetingAssistant``: the assistant answered the wake phrase, in the
   transcript as the assistant's segment;
 * ``LiveGuidance``: live guidance read the meeting;
-* ``MeetingWhiteboards``: the default whiteboard was written;
+* ``MeetingWhiteboards``: the default whiteboard was written, and reading the
+  meeting's whiteboards was answered promptly while its runs went on;
 * ``AgendaDerivation``: an agenda was derived;
 * ``SpeakerNaming``: the speakers were named from what they said;
 * ``Summary``: the summary was written.
@@ -198,13 +199,16 @@ async def check_ai_features(
     found: set = set()
     call: dict = {}
     boards: dict = {}
+    board_reads: list = []
     while time.monotonic() < deadline:
         _status, cost = await post("/op/getCallCost", {"arguments": {"CallId": call_id}}, id_token)
         found = _contexts(cost)
         _status, call = await post("/op/getCall", {"arguments": {"CallId": call_id}}, id_token)
+        started = time.monotonic()
         _status, boards = await post(
             "/op/listMeetingWhiteboards", {"arguments": {"CallId": call_id}}, id_token
         )
+        board_reads.append(time.monotonic() - started)
         if set(FEATURES) <= found and (call or {}).get("CallSummaryText"):
             break
         await asyncio.sleep(5)
@@ -238,6 +242,8 @@ async def check_ai_features(
         "wakePhraseAnswer": next((a.strip()[:200] for a in answers if a.strip()), ""),
         "agenda": bool((call.get("Agenda") or "").strip()),
         "whiteboardPanelsWritten": written,
+        # The slowest listMeetingWhiteboards call while the meeting's runs went on.
+        "whiteboardListSecondsMax": round(max(board_reads, default=0.0), 1),
         "summary": bool(call.get("CallSummaryText")),
     }
     return result

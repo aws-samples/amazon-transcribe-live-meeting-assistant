@@ -119,8 +119,12 @@ The `lma` container runs the code a stack deploys, from the same source tree: th
 authorizer, dispatcher and realtime handler, the call event processor, the resolver
 functions, the meeting assistant and its orchestrator, the summary, and the MCP server
 and its API key authorizer. Each function
-runs in a process of its own, with the environment its CloudFormation template gives it.
-What a stack does with AWS services, the local deployment does in that container:
+runs in a process of its own, with the environment and the timeout its CloudFormation
+template gives it, and one invocation at a time in each process. An invocation that comes
+while all of a function's processes are busy gets another process, as Lambda starts
+another execution environment, up to four per function; the further processes stay for
+the next invocations, and each holds its own copy of the function's code in the `lma`
+container's memory. What a stack does with AWS services, the local deployment does in that container:
 
 - **Amazon Kinesis** (the call data stream): a queue in the server that hands the
   records to the call event processor in order, in the event shape Lambda uses.

@@ -418,6 +418,93 @@ def test_functions_run_in_their_own_processes_and_reach_the_server_through_the_p
         pool.stop()
 
 
+SELF_CALLING_HANDLER = textwrap.dedent(
+    """
+    import json, os, time, boto3
+
+    def handler(event, context):
+        if event.get("call") == "self":
+            # As a whiteboard run calls the API for a field this function serves.
+            answer = boto3.client("lambda", region_name="us-east-1").invoke(
+                FunctionName=context.function_name, Payload=json.dumps({}).encode())
+            return {"outer": os.getpid(), "inner": json.loads(answer["Payload"].read())["pid"]}
+        if event.get("call") == "sleep":
+            time.sleep(event["seconds"])
+        return {"pid": os.getpid()}
+    """
+)
+
+
+def _self_calling_pool(tmp_path, max_environments: int = workers.MAX_ENVIRONMENTS):
+    (tmp_path / "selfcall.py").write_text(SELF_CALLING_HANDLER)
+    spec = {
+        "source": str(tmp_path),
+        "handler": "selfcall.handler",
+        "environment": {},
+        "timeout": 30,
+    }
+    return workers.WorkerPool(
+        {"Fn": spec},
+        services={},
+        guard={"local_endpoints": {}, "real_services": [], "region": "us-east-1"},
+        max_environments=max_environments,
+    )
+
+
+def test_a_function_calling_itself_is_answered_by_another_process(tmp_path) -> None:
+    pool = _self_calling_pool(tmp_path)
+    try:
+        started = time.monotonic()
+        answer = pool.invoke("Fn", {"call": "self"}, timeout=20)
+        assert answer["outer"] != answer["inner"]
+        assert time.monotonic() - started < 15
+        # The processes are kept: the next invocation reuses one of them.
+        assert pool.invoke("Fn", {})["pid"] in (answer["outer"], answer["inner"])
+    finally:
+        pool.stop()
+
+
+def test_concurrent_invocations_of_one_function_run_at_once_up_to_the_limit(tmp_path) -> None:
+    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
+
+    pool = _self_calling_pool(tmp_path, max_environments=2)
+    try:
+        pool.invoke("Fn", {})  # one process started, so start-up is not timed below
+        with ThreadPoolExecutor(3) as threads:
+            started = time.monotonic()
+            futures = [
+                threads.submit(pool.invoke, "Fn", {"call": "sleep", "seconds": 3}) for _ in range(3)
+            ]
+            pids = {future.result(60)["pid"] for future in futures}
+            elapsed = time.monotonic() - started
+        # Two at once, the third after one of them: two processes, about 6 s.
+        assert len(pids) == 2
+        assert 5.5 < elapsed < 20
+    finally:
+        pool.stop()
+
+
+def test_each_function_has_its_template_timeout() -> None:
+    specs = _specs()
+    found = templates.functions(extra=local_deployment.BACKEND_FUNCTIONS)
+    assert specs["MeetingWhiteboardsFunction"]["timeout"] == 120
+    for name, spec in specs.items():
+        timeout = found[name]["timeout"]
+        expected = (
+            timeout if isinstance(timeout, int) else local_deployment.function_timeout(timeout, {})
+        )
+        assert spec["timeout"] == expected, name
+
+
+def test_a_function_timeout_is_read_as_lambda_reads_it() -> None:
+    names = {"Seconds": "45"}
+    assert local_deployment.function_timeout(60, names) == 60
+    assert local_deployment.function_timeout({"Ref": "Seconds"}, names) == 45
+    # No Timeout in the template: Lambda's own default.
+    assert local_deployment.function_timeout(None, names) == 3
+    assert local_deployment.function_timeout({"Ref": "Unknown"}, {}) == 3
+
+
 class _ClosingConnection:
     """A pipe end whose ``recv`` waits until ``close`` and then reports EOF."""
 

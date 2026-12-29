@@ -8,7 +8,11 @@ processor, the resolvers the API routes to, the meeting assistant and its
 orchestrator, the summary) on this machine. As on Lambda, each function gets
 a process of its own, started on its first invocation, with the environment
 its template gives it and its handler imported once. One invocation runs at a
-time in each process; another invocation of the same function waits for it.
+time in each process. An invocation of a function whose processes are all
+busy gets another process, as Lambda starts another execution environment, up
+to ``MAX_ENVIRONMENTS``: a function that calls the LMA API for a field it
+serves itself (a whiteboard run creating the meeting's whiteboard) is then
+answered by a second process instead of waiting for its own.
 
 The process reaches the rest of the deployment only through the pipe to the
 server that started it (``WorkerPool``). Its boto3 calls are routed by
@@ -48,6 +52,9 @@ LOGGER = logging.getLogger("lma.local.workers")
 INTERNAL_API_URL = "https://lma-local.internal/prod"
 LOCAL_ACCOUNT = "000000000000"
 DEFAULT_TIMEOUT_SECONDS = 900
+#: The most processes (execution environments) one function has at a time. A
+#: further invocation waits for one of them to finish its invocation.
+MAX_ENVIRONMENTS = 4
 #: The S3 operations a function's process hands to the server (``local_objects``).
 S3_OPERATIONS = ("PutObject", "GetObject", "HeadObject", "DeleteObject", "ListObjectsV2")
 #: The Virtual Participant launch operations a function's process hands to the
@@ -543,6 +550,48 @@ class _Worker:
         self.process = None
 
 
+class _Function:
+    """A function's processes (``_Worker``), each running one invocation at a time."""
+
+    def __init__(self, spec: dict, pool: "WorkerPool", max_environments: int) -> None:
+        self.spec = spec
+        self.pool = pool
+        self.max_environments = max(1, max_environments)
+        self.environments: list = []
+        self.idle: list = []
+        self.changed = threading.Condition()
+
+    def _take(self) -> _Worker:
+        with self.changed:
+            while True:
+                if self.idle:
+                    # The one used last: it is the likeliest to be started already.
+                    return self.idle.pop()
+                if len(self.environments) < self.max_environments:
+                    worker = _Worker(self.spec, self.pool)
+                    self.environments.append(worker)
+                    return worker
+                self.changed.wait()
+
+    def _give_back(self, worker: _Worker) -> None:
+        with self.changed:
+            self.idle.append(worker)
+            self.changed.notify()
+
+    def invoke(self, event: Any, timeout: float) -> Any:
+        worker = self._take()
+        try:
+            return worker.invoke(event, timeout)
+        finally:
+            self._give_back(worker)
+
+    def stop(self) -> None:
+        with self.changed:
+            environments = list(self.environments)
+        for worker in environments:
+            worker.stop()
+
+
 class WorkerPool:
     """The functions of a local deployment (see the module docstring).
 
@@ -560,23 +609,25 @@ class WorkerPool:
         guard: dict,
         region: str = "us-east-1",
         max_threads: int = 64,
+        max_environments: int = MAX_ENVIRONMENTS,
     ) -> None:
         self.specs = {name: dict(spec, id=name) for name, spec in specs.items()}
         self.services = dict(services)
         self.guard = dict(guard)
         self.region = region
+        self.max_environments = max_environments
         self.executor = ThreadPoolExecutor(max_workers=max_threads, thread_name_prefix="lma-local")
-        self._workers: dict = {}
+        self._functions: dict = {}
         self._lock = threading.Lock()
 
     def has(self, name: str) -> bool:
         return function_name_of(name) in self.specs
 
-    def _worker(self, name: str) -> _Worker:
+    def _function(self, name: str) -> _Function:
         with self._lock:
-            if name not in self._workers:
-                self._workers[name] = _Worker(self.specs[name], self)
-            return self._workers[name]
+            if name not in self._functions:
+                self._functions[name] = _Function(self.specs[name], self, self.max_environments)
+            return self._functions[name]
 
     def invoke(self, name: str, event: Any, timeout: float | None = None) -> Any:
         """The function's result; raises ``FunctionFailed`` or ``KeyError``."""
@@ -584,7 +635,7 @@ class WorkerPool:
         if name not in self.specs:
             raise KeyError(name)
         limit = timeout or float(self.specs[name].get("timeout") or DEFAULT_TIMEOUT_SECONDS)
-        return self._worker(name).invoke(event, limit)
+        return self._function(name).invoke(event, limit)
 
     def invoke_async(self, name: str, event: Any) -> Future:
         """Queue an invocation (``InvocationType=Event``); failures are logged."""
@@ -640,8 +691,8 @@ class WorkerPool:
         return {"StatusCode": 200, "Payload": json.dumps(result).encode()}
 
     def stop(self) -> None:
-        for worker in list(self._workers.values()):
-            worker.stop()
+        for function in list(self._functions.values()):
+            function.stop()
         self.executor.shutdown(wait=False, cancel_futures=True)
 
 
