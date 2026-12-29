@@ -14,8 +14,10 @@ value with a line break refused), the meeting found by its labels, its consent
 record, sharing added and removed, a recording link from get_meeting_record,
 delete_meeting with and without confirm, schedule_meeting called again for a
 meeting it already scheduled and with meeting preparation,
-update_scheduled_meeting, and end_virtual_participant called twice.
-Each test asserts one property of what it observed.
+update_scheduled_meeting, and end_virtual_participant called twice. A second
+meeting, streamed and ended on the CallDataStream, is listed by list_meetings as
+having a transcript, and once its summary is stored get_meeting_summary lists its
+action items and topics. Each test asserts one property of what it observed.
 
 Runs whenever a Cognito test user is configured, like test_mcp_api_key_logging,
 and skips without one. A stack deployed with EnableMCP=false has nothing to
@@ -23,7 +25,7 @@ check, so there it skips, marked ``optional_feature`` so that ``--no-skips`` doe
 not turn it into a failure.
 
 Self-cleaning: both keys are revoked in a ``finally``, and whatever is left of
-the meeting is removed by its CallId. If the test user already holds a key it
+both meetings is removed by its CallId. If the test user already holds a key it
 is left alone and the test fails, naming the key's prefix, because one user can
 hold only one key.
 """
@@ -237,6 +239,30 @@ def test_pushed_guidance_is_a_guidance_notification(observed) -> None:
     assert note["category"] == "guidance" and note["type"] == "note"
     assert note["severity"] == "warning"
     assert note["refs"] == [] and "dedupKey" in note
+
+
+# ── a meeting streamed and ended ────────────────────────────────────────────
+
+
+def test_a_streamed_meeting_is_listed_as_having_a_transcript(observed) -> None:
+    """hasTranscript follows the final speech segments, whether or not the audio was recorded."""
+    assert observed["streamed_list_error"] is None, observed["streamed_list_error"]
+    listed = observed["streamed_listed"]
+    assert [entry["meetingId"] for entry in listed] == [observed["streamed_id"]], listed
+    assert observed["streamed_duration"] > 0, "the call event processor stored no duration for the streamed segments"
+    assert listed[0]["hasTranscript"] is True, listed
+
+
+def test_a_summarized_meeting_lists_its_action_items_and_topics(observed) -> None:
+    """get_meeting_summary reads the lists out of the summary the summarizer stored."""
+    from mcp_meeting_tools_probe import SUMMARY_WAIT_SECONDS
+
+    if not observed["streamed_summary_written"]:
+        pytest.skip(f"no summary was stored for {observed['streamed_id']} within {SUMMARY_WAIT_SECONDS}s")
+    summary = observed["streamed_summary"]
+    assert not summary["error"], summary["text"]
+    assert summary["actionItems"], f"no action items in the summary: {summary['text']}"
+    assert summary["topics"], f"no topics in the summary: {summary['text']}"
 
 
 # ── get_meeting_record ──────────────────────────────────────────────────────

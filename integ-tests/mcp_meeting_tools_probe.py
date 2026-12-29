@@ -38,7 +38,15 @@ holds one key:
    which must change nothing the second time) before the key is revoked, so
    none is ever launched.
 
-Each key is revoked in a ``finally``, and whatever is left of the meeting is
+A second meeting, also owned by the test user, is streamed on the
+CallDataStream as a transcriber does (START, five final transcript segments
+that name two topics and two action items, END) straight after the first is
+created, so that its summary is written while the steps above run. With the
+read-write key, list_meetings must then list it with hasTranscript true, and,
+once its summary is stored, get_meeting_summary must list action items and
+topics from it. That is one summary model call.
+
+Each key is revoked in a ``finally``, and whatever is left of both meetings is
 removed at the end, by its CallId only. The result is a dict of observations;
 it never holds a key value. See docs/mcp-api-key-auth.md.
 """
@@ -79,6 +87,17 @@ GENERATE_KEY = (
 )
 MEETING_WAIT_SECONDS = 90
 DELETE_WAIT_SECONDS = 120
+#: How long after the streamed meeting's END its summary may take to be stored,
+#: counted from when the read-write key's steps reach it.
+SUMMARY_WAIT_SECONDS = 240
+#: The streamed meeting's transcript: two topics and two action items, said plainly.
+STREAMED_LINES = (
+    ("Ana", "Welcome. Today we have two topics: the launch date and the campaign budget."),
+    ("Ben", "On the launch date, engineering is ready in the first week of March, so we launch on March fourth."),
+    ("Ana", "On the campaign budget, we agree to spend fifty thousand dollars."),
+    ("Ben", "Action item for me: I will write the press release and share a draft by March first."),
+    ("Ana", "And my action item: I will send the final budget to finance by Friday."),
+)
 
 
 def _claims(id_token: str) -> dict:
@@ -129,41 +148,68 @@ class Probe:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
         self.call_id = f"integ-test-mcp-{stamp}-{uuid.uuid4().hex[:8]}"
         meeting_cleanup.track(self.call_id)
+        self.streamed_id = f"{self.call_id}-streamed"
+        meeting_cleanup.track(self.streamed_id)
         self.recording_key = f"{self.d.recordings_prefix}{self.call_id}.wav"
         self.observed: dict[str, Any] = {"enabled": True, "call_id": self.call_id}
 
     # ── the meeting ────────────────────────────────────────────────────────
 
-    def create_meeting(self) -> None:
-        now_iso = datetime.now(timezone.utc).isoformat()
-        stream = self.d.outputs["CallDataStreamName"]
+    def _put_event(self, call_id: str, event: dict) -> None:
         self.d.kinesis.put_record(
-            StreamName=stream,
-            PartitionKey=self.call_id,
+            StreamName=self.d.outputs["CallDataStreamName"],
+            PartitionKey=call_id,
             Data=json.dumps(
-                {
-                    "EventType": "START",
-                    "CallId": self.call_id,
-                    "CustomerPhoneNumber": "Integ Test Participant",
-                    "SystemPhoneNumber": "LMA Integ Test",
-                    # With no access token the processor makes AgentId the Owner.
-                    "AgentId": self.username,
-                    "CreatedAt": now_iso,
-                    "AccessToken": "",
-                    "IdToken": "",
-                    "RefreshToken": "",
-                }
+                {"CallId": call_id, **event, "AccessToken": "", "IdToken": "", "RefreshToken": ""}
             ).encode(),
+        )
+
+    def create_meeting(self, call_id: str | None = None) -> None:
+        call_id = call_id or self.call_id
+        self._put_event(
+            call_id,
+            {
+                "EventType": "START",
+                "CustomerPhoneNumber": "Integ Test Participant",
+                "SystemPhoneNumber": "LMA Integ Test",
+                # With no access token the processor makes AgentId the Owner.
+                "AgentId": self.username,
+                "CreatedAt": datetime.now(timezone.utc).isoformat(),
+            },
         )
         deadline = time.monotonic() + MEETING_WAIT_SECONDS
         while time.monotonic() < deadline:
-            if self.meeting_row():
+            if self.meeting_row(call_id):
                 return
             time.sleep(3)
         raise ProbeError("the synthetic meeting was not created; see test_kds_pipeline_creates_meeting")
 
-    def meeting_row(self) -> dict | None:
-        key = {"PK": {"S": f"c#{self.call_id}"}, "SK": {"S": f"c#{self.call_id}"}}
+    def stream_meeting(self) -> None:
+        """The second meeting: START, final transcript segments and END on the CallDataStream."""
+        self.create_meeting(self.streamed_id)
+        self.observed["streamed_created_at"] = self.meeting_row(self.streamed_id)["CreatedAt"]["S"]
+        for number, (speaker, text) in enumerate(STREAMED_LINES):
+            now = datetime.now(timezone.utc).isoformat()
+            self._put_event(
+                self.streamed_id,
+                {
+                    "EventType": "ADD_TRANSCRIPT_SEGMENT",
+                    "Channel": "CALLER" if speaker == "Ana" else "AGENT",
+                    "SegmentId": f"{self.streamed_id}-s{number}",
+                    "StartTime": number * 6.0,
+                    "EndTime": number * 6.0 + 5.0,
+                    "Transcript": text,
+                    "IsPartial": False,
+                    "CreatedAt": now,
+                    "UpdatedAt": now,
+                    "Speaker": speaker,
+                },
+            )
+        self._put_event(self.streamed_id, {"EventType": "END"})
+
+    def meeting_row(self, call_id: str | None = None) -> dict | None:
+        call_id = call_id or self.call_id
+        key = {"PK": {"S": f"c#{call_id}"}, "SK": {"S": f"c#{call_id}"}}
         return self.d.ddb.get_item(TableName=self.d.table, Key=key, ConsistentRead=True).get("Item")
 
     def put_segment(self, segment_id: str, start: float, end: float, text: str, channel="REMOTE") -> None:
@@ -200,7 +246,13 @@ class Probe:
         )
 
     def cleanup(self) -> None:
-        """Remove whatever is left of this probe's meeting, as the product deletes a meeting."""
+        """Remove whatever is left of this probe's meetings, as the product deletes a meeting."""
+        meeting_cleanup.delete_meeting(
+            self.d.stack_name,
+            self.streamed_id,
+            session=self.d.session,
+            created_at=self.observed.get("streamed_created_at"),
+        )
         meeting_cleanup.delete_meeting(
             self.d.stack_name,
             self.call_id,
@@ -325,6 +377,7 @@ class Probe:
             # After every other read of the meeting, as starting consent can
             # change whether it may be captured.
             self._consent(key)
+            self._streamed(key)
             self._delete(key)
             self._schedule_twice(key)
         finally:
@@ -544,6 +597,37 @@ class Probe:
         error, answer = self.call(key, "get_meeting_consent", {"meetingId": self.call_id})
         self.observed["consent_started"] = {"error": answer} if error else answer
 
+    def _streamed(self, key: str) -> None:
+        """The streamed meeting as list_meetings and get_meeting_summary give it."""
+        deadline = time.monotonic() + SUMMARY_WAIT_SECONDS
+        row = self.meeting_row(self.streamed_id) or {}
+        while "CallSummaryText" not in row and time.monotonic() < deadline:
+            time.sleep(5)
+            row = self.meeting_row(self.streamed_id) or {}
+        self.observed["streamed_id"] = self.streamed_id
+        self.observed["streamed_duration"] = float(row.get("TotalConversationDurationMillis", {}).get("N", 0))
+        self.observed["streamed_summary_written"] = bool(row.get("CallSummaryText", {}).get("S"))
+        label = f"integ-{uuid.uuid4().hex[:8]}"
+        error, answer = self.call(
+            key, "update_meeting_metadata", {"meetingId": self.streamed_id, "labels": {"probe": label}}
+        )
+        listed: list = []
+        if not error:
+            error, answer = self.call(key, "list_meetings", {"labels": {"probe": label}, "limit": 5})
+            listed = [] if error else answer.get("meetings", [])
+        self.observed["streamed_list_error"] = answer if error else None
+        self.observed["streamed_listed"] = [
+            {field: entry.get(field) for field in ("meetingId", "hasTranscript", "hasSummary")} for entry in listed
+        ]
+        if self.observed["streamed_summary_written"]:
+            error, summary = self.call(key, "get_meeting_summary", {"meetingId": self.streamed_id})
+            self.observed["streamed_summary"] = {
+                "error": error,
+                "actionItems": None if error else summary.get("actionItems"),
+                "topics": None if error else summary.get("topics"),
+                "text": str(summary)[:600],
+            }
+
     def _delete(self, key: str) -> None:
         error, _ = self.call(key, "delete_meeting", {"meetingId": self.call_id})
         self.observed["delete_without_confirm_refused"] = error
@@ -672,6 +756,8 @@ def run_probe(stack_name: str, region: str | None = None) -> dict:
     try:
         probe.create_meeting()
         probe.observed["created_at"] = probe.meeting_row()["CreatedAt"]["S"]
+        # Streamed and ended now, so that its summary is written while the rest runs.
+        probe.stream_meeting()
         probe.with_read_key()
         probe.with_read_write_key()
     finally:
