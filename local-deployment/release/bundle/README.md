@@ -58,7 +58,7 @@ Communication Services calling SDK with its effects package (both from the npm
 registry, under Zoom's and Microsoft's terms), and ffmpeg with the Debian packages only
 it uses (from https://snapshot.debian.org, under the GPL and the licences each
 package's copyright file gives). The first `./lma-local up`, and the
-first after an update that changes them, downloads them (about 350 MB on x86_64, 56 MB
+first after an update that changes them, downloads them (about 350 MB on x86_64, 61 MB
 of it ffmpeg's packages) over HTTPS from github.com, registry.npmjs.org and
 snapshot.debian.org before it
 starts anything, shows its progress, checks each against the SHA-256 the release pins,

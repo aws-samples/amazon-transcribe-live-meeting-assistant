@@ -322,7 +322,7 @@ Some components are not in the images at all.
   naming the hosts it needs. Later starts find them installed and download nothing, and
   the `vp` containers mount the volumes read-only and refuse to start a meeting if one
   is missing, so a Virtual Participant never downloads anything when it joins. About
-  350 MB on x86_64 (about 56 MB of it ffmpeg's packages), once per machine and again
+  350 MB on x86_64 (about 61 MB of it ffmpeg's 89 packages, measured 2026-12-29), once per machine and again
   only when an update changes the pins. Installing therefore needs HTTPS access to
   `github.com` (and GitHub's download hosts), `registry.npmjs.org` and
   `snapshot.debian.org`.
