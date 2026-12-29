@@ -1,6 +1,7 @@
 import { spawn } from 'child_process';
 import { Page, Frame } from 'playwright-core';
 import { LEAVE_PLANS, leaveByClicking } from './meeting-leave.js';
+import { chooseDialogWindow } from './x11-window.js';
 import { details, matchesEndCommand, matchesChatCommand, exitMessagesFor, ExitInfo, MeetingInitOptions } from './details.js';
 import { recordTranscriptionPause } from './transcription-pause.js';
 import { transcriptionService } from './scribe.js';
@@ -238,23 +239,21 @@ export default class Webex {
     private async dismissNativeDialog(page: Page, attempts = 3): Promise<void> {
         for (let i = 0; i < attempts; i++) {
             try {
-                // Focus the active Chromium window, then send Escape to it. Using
-                // the active window avoids guessing the window id; key --window
-                // delivers the event even if focus drifted.
-                const winId = await this.xdotool(['getactivewindow']);
+                // Send Escape to the chooser. The image runs no window manager,
+                // so the focus is read and set with the core X11 calls
+                // (getwindowfocus, windowfocus), not the window-manager ones
+                // (getactivewindow, windowactivate). Chromium gives the focus to
+                // the chooser when it opens it; key --window delivers the event
+                // even if focus drifted.
+                const focused = await this.xdotool(['getwindowfocus']);
+                const visible = await this.xdotool(['search', '--onlyvisible', '--class', 'chrom']);
+                const winId = chooseDialogWindow(focused, visible);
                 if (winId) {
+                    await this.xdotool(['windowfocus', '--sync', winId]);
                     await this.xdotool(['key', '--window', winId, '--clearmodifiers', 'Escape']);
                 } else {
-                    // Fallback: search for the Chromium window by class.
-                    const search = await this.xdotool(['search', '--onlyvisible', '--class', 'chrom']);
-                    const wid = search.split('\n').filter(Boolean).pop();
-                    if (wid) {
-                        await this.xdotool(['windowactivate', '--sync', wid]);
-                        await this.xdotool(['key', '--window', wid, '--clearmodifiers', 'Escape']);
-                    } else {
-                        // Last resort: type Escape to whatever has focus.
-                        await this.xdotool(['key', '--clearmodifiers', 'Escape']);
-                    }
+                    // Last resort: type Escape to whatever has focus.
+                    await this.xdotool(['key', '--clearmodifiers', 'Escape']);
                 }
                 log.info(`[webex] Sent X11 Escape (xdotool) to dismiss native dialog (attempt ${i + 1}/${attempts}, win=${winId || 'n/a'}).`);
             } catch (e) {

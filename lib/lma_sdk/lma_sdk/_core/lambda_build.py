@@ -68,6 +68,7 @@ from typing import Any
 import yaml
 
 from lma_sdk._core import images as image_build
+from lma_sdk._core.sources import spec as sources_spec
 
 #: The Python runtime every function runs.
 PYTHON_VERSION = "3.12"
@@ -91,6 +92,8 @@ RECIPE_VERSION = "3"
 #: in ``NOTICES_ROOT`` (the base image keeps its own /THIRD-PARTY-LICENSES.txt).
 NOTICE_FILES = ("THIRD-PARTY-LICENSES.txt", "NOTICE", "LICENSE")
 NOTICES_ROOT = "/usr/share/doc/lma"
+#: The group of third-party-sources.json whose SOURCES.txt every image carries too.
+SOURCES_GROUP = "lambda"
 #: The AI stack's templates whose functions are built here.
 AI_STACK_TEMPLATES = (
     "lma-ai-stack.yaml",
@@ -517,6 +520,15 @@ class Builder:
                         f"{source} is missing; every image carries the checkout's {name}"
                     )
                 shutil.copyfile(source, notices / name)
+            # Where the release publishes the source of the third-party components in
+            # the base image and the functions (lma_sdk/_core/sources).
+            try:
+                spec = sources_spec.load_spec(self.stack_dir.parent)
+                (notices / sources_spec.NOTICE_NAME).write_text(
+                    sources_spec.render_notice(spec, SOURCES_GROUP), encoding="utf-8"
+                )
+            except (sources_spec.SourcesError, KeyError) as error:
+                raise LambdaBuildError(f"the Lambda images' {sources_spec.NOTICE_NAME}: {error}") from error
         return image_build.ImageSpec(
             key=key,
             context=context,

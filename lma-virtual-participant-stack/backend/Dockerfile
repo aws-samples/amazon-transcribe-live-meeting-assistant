@@ -50,6 +50,11 @@ COPY deploy-time-debian-packages.json /tmp/lma-os/
 RUN bash /tmp/lma-os/scripts/install-os-packages.sh "${LMA_DEPLOY_TIME_COMPONENTS}" \
     && rm -rf /tmp/lma-os
 
+# The user the VP runs as. Created before the steps that write its files, so that
+# each step gives them to appuser itself: a later `chown -R` would copy every file
+# it changes into a new layer, and the image would hold them twice.
+RUN useradd -m -d /home/appuser -s /bin/bash appuser
+
 # This pip package is BUILD-TIME ONLY: it downloads the patched Chromium into
 # CLOAKBROWSER_CACHE_DIR. Nothing at runtime imports it — the VP drives the
 # browser through the *npm* `cloakbrowser` client (src/index.ts), so this pin
@@ -84,7 +89,8 @@ RUN pip install --no-cache-dir "cloakbrowser[geoip]==${CLOAKBROWSER_PIP_VERSION}
     && mkdir -p "${CLOAKBROWSER_CACHE_DIR}" \
     && if [ "${LMA_DEPLOY_TIME_COMPONENTS}" = install ]; then \
          python -m cloakbrowser install && python -m cloakbrowser info; \
-       fi
+       fi \
+    && chown -R appuser:appuser "${CLOAKBROWSER_CACHE_DIR}"
 
 COPY . /srv
 
@@ -95,19 +101,58 @@ RUN mkdir -p /etc/chromium/policies/managed/ && \
     echo '{ "AutoSelectCertificateForUrls": [], "DefaultBrowserSettingEnabled": false }' > /etc/chromium/policies/managed/browser-policy.json && \
     echo '{ "PasswordManagerEnabled": false, "AutofillCreditCardEnabled": false, "AutofillAddressEnabled": false, "BrowserSignin": 0, "SyncDisabled": true, "SafeBrowsingEnabled": false, "TranslateEnabled": false, "PromptForDownloadLocation": false, "DefaultNotificationsSetting": 2, "MetricsReportingEnabled": false }' > /etc/chromium/policies/managed/automation-policy.json
 
-# The Teams page bundle leaves the Azure Communication Services calling SDK and
-# its effects package out (scripts/build-teams-page.mjs); the page loads them
-# from node_modules at run time. Under LMA_DEPLOY_TIME_COMPONENTS=omit those two
-# packages and the Zoom Meeting SDK are removed in this same step, so no layer
-# holds them.
-RUN npm ci && \
-    npm run build && \
-    npx esbuild node_modules/simli-client/dist/index.js --bundle --format=esm --platform=browser --outfile=dist/simli-client.bundle.mjs && \
+# Install, build, and keep only what the VP runs, in one step:
+# - The image has no npm (install-os-packages.sh leaves NodeSource's copy out).
+#   This step downloads the npm release pinned below, checks its SHA-512, runs it
+#   from /tmp/lma-npm and deletes it, so no layer holds npm. With
+#   LMA_VP_DEV_DEPENDENCIES=keep (local-test.sh --dev, whose DEV_MODE runs
+#   `npm run dev:watch`) it is kept in /usr/local/lib/lma-npm instead.
+# - npm (and npx) use a download cache in /tmp/npm-cache, which this step deletes
+#   (with the compile cache Node.js writes for npm), so no layer holds npm's cache
+#   or the package tarballs in it.
+# - The devDependencies (the TypeScript compiler, esbuild, type packages) are only
+#   needed to build dist/, so they are pruned here. LMA_VP_DEV_DEPENDENCIES=keep
+#   keeps them, for local-test.sh --dev, which rebuilds dist/ in the container.
+# - The Teams page bundle leaves the Azure Communication Services calling SDK and
+#   its effects package out (scripts/build-teams-page.mjs); the page loads them
+#   from node_modules at run time. Under LMA_DEPLOY_TIME_COMPONENTS=omit those two
+#   packages and the Zoom Meeting SDK are removed here too, so no layer holds them.
+# - The files are given to appuser here rather than in a later step.
+ARG LMA_VP_DEV_DEPENDENCIES=omit
+ARG LMA_BUILD_NPM_VERSION=10.9.9
+ARG LMA_BUILD_NPM_INTEGRITY=sha512-1g+6jLQvaIuB4zwvHL7yrXuXcWZwDsCtBX8bbWDqbvJSSr9nPiDDWTHNgwXR27iIcTTW7v3A57hDW9RYv2W4Yg==
+RUN set -eu; \
+    case "${LMA_VP_DEV_DEPENDENCIES}" in omit|keep) ;; \
+      *) echo "LMA_VP_DEV_DEPENDENCIES must be omit or keep" >&2; exit 1 ;; esac; \
+    mkdir -p /tmp/lma-npm/bin; \
+    curl -fsSL -o /tmp/lma-npm/npm.tgz "https://registry.npmjs.org/npm/-/npm-${LMA_BUILD_NPM_VERSION}.tgz"; \
+    test "sha512-$(openssl dgst -sha512 -binary /tmp/lma-npm/npm.tgz | base64 -w0)" = "${LMA_BUILD_NPM_INTEGRITY}" \
+      || { echo "npm ${LMA_BUILD_NPM_VERSION} does not match LMA_BUILD_NPM_INTEGRITY" >&2; exit 1; }; \
+    tar -xzf /tmp/lma-npm/npm.tgz -C /tmp/lma-npm; \
+    printf '#!/bin/sh\nexec node /tmp/lma-npm/package/bin/npm-cli.js "$@"\n' > /tmp/lma-npm/bin/npm; \
+    printf '#!/bin/sh\nexec node /tmp/lma-npm/package/bin/npx-cli.js "$@"\n' > /tmp/lma-npm/bin/npx; \
+    chmod +x /tmp/lma-npm/bin/npm /tmp/lma-npm/bin/npx; \
+    export PATH="/tmp/lma-npm/bin:${PATH}"; \
+    export npm_config_cache=/tmp/npm-cache npm_config_update_notifier=false npm_config_fund=false; \
+    npm ci; \
+    npm run build; \
+    npx --no-install esbuild node_modules/simli-client/dist/index.js --bundle --format=esm --platform=browser --outfile=dist/simli-client.bundle.mjs; \
+    if [ "${LMA_VP_DEV_DEPENDENCIES}" = omit ]; then npm prune --omit=dev; fi; \
+    rm -rf /tmp/npm-cache /tmp/node-compile-cache /root/.npm; \
+    if [ "${LMA_VP_DEV_DEPENDENCIES}" = keep ]; then \
+      mv /tmp/lma-npm/package /usr/local/lib/lma-npm; \
+      ln -s /usr/local/lib/lma-npm/bin/npm-cli.js /usr/local/bin/npm; \
+      ln -s /usr/local/lib/lma-npm/bin/npx-cli.js /usr/local/bin/npx; \
+    fi; \
+    rm -rf /tmp/lma-npm; \
     if [ "${LMA_DEPLOY_TIME_COMPONENTS}" = omit ]; then \
       rm -rf node_modules/@zoom/meetingsdk \
              node_modules/@azure/communication-calling \
              node_modules/@azure/communication-calling-effects; \
-    fi
+    fi; \
+    chmod +x /srv/entrypoint.sh; \
+    mkdir -p /srv/cloakbrowser-profiles; \
+    chown -R appuser:appuser /srv
 
 # Build stamp — lets logs/UI identify exactly which image a task is running.
 # BUILD_DATE defaults to the in-build `date` (the true image build time);
@@ -119,28 +164,28 @@ ARG BUILD_SOURCE="unknown"
 RUN BD="${BUILD_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}" && \
     printf '{"buildDate":"%s","gitCommit":"%s","buildSource":"%s"}\n' \
       "$BD" "$GIT_COMMIT" "$BUILD_SOURCE" > /srv/build-info.json && \
+    chown appuser:appuser /srv/build-info.json && \
     echo "Build stamp: $(cat /srv/build-info.json)"
-
-RUN mkdir -p /srv/cloakbrowser-profiles
 
 # 5900 raw VNC, 5901 noVNC/websockify, 9000 Lambda MicroVMs lifecycle hooks.
 # 9000 is unused (and unexposed to any listener) under the ECS launch types.
 EXPOSE 5900 5901 9000
 
-RUN chmod +x /srv/entrypoint.sh
-
 # Licence notices, in /usr/share/doc/lma: LMA's own (copies of the repository's
 # THIRD-PARTY-LICENSES.txt, NOTICE and LICENSE, kept identical by
-# test/test_image_notices.py), the components added at deployment, and the source
+# test/test_image_notices.py), the components added at deployment, where the
+# release publishes the source of each component no package manager installed
+# (SOURCES.txt, rendered from third-party-sources.json), and the source
 # package of every Debian package in the image, at its installed version,
 # generated from what is installed (under omit, after ffmpeg's packages are purged).
 RUN set -eu; \
     mkdir -p /usr/share/doc/lma; \
     cp /srv/notices/THIRD-PARTY-LICENSES.txt /srv/notices/NOTICE /srv/notices/LICENSE \
-       /srv/notices/DEPLOY-TIME-COMPONENTS.txt /usr/share/doc/lma/; \
+       /srv/notices/DEPLOY-TIME-COMPONENTS.txt /srv/notices/SOURCES.txt /usr/share/doc/lma/; \
     { cat /srv/notices/DEBIAN-SOURCES.txt.in; \
       dpkg-query -W -f='${source:Package} ${source:Version}\n' | sort -u | awk '\
         $2 ~ /nodesource/ { printf "  %s %s  https://github.com/nodejs/node (built by NodeSource, https://deb.nodesource.com/)\n", $1, $2; next } \
+        $1 == "lma-vp-no-alsa-plugins" { printf "  %s %s  part of Live Meeting Assistant (an empty package, built by lma-virtual-participant-stack/backend/scripts/install-os-packages.sh)\n", $1, $2; next } \
         { printf "  %s %s  https://snapshot.debian.org/package/%s/%s/\n", $1, $2, $1, $2 }'; \
     } > /usr/share/doc/lma/DEBIAN-SOURCES.txt; \
     grep -q " glibc " /usr/share/doc/lma/DEBIAN-SOURCES.txt; \
@@ -148,7 +193,6 @@ RUN set -eu; \
        && grep -E "^  (ffmpeg|x264|x265|xvidcore) " /usr/share/doc/lma/DEBIAN-SOURCES.txt; then \
       echo "ffmpeg's packages are still installed" >&2; exit 1; \
     fi
-RUN useradd -m -d /home/appuser -s /bin/bash appuser
 
 # Pin PulseAudio to the pipeline's native format: 16 kHz mono.
 #
@@ -183,9 +227,8 @@ RUN mkdir -p /home/appuser/.config/pulse && \
       'default-sample-format = s16le' \
       'resample-method = speex-float-5' \
       'flat-volumes = no' \
-      > /home/appuser/.config/pulse/daemon.conf
-
-RUN chown -R appuser:appuser /srv /opt/cloakbrowser /home/appuser/.config
+      > /home/appuser/.config/pulse/daemon.conf && \
+    chown -R appuser:appuser /home/appuser/.config
 USER appuser
 
 # Default entrypoint stays entrypoint.sh so ECS (EC2/FARGATE) behaviour is

@@ -8,7 +8,7 @@
  * Brings up (and health-checks) the pre-snapshot VP stack under Lambda MicroVMs.
  *
  * The boot itself is delegated to the existing `entrypoint.sh` with
- * `STACK_ONLY=true`, deliberately: that script owns the Xvfb / fluxbox / x11vnc
+ * `STACK_ONLY=true`, deliberately: that script owns the Xvfb / x11vnc
  * / websockify / PulseAudio sequence including the three-sink barge-in routing.
  * Reimplementing it here would duplicate ~200 lines of shell and let the ECS and
  * MicroVM paths drift apart.

@@ -207,3 +207,8 @@ def test_no_distribution_skips_invalidation(fakes) -> None:
 def test_physical_id_is_stable_per_stack_and_resource() -> None:
     assert index.physical_id(event()) == "LMA-AI-WebUIDeployment"
     assert index.physical_id({**event("Update"), "PhysicalResourceId": "kept"}) == "kept"
+
+
+def test_text_files_are_served_as_utf8() -> None:
+    assert index.content_type("THIRD-PARTY-LICENSES.txt") == "text/plain; charset=utf-8"
+    assert index.content_type("robots.txt") == "text/plain; charset=utf-8"

@@ -46,14 +46,15 @@ def _status(*stanzas):
     return debs.parse_status("\n\n".join(stanzas) + "\n")
 
 
-# A small image: pulseaudio needs libasound2-plugins, which needs libavcodec (as in
-# Debian 13); ffmpeg needs libavcodec and libx264 through it; coreutils is
-# Essential and auto-marked (as the python base image marks it); an orphan is left.
+# A small image: pulseaudio needs libasound2-plugins, which the image's stand-in
+# package provides (in Debian 13 the real package needs libavcodec); ffmpeg needs
+# libavcodec and libx264 through it; coreutils is Essential and auto-marked (as the
+# python base image marks it); an orphan is left.
 IMAGE = [
     _stanza("coreutils", essential="yes", priority="required"),
     _stanza("libc6", "2.41-12", source="glibc", priority="required"),
     _stanza("pulseaudio", depends="libc6 (>= 2.38), libasound2-plugins"),
-    _stanza("libasound2-plugins", depends="libavcodec61 (>= 7:7.0), libc6"),
+    _stanza("lma-vp-no-alsa-plugins", provides="libasound2-plugins"),
     _stanza("ffmpeg", "7:7.1.6-0+deb13u1", depends="libavcodec61 (= 7:7.1.6-0+deb13u1), libsdl2-2.0-0"),
     _stanza("libavcodec61", "7:7.1.6-0+deb13u1", source="ffmpeg", depends="libx264-164 | libx264-dummy, libc6"),
     _stanza("libx264-164", "2:0.164.3108-2+b1", source="x264", depends="libc6 (>= 2.34)"),
@@ -61,7 +62,7 @@ IMAGE = [
     _stanza("libdecor-0-0"),
     _stanza("node-orphan"),
 ]
-AUTO = {"coreutils", "libc6", "libasound2-plugins", "libavcodec61", "libx264-164", "libsdl2-2.0-0",
+AUTO = {"coreutils", "libc6", "libavcodec61", "libx264-164", "libsdl2-2.0-0",
         "libdecor-0-0", "node-orphan"}
 
 
@@ -70,9 +71,43 @@ def test_the_set_is_ffmpegs_packages_and_what_only_they_need():
 
     names = debs.deploy_time_set(packages, AUTO)
 
-    # libavcodec61 goes although libasound2-plugins (which stays) depends on it:
-    # a binary of the ffmpeg source package is never kept.
     assert names == {"ffmpeg", "libavcodec61", "libx264-164", "libsdl2-2.0-0", "libdecor-0-0"}
+
+
+def test_a_binary_of_ffmpeg_is_in_the_set_even_when_a_package_that_stays_needs_it():
+    image = [s for s in IMAGE if "lma-vp-no-alsa-plugins" not in s]
+    packages = _status(*image, _stanza("libasound2-plugins", depends="libavcodec61 (>= 7:7.0), libc6"))
+
+    names = debs.deploy_time_set(packages, AUTO | {"libasound2-plugins"})
+
+    assert "libavcodec61" in names and "libasound2-plugins" not in names
+
+
+def test_the_lock_check_refuses_a_purge_that_would_leave_a_dependency_unmet():
+    image = [s for s in IMAGE if "lma-vp-no-alsa-plugins" not in s]
+    packages = _status(*image, _stanza("libasound2-plugins", depends="libavcodec61 (>= 7:7.0), libc6"))
+    names = debs.deploy_time_set(packages, AUTO | {"libasound2-plugins"})
+    lock = _lock(**{n: (packages[n].version, packages[n].depends) for n in names})
+
+    errors, _ = debs.check_against_lock(packages, names, lock, "amd64", from_security=lambda *a: False)
+
+    assert errors == [
+        "libasound2-plugins stays and needs libavcodec61 (>= 7:7.0), which only the purged packages provide"
+    ]
+
+
+def test_a_relation_a_staying_package_provides_is_met_after_the_purge():
+    packages = _status(*IMAGE)
+    names = debs.deploy_time_set(packages, AUTO)
+
+    assert debs.unmet_after_purge(packages, names) == []
+
+
+def test_the_purge_forces_nothing():
+    source = SCRIPT.read_text()
+
+    assert '["dpkg", "--purge", *sorted(names)]' in source
+    assert "--force" not in source
 
 
 def test_essential_and_manual_packages_and_orphans_stay():
@@ -80,7 +115,7 @@ def test_essential_and_manual_packages_and_orphans_stay():
 
     names = debs.deploy_time_set(packages, AUTO)
 
-    assert {"coreutils", "libc6", "pulseaudio", "libasound2-plugins", "node-orphan"}.isdisjoint(names)
+    assert {"coreutils", "libc6", "pulseaudio", "lma-vp-no-alsa-plugins", "node-orphan"}.isdisjoint(names)
     # A manually installed package that needs libdecor keeps it in the image.
     assert "libdecor-0-0" not in names and "libsdl2-2.0-0" in names
 

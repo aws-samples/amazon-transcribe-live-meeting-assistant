@@ -15,9 +15,9 @@ The set is computed from the dpkg database of the image as built, with ffmpeg
 installed: every installed package that is not reachable through ``Depends`` and
 ``Pre-Depends`` from a manually installed package without passing through a binary
 package of the ``ffmpeg`` source package. (``pulseaudio`` needs
-``libasound2-plugins``, whose a52 and rate plugins link libavcodec, so leaving
-ffmpeg out of the apt list alone would keep the codec libraries in the image. Those
-two plugins are unused: the VP's audio goes through PulseAudio, not ALSA.)
+``libasound2-plugins``, whose a52 and rate plugins link libavcodec. The image
+installs a stand-in package that provides ``libasound2-plugins`` instead, see
+``install-os-packages.sh``: the VP's audio goes through PulseAudio, not ALSA.)
 
 Commands, run inside the image build (standard library only):
 
@@ -26,7 +26,9 @@ Commands, run inside the image build (standard library only):
 ``purge LOCK``
     check the set against the lock for this architecture, check that every
     relation of every pinned package is satisfied by the packages that stay plus
-    the pinned ones, then ``dpkg --purge`` the set. Any mismatch stops the build,
+    the pinned ones, and that every relation of every package that stays is
+    satisfied by the packages that stay, then ``dpkg --purge`` the set (without
+    forcing anything, so dpkg's database stays consistent). Any mismatch stops the build,
     and so does a pinned package of which Debian's security archive has a newer
     version (the image would otherwise get the older one at deployment), unless
     ``LMA_STALE_DEBIAN_PINS=warn`` (a build argument, for rebuilding a release
@@ -351,6 +353,26 @@ def security_origin(package: str, version: str) -> bool:
     return False
 
 
+def unmet_after_purge(packages: dict[str, Package], names: set[str]) -> list[str]:
+    """Relations of the packages that stay that only the purged set satisfies.
+
+    ``dpkg --purge`` refuses to remove a package another installed package depends
+    on, so each of these would stop the purge.
+    """
+    staying = {n: p for n, p in packages.items() if n not in names}
+    available = Available(
+        {n: p.version for n, p in staying.items()},
+        {n: p.provides for n, p in staying.items() if p.provides},
+    )
+    unmet = []
+    for name, pkg in sorted(staying.items()):
+        for clause in parse_relations(pkg.pre_depends) + parse_relations(pkg.depends):
+            if not available.satisfied(clause):
+                shown = " | ".join(f"{n} ({o} {v})" if o else n for n, o, v in clause)
+                unmet.append(f"{name} stays and needs {shown}, which only the purged packages provide")
+    return unmet
+
+
 def check_against_lock(
     packages: dict[str, Package],
     names: set[str],
@@ -391,6 +413,7 @@ def check_against_lock(
          **{n: p["version"] for n, p in pinned.items()}},
         {n: p.provides for n, p in staying.items() if p.provides},
     )
+    errors.extend(unmet_after_purge(packages, names))
     for name, pin in sorted(pinned.items()):
         for clause in parse_relations(pin.get("depends", "")):
             if not available.satisfied(clause):
@@ -433,7 +456,7 @@ def main(argv: list[str]) -> None:
     size = sum(packages[n].installed_size for n in names)
     print(f"deploy_time_debs: purging {len(names)} packages ({size} KiB installed) added at deployment")
     subprocess.run(
-        ["dpkg", "--purge", "--force-depends", *sorted(names)],
+        ["dpkg", "--purge", *sorted(names)],
         check=True,
         stdout=subprocess.DEVNULL,
     )

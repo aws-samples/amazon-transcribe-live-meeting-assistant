@@ -418,6 +418,27 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     (f"{VP}/backend/scripts/*.py", "vp_template"),
     (f"{VP}/backend/scripts/*.sh", "vp_template"),
     (f"{VP}/backend/deploy-time-debian-packages.json", "vp_template"),
+    # The SDK's third-party sources tests (test_sources.py) hold the spec to the
+    # lockfiles it names, the notices rendered from it and the transcriber's ffmpeg
+    # build stage.
+    ("third-party-sources.json", "sdk_cli"),
+    (f"{UI}/package-lock.json", "sdk_cli"),
+    ("lma-browser-extension-stack/package-lock.json", "sdk_cli"),
+    (f"{VP}/backend/package-lock.json", "sdk_cli"),
+    (f"{TRANSCRIBER}/source/app/package-lock.json", "sdk_cli"),
+    (f"{TRANSCRIBER}/source/app/Dockerfile", "sdk_cli"),
+    (f"{TRANSCRIBER}/source/app/notices/**", "sdk_cli"),
+    (f"{VP}/backend/notices/**", "sdk_cli"),
+    (f"{UI}/notices/**", "sdk_cli"),
+    # ...and the web UI's notice tests read the file rendered from the spec.
+    ("third-party-sources.json", "ui"),
+    # ...and the VP's entrypoint, sources (window flags, X11 calls, no npm or npx),
+    # package.json and the bootstrap's reading of the components spec
+    # (test_image_packages.py)...
+    (f"{VP}/backend/entrypoint.sh", "vp_template"),
+    (f"{VP}/backend/src/*.ts", "vp_template"),
+    (f"{VP}/backend/package.json", "vp_template"),
+    ("lib/lma_sdk/lma_sdk/_core/image_bootstrap/components.py", "vp_template"),
     # ...and the SDK's Lambda build tests hold each image's notices to them.
     ("THIRD-PARTY-LICENSES.txt", "sdk_cli"),
     ("NOTICE", "sdk_cli"),
