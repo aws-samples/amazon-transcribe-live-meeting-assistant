@@ -824,6 +824,95 @@ the fast pipeline:
 make test-integ-plumbing
 ```
 
+## The local deployment nightly
+
+The [local deployment](local-deployment.md) (LMA on one computer, in Docker) is tested
+nightly in two places, neither of which needs a stack:
+
+| Where | What | Amazon Bedrock | Trigger |
+|---|---|---|---|
+| GitHub, workflow **Local deployment** | `make local-compose-check`, `./lma-local up`, `make local-smoke`, `./lma-local vp-smoke --platform TEAMS`, `./lma-local vp-consent-check`, on Linux x86_64 and Linux arm64 | Off (`LMA_LOCAL_AWS=off`): no AI features | Pull requests, pushes to `staging_local_dep`, and nightly once a scheduled start is in place ([below](#the-github-nightly)) |
+| GitLab, job `local_deployment_nightly` | The same steps, plus `make test-local-mode`, on Linux x86_64 in AWS CodeBuild | On: the AWS check, the meeting assistant, the summary, the wake phrase, live guidance, whiteboards, the agenda, speaker naming, the MCP server, the Virtual Participant to Teams' join page and the consent record | A pipeline schedule on `staging_local_dep` |
+
+### The GitLab job
+
+`local_deployment_nightly` hands `scripts/ci/local_deployment_nightly.py` to the
+remote runner's deploy project, as [the nightly publish](#the-publish-in-codebuild)
+does: the GitLab runners cannot run Docker. The build installs Docker Compose (pinned,
+with its SHA-256), builds the images in a docker-container BuildKit builder (the
+remote runner's Docker Engine cannot run the images' Dockerfile frontend in its own
+BuildKit), exports the build role's credentials to the local deployment's server, and
+runs each step as one test case of a JUnit report. A step that fails leaves the steps
+that need it as not run; `./lma-local reset` runs at the end whatever happened. The
+job attaches the report to the pipeline and posts one Slack message from the schedule
+(the same `SLACK_WEBHOOK_URL` and workflow as the nightly above), headed **LMA local
+deployment nightly**.
+
+Setup, after the [one-time setup](#one-time-setup) above (it uses the same
+`AWS_CREDS_TARGET_ROLE` and the same remote runner stack):
+
+1. **Amazon Bedrock in the CI account.** The remote runner's deploy role allows
+   `bedrock:*`. The account must also have access to the two models the local
+   deployment's AWS check calls, the shipped defaults of the summary model and the
+   meeting assistant model ([Configuration Guide](configuration-guide.md)), in
+   `us-east-1` (the job's `LMA_LOCAL_NIGHTLY_BEDROCK_REGION`). For Anthropic models,
+   an account must have submitted Anthropic's use-case form once in the Amazon Bedrock
+   console. If the account cannot use them, the job fails at its first step that
+   needs AWS, `build, AWS check and start (./lma-local up)`, and the report quotes the
+   AWS check's message, which names the model and the Region.
+2. **The schedule.** **Build > Pipeline schedules > New schedule**: target branch
+   `staging_local_dep`, a nightly cron (for example `30 21 * * *` in the nightly's
+   time zone, after the integration nightly), and the single variable
+   `LOCAL_DEP_NIGHTLY` = `true`. Or with the API:
+
+   ```bash
+   glab api -X POST "projects/:id/pipeline_schedules" \
+     -f description="Local deployment nightly (staging_local_dep)" \
+     -f ref=staging_local_dep -f cron="30 21 * * *" \
+     -f cron_timezone="America/New_York" -f active=true
+   glab api -X POST "projects/:id/pipeline_schedules/<id>/variables" \
+     -f key=LOCAL_DEP_NIGHTLY -f value=true
+   ```
+
+To run it once by hand, on any branch that is also on the public repository: **Build
+> Pipelines > Run pipeline** with `LOCAL_DEP_NIGHTLY` = `true`, or
+`echo '{"ref":"<branch>","variables":[{"key":"LOCAL_DEP_NIGHTLY","value":"true"}]}' | glab api -X POST "projects/:id/pipeline" --input - -H "Content-Type: application/json"`,
+or `glab api -X POST "projects/:id/pipeline_schedules/<id>/play"` for the schedule's
+own branch. A run started by hand does not post to Slack.
+
+The same run without GitLab, in the remote runner of a development account:
+
+```bash
+python3 scripts/remote_run.py deploy --env LMA_LOCAL_AWS_REGION=us-east-1 -- \
+  python3 scripts/ci/local_deployment_nightly.py --buildkit-container \
+  --report /lma-remote/results/local-deployment-report.xml \
+  --logs /lma-remote/results/local-deployment-logs
+```
+
+or on any machine with Docker and AWS credentials, from the repository root:
+`python3 scripts/ci/local_deployment_nightly.py --report local-deployment-report.xml`.
+On a Mac, the project skill `.claude/skills/local-deployment-test/SKILL.md` runs these
+steps and the manual tests with a Claude Code session.
+
+### The GitHub nightly
+
+GitHub starts a scheduled workflow only from the default branch's copy of it, and
+`local-deployment.yml` is only on `staging_local_dep` until that branch is merged
+into `develop`. Its `schedule:` trigger therefore starts nothing yet; the nightly run
+is a `workflow_dispatch` of the workflow on `staging_local_dep`, which GitHub accepts
+from the API for a workflow file on any branch. Something on the default branch has to
+send it, and until something does there is no GitHub nightly, only the runs on pull
+requests and pushes. A small workflow on `develop` that runs
+`gh workflow run local-deployment.yml --ref staging_local_dep` on a schedule, with the
+repository's own `GITHUB_TOKEN` and `actions: write`, would send it; one is proposed in
+[pull request 1711](https://github.com/aws-samples/amazon-transcribe-live-meeting-assistant/pull/1711).
+Once `local-deployment.yml` is on `develop`, its own schedule runs it. To dispatch it
+by hand:
+
+```bash
+gh workflow run local-deployment.yml --ref staging_local_dep
+```
+
 ## See also
 
 - [`integ-tests/README.md`](../integ-tests/README.md) — what each test covers

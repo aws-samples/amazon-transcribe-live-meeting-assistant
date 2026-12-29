@@ -103,6 +103,10 @@ AREAS: dict[str, str] = {
         "the remote runner (scripts/remote_run.py, its build script and template, "
         "and its tests in scripts/ci, which the always-run CI tooling step runs)"
     ),
+    "local_nightly": (
+        "the local deployment's nightly run (scripts/ci/local_deployment_nightly.py), "
+        "and its tests in scripts/ci, which the always-run CI tooling step runs"
+    ),
     "partition_code": (
         "Python, TypeScript and JavaScript files and Step Functions definitions, "
         "which the ARN partition check reads wherever they are"
@@ -269,6 +273,12 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
     ("scripts/ci/remote_runner_build.sh", "remote_runner"),
     ("scripts/ci/test_remote_runner.py", "remote_runner"),
     ("scripts/ci/cfn/remote-runner.yml", "remote_runner"),
+    # The local deployment's nightly run with Amazon Bedrock on, which the GitLab
+    # job local_deployment_nightly hands to the remote runner. Its tests are in
+    # scripts/ci too; ruff covers both. Like the remote runner, it is first run for
+    # real by the next scheduled run (or a pipeline started by hand).
+    ("scripts/ci/local_deployment_nightly.py", "local_nightly"),
+    ("scripts/ci/test_local_deployment_nightly.py", "local_nightly"),
     ("scripts/ci/**", "workflow"),
     ("Makefile", "shared"),
     (".nvmrc", "shared"),
@@ -760,6 +770,7 @@ STEPS: dict[str, Step] = {
         "extension_e2e_python",
         "security_tests",
         "remote_runner",
+        "local_nightly",
     ),
     "sdk_cli": _step(
         "LMA SDK and CLI unit tests", "sdk_cli", "templates", "config_stacks", "test_fixtures"

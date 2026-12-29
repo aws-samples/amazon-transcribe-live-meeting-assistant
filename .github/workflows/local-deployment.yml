@@ -49,6 +49,14 @@ on:
   push:
     branches:
       - staging_local_dep
+  # Nightly, once this file is on the default branch: GitHub starts a schedule
+  # only from the default branch's copy of a workflow, so while the file is only
+  # on staging_local_dep this trigger starts nothing, and a nightly run needs a
+  # workflow_dispatch on that branch sent from the default branch
+  # (docs/scheduled-integration-tests.md#the-github-nightly). The run with Amazon
+  # Bedrock on is the GitLab job local_deployment_nightly.
+  schedule:
+    - cron: "17 6 * * *"
   workflow_dispatch:
 
 permissions:
@@ -81,7 +89,9 @@ jobs:
         run: make local-compose-check
 
       - name: Build and start the local deployment
-        run: ./lma-local up
+        # Once more after a pause: the base images come from public registries,
+        # which answer 429 Too Many Requests now and then. A broken build fails both.
+        run: ./lma-local up || { sleep 60; ./lma-local up; }
 
       - name: Check that only loopback ports are published
         run: |
