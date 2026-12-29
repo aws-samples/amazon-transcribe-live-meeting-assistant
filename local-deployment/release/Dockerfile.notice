@@ -1,4 +1,6 @@
 # syntax=docker/dockerfile:1
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
 #
 # A released image of the local deployment (docs/local-deployment-distribution.md):
 # the image the compose file builds (the `base` context, a bake target of

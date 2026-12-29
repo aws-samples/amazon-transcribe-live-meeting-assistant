@@ -140,13 +140,26 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Start a registry on 127.0.0.1
-        run: docker run -d --name registry -p 127.0.0.1:5000:5000 public.ecr.aws/docker/library/registry:2
+        # public.ecr.aws answers a burst of anonymous pulls from GitHub's runners
+        # with 429 Too Many Requests now and then: tried again after a pause.
+        run: |
+          for wait in 30 60 120 0; do
+            docker pull -q public.ecr.aws/docker/library/registry:2 && break
+            [ "$wait" -gt 0 ] || exit 1
+            sleep "$wait"
+          done
+          docker run -d --name registry -p 127.0.0.1:5000:5000 public.ecr.aws/docker/library/registry:2
 
       - name: Build two releases and their bundles
+        # Once more after a pause, for the same reason (the base images come from
+        # public.ecr.aws); the second try reuses what the first one built.
         run: |
           for n in 1 2; do
-            make local-release REGISTRY=localhost:5000/lma-local PLATFORMS=linux/amd64 \
-              VERSION="ci-${GITHUB_RUN_ID}-$n" RELEASE_ARGS="--no-attest --out $RUNNER_TEMP/release"
+            release() {
+              make local-release REGISTRY=localhost:5000/lma-local PLATFORMS=linux/amd64 \
+                VERSION="ci-${GITHUB_RUN_ID}-$n" RELEASE_ARGS="--no-attest --out $RUNNER_TEMP/release"
+            }
+            release || { sleep 60; release; }
           done
           ls -l "$RUNNER_TEMP"/release/*/
 

@@ -40,7 +40,9 @@ RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && rm -rf /var/lib/apt/lists/*
 
 # This pip package is BUILD-TIME ONLY: it downloads the patched Chromium into
-# CLOAKBROWSER_CACHE_DIR. Nothing at runtime imports it — the VP drives the
+# CLOAKBROWSER_CACHE_DIR. (An image built with VP_BROWSER_INSTALL=first-start,
+# below, runs the same `cloakbrowser install` where it runs, once, instead of
+# here.) Nothing at runtime imports it — the VP drives the
 # browser through the *npm* `cloakbrowser` client (src/index.ts), so this pin
 # and package.json must stay on the same version line to keep the wrapper that
 # lays the binary down in step with the client that launches it.

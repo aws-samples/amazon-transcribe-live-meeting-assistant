@@ -544,16 +544,17 @@ case "$command" in
         [ "$AWS_STATE" = "on" ] && assistant="--assistant"
         LMA_LOCAL_SMOKE_PASSWORD=$(password)
         export LMA_LOCAL_SMOKE_PASSWORD
-        # shellcheck disable=SC2046
-        compose run --rm --no-deps -T --entrypoint python3 \
-            --user "$LMA_LOCAL_UID:$LMA_LOCAL_GID" \
-            -e LMA_LOCAL_SMOKE_PASSWORD \
-            $( [ -n "$fixture" ] && printf -- '-v %s:/smoke/recording.wav:ro' "$fixture" ) \
-            lma /opt/lma/scripts/local/deployment_smoke.py \
+        # The smoke test's own arguments, then, in front, the container and,
+        # in a checkout, the recording's mount (one word, so any path works).
+        set -- lma /opt/lma/scripts/local/deployment_smoke.py \
             --base-url http://lma:8787 --host-header "127.0.0.1:$LMA_LOCAL_PORT" \
             --transcriber-url ws://transcriber:8080/api/v1/ws \
             --stream-url http://lma:8788/ \
             --wav "$wav" $assistant "$@"
+        [ -n "$fixture" ] && set -- -v "$fixture:/smoke/recording.wav:ro" "$@"
+        compose run --rm --no-deps -T --entrypoint python3 \
+            --user "$LMA_LOCAL_UID:$LMA_LOCAL_GID" \
+            -e LMA_LOCAL_SMOKE_PASSWORD "$@"
         ;;
     check-aws)
         docker_compose_ok
@@ -629,8 +630,9 @@ case "$command" in
             say "  Commit:    $commit"
         fi
         if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-            prepare
-            ids=$(compose --profile asr --profile vp ps -q 2>/dev/null || true)
+            # In a subshell: a release whose archives are not loaded yet has no
+            # images to name, which is no reason for `version` to fail.
+            ids=$( (prepare >/dev/null 2>&1 && compose --profile asr --profile vp ps -q) 2>/dev/null || true)
             if [ -n "$ids" ]; then
                 say "  Running:"
                 # shellcheck disable=SC2086
@@ -769,7 +771,9 @@ case "$command" in
         say "Installed release $newest (was $current); the previous one is in .lma-local/previous."
         cmp -s "$STATE_DIR/previous/config.env" "$ROOT/config.env" 2>/dev/null \
             || say "The bundle's config.env changed (your own settings belong in .lma-local/config.env)."
-        if [ -n "$running" ]; then
+        if ! grep -q '^LMA_LOCAL_RELEASE_DIGEST_[A-Z]*=sha256:' "$ROOT/images.env"; then
+            say "This release's images come as archives: load them with ./lma-local load <directory>, then run ./lma-local up."
+        elif [ -n "$running" ]; then
             say "Restarting it with the new images..."
             exec "$ROOT/lma-local" up
         fi

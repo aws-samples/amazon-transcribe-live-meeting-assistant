@@ -1,4 +1,6 @@
 # syntax=docker/dockerfile:1
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
 #
 # The source list of a released image (scripts/local/local_release.py): the
 # Debian source package and version of every Debian package in the image, and

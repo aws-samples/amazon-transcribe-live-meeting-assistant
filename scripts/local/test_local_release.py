@@ -63,9 +63,7 @@ def _builds():
 # ── what a release builds ───────────────────────────────────────────────────
 
 
-def test_a_release_builds_what_the_compose_file_builds_and_not_the_published_images() -> (
-    None
-):
+def test_a_release_builds_what_the_compose_file_builds_and_not_the_published_images() -> None:
     builds, upstream = _builds()
     assert sorted(builds) == ["asr", "server", "transcriber", "vp"]
     assert upstream == [DYNAMODB]
@@ -98,17 +96,13 @@ def _bake(**kw):
 def test_the_virtual_participant_is_built_without_the_browser_binary() -> None:
     args = _bake()["target"]["vp-base"]["args"]
     assert args["VP_BROWSER_INSTALL"] == "first-start"
-    dockerfile = (
-        REPO / "lma-virtual-participant-stack" / "backend" / "Dockerfile"
-    ).read_text()
+    dockerfile = (REPO / "lma-virtual-participant-stack" / "backend" / "Dockerfile").read_text()
     # The default keeps the binary in the image a stack builds.
     assert "ARG VP_BROWSER_INSTALL=build" in dockerfile
     assert "first-start)" in dockerfile
 
 
-def test_every_released_image_is_multi_platform_labelled_and_carries_the_notices() -> (
-    None
-):
+def test_every_released_image_is_multi_platform_labelled_and_carries_the_notices() -> None:
     bake = _bake()
     assert bake["group"]["default"]["targets"] == ["asr", "server", "transcriber", "vp"]
     for name in ("asr", "server", "transcriber", "vp"):
@@ -138,12 +132,8 @@ def test_one_repository_holds_every_image_with_the_single_repo_layout() -> None:
 
 
 def test_an_archive_is_one_platform_in_the_form_docker_load_reads() -> None:
-    bake = _bake(
-        output="archive", platforms=["linux/arm64"], archive_dir="/out/images-arm64"
-    )
-    assert bake["target"]["vp"]["output"] == [
-        "type=docker,dest=/out/images-arm64/vp.tar"
-    ]
+    bake = _bake(output="archive", platforms=["linux/arm64"], archive_dir="/out/images-arm64")
+    assert bake["target"]["vp"]["output"] == ["type=docker,dest=/out/images-arm64/vp.tar"]
     assert "attest" not in bake["target"]["vp"]
     with pytest.raises(ValueError):
         _bake(output="archive")
@@ -151,9 +141,7 @@ def test_an_archive_is_one_platform_in_the_form_docker_load_reads() -> None:
 
 def test_a_registry_on_this_machine_is_pushed_to_over_http() -> None:
     bake = _bake(registry="localhost:5000/lma")
-    assert bake["target"]["server"]["output"] == [
-        "type=image,push=true,registry.insecure=true"
-    ]
+    assert bake["target"]["server"]["output"] == ["type=image,push=true,registry.insecure=true"]
 
 
 @pytest.mark.parametrize(
@@ -171,9 +159,7 @@ def test_public_and_malformed_registries_are_refused(registry) -> None:
         local_release.check_registry(registry)
 
 
-@pytest.mark.parametrize(
-    "registry", ["ghcr.io/example-org", "localhost:5000/lma", f"{REGISTRY}/"]
-)
+@pytest.mark.parametrize("registry", ["ghcr.io/example-org", "localhost:5000/lma", f"{REGISTRY}/"])
 def test_private_registries_are_accepted(registry) -> None:
     assert local_release.check_registry(registry) == registry.rstrip("/")
 
@@ -188,9 +174,7 @@ def test_the_pushed_digests_are_read_from_the_build_metadata() -> None:
 
 def test_an_asr_bundle_that_is_not_redistributable_needs_an_opt_in() -> None:
     catalog = json.loads(local_release.CATALOG.read_text())
-    restricted = [
-        b["id"] for b in catalog["bundles"] if b.get("redistributable") is not True
-    ]
+    restricted = [b["id"] for b in catalog["bundles"] if b.get("redistributable") is not True]
     assert restricted, "the catalog has no restricted bundle to test with"
     with pytest.raises(local_release.ReleaseError):
         local_release.asr_bundle_entry(restricted[0])
@@ -204,13 +188,10 @@ def test_the_asr_image_attributes_each_of_its_models() -> None:
         "titanet-small",
         "pyannote-segmentation-3-0",
     ]
-    notice = local_release.asr_models_notice(
-        "fastconformer-titanet-small", entry, models
-    )
+    notice = local_release.asr_models_notice("fastconformer-titanet-small", entry, models)
     assert "https://creativecommons.org/licenses/by/4.0/" in notice
     assert (
-        "https://huggingface.co/nvidia/stt_en_fastconformer_hybrid_large_streaming_multi"
-        in notice
+        "https://huggingface.co/nvidia/stt_en_fastconformer_hybrid_large_streaming_multi" in notice
     )
     assert "k2-fsa" in notice
 
@@ -223,9 +204,7 @@ def _bundle_compose() -> dict:
     return yaml.safe_load(text)
 
 
-def test_the_bundle_compose_file_builds_nothing_and_names_each_image_by_digest() -> (
-    None
-):
+def test_the_bundle_compose_file_builds_nothing_and_names_each_image_by_digest() -> None:
     services = _bundle_compose()["services"]
     for name, spec in services.items():
         assert "build" not in spec, name
@@ -252,9 +231,7 @@ def test_a_published_image_without_a_digest_is_refused() -> None:
 
 
 def test_the_bundle_overlay_installs_the_browser_once_and_mounts_it_read_only() -> None:
-    overlay = yaml.safe_load(
-        (local_release.RELEASE_DIR / "docker-compose.bundle.yml").read_text()
-    )
+    overlay = yaml.safe_load((local_release.RELEASE_DIR / "docker-compose.bundle.yml").read_text())
     browser = overlay["services"]["vp-browser"]
     assert browser["entrypoint"] == ["python", "-m", "cloakbrowser", "install"]
     assert browser["profiles"] == ["vp"]
@@ -262,9 +239,7 @@ def test_the_bundle_overlay_installs_the_browser_once_and_mounts_it_read_only() 
     assert "vp-browser:/opt/cloakbrowser" in browser["volumes"]
     vp = overlay["services"]["vp"]
     assert vp["volumes"] == ["vp-browser:/opt/cloakbrowser:ro"]
-    assert (
-        vp["depends_on"]["vp-browser"]["condition"] == "service_completed_successfully"
-    )
+    assert vp["depends_on"]["vp-browser"]["condition"] == "service_completed_successfully"
 
 
 def _write_bundle(out: Path, version: str = "1.2.3", **kw) -> dict:
@@ -314,9 +289,7 @@ def test_the_bundle_holds_the_launcher_compose_presets_readme_and_licences_and_n
         "licenses/ASR_MODELS.md",
     ):
         assert f in files, f
-    assert not [
-        f for f in files if f.endswith((".py", ".ts", ".js", ".mjs", ".tsx", ".jsx"))
-    ]
+    assert not [f for f in files if f.endswith((".py", ".ts", ".js", ".mjs", ".tsx", ".jsx"))]
     assert "1.2.3" in (root / "README.md").read_text()
     assert "@VERSION@" not in (root / "README.md").read_text()
     manifest = json.loads((root / "manifest.json").read_text())
@@ -354,17 +327,12 @@ def test_the_tar_and_zip_hold_the_same_files_with_the_launcher_executable(
 
 def test_the_release_checksums_and_update_pointer_name_the_archive(tmp_path) -> None:
     paths = _write_bundle(tmp_path, update_url_base="https://example.internal/lma/")
-    sums = dict(
-        reversed(line.split("  ", 1)) for line in paths["sums"].read_text().splitlines()
-    )
+    sums = dict(reversed(line.split("  ", 1)) for line in paths["sums"].read_text().splitlines())
     assert sums["lma-local-1.2.3.tar.gz"] == _sha256(paths["tar.gz"])
     assert sums["lma-local-1.2.3.zip"] == _sha256(paths["zip"])
     latest = paths["latest"].read_text()
     assert "LMA_LOCAL_BUNDLE_VERSION=1.2.3\n" in latest
-    assert (
-        "LMA_LOCAL_BUNDLE_URL=https://example.internal/lma/lma-local-1.2.3.tar.gz\n"
-        in latest
-    )
+    assert "LMA_LOCAL_BUNDLE_URL=https://example.internal/lma/lma-local-1.2.3.tar.gz\n" in latest
     assert f"LMA_LOCAL_BUNDLE_SHA256={_sha256(paths['tar.gz'])}\n" in latest
 
 
@@ -415,6 +383,7 @@ case "$1" in
             *" exec "*) echo '{"ok": true}'; exit 0 ;;
         esac
         env | grep '^LMA_LOCAL_IMAGE_' | sed 's/^/ENV /' >> "$FAKE_DOCKER_LOG"
+        for arg in "$@"; do printf 'ARG[%s]\n' "$arg" >> "$FAKE_DOCKER_LOG"; done
         exit 0 ;;
 esac
 exit 0
@@ -427,9 +396,7 @@ def _environment(tmp_path: Path, **extra) -> dict:
     docker = bin_dir / "docker"
     docker.write_text(FAKE_DOCKER)
     docker.chmod(0o755)
-    env = {
-        k: v for k, v in os.environ.items() if not k.startswith(("LMA_LOCAL_", "AWS_"))
-    }
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("LMA_LOCAL_", "AWS_"))}
     env.update(
         PATH=f"{bin_dir}{os.pathsep}{env.get('PATH', '')}",
         FAKE_DOCKER_LOG=str(tmp_path / "docker.log"),
@@ -482,10 +449,7 @@ def test_up_in_a_bundle_pulls_by_digest_and_never_builds(tmp_path) -> None:
         for c in compose_calls
         if "version" not in c
     )
-    assert (
-        f"ENV LMA_LOCAL_IMAGE_SERVER={REGISTRY}/lma-local-server@{DIGESTS['server']}"
-        in calls
-    )
+    assert f"ENV LMA_LOCAL_IMAGE_SERVER={REGISTRY}/lma-local-server@{DIGESTS['server']}" in calls
     assert f"ENV LMA_LOCAL_IMAGE_VP={REGISTRY}/lma-local-vp@{DIGESTS['vp']}" in calls
 
 
@@ -496,23 +460,17 @@ def test_a_mirror_serves_the_same_digests(tmp_path) -> None:
         _environment(tmp_path, LMA_LOCAL_REGISTRY="mirror.example.com/lma"),
         "pull",
     )
-    assert f"ENV LMA_LOCAL_IMAGE_ASR=mirror.example.com/lma@{DIGESTS['asr']}" in _calls(
-        tmp_path
-    )
+    assert f"ENV LMA_LOCAL_IMAGE_ASR=mirror.example.com/lma@{DIGESTS['asr']}" in _calls(tmp_path)
 
 
 def test_the_bundle_presets_apply_under_the_users_own_settings_and_the_shell(
     tmp_path,
 ) -> None:
     config = tmp_path / "it.env"
-    config.write_text(
-        "LMA_LOCAL_PORT=8000\nLMA_LOCAL_AWS_REGION=eu-west-1\nLMA_LOCAL_VP_SLOTS=2\n"
-    )
+    config.write_text("LMA_LOCAL_PORT=8000\nLMA_LOCAL_AWS_REGION=eu-west-1\nLMA_LOCAL_VP_SLOTS=2\n")
     root = _install(tmp_path, config_file=config)
     (root / ".lma-local").mkdir()
-    (root / ".lma-local" / "config.env").write_text(
-        "LMA_LOCAL_PORT=9000\nLMA_LOCAL_VP_SLOTS=3\n"
-    )
+    (root / ".lma-local" / "config.env").write_text("LMA_LOCAL_PORT=9000\nLMA_LOCAL_VP_SLOTS=3\n")
     env = _environment(tmp_path, LMA_LOCAL_VP_SLOTS="4")
     lines = _run(root, env, "settings").stdout.splitlines()
     assert "LMA_LOCAL_AWS_REGION=eu-west-1" in lines  # the preset
@@ -584,9 +542,8 @@ def test_update_restarts_a_running_deployment_with_the_new_images(tmp_path) -> N
     env = _environment(tmp_path, FAKE_DOCKER_RUNNING="1")
     result = _run(root, env, "update", str(new["tar.gz"]))
     assert "Restarting it with the new images" in result.stdout
-    assert (
-        f"ENV LMA_LOCAL_IMAGE_SERVER={REGISTRY}/lma-local-server@sha256:{'f' * 64}"
-        in _calls(tmp_path)
+    assert f"ENV LMA_LOCAL_IMAGE_SERVER={REGISTRY}/lma-local-server@sha256:{'f' * 64}" in _calls(
+        tmp_path
     )
 
 
@@ -708,3 +665,54 @@ def test_load_refuses_an_archive_that_does_not_match(tmp_path) -> None:
     )
     assert result.returncode != 0 and "does not match" in result.stderr
     assert not (root / ".lma-local" / "loaded-images.env").exists()
+
+
+def test_smoke_in_a_bundle_streams_the_recording_its_server_image_carries(tmp_path) -> None:
+    root = _install(tmp_path)
+    _run(root, _environment(tmp_path), "smoke")
+    calls = _calls(tmp_path)
+    assert "ARG[/opt/lma/fixtures/stereo-demo-call.wav]" in calls
+    assert not [c for c in calls if c.startswith("ARG[-v]")]
+
+
+def test_smoke_in_a_checkout_mounts_the_recording_as_one_argument_whatever_its_path(
+    tmp_path,
+) -> None:
+    checkout = tmp_path / "my checkout"
+    (checkout / "local-deployment").mkdir(parents=True)
+    for f in ("docker-compose.yml", "docker-compose.aws.yml", "docker-compose.transcribe.yml"):
+        (checkout / "local-deployment" / f).write_text((REPO / "local-deployment" / f).read_text())
+    fixture = (
+        checkout / "utilities" / "load-simulator" / "lma_load" / "fixtures" / "stereo-demo-call.wav"
+    )
+    fixture.parent.mkdir(parents=True)
+    fixture.write_bytes(b"RIFF")
+    (checkout / "lma-local").write_text((REPO / "lma-local").read_text())
+    _run(checkout, _environment(tmp_path), "smoke")
+    calls = _calls(tmp_path)
+    i = calls.index("ARG[-v]")
+    assert calls[i + 1] == f"ARG[{fixture}:/smoke/recording.wav:ro]"
+    assert "ARG[/smoke/recording.wav]" in calls
+
+
+def test_version_works_before_an_archive_release_is_loaded(tmp_path) -> None:
+    root = _install(
+        tmp_path, "1.2.3", digests=None, archives={"amd64": {"images-amd64/server.tar": "0" * 64}}
+    )
+    out = _run(root, _environment(tmp_path), "version").stdout
+    assert "LMA local deployment 1.2.3 (release bundle)" in out
+
+
+def test_update_to_an_archive_release_says_to_load_it_instead_of_starting(tmp_path) -> None:
+    root = _install(tmp_path, "1.2.3")
+    new = _write_bundle(
+        tmp_path / "release-1.2.4",
+        version="1.2.4",
+        digests=None,
+        archives={"amd64": {"images-amd64/server.tar": "0" * 64}},
+    )
+    result = _run(
+        root, _environment(tmp_path, FAKE_DOCKER_RUNNING="1"), "update", str(new["tar.gz"])
+    )
+    assert "./lma-local load" in result.stdout
+    assert "Restarting" not in result.stdout

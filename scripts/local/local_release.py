@@ -105,18 +105,14 @@ class ReleaseError(Exception):
 
 def check_version(version: str) -> str:
     if not VERSION_RE.match(version):
-        raise ReleaseError(
-            f"version {version!r} must be letters, digits and . + _ - (64 at most)"
-        )
+        raise ReleaseError(f"version {version!r} must be letters, digits and . + _ - (64 at most)")
     return version
 
 
 def check_registry(registry: str) -> str:
     registry = registry.rstrip("/")
     host = registry.split("/", 1)[0]
-    if not REGISTRY_RE.match(registry) or not (
-        "." in host or ":" in host or host == "localhost"
-    ):
+    if not REGISTRY_RE.match(registry) or not ("." in host or ":" in host or host == "localhost"):
         raise ReleaseError(
             f"registry {registry!r} must be a registry host and an optional path, for example "
             "<account-id>.dkr.ecr.us-west-2.amazonaws.com/lma-local or ghcr.io/example-org"
@@ -174,9 +170,7 @@ def compose_config(asr_bundle: str) -> str:
     ).stdout
 
 
-def compose_images(
-    asr_bundle: str, compose_json: str | None = None
-) -> tuple[dict, list]:
+def compose_images(asr_bundle: str, compose_json: str | None = None) -> tuple[dict, list]:
     """What local-deployment/docker-compose.yml builds, as docker compose
     resolves it (so a release builds exactly what `./lma-local up` builds), and
     the images it runs as published, which a release does not rebuild.
@@ -189,9 +183,7 @@ def compose_images(
         build = spec.get("build")
         if build:
             if "context" not in build:
-                raise ReleaseError(
-                    f"the compose service {service!r} has no build context"
-                )
+                raise ReleaseError(f"the compose service {service!r} has no build context")
             builds[image_name(service)] = {
                 "context": build["context"],
                 "dockerfile": build.get("dockerfile", "Dockerfile"),
@@ -211,9 +203,7 @@ def compose_images(
     return builds, upstream
 
 
-def asr_bundle_entry(
-    asr_bundle: str, allow_restricted: bool = False
-) -> tuple[dict, list]:
+def asr_bundle_entry(asr_bundle: str, allow_restricted: bool = False) -> tuple[dict, list]:
     """The catalog's bundle, and the models it downloads into the ASR image.
     A bundle the catalog does not mark redistributable is refused unless the
     builder opts in (its weights end up in an image others receive)."""
@@ -244,11 +234,7 @@ def asr_bundle_entry(
     }
     used = []
     for key, model_id in entry.items():
-        if (
-            (key == "modelId" or key.endswith("ModelId"))
-            and model_id
-            and model_id != "none"
-        ):
+        if (key == "modelId" or key.endswith("ModelId")) and model_id and model_id != "none":
             if model_id not in models:
                 raise ReleaseError(
                     f"ASR bundle {asr_bundle!r} names a model {model_id!r} the catalog lacks"
@@ -301,16 +287,12 @@ def resolve_upstream_digest(ref: str, attempts: int = 4) -> str:
             capture_output=True,
             text=True,
         )
-        m = re.search(
-            r"^Digest:\s+(sha256:[0-9a-f]{64})\s*$", result.stdout, re.MULTILINE
-        )
+        m = re.search(r"^Digest:\s+(sha256:[0-9a-f]{64})\s*$", result.stdout, re.MULTILINE)
         if result.returncode == 0 and m:
             return m.group(1)
         if attempt + 1 < attempts:
             time.sleep(5 * (attempt + 1))
-    raise ReleaseError(
-        f"could not read the digest of {ref}: {result.stderr.strip()[-300:]}"
-    )
+    raise ReleaseError(f"could not read the digest of {ref}: {result.stderr.strip()[-300:]}")
 
 
 # --- the bake file ----------------------------------------------------------
@@ -422,9 +404,7 @@ def digests_from_metadata(metadata: dict, names) -> dict:
     for name in names:
         digest = (metadata.get(name) or {}).get("containerimage.digest", "")
         if not DIGEST_RE.match(digest):
-            raise ReleaseError(
-                f"no pushed digest for the {name} image in the build metadata"
-            )
+            raise ReleaseError(f"no pushed digest for the {name} image in the build metadata")
         out[name] = digest
     return out
 
@@ -475,9 +455,7 @@ def bundle_compose(text: str, built: set, upstream_digests: dict) -> str:
         if indent == 0 and line.strip():
             in_services = line.rstrip() == "services:"
             service = None
-        elif (
-            in_services and indent == 2 and re.match(r"^  [a-z][a-z0-9_-]*:\s*$", line)
-        ):
+        elif in_services and indent == 2 and re.match(r"^  [a-z][a-z0-9_-]*:\s*$", line):
             service = line.strip()[:-1]
         if in_services and service and indent == 4:
             if re.match(r"^    build:", line):
@@ -505,9 +483,7 @@ def bundle_compose(text: str, built: set, upstream_digests: dict) -> str:
         out.append(line)
     missing = built - seen
     if missing:
-        raise ReleaseError(
-            f"no image line for {', '.join(sorted(missing))} in the compose file"
-        )
+        raise ReleaseError(f"no image line for {', '.join(sorted(missing))} in the compose file")
     return BUNDLE_COMPOSE_HEADER + "\n" + "\n".join(out).rstrip("\n") + "\n"
 
 
@@ -539,9 +515,7 @@ def images_env(
     ]
     for name in names:
         key = name.upper()
-        lines.append(
-            f"LMA_LOCAL_RELEASE_TAG_{key}={image_tag(name, version, single_repo)}"
-        )
+        lines.append(f"LMA_LOCAL_RELEASE_TAG_{key}={image_tag(name, version, single_repo)}")
         lines.append(f"LMA_LOCAL_RELEASE_DIGEST_{key}={(digests or {}).get(name, '')}")
     return "\n".join(lines) + "\n"
 
@@ -614,9 +588,7 @@ def write_bundle(
     shutil.copy2(REPO / "lma-local", root / "lma-local")
     os.chmod(root / "lma-local", 0o755)
     (root / "compose" / "docker-compose.yml").write_text(
-        bundle_compose(
-            (COMPOSE_DIR / "docker-compose.yml").read_text(), set(names), upstream
-        )
+        bundle_compose((COMPOSE_DIR / "docker-compose.yml").read_text(), set(names), upstream)
     )
     for overlay in ("docker-compose.aws.yml", "docker-compose.transcribe.yml"):
         text = (COMPOSE_DIR / overlay).read_text()
@@ -656,9 +628,7 @@ def write_bundle(
     licenses = root / "licenses"
     copy_licenses(licenses)
     entry, models = asr_bundle_entry(asr_bundle, allow_restricted=True)
-    (licenses / "ASR_MODELS.md").write_text(
-        asr_models_notice(asr_bundle, entry, models)
-    )
+    (licenses / "ASR_MODELS.md").write_text(asr_models_notice(asr_bundle, entry, models))
     # Each image's Debian source packages, per platform: what the written offer
     # in THIRD_PARTY_NOTICES.md covers.
     if sources_dir and sources_dir.is_dir():
@@ -715,9 +685,7 @@ def write_bundle(
     sums = {tgz.name: sha256_file(tgz), zipf.name: sha256_file(zipf)}
     for arch_archives in (archives or {}).values():
         sums.update(arch_archives)
-    (out_dir / "SHA256SUMS").write_text(
-        "".join(f"{d}  {n}\n" for n, d in sorted(sums.items()))
-    )
+    (out_dir / "SHA256SUMS").write_text("".join(f"{d}  {n}\n" for n, d in sorted(sums.items())))
     latest = out_dir / "lma-local-latest.env"
     base = (update_url_base.rstrip("/") + "/") if update_url_base else ""
     latest.write_text(
@@ -811,9 +779,7 @@ def ensure_builder(name: str) -> None:
         )
 
 
-def stage_notice_contexts(
-    root: Path, names, asr_bundle: str, allow_restricted: bool
-) -> None:
+def stage_notice_contexts(root: Path, names, asr_bundle: str, allow_restricted: bool) -> None:
     """One build context per image: the notice Dockerfile and the licence
     files, and for the ASR image the attribution of its models."""
     if root.exists():
@@ -869,23 +835,17 @@ def release(args) -> int:
     platforms = [p.strip() for p in args.platforms.split(",") if p.strip()]
     for p in platforms:
         if p not in DEFAULT_PLATFORMS:
-            raise ReleaseError(
-                f"platform {p!r}: linux/amd64 and linux/arm64 are supported"
-            )
+            raise ReleaseError(f"platform {p!r}: linux/amd64 and linux/arm64 are supported")
     if args.no_push and not args.archive:
-        raise ReleaseError(
-            "--no-push needs --archive: there would be nothing to hand out"
-        )
+        raise ReleaseError("--no-push needs --archive: there would be nothing to hand out")
     commit = git_commit(args.allow_dirty)
-    created = _dt.datetime.now(_dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    created = _dt.datetime.now(_dt.timezone.utc)  # noqa: UP017 (datetime.UTC needs Python 3.11; this runs on 3.9).strftime("%Y-%m-%dT%H:%M:%SZ")
     out_dir = Path(args.out).resolve() / version
     work = out_dir / "work"
     work.mkdir(parents=True, exist_ok=True)
     builds, upstream_refs = compose_images(asr_bundle)
     names = list(builds)
-    stage_notice_contexts(
-        work / "notice", names, asr_bundle, args.allow_restricted_asr_bundle
-    )
+    stage_notice_contexts(work / "notice", names, asr_bundle, args.allow_restricted_asr_bundle)
     common = {
         "registry": registry,
         "version": version,
@@ -925,9 +885,7 @@ def release(args) -> int:
             sources_dir=str(sources_dir),
             **common,
         )
-        digests = digests_from_metadata(
-            run_bake(args.builder, bake, work, "push"), names
-        )
+        digests = digests_from_metadata(run_bake(args.builder, bake, work, "push"), names)
 
     archives = {}
     if args.archive:
@@ -945,8 +903,7 @@ def release(args) -> int:
             )
             run_bake(args.builder, bake, work, f"archive-{arch}")
             archives[arch] = {
-                f"{arch_dir.name}/{n}.tar": sha256_file(arch_dir / f"{n}.tar")
-                for n in names
+                f"{arch_dir.name}/{n}.tar": sha256_file(arch_dir / f"{n}.tar") for n in names
             }
 
     images = {
@@ -986,9 +943,7 @@ def release(args) -> int:
 
 def bundle(args) -> int:
     images = json.loads(Path(args.images).read_text())
-    out_dir = (
-        Path(args.out).resolve() if args.out else Path(args.images).resolve().parent
-    )
+    out_dir = Path(args.out).resolve() if args.out else Path(args.images).resolve().parent
     paths = write_bundle(
         out_dir,
         version=check_version(images["version"]),
@@ -1020,9 +975,7 @@ def _report(paths: dict, images: dict) -> None:
     for ref, digest in (images.get("upstream") or {}).items():
         print(f"  {'(upstream)':12} {ref}@{digest}")
     for arch, files in (images.get("archives") or {}).items():
-        print(
-            f"  archives ({arch}): {len(files)} in {paths['dir'].parent}/images-{arch}"
-        )
+        print(f"  archives ({arch}): {len(files)} in {paths['dir'].parent}/images-{arch}")
     print(f"  bundle:  {paths['tar.gz']}")
     print(f"           {paths['zip']}")
     print(f"  sums:    {paths['sums']}")
@@ -1073,9 +1026,7 @@ def main(argv=None) -> int:
         action="store_true",
         help="also write per-architecture image archives for ./lma-local load",
     )
-    r.add_argument(
-        "--no-push", action="store_true", help="with --archive: write the archives only"
-    )
+    r.add_argument("--no-push", action="store_true", help="with --archive: write the archives only")
     r.add_argument(
         "--no-attest",
         action="store_true",
@@ -1092,9 +1043,7 @@ def main(argv=None) -> int:
         action="store_true",
         help="release a working tree with uncommitted changes",
     )
-    r.add_argument(
-        "--dry-run", action="store_true", help="print the bake file and stop"
-    )
+    r.add_argument("--dry-run", action="store_true", help="print the bake file and stop")
     r.set_defaults(func=release)
 
     b = sub.add_parser(
