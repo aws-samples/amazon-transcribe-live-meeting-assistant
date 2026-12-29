@@ -706,6 +706,22 @@ def test_a_reply_confirms_the_record_only_under_its_senders_name() -> None:
     assert pure.verdict(parsed, record, (), None, *phrases)["Verdict"] == "confirmed"
 
 
+def test_a_reply_phrase_in_a_notice_posted_twice_does_not_confirm_the_record() -> None:
+    # The notice is in view twice, the second time after the line the Virtual
+    # Participant posts when Bo Chen joins; Bo Chen typed nothing.
+    record = [chat("Bo Chen", "objection")]
+    shown = [{"name": "Bo Chen", "text": "I object", "decision": "objection"}]
+    phrases = (["I consent"], ["I object"])
+    transcript = f"{NOTICE}\nBo Chen joined - resending the consent notice.\n{NOTICE}"
+    parsed = read(answer(replies=shown), transcript=transcript)
+    assert "object" not in parsed["ReplyTranscript"]
+    judged = pure.verdict(parsed, record, (), None, *phrases)
+    assert judged["Verdict"] == "not_visible" and judged["MissingParticipants"] == ["Bo Chen"]
+    # Bo Chen's own reply after the second notice still confirms it.
+    parsed = read(answer(replies=shown), transcript=f"{transcript}\nBo Chen\nI object")
+    assert pure.verdict(parsed, record, (), None, *phrases)["Verdict"] == "confirmed"
+
+
 def test_without_notices_keeps_the_text_around_a_notice_in_view() -> None:
     assert pure.without_notices(None, [NOTICE]) is None
     assert pure.without_notices(f"{NOTICE}\nBo Chen\nI object", [NOTICE]) == "bo chen i object"
