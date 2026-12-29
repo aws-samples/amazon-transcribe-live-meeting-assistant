@@ -151,7 +151,7 @@ PYTHONPATH=lib/lma_sdk python3 -m lma_sdk._core.sources pin       # after a chan
 PYTHONPATH=lib/lma_sdk python3 -m lma_sdk._core.sources check     # what CI checks
 ```
 
-`pin NAME VERSION --like OLD` copies the entry of the old version with the version replaced in its URLs and file names, downloads the files and records their SHA-256s, and rewrites the notices. Check the new SHA-256 against the publisher's own checksum (nodejs.org's `SHASUMS256.txt`, PyPI's or npm's registry metadata, `rpm -K` on a source RPM) before committing, and remove the entry of the version no image has any more.
+`pin NAME VERSION --like OLD` works for PyPI, npm, Node.js and CPython entries: it copies the old version's entry, looks the new file up in the publisher's own index (PyPI's JSON API, the npm registry, nodejs.org's `SHASUMS256.txt`; python.org has none, so a CPython tarball is checked only by HTTPS), downloads it, stops if it differs from the index's SHA-256 or SHA-512 integrity, records its SHA-256 and size, and rewrites the notices. Review the copied `where` text, and remove the entry of the version no artifact has any more. A source RPM or the ffmpeg archive is added by hand: copy the entry, set the new file names and addresses (for a source RPM, the URL `dnf download --source --url` prints in an Amazon Linux 2023 container of the base image's release, checked with `rpm -K`; for Debian's ffmpeg source package, its files on `deb.debian.org` and `snapshot.debian.org`) with a SHA-256 of 64 zeros, and run `pin` with no arguments, which downloads them, records their SHA-256s and assembles and pins the archive.
 
 ### Keeping release artifacts
 

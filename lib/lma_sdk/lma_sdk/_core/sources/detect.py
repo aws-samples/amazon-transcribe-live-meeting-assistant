@@ -9,7 +9,7 @@ Three kinds of finding, each a component name and an exact version:
 * a **detector** of the spec matched an entry of an image layer (or of a zip): its
   path, and optionally its content, name the component and version. This is how
   binaries that no package database records are found (Node.js by the headers URL
-  compiled into it, CPython by ``patchlevel.h``, the static ffmpeg by its
+  compiled into it, CPython by ``patchlevel.h``, the ffmpeg LMA builds, by its
   ``SOURCE.txt``, the Amazon Linux libraries in ``/var/lang`` by their ELF package
   notes, pip's vendored certifi by its ``__version__``);
 * a PyPI distribution (``*.dist-info/METADATA``) or an npm package
@@ -213,6 +213,42 @@ def scan_lockfile(path: Path) -> list:
             name = entry.get("name") or key.rsplit("node_modules/", 1)[-1]
             found.append(Finding(name, str(entry.get("version", "")), f"{path.name}:{key}", "npm", licence))
     return found
+
+
+def scan_vendored(path: Path) -> list:
+    """The entries of a list of vendored files (the web UI's ``notices/vendored.json``:
+    name, version, license) whose licence is copyleft."""
+    found: list = []
+    for item in json.loads(Path(path).read_text(encoding="utf-8")):
+        if COPYLEFT.search(str(item.get("license", ""))):
+            found.append(Finding(item["name"].lower(), str(item.get("version", "")), f"{path.name}:{item['name']}",
+                                 "npm", item["license"]))
+    return found
+
+
+def scan_listing(path: Path) -> list:
+    """An npm lockfile's or a vendored list's findings, by the file's name."""
+    return scan_lockfile(path) if Path(path).name.endswith("package-lock.json") else scan_vendored(path)
+
+
+def check_listings(spec: Spec, project_dir: Path) -> list:
+    """Problems with the lockfiles and vendored lists the spec names, checked by group.
+
+    A group found only from such files (``"detectFrom": "lockfile"``, the web UI) is
+    complete: what it lists must also be in one of its files.
+    """
+    problems: list = []
+    by_group: dict = {}
+    for relative, group in sorted(spec.lockfiles.items()):
+        path = Path(project_dir) / relative
+        if not path.is_file():
+            problems.append(f"{relative}, which the spec names, is missing")
+            continue
+        by_group.setdefault(group, {})[relative] = scan_listing(path)
+    for group, findings in sorted(by_group.items()):
+        complete = spec.groups[group].get("detectFrom") == "lockfile"
+        problems += check_group(spec, group, findings, complete)
+    return problems
 
 
 def check_group(spec: Spec, group: str, findings: dict, complete: bool) -> list:

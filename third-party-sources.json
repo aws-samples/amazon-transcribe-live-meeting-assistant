@@ -118,7 +118,7 @@
     "websocket-transcriber"
    ],
    "ext": "tar",
-   "sha256": "c3f4ab036f97ebd5125a2ea31945ae0097314a8f8f32ff8c90233d45b26e0fd4",
+   "sha256": "07fac9f381f0e15b2db4593c808a74ef5bab751c23eee17ea64ef173cd912168",
    "size": 10106880,
    "downloads": [
     {
@@ -161,7 +161,7 @@
    "buildFrom": {
     "dockerfile": "lma-websocket-transcriber-stack/source/app/Dockerfile",
     "stage": "ffmpeg-build",
-    "generatedSha256": "1bc2369d87dc063aa8fad8bb96054d705e76d65d1061ef6353b0e595227a2594"
+    "generatedSha256": "bd97789fc9a2c709d72dde4b3a33c044e36d5891b9c09144b57b440476ef0eb7"
    },
    "where": {
     "websocket-transcriber": "/usr/local/bin/ffmpeg (static); licence and build configuration in /usr/share/doc/lma/ffmpeg/"

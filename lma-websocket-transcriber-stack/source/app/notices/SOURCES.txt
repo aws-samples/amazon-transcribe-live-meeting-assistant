@@ -24,7 +24,7 @@ version (see DEBIAN-SOURCES.txt, where the image has one).
     in this image: /usr/local/bin/ffmpeg (static); licence and build configuration in /usr/share/doc/lma/ffmpeg/
     source: one tar file holding Debian's source package ffmpeg 7:5.1.9-0+deb12u1 (the .dsc, the upstream .orig.tar.xz and its .asc signature, and the .debian.tar.xz), build.sh with the exact ./configure flags, and the image's ffmpeg-build Dockerfile stage
     file: sources/ffmpeg-5.1.9-0_deb12u1.tar
-    SHA-256 c3f4ab036f97ebd5125a2ea31945ae0097314a8f8f32ff8c90233d45b26e0fd4
+    SHA-256 07fac9f381f0e15b2db4593c808a74ef5bab751c23eee17ea64ef173cd912168
     upstream: https://snapshot.debian.org/package/ffmpeg/7:5.1.9-0+deb12u1/
 
   nodejs 22.24.0

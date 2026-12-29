@@ -15,7 +15,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from botocore.exceptions import ClientError
-
 from lma_sdk._core import publish as publish_module
 from lma_sdk._core.sources import __main__ as cli
 from lma_sdk._core.sources import collect, detect
@@ -244,7 +243,7 @@ def test_a_new_copyleft_runtime_package_in_a_lockfile_fails_the_offline_check(tm
         target = tmp_path / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         data = json.loads((REPO / relative).read_text(encoding="utf-8"))
-        if relative.startswith("lma-ai-stack/source/ui/"):
+        if relative == "lma-ai-stack/source/ui/package-lock.json":
             data["packages"]["node_modules/new-mpl-thing"] = {"version": "1.0.0", "license": "MPL-2.0"}
         target.write_text(json.dumps(data))
     data = copy.deepcopy(REPO_SPEC)
@@ -255,6 +254,28 @@ def test_a_new_copyleft_runtime_package_in_a_lockfile_fails_the_offline_check(tm
     (tmp_path / spec_module.SPEC_FILE).write_text(json.dumps(data))
     problems = cli.offline_problems(tmp_path)
     assert len(problems) == 1 and "new-mpl-thing 1.0.0" in problems[0]
+
+
+def test_a_vendored_list_and_a_lockfile_of_one_group_are_checked_together(tmp_path):
+    (tmp_path / "package-lock.json").write_text(json.dumps({"packages": {
+        "node_modules/elkjs": {"version": "0.1", "license": "EPL-2.0"}}}))
+    (tmp_path / "vendored.json").write_text(json.dumps([
+        {"name": "DOMPurify", "version": "3.4.15", "license": "MPL-2.0 OR Apache-2.0"},
+        {"name": "marked", "version": "11", "license": "MIT"}]))
+    elkjs = _package("elkjs", "0.1", b"js", groups=["web-ui"], ext="tgz", ecosystem="npm")
+    vendored = _package("dompurify", "3.4.15", b"dp", groups=["web-ui"], ext="tgz", ecosystem="npm")
+    lockfiles = {"package-lock.json": "web-ui", "vendored.json": "web-ui"}
+    assert detect.check_listings(_spec(elkjs, vendored, lockfiles=lockfiles), tmp_path) == []
+    (problem,) = detect.check_listings(_spec(elkjs, lockfiles=lockfiles), tmp_path)
+    assert "dompurify 3.4.15" in problem and "vendored.json" in problem
+
+
+def test_the_web_ui_notice_is_the_data_its_notice_generator_reads():
+    elkjs = _package("elkjs", "0.1", b"js", groups=["web-ui"], ext="tgz", ecosystem="npm")
+    data = json.loads(spec_module.render_notice_json(_spec(elkjs), "web-ui"))
+    assert data["releaseLocation"] == "https://s3.us-east-1.amazonaws.com/release/artifacts/lma"
+    assert data["packages"] == [{"name": "elkjs", "version": "0.1", "file": "elkjs-0.1.tgz",
+                                 "sha256": _sha(b"js"), "licence": "MPL-2.0"}]
 
 
 def test_the_publish_refuses_an_image_with_a_component_without_a_source(tmp_path):
@@ -480,3 +501,45 @@ def test_every_lambda_image_carries_the_lambda_groups_notice():
     for name in ("readline", "gdbm", "libxcrypt", "python 3.12.16", "certifi"):
         assert name in text
     assert io.StringIO(text).readline().startswith("Source code of the third-party components")
+
+
+# ── Pinning a new version ────────────────────────────────────
+
+
+def test_a_new_pypi_version_is_resolved_from_the_index_not_by_rewriting_the_url():
+    old = _package("certifi", "1.0", b"src", where={"lambda": "/var/task/certifi"},
+                   upstream="https://pypi.org/project/certifi/1.0/")
+    index = {"urls": [{"packagetype": "bdist_wheel", "filename": "w.whl", "url": "https://x/w.whl"},
+                      {"packagetype": "sdist", "filename": "certifi-2.0.tar.gz",
+                       "url": "https://files.pythonhosted.org/packages/ab/cd/certifi-2.0.tar.gz",
+                       "digests": {"sha256": "f" * 64}}]}
+    with patch.object(cli, "_get_json", return_value=index) as get:
+        new, sha256, integrity = cli.new_entry(old, "2.0")
+    get.assert_called_once_with("https://pypi.org/pypi/certifi/2.0/json")
+    assert new["downloads"] == [{"name": "certifi-2.0.tar.gz", "sha256": "0" * 64, "size": 0,
+                                 "urls": ["https://files.pythonhosted.org/packages/ab/cd/certifi-2.0.tar.gz"]}]
+    assert (new["version"], new["upstream"], sha256, integrity) == (
+        "2.0", "https://pypi.org/project/certifi/2.0/", "f" * 64, "")
+    # The where text is left for a person to check.
+    assert new["where"] == {"lambda": "/var/task/certifi"}
+
+
+def test_a_new_npm_and_nodejs_version_carry_the_publishers_checksums():
+    old = _package("@novnc/novnc", "1.0", b"x", ext="tgz", ecosystem="npm")
+    dist = {"dist": {"tarball": "https://registry.npmjs.org/@novnc/novnc/-/novnc-1.1.tgz", "integrity": "sha512-abc"}}
+    with patch.object(cli, "_get_json", return_value=dist):
+        new, sha256, integrity = cli.new_entry(old, "1.1")
+    assert new["downloads"][0]["name"] == "novnc-1.1.tgz" and (sha256, integrity) == ("", "sha512-abc")
+    old = _package("nodejs", "22.1.0", b"x", ext="tar.xz", ecosystem="nodejs")
+    with patch.object(cli, "_nodejs_sha256", return_value="e" * 64):
+        new, sha256, _ = cli.new_entry(old, "22.2.0")
+    assert new["downloads"][0]["urls"] == ["https://nodejs.org/dist/v22.2.0/node-v22.2.0.tar.xz"]
+    assert sha256 == "e" * 64
+
+
+def test_a_source_rpm_or_an_archive_is_not_guessed(tmp_path):
+    with pytest.raises(SourcesError, match="dnf download --source"):
+        cli.new_entry(_package("readline", "8.1-2", b"x", ext="src.rpm", ecosystem="amazonlinux"), "8.1-3")
+    entry, _ = _archive_package(tmp_path)
+    with pytest.raises(SourcesError, match="by hand"):
+        cli.new_entry(entry, "7:1.0-2")

@@ -315,6 +315,27 @@ def render_notice(spec: Spec, group: str) -> str:
     return text
 
 
+def render_notice_json(spec: Spec, group: str) -> str:
+    """The notice of a group whose notice is a ``.json`` file (the web UI's): the data
+    its own notice generator writes into the bundle's THIRD-PARTY-LICENSES.txt."""
+    document = {
+        "_comment": f"Generated from {SPEC_FILE} by `python -m lma_sdk._core.sources notices`; do not edit.",
+        "releaseLocation": spec.release_location,
+        "sourcesDir": SOURCES_DIR,
+        "manifest": MANIFEST_NAME,
+        "packages": [
+            {"name": p.name, "version": p.version, "file": p.file_name, "sha256": p.sha256, "licence": p.licence}
+            for p in sorted(spec.for_group(group), key=lambda p: (p.name.lower(), p.version))
+        ],
+    }
+    return json.dumps(document, indent=1) + "\n"
+
+
+def rendered(spec: Spec, group: str, path: Path) -> str:
+    """The text of ``group``'s notice at ``path``: JSON data or a SOURCES.txt."""
+    return render_notice_json(spec, group) if path.suffix == ".json" else render_notice(spec, group)
+
+
 def notice_paths(spec: Spec, project_dir: str | Path) -> dict:
     """{group: path} of every checked-in notice the spec names."""
     return {
@@ -329,5 +350,5 @@ def stale_notices(spec: Spec, project_dir: str | Path) -> list:
     return [
         path
         for group, path in notice_paths(spec, project_dir).items()
-        if not path.is_file() or path.read_text(encoding="utf-8") != render_notice(spec, group)
+        if not path.is_file() or path.read_text(encoding="utf-8") != rendered(spec, group, path)
     ]

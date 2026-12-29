@@ -6,7 +6,7 @@
 
 Every download is checked against the SHA-256 the spec pins before it is used, and
 kept in a local cache named by that SHA-256, so a publish downloads each file once.
-A package that is an ``archive`` (the transcriber's static ffmpeg) is one tar file
+A package that is an ``archive`` (the transcriber's ffmpeg) is one tar file
 of its downloads (Debian's source package: the ``.dsc`` and the three files it
 lists) and two files generated from the repository: ``build.sh``, the build
 the image's Dockerfile stage runs (its ``./configure`` flags included), and that
@@ -133,7 +133,7 @@ def build_script(stage: str, dsc: str, directory: str) -> str:
     tools = [w for w in _continued(stage, "apt-get -y install") if not w.startswith("-")]
     lines = [
         "#!/bin/sh",
-        "# Builds the static ffmpeg of LMA's WebSocket transcriber image",
+        "# Builds the ffmpeg of LMA's WebSocket transcriber image",
         "# (/usr/local/bin/ffmpeg) from this source package, as the image's build does:",
         "# ffmpeg-build.Dockerfile, beside this script, is that build stage. Run it on",
         "# Debian 12 (bookworm) with these packages installed:",

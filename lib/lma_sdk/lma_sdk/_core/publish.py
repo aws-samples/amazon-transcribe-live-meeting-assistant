@@ -1402,16 +1402,7 @@ class Publisher:
         """
         try:
             spec = sources_spec.load_spec(project_dir)
-            problems: list = []
-            for relative, group in sorted(spec.lockfiles.items()):
-                path = project_dir / relative
-                if not path.is_file():
-                    problems.append(f"{relative}, which {sources_spec.SPEC_FILE} names, is missing")
-                    continue
-                complete = spec.groups[group].get("detectFrom") == "lockfile"
-                problems += sources_detect.check_group(
-                    spec, group, {relative: sources_detect.scan_lockfile(path)}, complete
-                )
+            problems = sources_detect.check_listings(spec, project_dir)
             if problems:
                 raise sources_spec.SourcesError("; ".join(problems))
             return sources_collect.publish_sources(

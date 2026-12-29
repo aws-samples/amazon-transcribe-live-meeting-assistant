@@ -14,7 +14,7 @@ repository root (:mod:`.spec`). A publish
   MPL, EPL, GPL or LGPL, and fails unless the spec lists each one at the version
   found, for that image (:mod:`.detect`);
 * downloads each listed source, checks it against the pinned SHA-256, assembles the
-  ones that are built from several files (the transcriber's static ffmpeg), and
+  ones that are built from several files (the transcriber's ffmpeg), and
   uploads them to ``<prefix>/<version>/sources/<package>-<version>.<ext>`` with
   ``sources/SOURCES-MANIFEST.json`` (:mod:`.collect`).
 
