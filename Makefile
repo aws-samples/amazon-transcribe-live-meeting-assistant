@@ -677,6 +677,22 @@ local-compose-check: ## Validate the local deployment's compose files in each co
 	$(LOCAL_COMPOSE) -f local-deployment/docker-compose.aws.yml -f local-deployment/docker-compose.transcribe.yml config -q
 	@echo -e "$(GREEN)✅ Local deployment compose files are valid!$(NC)"
 
+# A release of the local deployment for an IT team to hand out
+# (docs/local-deployment-distribution.md): the images for linux/amd64 and
+# linux/arm64 pushed to REGISTRY, a private registry Docker is signed in to,
+# and a bundle that runs them by digest, in build/local-release/<version>/.
+#   make local-release REGISTRY=<registry>[/path] [VERSION=0.4.4] [ASR_BUNDLE=...]
+#       [PLATFORMS=linux/amd64] [RELEASE_ARGS="--single-repo --archive"]
+local-release: ## Build the local deployment's images multi-arch, push them to REGISTRY and write a release bundle
+	@if [ -z "$(REGISTRY)" ]; then \
+		echo -e "$(RED)Usage: make local-release REGISTRY=<registry>[/path] [VERSION=<version>]$(NC)"; exit 1; \
+	fi
+	$(PYTHON) scripts/local/local_release.py release --registry "$(REGISTRY)" \
+		$(if $(VERSION),--version "$(VERSION)") \
+		$(if $(ASR_BUNDLE),--asr-bundle "$(ASR_BUNDLE)") \
+		$(if $(PLATFORMS),--platforms "$(PLATFORMS)") \
+		$(RELEASE_ARGS)
+
 # Run one review locally and PRINT it rather than posting. Usage:
 #   make ai-pr-review PR=800
 #   make ai-pr-review PR=800 ARGS=--no-redact-artifact   # keep withheld text locally

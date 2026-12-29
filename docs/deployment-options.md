@@ -56,7 +56,9 @@ for AWS GovCloud (US-West), see [Deploying in AWS GovCloud (US)](govcloud-deploy
 yourself on your own computer, or to give AI agents on that computer (through LMA's
 MCP server) your own meetings to work with. It has one user, is reachable only from
 the computer it runs on, and keeps everything in Docker volumes there. Start with
-[Local Deployment](local-deployment.md).
+[Local Deployment](local-deployment.md). To give it to many people, an IT team can
+build it once and hand out a bundle that needs no clone of this repository and no
+build: [Distributing the Local Deployment](local-deployment-distribution.md).
 
 ## Prerequisites and cost
 

@@ -5,7 +5,9 @@
 # run by scripts/local/local_deployment.py. Build context: the repository root.
 # linux/amd64 and linux/arm64.
 
-FROM public.ecr.aws/docker/library/node:22-bookworm-slim AS ui
+# The web UI is static files, the same for every architecture: built on the
+# build machine's own platform, so a multi-platform release does not emulate it.
+FROM --platform=$BUILDPLATFORM public.ecr.aws/docker/library/node:22-bookworm-slim AS ui
 WORKDIR /ui
 COPY lma-ai-stack/source/ui/package.json lma-ai-stack/source/ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -40,6 +42,9 @@ COPY lma-nova-sonic-config-stack/deployment/nova-sonic-config.yaml lma-nova-soni
 COPY lma-meetingassist-setup-stack/template.yaml lma-meetingassist-setup-stack/
 COPY lma-meetingassist-setup-stack/src/ lma-meetingassist-setup-stack/src/
 COPY --from=ui /ui/build/ /opt/lma/ui/
+# The recording ./lma-local smoke streams, so a release bundle (which holds no
+# repository) can run it too.
+COPY utilities/load-simulator/lma_load/fixtures/stereo-demo-call.wav /opt/lma/fixtures/stereo-demo-call.wav
 COPY local-deployment/lma/entrypoint.sh /usr/local/bin/lma-local-entrypoint
 
 ENV LMA_LOCAL_STATE=/data/state \

@@ -4,9 +4,12 @@
 # See the LICENSE file in the project root for full license information.
 #
 # The local deployment of LMA: everything on this machine, in Docker, for one
-# user. See docs/local-deployment.md.
+# user. See docs/local-deployment.md. The same script runs in a repository
+# checkout, where it builds the images, and in a release bundle an IT team
+# hands out (docs/local-deployment-distribution.md), where it never builds: it
+# pulls the images the bundle names by digest.
 #
-#   ./lma-local up         build (first time) and start it; prints the URL and password
+#   ./lma-local up         build (repository) or pull (bundle) and start it; prints the URL and password
 #   ./lma-local down       stop it; meetings and settings are kept
 #   ./lma-local reset      stop it and delete its data (meetings, settings, password)
 #   ./lma-local password   print the sign-in password
@@ -23,6 +26,16 @@
 #   ./lma-local vp-consent-check
 #                          record a meeting's consent and an evidence image through the
 #                          Virtual Participant's own clients, without a meeting
+#   ./lma-local version    show the release (or source) it runs, and the running images
+#   ./lma-local release --registry <registry> [--version V] [--archive] ...
+#                          (repository) build the images for linux/amd64 and linux/arm64,
+#                          push them, and write a release bundle (scripts/local/local_release.py)
+#   ./lma-local update [--force] [<bundle file> [<sha256>] | <url>]
+#                          (bundle) install a newer bundle, from LMA_LOCAL_UPDATE_URL or a
+#                          file, pull its images and restart; data is kept
+#   ./lma-local pull       (bundle) pull the images this bundle names
+#   ./lma-local load [<dir>]
+#                          (bundle) load the image archives of an air-gapped release
 #
 # Settings (environment variables, or lines in .lma-local/config.env; a variable
 # set in the shell wins over the same line in the file):
@@ -48,25 +61,42 @@
 #                               When credentials are set too, Amazon Bedrock uses the
 #                               key. Set it in the shell: it is passed to the server
 #                               container only, never written to a file or printed.
+# In a release bundle, also (usually preset by IT in the bundle's config.env):
+#   LMA_LOCAL_UPDATE_URL        where `update` finds the newest bundle (lma-local-latest.env)
+#   LMA_LOCAL_REGISTRY          a mirror of the release's registry to pull the same digests from
+#   LMA_LOCAL_REGISTRY_LOGIN    ecr: sign Docker in to Amazon ECR with the AWS CLI before pulling
+#   LMA_LOCAL_REGISTRY_PROFILE  the AWS profile for that sign-in (default: AWS_PROFILE)
+# A setting in the shell wins over .lma-local/config.env, which wins over the
+# bundle's config.env.
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 STATE_DIR="$ROOT/.lma-local"
-COMPOSE_DIR="$ROOT/local-deployment"
 
 say() { printf '%s\n' "$*"; }
 fail() { printf 'lma-local: %s\n' "$*" >&2; exit 1; }
 
-# Every setting in the file is exported, so docker compose sees it too. A
-# variable already set in the environment keeps its value: the file only
-# supplies the settings the shell leaves unset.
-LMA_LOCAL_CONFIG=${LMA_LOCAL_CONFIG:-$STATE_DIR/config.env}
-if [ -f "$LMA_LOCAL_CONFIG" ]; then
-    file_names=$(sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)=.*/\2/p' "$LMA_LOCAL_CONFIG")
+# A release bundle holds images.env (the images, by digest) and compose/, and
+# no source; a repository checkout holds local-deployment/ and builds.
+if [ -f "$ROOT/images.env" ] && [ -d "$ROOT/compose" ]; then
+    MODE=bundle
+    COMPOSE_DIR="$ROOT/compose"
+else
+    MODE=source
+    COMPOSE_DIR="$ROOT/local-deployment"
+fi
+
+# Every setting in a file is exported, so docker compose sees it too. A
+# variable already set keeps its value: the file only supplies the settings
+# still unset. So the shell wins over .lma-local/config.env, which wins over
+# a bundle's config.env (the IT presets), read second.
+load_settings() {
+    [ -f "$1" ] || return 0
+    file_names=$(sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)=.*/\2/p' "$1")
     # An Amazon Bedrock API key is a credential: it is taken from the shell only.
     case " $(printf '%s ' $file_names)" in
         *" AWS_BEARER_TOKEN_BEDROCK "*)
-            fail "$LMA_LOCAL_CONFIG sets AWS_BEARER_TOKEN_BEDROCK: remove that line and export the key in your shell instead (an Amazon Bedrock API key is never kept in a file)" ;;
+            fail "$1 sets AWS_BEARER_TOKEN_BEDROCK: remove that line and export the key in your shell instead (an Amazon Bedrock API key is never kept in a file)" ;;
     esac
     shell_names=
     for name in $file_names; do
@@ -76,7 +106,7 @@ if [ -f "$LMA_LOCAL_CONFIG" ]; then
         fi
     done
     set -a
-    . "$LMA_LOCAL_CONFIG"
+    . "$1"
     set +a
     for name in $shell_names; do
         eval "$name=\$shell_value_$name"
@@ -84,7 +114,10 @@ if [ -f "$LMA_LOCAL_CONFIG" ]; then
         unset "shell_value_$name"
     done
     unset file_names shell_names name
-fi
+}
+LMA_LOCAL_CONFIG=${LMA_LOCAL_CONFIG:-$STATE_DIR/config.env}
+load_settings "$LMA_LOCAL_CONFIG"
+[ "$MODE" = "bundle" ] && load_settings "${LMA_LOCAL_PRESETS:-$ROOT/config.env}"
 
 LMA_LOCAL_PORT=${LMA_LOCAL_PORT:-8787}
 LMA_LOCAL_TRANSCRIBER_PORT=${LMA_LOCAL_TRANSCRIBER_PORT:-8081}
@@ -108,6 +141,149 @@ case "$LMA_LOCAL_VP_SLOTS" in
     [1-9]|[1-9][0-9]) ;;
     *) fail "LMA_LOCAL_VP_SLOTS must be a number from 1 to 99, not '$LMA_LOCAL_VP_SLOTS'" ;;
 esac
+
+# ── release bundles ──────────────────────────────────────────────────────────
+
+LOADED_FILE="$STATE_DIR/loaded-images.env"
+
+# The images.env of a bundle is part of the release, checked with the rest of
+# it (SHA256SUMS); it sets LMA_LOCAL_RELEASE_*, LMA_LOCAL_RELEASE_IMAGES among them.
+read_release() {
+    . "$ROOT/images.env"
+    RELEASE_REGISTRY=${LMA_LOCAL_REGISTRY:-$LMA_LOCAL_RELEASE_REGISTRY}
+}
+
+# Whether `./lma-local load` loaded this release's archives (then the images are
+# named by the tag they carry, and nothing is pulled).
+images_loaded() {
+    [ -f "$LOADED_FILE" ] || return 1
+    loaded=$(sed -n 's/^LMA_LOCAL_LOADED_VERSION=//p' "$LOADED_FILE")
+    [ "$loaded" = "$LMA_LOCAL_RELEASE_VERSION" ]
+}
+
+image_repository() {
+    # $1: the registry prefix, $2: the image's name in lowercase
+    if [ "$LMA_LOCAL_RELEASE_LAYOUT" = "single" ]; then
+        printf '%s' "$1"
+    else
+        printf '%s/lma-local-%s' "$1" "$2"
+    fi
+}
+
+# LMA_LOCAL_IMAGE_<NAME> for each image, which the bundle's compose file reads.
+bundle_images() {
+    read_release
+    if [ -n "${LMA_LOCAL_ASR_BUNDLE:-}" ] && [ "$LMA_LOCAL_ASR_BUNDLE" != "$LMA_LOCAL_RELEASE_ASR_BUNDLE" ]; then
+        fail "this release's speech engine has the ASR bundle $LMA_LOCAL_RELEASE_ASR_BUNDLE; LMA_LOCAL_ASR_BUNDLE=$LMA_LOCAL_ASR_BUNDLE needs a release built with it (ask your IT team)"
+    fi
+    LMA_LOCAL_ASR_BUNDLE=$LMA_LOCAL_RELEASE_ASR_BUNDLE
+    export LMA_LOCAL_ASR_BUNDLE
+    IMAGES_LOADED=no
+    images_loaded && IMAGES_LOADED=yes
+    for name in $LMA_LOCAL_RELEASE_IMAGES; do
+        lower=$(printf '%s' "$name" | tr 'A-Z' 'a-z')
+        eval "tag=\${LMA_LOCAL_RELEASE_TAG_$name:-}"
+        eval "digest=\${LMA_LOCAL_RELEASE_DIGEST_$name:-}"
+        # shellcheck disable=SC2154,SC2034  # tag and ref are set and read through eval
+        if [ "$IMAGES_LOADED" = "yes" ]; then
+            # An archive's image carries the release's own registry name.
+            ref="$(image_repository "$LMA_LOCAL_RELEASE_REGISTRY" "$lower"):$tag"
+        elif [ -n "$digest" ]; then
+            ref="$(image_repository "$RELEASE_REGISTRY" "$lower")@$digest"
+        else
+            fail "this release's images come as archives: load them first with ./lma-local load <directory> (see README.md)"
+        fi
+        eval "LMA_LOCAL_IMAGE_$name=\$ref"
+        export "LMA_LOCAL_IMAGE_$name"
+    done
+}
+
+# LMA_LOCAL_REGISTRY_LOGIN=ecr: sign Docker in to the release's Amazon ECR
+# registry with the AWS CLI on this machine, before pulling. Otherwise Docker
+# uses whatever sign-in it already has (docker login, a credential helper).
+registry_login() {
+    case "${LMA_LOCAL_REGISTRY_LOGIN:-}" in
+        ''|off) return 0 ;;
+        ecr) ;;
+        *) fail "LMA_LOCAL_REGISTRY_LOGIN must be ecr or off, not '$LMA_LOCAL_REGISTRY_LOGIN'" ;;
+    esac
+    host=${RELEASE_REGISTRY%%/*}
+    region=$(printf '%s' "$host" | sed -n 's/^[0-9]\{12\}\.dkr\.ecr\.\([a-z0-9-]*\)\.amazonaws\.com\(\.cn\)\{0,1\}$/\1/p')
+    [ -n "$region" ] || fail "LMA_LOCAL_REGISTRY_LOGIN=ecr: $host is not an Amazon ECR registry"
+    command -v aws >/dev/null 2>&1 || fail "LMA_LOCAL_REGISTRY_LOGIN=ecr needs the AWS CLI (https://aws.amazon.com/cli/)"
+    say "Signing Docker in to $host..."
+    if [ -n "${LMA_LOCAL_REGISTRY_PROFILE:-}" ]; then
+        token=$(aws ecr get-login-password --region "$region" --profile "$LMA_LOCAL_REGISTRY_PROFILE") || fail "could not get an Amazon ECR sign-in with the AWS profile $LMA_LOCAL_REGISTRY_PROFILE"
+    else
+        token=$(aws ecr get-login-password --region "$region") || fail "could not get an Amazon ECR sign-in with your AWS credentials"
+    fi
+    printf '%s' "$token" | docker login --username AWS --password-stdin "$host" >/dev/null \
+        || fail "docker login to $host failed"
+    unset token
+}
+
+pull_images() {
+    [ "$IMAGES_LOADED" = "yes" ] && return 0
+    registry_login
+    say "Pulling the images of release $LMA_LOCAL_RELEASE_VERSION from $RELEASE_REGISTRY..."
+    # Three tries: a public registry may refuse a burst of anonymous pulls.
+    tries=0
+    until compose pull --quiet "$@"; do
+        tries=$((tries + 1))
+        [ "$tries" -lt 3 ] || break
+        say "Pulling failed; trying again in $((tries * 15)) seconds..."
+        sleep $((tries * 15))
+    done
+    if [ "$tries" -ge 3 ]; then
+        host=${RELEASE_REGISTRY%%/*}
+        fail "could not pull the images from $RELEASE_REGISTRY. If it needs a sign-in, sign Docker in first (Amazon ECR: aws ecr get-login-password --region <region> | docker login --username AWS --password-stdin $host), or set LMA_LOCAL_REGISTRY_LOGIN=ecr; see README.md"
+    fi
+}
+
+sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | cut -d ' ' -f 1
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$1" | cut -d ' ' -f 1
+    else
+        fail "neither sha256sum nor shasum is installed, so the download cannot be checked"
+    fi
+}
+
+# Checks every file an unpacked bundle lists in its SHA256SUMS.
+check_bundle_dir() {
+    [ -f "$1/SHA256SUMS" ] || fail "$1 has no SHA256SUMS: not a release bundle"
+    while read -r sum file; do
+        [ -n "$file" ] || continue
+        case "$file" in /*|*..*) fail "$1/SHA256SUMS names $file, outside the bundle" ;; esac
+        [ -f "$1/$file" ] || fail "the bundle lacks $file"
+        [ "$(sha256_of "$1/$file")" = "$sum" ] || fail "$file does not match the bundle's SHA256SUMS"
+    done < "$1/SHA256SUMS"
+}
+
+# Downloads $1 to $2: HTTPS (or a file:// URL), never plain HTTP.
+fetch() {
+    case "$1" in
+        https://*|file://*) ;;
+        *) fail "$1: an update is downloaded over https:// (or from a file:// path) only" ;;
+    esac
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL --proto '=https,file' -o "$2" "$1" || fail "could not download $1"
+    elif command -v wget >/dev/null 2>&1; then
+        case "$1" in file://*) cp "${1#file://}" "$2" || fail "could not read $1" ;;
+            *) wget -q --https-only -O "$2" "$1" || fail "could not download $1" ;; esac
+    else
+        fail "neither curl nor wget is installed, so $1 cannot be downloaded"
+    fi
+}
+
+# One NAME=value line of an update pointer, checked against a pattern; the
+# file is downloaded, so it is read, never run.
+pointer_value() {
+    value=$(sed -n "s/^$1=//p" "$2" | head -n 1)
+    printf '%s' "$value" | grep -Eq "^$3\$" || fail "the update pointer's $1 is missing or malformed"
+    printf '%s' "$value"
+}
 
 docker_compose_ok() {
     command -v docker >/dev/null 2>&1 || fail "Docker is not installed. Install Docker Desktop (macOS, Windows) or Docker Engine with the compose plugin (Linux)."
@@ -161,7 +337,11 @@ host_id() {
 prepare() {
     mkdir -p "$STATE_DIR"
     chmod 700 "$STATE_DIR"
+    [ "$MODE" = "bundle" ] && bundle_images
     FILES="-f $COMPOSE_DIR/docker-compose.yml"
+    # A bundle's own overlay: the Virtual Participant's browser, installed on
+    # this machine (compose/docker-compose.bundle.yml).
+    [ "$MODE" = "bundle" ] && FILES="$FILES -f $COMPOSE_DIR/docker-compose.bundle.yml"
     # docker-compose.aws.yml passes the AWS_* variables through from this
     # environment, so no credential is written to a file. An aws.env file from
     # an earlier version of this script is removed.
@@ -281,15 +461,30 @@ case "$command" in
     up)
         docker_compose_ok
         prepare
-        say "Building the local deployment (the first build takes several minutes)..."
-        # The images it does not build (DynamoDB Local) are pulled once each,
-        # before they are needed, and only when this machine does not have them.
-        retry_rate_limited compose pull --ignore-buildable --policy missing --quiet "$@"
-        # On a terminal the build keeps its progress display; in CI it is retried.
-        retry_rate_limited --tty compose build "$@"
+        if [ "$MODE" = "bundle" ]; then
+            pull_images "$@"
+        else
+            say "Building the local deployment (the first build takes several minutes)..."
+            # The images it does not build (DynamoDB Local) are pulled once each,
+            # before they are needed, and only when this machine does not have them.
+            retry_rate_limited compose pull --ignore-buildable --policy missing --quiet "$@"
+            # On a terminal the build keeps its progress display; in CI it is retried.
+            retry_rate_limited --tty compose build "$@"
+        fi
         check_aws "not starting: "
         [ "$AWS_STATE" = "off" ] && say "LMA_LOCAL_AWS=off: starting without Amazon Bedrock, so with no AI features (for tests only)."
-        compose up -d --remove-orphans "$@"
+        if [ "$MODE" = "bundle" ]; then
+            # Said once, before the browser's volume holds anything.
+            if [ "$LMA_LOCAL_VP_RUNNING" = "on" ] \
+                    && ! docker volume inspect "${COMPOSE_PROJECT_NAME:-lma-local}_vp-browser" >/dev/null 2>&1; then
+                say "The Virtual Participant's browser, CloakBrowser, is installed on this machine now, from CloakHQ"
+                say "(https://github.com/CloakHQ/CloakBrowser), under CloakHQ's licence: about 200 MB, checked"
+                say "against CloakHQ's signed checksums. Later starts reuse it."
+            fi
+            compose up -d --remove-orphans --no-build "$@"
+        else
+            compose up -d --remove-orphans "$@"
+        fi
         wait_healthy
         say ""
         say "LMA is running on this machine only."
@@ -300,6 +495,7 @@ case "$command" in
         bedrock_state=$AWS_STATE
         [ "$AWS_STATE" = "on" ] && bedrock_state="on ($BEDROCK_AUTH)"
         say "  Speech:    $LMA_LOCAL_SPEECH    Amazon Bedrock: $bedrock_state    Virtual Participant: $VP_STATE"
+        [ "$MODE" = "bundle" ] && say "  Release:   $LMA_LOCAL_RELEASE_VERSION"
         say "Stop it with ./lma-local down (data is kept) or ./lma-local reset (data is deleted)."
         ;;
     down)
@@ -335,27 +531,39 @@ case "$command" in
         # On the deployment's own network, in a one-off container of the server's
         # image, so this machine needs nothing but Docker. The server is named
         # as the browser names it.
-        fixture="$ROOT/utilities/load-simulator/lma_load/fixtures/stereo-demo-call.wav"
-        [ -f "$fixture" ] || fail "the test recording $fixture is missing"
+        # A bundle has no repository: its server image carries the recording.
+        if [ "$MODE" = "bundle" ]; then
+            fixture=
+            wav=/opt/lma/fixtures/stereo-demo-call.wav
+        else
+            fixture="$ROOT/utilities/load-simulator/lma_load/fixtures/stereo-demo-call.wav"
+            [ -f "$fixture" ] || fail "the test recording $fixture is missing"
+            wav=/smoke/recording.wav
+        fi
         assistant=""
         [ "$AWS_STATE" = "on" ] && assistant="--assistant"
         LMA_LOCAL_SMOKE_PASSWORD=$(password)
         export LMA_LOCAL_SMOKE_PASSWORD
+        # shellcheck disable=SC2046
         compose run --rm --no-deps -T --entrypoint python3 \
             --user "$LMA_LOCAL_UID:$LMA_LOCAL_GID" \
             -e LMA_LOCAL_SMOKE_PASSWORD \
-            -v "$fixture:/smoke/recording.wav:ro" \
+            $( [ -n "$fixture" ] && printf -- '-v %s:/smoke/recording.wav:ro' "$fixture" ) \
             lma /opt/lma/scripts/local/deployment_smoke.py \
             --base-url http://lma:8787 --host-header "127.0.0.1:$LMA_LOCAL_PORT" \
             --transcriber-url ws://transcriber:8080/api/v1/ws \
             --stream-url http://lma:8788/ \
-            --wav /smoke/recording.wav $assistant "$@"
+            --wav "$wav" $assistant "$@"
         ;;
     check-aws)
         docker_compose_ok
         prepare
         [ "$AWS_STATE" = "on" ] || fail "LMA_LOCAL_AWS=off: there is nothing to check"
-        compose build lma
+        if [ "$MODE" = "bundle" ]; then
+            pull_images lma
+        else
+            compose build lma
+        fi
         check_aws
         say "Your $BEDROCK_AUTH can use Amazon Bedrock."
         ;;
@@ -384,9 +592,17 @@ case "$command" in
             *) fail "the Virtual Participant is off (LMA_LOCAL_VP=off or LMA_LOCAL_SPEECH=transcribe)" ;;
         esac
         # The Virtual Participant's consent calls and evidence storage, with its
-        # own clients and credential, without a meeting.
+        # own clients and credential, without a meeting. A bundle has no
+        # repository: the check is copied out of the server's image.
+        check="$ROOT/scripts/local/vp_consent_check.mjs"
+        if [ "$MODE" = "bundle" ]; then
+            check="$STATE_DIR/vp_consent_check.mjs"
+            compose run --rm --no-deps -T --entrypoint cat lma \
+                /opt/lma/scripts/local/vp_consent_check.mjs > "$check"
+            chmod 644 "$check"
+        fi
         compose run --rm --no-deps -T --entrypoint node \
-            -v "$ROOT/scripts/local/vp_consent_check.mjs:/srv/vp_consent_check.mjs:ro" \
+            -v "$check:/srv/vp_consent_check.mjs:ro" \
             vp /srv/vp_consent_check.mjs
         ;;
     settings)
@@ -397,10 +613,172 @@ case "$command" in
             LMA_LOCAL_VP LMA_LOCAL_VP_SLOTS
         env | grep '^LMA_LOCAL_' | grep -v '^LMA_LOCAL_PASSWORD=' | grep -v '^LMA_LOCAL_CONFIG=' | sort
         ;;
+    version)
+        if [ "$MODE" = "bundle" ]; then
+            read_release
+            say "LMA local deployment $LMA_LOCAL_RELEASE_VERSION (release bundle)"
+            say "  Commit:    $LMA_LOCAL_RELEASE_COMMIT"
+            say "  Built:     $LMA_LOCAL_RELEASE_CREATED"
+            say "  Registry:  $RELEASE_REGISTRY"
+            say "  Platforms: $LMA_LOCAL_RELEASE_PLATFORMS"
+            say "  ASR:       $LMA_LOCAL_RELEASE_ASR_BUNDLE"
+            images_loaded && say "  Images:    loaded from archives (./lma-local load)"
+        else
+            say "LMA local deployment $(cat "$ROOT/VERSION" 2>/dev/null || echo unknown) (built from this repository)"
+            commit=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
+            say "  Commit:    $commit"
+        fi
+        if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+            prepare
+            ids=$(compose --profile asr --profile vp ps -q 2>/dev/null || true)
+            if [ -n "$ids" ]; then
+                say "  Running:"
+                # shellcheck disable=SC2086
+                docker inspect --format '    {{index .Config.Labels "com.docker.compose.service"}}: {{.Config.Image}} {{with index .Config.Labels "org.opencontainers.image.version"}}({{.}}){{else}}(no LMA release label){{end}}' $ids
+            else
+                say "  Running:   nothing"
+            fi
+        fi
+        ;;
+    release)
+        [ "$MODE" = "source" ] || fail "a release is built from the repository, not from a bundle"
+        command -v python3 >/dev/null 2>&1 || fail "release needs python3"
+        exec python3 "$ROOT/scripts/local/local_release.py" release "$@"
+        ;;
+    pull)
+        [ "$MODE" = "bundle" ] || fail "pull is for a release bundle; in a repository, ./lma-local up builds the images"
+        docker_compose_ok
+        prepare
+        [ "$IMAGES_LOADED" = "yes" ] && fail "this release's images were loaded from archives; there is nothing to pull"
+        pull_images "$@"
+        ;;
+    load)
+        [ "$MODE" = "bundle" ] || fail "load is for a release bundle; in a repository, ./lma-local up builds the images"
+        docker_compose_ok
+        read_release
+        [ -f "$ROOT/image-archives.sha256" ] || fail "this release has no image archives (it is pulled from $RELEASE_REGISTRY)"
+        case "$(docker info --format '{{.Architecture}}' 2>/dev/null)" in
+            x86_64|amd64) arch=amd64 ;;
+            aarch64|arm64) arch=arm64 ;;
+            *) fail "Docker runs on an architecture this release has no images for" ;;
+        esac
+        dir=${1:-$ROOT/..}
+        [ -d "$dir/images-$arch" ] && dir="$dir/images-$arch"
+        found=0
+        while read -r sum file; do
+            case "$file" in images-$arch/*) ;; *) continue ;; esac
+            archive="$dir/${file#images-$arch/}"
+            [ -f "$archive" ] || fail "$archive is missing: give the directory that holds images-$arch/"
+            say "Checking and loading $(basename "$archive")..."
+            [ "$(sha256_of "$archive")" = "$sum" ] || fail "$archive does not match this release's checksum"
+            docker load -q -i "$archive" >/dev/null || fail "docker load $archive failed"
+            found=$((found + 1))
+        done < "$ROOT/image-archives.sha256"
+        [ "$found" -gt 0 ] || fail "this release has no archives for $arch"
+        mkdir -p "$STATE_DIR"
+        chmod 700 "$STATE_DIR"
+        printf 'LMA_LOCAL_LOADED_VERSION=%s\n' "$LMA_LOCAL_RELEASE_VERSION" > "$LOADED_FILE"
+        say "Loaded the $found images of release $LMA_LOCAL_RELEASE_VERSION ($arch). Start it with ./lma-local up."
+        ;;
+    update)
+        [ "$MODE" = "bundle" ] || fail "update is for a release bundle; in a repository, git pull and ./lma-local up"
+        force=no
+        if [ "${1:-}" = "--force" ]; then force=yes; shift; fi
+        read_release
+        current=$LMA_LOCAL_RELEASE_VERSION
+        # Whether it runs now, asked with the installed release's own files.
+        running=$( (docker info >/dev/null 2>&1 && prepare >/dev/null 2>&1 && compose ps -q lma 2>/dev/null) || true)
+        work=$(mktemp -d "${TMPDIR:-/tmp}/lma-local-update.XXXXXX")
+        trap 'rm -rf "$work"' EXIT INT TERM
+        source=${1:-}
+        if [ -n "$source" ] && [ -f "$source" ]; then
+            file=$source
+            expected=${2:-}
+            if [ -z "$expected" ] && [ -f "$source.sha256" ]; then
+                expected=$(cut -d ' ' -f 1 < "$source.sha256")
+            fi
+            if [ -z "$expected" ] && [ -f "$(dirname -- "$source")/SHA256SUMS" ]; then
+                expected=$(awk -v n="$(basename -- "$source")" '$2 == n { print $1 }' "$(dirname -- "$source")/SHA256SUMS")
+            fi
+            [ -n "$expected" ] || fail "no checksum for $source: keep the release's SHA256SUMS next to it, or give the SHA-256 after the file name"
+        else
+            url=${source:-${LMA_LOCAL_UPDATE_URL:-}}
+            [ -n "$url" ] || fail "no update source: set LMA_LOCAL_UPDATE_URL (your IT team's address), or give a bundle file"
+            fetch "$url" "$work/latest.env"
+            newest=$(pointer_value LMA_LOCAL_BUNDLE_VERSION "$work/latest.env" '[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}')
+            bundle_url=$(pointer_value LMA_LOCAL_BUNDLE_URL "$work/latest.env" '[A-Za-z0-9._~:/?&=%+@-]+')
+            expected=$(pointer_value LMA_LOCAL_BUNDLE_SHA256 "$work/latest.env" '[0-9a-f]{64}')
+            if [ "$newest" = "$current" ] && [ "$force" = "no" ]; then
+                say "Release $current is the newest ($url)."
+                exit 0
+            fi
+            case "$bundle_url" in
+                https://*|file://*) ;;
+                *://*) fail "the update pointer names $bundle_url: only https:// is used" ;;
+                *) bundle_url="${url%/*}/$bundle_url" ;;
+            esac
+            say "Downloading release $newest..."
+            fetch "$bundle_url" "$work/bundle.tar.gz"
+            file="$work/bundle.tar.gz"
+        fi
+        [ "$(sha256_of "$file")" = "$expected" ] || fail "$file does not match its SHA-256 ($expected): not installed"
+        mkdir "$work/unpacked"
+        case "$file" in
+            *.zip) command -v unzip >/dev/null 2>&1 || fail "unzip is not installed: use the .tar.gz bundle"
+                   unzip -q "$file" -d "$work/unpacked" ;;
+            *) tar -xzf "$file" -C "$work/unpacked" ;;
+        esac
+        new=$(find "$work/unpacked" -mindepth 1 -maxdepth 1 -type d)
+        [ -n "$new" ] && [ "$(printf '%s\n' "$new" | wc -l)" -eq 1 ] || fail "$file is not a release bundle"
+        [ -f "$new/images.env" ] && [ -f "$new/lma-local" ] && [ -f "$new/compose/docker-compose.yml" ] \
+            || fail "$file is not a release bundle"
+        check_bundle_dir "$new"
+        newest=$(sed -n 's/^LMA_LOCAL_RELEASE_VERSION=//p' "$new/images.env")
+        if [ "$newest" = "$current" ] && [ "$force" = "no" ]; then
+            say "Release $current is already installed (--force installs it again)."
+            exit 0
+        fi
+        # The files of the release are replaced; .lma-local (your settings, the
+        # loaded-images record) and the Docker volumes (your data) are not. The
+        # previous release is kept in .lma-local/previous.
+        mkdir -p "$STATE_DIR"
+        chmod 700 "$STATE_DIR"
+        rm -rf "$STATE_DIR/previous"
+        mkdir "$STATE_DIR/previous"
+        for f in lma-local images.env config.env manifest.json README.md SHA256SUMS image-archives.sha256 compose licenses; do
+            [ -e "$ROOT/$f" ] && cp -R "$ROOT/$f" "$STATE_DIR/previous/"
+        done
+        for d in compose licenses; do
+            rm -rf "${ROOT:?}/$d.new"
+            [ -d "$new/$d" ] && cp -R "$new/$d" "$ROOT/$d.new"
+        done
+        for f in images.env config.env manifest.json README.md SHA256SUMS image-archives.sha256; do
+            rm -f "${ROOT:?}/$f"
+            [ -f "$new/$f" ] && cp "$new/$f" "$ROOT/$f"
+        done
+        for d in compose licenses; do
+            rm -rf "${ROOT:?}/$d"
+            [ -d "$ROOT/$d.new" ] && mv "$ROOT/$d.new" "$ROOT/$d"
+        done
+        # Renamed into place last: this script is still being read.
+        cp "$new/lma-local" "$ROOT/.lma-local.new"
+        chmod 755 "$ROOT/.lma-local.new"
+        mv "$ROOT/.lma-local.new" "$ROOT/lma-local"
+        rm -rf "$work"
+        trap - EXIT INT TERM
+        say "Installed release $newest (was $current); the previous one is in .lma-local/previous."
+        cmp -s "$STATE_DIR/previous/config.env" "$ROOT/config.env" 2>/dev/null \
+            || say "The bundle's config.env changed (your own settings belong in .lma-local/config.env)."
+        if [ -n "$running" ]; then
+            say "Restarting it with the new images..."
+            exec "$ROOT/lma-local" up
+        fi
+        say "Start it with ./lma-local up."
+        ;;
     help|-h|--help)
         sed -n '2,/^set -eu/p' "$0" | sed -e 's/^# \{0,1\}//' -e '/^set -eu/d'
         ;;
     *)
-        fail "unknown command '$command' (up, down, reset, password, status, logs, check-aws, settings, smoke, vp-smoke, vp-consent-check, help)"
+        fail "unknown command '$command' (up, down, reset, password, status, logs, check-aws, settings, smoke, vp-smoke, vp-consent-check, version, release, update, pull, load, help)"
         ;;
 esac

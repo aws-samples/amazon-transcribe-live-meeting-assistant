@@ -1,0 +1,20 @@
+# syntax=docker/dockerfile:1
+#
+# The source list of a released image (scripts/local/local_release.py): the
+# Debian source package and version of every Debian package in the image, and
+# the build of each FFmpeg binary, which the written offer in
+# THIRD_PARTY_NOTICES.md covers. Run as the image's own user; it writes only
+# /tmp of this throwaway stage, and the files are copied into the image by
+# Dockerfile.notice.
+FROM base AS image
+RUN set -e; out=/tmp/lma-local-sources; mkdir -p "$out"; \
+    if command -v dpkg-query >/dev/null 2>&1; then \
+        dpkg-query -W -f '${source:Package}\t${source:Version}\t${Package}\t${Version}\t${Architecture}\n' \
+            | sort -u > "$out/debian-packages.tsv"; \
+    fi; \
+    for f in /usr/local/bin/ffmpeg /usr/bin/ffmpeg; do \
+        if [ -x "$f" ]; then printf '%s\n' "$f"; "$f" -version 2>/dev/null | sed -n '1p;/^configuration:/p'; fi; \
+    done > "$out/ffmpeg.txt"
+
+FROM scratch
+COPY --from=image /tmp/lma-local-sources/ /

@@ -1,0 +1,36 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+#
+# Added by ./lma-local in a release bundle (docs/local-deployment-distribution.md).
+#
+# The Virtual Participant's browser, CloakBrowser's patched Chromium, is not in
+# the release's image: its licence lets the people who run it download it from
+# CloakHQ, not others hand it out. So on this machine, before the first
+# Virtual Participant starts, vp-browser runs CloakBrowser's own installer
+# (`python -m cloakbrowser install`, the version the image's wrapper pins),
+# which downloads it from CloakHQ's servers and checks it against their signed
+# checksums, into the vp-browser volume. Later starts find it there and
+# download nothing. The vp containers mount that volume read-only, so a meeting
+# cannot change the browser the next meeting runs.
+services:
+  vp-browser:
+    profiles: ["vp"]
+    image: ${LMA_LOCAL_IMAGE_VP:?run ./lma-local, which sets it from images.env}
+    entrypoint: ["python", "-m", "cloakbrowser", "install"]
+    environment:
+      CLOAKBROWSER_CACHE_DIR: /opt/cloakbrowser
+      CLOAKBROWSER_AUTO_UPDATE: "false"
+    volumes:
+      - vp-browser:/opt/cloakbrowser
+    restart: "no"
+
+  vp:
+    depends_on:
+      vp-browser:
+        condition: service_completed_successfully
+    volumes:
+      - vp-browser:/opt/cloakbrowser:ro
+
+volumes:
+  # CloakBrowser's Chromium, downloaded from CloakHQ on this machine.
+  vp-browser:

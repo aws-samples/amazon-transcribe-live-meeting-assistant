@@ -69,9 +69,20 @@ ARG CLOAKBROWSER_PIP_VERSION=0.6.5
 # release of the npm `playwright-core` in package-lock.json. Move the two
 # together: bumping playwright-core in package.json does not update this pin.
 ARG PLAYWRIGHT_PIP_VERSION=1.64.1
+# VP_BROWSER_INSTALL=build (the default; not named CLOAKBROWSER_*, which the
+# wrapper reads, see above) puts the patched Chromium in the image.
+# first-start leaves it out: the image then holds only the wrapper, and the
+# binary is installed where the image runs, by the same `cloakbrowser install`,
+# into CLOAKBROWSER_CACHE_DIR (the local deployment's release images do this,
+# docs/local-deployment-distribution.md).
+ARG VP_BROWSER_INSTALL=build
 RUN pip install --no-cache-dir "cloakbrowser[geoip]==${CLOAKBROWSER_PIP_VERSION}" "playwright==${PLAYWRIGHT_PIP_VERSION}" \
-    && python -m cloakbrowser install \
-    && python -m cloakbrowser info
+    && mkdir -p "${CLOAKBROWSER_CACHE_DIR}" \
+    && case "${VP_BROWSER_INSTALL}" in \
+         build) python -m cloakbrowser install && python -m cloakbrowser info ;; \
+         first-start) echo "CloakBrowser binary left out of the image (VP_BROWSER_INSTALL=first-start)" ;; \
+         *) echo "VP_BROWSER_INSTALL must be build or first-start" >&2; exit 1 ;; \
+       esac
 
 COPY . /srv
 

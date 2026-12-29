@@ -62,6 +62,7 @@ export default defineConfig({
               slug: "prerequisites-and-deployment",
             },
             { label: "Local Deployment (Docker)", slug: "local-deployment" },
+            { label: "Local: Distributing to Users", slug: "local-deployment-distribution" },
             { label: "Quick Start Guide", slug: "quick-start-guide" },
             { label: "Demo Videos", slug: "demo-videos" },
           ],

@@ -832,7 +832,8 @@ nightly in two places, neither of which needs a stack:
 | Where | What | Amazon Bedrock | Trigger |
 |---|---|---|---|
 | GitHub, workflow **Local deployment** | `make local-compose-check`, `./lma-local up`, `make local-smoke`, `./lma-local vp-smoke --platform TEAMS`, `./lma-local vp-consent-check`, on Linux x86_64 and Linux arm64 | Off (`LMA_LOCAL_AWS=off`): no AI features | Pull requests, pushes to `staging_local_dep`, and nightly once a scheduled start is in place ([below](#the-github-nightly)) |
-| GitLab, job `local_deployment_nightly` | The same steps, plus `make test-local-mode`, on Linux x86_64 in AWS CodeBuild | On: the AWS check, the meeting assistant, the summary, the wake phrase, live guidance, whiteboards, the agenda, speaker naming, the MCP server, the Virtual Participant to Teams' join page and the consent record | A pipeline schedule on `staging_local_dep` |
+| GitHub, workflow **Local deployment**, job **Local deployment bundle** | A [release bundle](local-deployment-distribution.md): `make local-release` for linux/amd64, pushed to a registry on the runner's own `127.0.0.1`, then, in an empty directory with no repository, `./lma-local up`, `smoke` and `vp-smoke`, and `./lma-local update` to a second release with the password kept | Off | As the row above |
+| GitLab, job `local_deployment_nightly` | The same steps as the first row, plus `make test-local-mode`, on Linux x86_64 in AWS CodeBuild (not the bundle) | On: the AWS check, the meeting assistant, the summary, the wake phrase, live guidance, whiteboards, the agenda, speaker naming, the MCP server, the Virtual Participant to Teams' join page and the consent record | A pipeline schedule on `staging_local_dep` |
 
 ### The GitLab job
 
