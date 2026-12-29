@@ -94,13 +94,12 @@ def _bake(**kw):
     return local_release.bake_definition(builds, **args)
 
 
-def test_the_virtual_participant_is_built_without_the_browser_binary() -> None:
+def test_the_virtual_participant_is_built_without_its_deploy_time_components() -> None:
     args = _bake()["target"]["vp-base"]["args"]
-    assert args["VP_BROWSER_INSTALL"] == "first-start"
+    assert args["LMA_DEPLOY_TIME_COMPONENTS"] == "omit"
     dockerfile = (REPO / "lma-virtual-participant-stack" / "backend" / "Dockerfile").read_text()
-    # The default keeps the binary in the image a stack builds.
-    assert "ARG VP_BROWSER_INSTALL=build" in dockerfile
-    assert "first-start)" in dockerfile
+    # The default keeps the components in the image a checkout builds.
+    assert "ARG LMA_DEPLOY_TIME_COMPONENTS=install" in dockerfile
 
 
 def test_every_released_image_is_multi_platform_labelled_and_carries_the_notices() -> None:
@@ -231,16 +230,179 @@ def test_a_published_image_without_a_digest_is_refused() -> None:
         local_release.bundle_compose(COMPOSE.read_text(), set(DIGESTS), {})
 
 
-def test_the_bundle_overlay_installs_the_browser_once_and_mounts_it_read_only() -> None:
+def _spec() -> dict:
+    return json.loads(local_release.VP_COMPONENTS_SPEC.read_text())
+
+
+def test_the_bundle_overlay_installs_the_components_once_and_mounts_them_read_only() -> None:
     overlay = yaml.safe_load((local_release.RELEASE_DIR / "docker-compose.bundle.yml").read_text())
-    browser = overlay["services"]["vp-browser"]
-    assert browser["entrypoint"] == ["python", "-m", "cloakbrowser", "install"]
-    assert browser["profiles"] == ["vp"]
-    assert "ports" not in browser
-    assert "vp-browser:/opt/cloakbrowser" in browser["volumes"]
+    mounts = local_release.vp_component_mounts(_spec())
+    assert mounts == [
+        "/opt/cloakbrowser",
+        "/srv/node_modules/@zoom/meetingsdk",
+        "/srv/node_modules/@azure/communication-calling",
+        "/srv/node_modules/@azure/communication-calling-effects",
+    ]
+    installer = overlay["services"]["vp-components"]
+    assert installer["entrypoint"] == ["python3", "/opt/lma-components/install_components.py"]
+    assert installer["profiles"] == ["vp"]
+    assert "ports" not in installer
+    assert sorted(v.split(":", 1)[1] for v in installer["volumes"]) == sorted(
+        [*mounts, local_release.VP_COMPONENTS_STATE_IN_IMAGE]
+    )
     vp = overlay["services"]["vp"]
-    assert vp["volumes"] == ["vp-browser:/opt/cloakbrowser:ro"]
-    assert vp["depends_on"]["vp-browser"]["condition"] == "service_completed_successfully"
+    assert sorted(v.split(":")[1] for v in vp["volumes"]) == sorted(mounts)
+    assert all(v.endswith(":ro") for v in vp["volumes"])
+    assert vp["depends_on"]["vp-components"]["condition"] == "service_completed_successfully"
+
+
+def test_the_vp_release_image_carries_the_installer_and_owns_its_mount_points(tmp_path) -> None:
+    builds, _ = _builds()
+    local_release.stage_notice_contexts(
+        tmp_path, list(builds), "fastconformer-titanet-small", False
+    )
+    ctx = tmp_path / "vp"
+    assert sorted(p.name for p in (ctx / "components").iterdir()) == [
+        "deploy-time-components.json",
+        "install_components.py",
+        "lma_vp_components.py",
+    ]
+    dockerfile = (ctx / "Dockerfile.notice").read_text()
+    for mount in local_release.vp_component_mounts(_spec()):
+        assert mount in dockerfile
+    assert "chown 1000:1000" in dockerfile
+    assert dockerfile.rstrip().endswith("USER appuser")
+    # The other images get the plain notice Dockerfile.
+    assert "components" not in (tmp_path / "server" / "Dockerfile.notice").read_text()
+
+
+def _installer_modules(tmp_path):
+    """The VP image's installer and the stand-in components module, importable
+    with no boto3, as they are in the image."""
+    code = tmp_path / "code"
+    code.mkdir()
+    (code / "lma_vp_components.py").write_text(
+        local_release.vp_components_module(local_release.VP_COMPONENTS_CODE.read_text())
+    )
+    (code / "install_components.py").write_text(
+        (local_release.RELEASE_DIR / "vp" / "install_components.py").read_text()
+    )
+    sys.path.insert(0, str(code))
+    try:
+        for name in ("lma_vp_components", "install_components"):
+            sys.modules.pop(name, None)
+        import install_components  # noqa: PLC0415
+
+        return install_components
+    finally:
+        sys.path.remove(str(code))
+
+
+def test_the_components_module_imports_without_boto3(tmp_path) -> None:
+    code = local_release.vp_components_module(local_release.VP_COMPONENTS_CODE.read_text())
+    assert "boto3" not in code.split(local_release.OCI_ECR_STUBS)[0]
+    assert "from lma_sdk" not in code
+    module = _installer_modules(tmp_path).components
+    assert module.resolve_components(_spec(), "amd64").components
+
+
+def _fake_component_spec(tmp_path) -> tuple[dict, dict]:
+    """A spec of two small components, as deploy-time-components.json has them,
+    and what each URL serves."""
+    served = {}
+
+    def tarball(name: str, files: dict, prefix: str) -> tuple[bytes, str]:
+        path = tmp_path / f"{name}.tgz"
+        with tarfile.open(path, "w:gz") as tar:
+            for rel, (data, mode) in files.items():
+                info = tarfile.TarInfo(prefix + rel)
+                info.size, info.mode = len(data), mode
+                tar.addfile(info, __import__("io").BytesIO(data))
+        return path.read_bytes(), hashlib.sha256(path.read_bytes()).hexdigest()
+
+    browser, browser_sha = tarball(
+        "browser", {"chrome": (b"#!/bin/sh\n", 0o755), "lib.so": (b"x", 0o644)}, ""
+    )
+    sdk, sdk_sha = tarball(
+        "sdk", {"package.json": (b"{}", 0o644), "dist/sdk.js": (b"1", 0o644)}, "package/"
+    )
+    served["https://github.com/example/browser.tar.gz"] = browser
+    served["https://registry.npmjs.org/sdk/-/sdk-1.0.0.tgz"] = sdk
+    spec = {
+        "schemaVersion": 1,
+        "image": "virtual-participant",
+        "owner": {"uid": 1000, "gid": 1000, "user": "appuser", "group": "appuser"},
+        "directories": [
+            {"path": "opt", "uid": 0, "gid": 0, "mode": "0755"},
+            {"path": "opt/cloakbrowser", "uid": 1000, "gid": 1000, "mode": "0755"},
+            {"path": "srv", "uid": 1000, "gid": 1000, "mode": "0755"},
+            {"path": "srv/node_modules", "uid": 1000, "gid": 1000, "mode": "0755"},
+        ],
+        "components": [
+            {
+                "name": "browser",
+                "architectures": {
+                    arch: {
+                        "url": "https://github.com/example/browser.tar.gz",
+                        "sha256": browser_sha,
+                        "size": len(browser),
+                        "path": "opt/cloakbrowser/chromium-1",
+                    }
+                    for arch in ("amd64", "arm64")
+                },
+                "executables": ["chrome"],
+            },
+            {
+                "name": "sdk",
+                "url": "https://registry.npmjs.org/sdk/-/sdk-1.0.0.tgz",
+                "sha256": sdk_sha,
+                "size": len(sdk),
+                "path": "srv/node_modules/sdk",
+                "strip": "package/",
+            },
+        ],
+    }
+    return spec, served
+
+
+class _FakeOpener:
+    def __init__(self, served: dict):
+        self.served, self.calls = served, []
+
+    def open(self, request, timeout=None):
+        self.calls.append(request.full_url)
+        return __import__("io").BytesIO(self.served[request.full_url])
+
+
+def test_the_installer_puts_each_component_at_its_path_then_downloads_nothing(tmp_path) -> None:
+    installer = _installer_modules(tmp_path)
+    spec, served = _fake_component_spec(tmp_path)
+    spec_path = tmp_path / "spec.json"
+    spec_path.write_text(json.dumps(spec))
+    root, state = tmp_path / "root", tmp_path / "state"
+    state.mkdir()
+    opener = _FakeOpener(served)
+    assert installer.install(spec_path, root, state, opener=opener) == 0
+    chrome = root / "opt" / "cloakbrowser" / "chromium-1" / "chrome"
+    assert chrome.read_bytes() == b"#!/bin/sh\n" and os.access(chrome, os.X_OK)
+    assert (root / "srv" / "node_modules" / "sdk" / "dist" / "sdk.js").read_bytes() == b"1"
+    assert len(opener.calls) == 2
+    assert installer.install(spec_path, root, state, opener=opener) == 0
+    assert len(opener.calls) == 2  # nothing downloaded the second time
+
+
+def test_the_installer_refuses_a_download_that_does_not_match_its_pin(tmp_path) -> None:
+    installer = _installer_modules(tmp_path)
+    spec, served = _fake_component_spec(tmp_path)
+    served["https://registry.npmjs.org/sdk/-/sdk-1.0.0.tgz"] = b"not the pinned tarball"
+    spec["components"][1]["size"] = len(b"not the pinned tarball")
+    spec_path = tmp_path / "spec.json"
+    spec_path.write_text(json.dumps(spec))
+    root, state = tmp_path / "root", tmp_path / "state"
+    state.mkdir()
+    with pytest.raises(installer.components.ChecksumError):
+        installer.install(spec_path, root, state, opener=_FakeOpener(served))
+    assert not (state / "installed.json").exists()
 
 
 def _write_bundle(out: Path, version: str = "1.2.3", **kw) -> dict:
@@ -378,6 +540,7 @@ case "$1" in
     load) exit 0 ;;
     login) cat > /dev/null; exit 0 ;;
     compose)
+        [ -n "${FAKE_DOCKER_FAIL:-}" ] && case "$*" in *"$FAKE_DOCKER_FAIL"*) exit 1 ;; esac
         case "$*" in
             *"version --short"*) echo 2.39.2; exit 0 ;;
             *" ps -q"*) [ -n "${FAKE_DOCKER_RUNNING:-}" ] && echo 0123456789ab; exit 0 ;;
@@ -434,6 +597,24 @@ def _run(root: Path, env: dict, *args, check=True) -> subprocess.CompletedProces
 def _calls(tmp_path: Path) -> list[str]:
     log = tmp_path / "docker.log"
     return log.read_text().splitlines() if log.exists() else []
+
+
+def test_up_in_a_bundle_installs_the_vp_components_before_it_starts_anything(tmp_path) -> None:
+    root = _install(tmp_path)
+    _run(root, _environment(tmp_path), "up")
+    calls = [c for c in _calls(tmp_path) if c.startswith("CALL compose")]
+    install = next(i for i, c in enumerate(calls) if " run --rm --no-deps -T vp-components" in c)
+    start = next(i for i, c in enumerate(calls) if " up -d " in c)
+    assert install < start
+
+
+def test_up_in_a_bundle_stops_when_the_vp_components_cannot_be_installed(tmp_path) -> None:
+    root = _install(tmp_path)
+    env = _environment(tmp_path, FAKE_DOCKER_FAIL="vp-components")
+    result = _run(root, env, "up", check=False)
+    assert result.returncode != 0
+    assert "registry.npmjs.org" in result.stderr and "LMA_LOCAL_VP=off" in result.stderr
+    assert not [c for c in _calls(tmp_path) if " up -d " in c]
 
 
 def test_up_in_a_bundle_pulls_by_digest_and_never_builds(tmp_path) -> None:
@@ -740,7 +921,7 @@ def test_a_dry_run_release_prints_a_bake_file_with_string_labels(
     bake = json.loads(capsys.readouterr().out)
     created = bake["target"]["server"]["labels"]["org.opencontainers.image.created"]
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", created)
-    assert bake["target"]["vp-base"]["args"]["VP_BROWSER_INSTALL"] == "first-start"
+    assert bake["target"]["vp-base"]["args"]["LMA_DEPLOY_TIME_COMPONENTS"] == "omit"
 
 
 def test_a_pointer_fetched_over_https_may_not_send_the_bundle_from_a_file(tmp_path) -> None:

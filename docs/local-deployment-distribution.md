@@ -125,7 +125,7 @@ lma-local-<version>/
   compose/docker-compose.yml      the services, every image named by digest, no build sections
   compose/docker-compose.aws.yml  your AWS credentials for the AI features (as in the repository)
   compose/docker-compose.transcribe.yml   Amazon Transcribe instead of the local speech engine
-  compose/docker-compose.bundle.yml       the Virtual Participant's browser, installed on first start
+  compose/docker-compose.bundle.yml       the Virtual Participant's components, installed by up
   images.env                      the release: version, commit, registry, each image's digest
   config.env                      your presets (below)
   manifest.json                   the same facts as JSON, with the upstream images' digests
@@ -229,9 +229,10 @@ Hand users the bundle and the `images-<arch>/` directory for their machines. The
 `load` checks each archive's SHA-256 against the bundle, loads it, and records that the
 release's images are loaded, so `up` pulls nothing and runs them by their tags.
 DynamoDB Local is not part of the archives (it is AWS's image, pulled from
-`public.ecr.aws`), and the Virtual Participant downloads its browser from CloakHQ on
-first start, so a machine with no internet access at all needs both through your own
-approved route, or runs with `LMA_LOCAL_VP=off`. Amazon Bedrock needs network access to
+`public.ecr.aws`), and `up` downloads the Virtual Participant's components from
+github.com and registry.npmjs.org (see [Licences](#licences)), so a machine with no
+internet access at all needs both through your own approved route, or runs with
+`LMA_LOCAL_VP=off`. Amazon Bedrock needs network access to
 AWS in any case.
 
 ## Docker runtimes
@@ -277,11 +278,25 @@ GPL 2.0 and LGPL 2.1 texts; the list of Debian source packages and FFmpeg builds
 each image (`sources/`); and, for the ASR image, `ASR_MODELS.md`, the attribution of its
 speech and speaker models.
 
-Two components are not in the images at all. **CloakBrowser**, the browser the Virtual
-Participant drives, is installed on each user's machine on first start, from CloakHQ,
-by CloakBrowser's own installer, which checks it against CloakHQ's signed checksums;
-its licence lets the people who run it download it. **DynamoDB Local** is AWS's own
-image, which each machine pulls from Amazon ECR Public by the digest the bundle names.
+Some components are not in the images at all.
+
+- **The Virtual Participant's deploy-time components**: CloakBrowser's Chromium build,
+  the Zoom Meeting SDK, and the Azure Communication Services calling SDK and its effects
+  package. The release builds the `vp` image with `LMA_DEPLOY_TIME_COMPONENTS=omit`, as
+  `lma publish` does for a stack's image, so no layer holds them. On each user's machine,
+  `./lma-local up` runs the image's `vp-components` service before it starts anything:
+  it downloads each component from its publisher at the URL pinned in
+  `lma-virtual-participant-stack/deploy-time-components.json`, checks its SHA-256 and
+  size (and an npm package's lockfile integrity), and installs it into a Docker volume
+  mounted at the path the image expects, with the same code a stack's ImageBootstrap
+  uses (`lib/lma_sdk/lma_sdk/_core/image_bootstrap/components.py`), so the files are
+  the same. It shows each download's progress; a failure stops `up` with a message
+  naming the hosts it needs. Later starts find them installed and download nothing, and
+  the `vp` containers mount the volumes read-only and refuse to start a meeting if one
+  is missing, so a Virtual Participant never downloads anything when it joins. About
+  290 MB, once per machine and again only when an update changes the pins.
+- **DynamoDB Local** is AWS's own image, which each machine pulls from Amazon ECR Public
+  by the digest the bundle names.
 
 By distributing the images inside your organisation you take on the obligations their
 licences set for a distributor, including the written offer of source code in

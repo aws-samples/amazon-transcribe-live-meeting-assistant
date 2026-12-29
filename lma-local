@@ -474,12 +474,15 @@ case "$command" in
         check_aws "not starting: "
         [ "$AWS_STATE" = "off" ] && say "LMA_LOCAL_AWS=off: starting without Amazon Bedrock, so with no AI features (for tests only)."
         if [ "$MODE" = "bundle" ]; then
-            # Said once, before the browser's volume holds anything.
-            if [ "$LMA_LOCAL_VP_RUNNING" = "on" ] \
-                    && ! docker volume inspect "${COMPOSE_PROJECT_NAME:-lma-local}_vp-browser" >/dev/null 2>&1; then
-                say "The Virtual Participant's browser, CloakBrowser, is installed on this machine now, from CloakHQ"
-                say "(https://github.com/CloakHQ/CloakBrowser), under CloakHQ's licence: about 200 MB, checked"
-                say "against CloakHQ's signed checksums. Later starts reuse it."
+            # Before anything starts, so a Virtual Participant never downloads
+            # anything when it joins a meeting (compose/docker-compose.bundle.yml).
+            if [ "$LMA_LOCAL_VP_RUNNING" = "on" ]; then
+                say "Installing the Virtual Participant's components from their publishers, if this machine does not have them yet:"
+                say "CloakBrowser's Chromium build (github.com/CloakHQ, under CloakHQ's licence), the Zoom Meeting SDK and the"
+                say "Azure Communication Services calling SDK (registry.npmjs.org), each checked against its pinned SHA-256."
+                if ! compose run --rm --no-deps -T vp-components; then
+                    fail "the Virtual Participant's components could not be installed (see above). They are downloaded over HTTPS from github.com and registry.npmjs.org: check this machine's access to them and run ./lma-local up again, or set LMA_LOCAL_VP=off to start without the Virtual Participant."
+                fi
             fi
             compose up -d --remove-orphans --no-build "$@"
         else

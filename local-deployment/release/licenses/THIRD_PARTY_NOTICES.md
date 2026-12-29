@@ -16,12 +16,16 @@ keep their licence files in `node_modules/` and in their `*.dist-info` directori
 
 ## Software that is not in the images
 
-- **CloakBrowser** (the patched Chromium the Virtual Participant drives) is not in the
-  `vp` image. Its licence (the CloakBrowser Binary License) lets the people who run it
-  download it from CloakHQ. On the first start of a release bundle, `./lma-local up`
-  runs CloakBrowser's own installer on your machine, which downloads it from CloakHQ
-  (https://github.com/CloakHQ/CloakBrowser) and checks it against CloakHQ's signed
-  checksums, into a Docker volume of that machine. You use it under CloakHQ's terms.
+- **The Virtual Participant's deploy-time components** are not in the `vp` image:
+  CloakBrowser's Chromium build (under the CloakBrowser Binary License, from
+  https://github.com/CloakHQ/CloakBrowser), the Zoom Meeting SDK (`@zoom/meetingsdk`,
+  under Zoom's API License and Terms of Use) and the Azure Communication Services
+  calling SDK and its effects package (`@azure/communication-calling` and
+  `@azure/communication-calling-effects`, under the Microsoft Software License Terms
+  they carry). Before a release bundle starts, `./lma-local up` downloads each on your
+  machine from its publisher (github.com, registry.npmjs.org), checks it against the
+  SHA-256 pinned in `/opt/lma-components/deploy-time-components.json`, and installs it
+  into a Docker volume of that machine. You use them under their publishers' terms.
 - **DynamoDB Local** is not in any LMA image. The bundle names Amazon's own image,
   `public.ecr.aws/aws-dynamodb-local/aws-dynamodb-local`, pinned by digest, and each
   machine pulls it from Amazon ECR Public. It is used under the Amazon DynamoDB Local
@@ -34,7 +38,7 @@ keep their licence files in `node_modules/` and in their `*.dist-info` directori
 | `asr` | Python 3.11 on Debian 12 | sherpa-onnx (Apache-2.0), ONNX Runtime (MIT, with its ThirdPartyNotices), NumPy, websockets, py3langid (BSD-3-Clause), pydantic (MIT); the models named in `ASR_MODELS.md`, under the licences it gives (for the default bundle: CC-BY-4.0 for the speech and speaker models, MIT for the segmentation model) |
 | `server` | Python 3.12 on Debian 12 | the Python packages of `local-deployment/lma/requirements.txt` and LMA's Lambda layers (Apache-2.0, MIT, BSD and PSF licences; certifi under MPL-2.0, source at https://github.com/certifi/python-certifi); the web UI, built from `lma-ai-stack/source/ui/package-lock.json` (MIT, Apache-2.0 and ISC packages, noVNC under MPL-2.0 with source at https://github.com/novnc/noVNC, elkjs under EPL-2.0 with source at https://github.com/kieler/elkjs) |
 | `transcriber` | Node.js 22 on Debian 12 | the npm packages of `lma-websocket-transcriber-stack/source/app/package-lock.json` (MIT, Apache-2.0, ISC, BSD); **FFmpeg** (`/usr/local/bin/ffmpeg`), built from Debian's `ffmpeg` source package with only the components the transcriber uses and no GPL or non-free parts, so under the LGPL 2.1 or later (`LGPL-2.1.txt`); `sources/ffmpeg.txt` gives its version and build configuration |
-| `vp` | Python 3.12 on Debian 13, Node.js 22 from NodeSource | the CloakBrowser wrappers (MIT, the binary itself is not included, see above); Playwright (Apache-2.0); Xvfb (MIT/X11), x11vnc (GPL-2.0), fluxbox (MIT), xdotool (BSD-3-Clause), PulseAudio (LGPL-2.1+), sox (GPL-2.0), noVNC (MPL-2.0), websockify (LGPL-3.0); fonts under the OFL-1.1, the GPL with a font exception and the IPA Font License; **FFmpeg** from Debian (`/usr/bin/ffmpeg`), built by Debian with GPL components, so under the GPL 2.0 or later (`GPL-2.0.txt`); the Zoom Meeting SDK (`@zoom/meetingsdk`, under Zoom's API License and Terms of Use) and the Azure Communication Services calling SDK (`@azure/communication-calling`, under the Microsoft Software License Terms it carries); the other npm packages of `lma-virtual-participant-stack/backend/package-lock.json` (MIT, Apache-2.0, ISC, BSD and BlueOak licences) |
+| `vp` | Python 3.12 on Debian 13, Node.js 22 from NodeSource | the CloakBrowser wrappers (MIT; the browser itself is not included, see above); Playwright (Apache-2.0); Xvfb (MIT/X11), x11vnc (GPL-2.0), fluxbox (MIT), xdotool (BSD-3-Clause), PulseAudio (LGPL-2.1+), sox (GPL-2.0), noVNC (MPL-2.0), websockify (LGPL-3.0); fonts under the OFL-1.1, the GPL with a font exception and the IPA Font License; **FFmpeg** from Debian (`/usr/bin/ffmpeg`), built by Debian with GPL components, so under the GPL 2.0 or later (`GPL-2.0.txt`); the other npm packages of `lma-virtual-participant-stack/backend/package-lock.json` (MIT, Apache-2.0, ISC, BSD and BlueOak licences) |
 
 Every image also holds the Debian packages of its base image, under the licences in
 their copyright files; `sources/debian-packages.tsv` lists each one with its source

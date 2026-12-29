@@ -48,16 +48,19 @@ aws ecr get-login-password --region <region> | docker login --username AWS --pas
 Or set `LMA_LOCAL_REGISTRY_LOGIN=ecr` (your IT team may have set it in `config.env`),
 and `./lma-local up` does this for you with the AWS CLI.
 
-### The Virtual Participant's browser
+### The Virtual Participant's components
 
-The Virtual Participant joins meetings with CloakBrowser, a patched Chromium from
-CloakHQ (https://github.com/CloakHQ/CloakBrowser). It is not in this release: the first
-time the Virtual Participant starts, `./lma-local up` runs CloakBrowser's installer on
-your computer, which downloads it (about 200 MB) from CloakHQ and checks it against
-CloakHQ's signed checksums. You use it under CloakHQ's licence, the CloakBrowser Binary
-License. It is kept in a Docker volume, so later starts download nothing.
-`LMA_LOCAL_VP=off` in `.lma-local/config.env` leaves the Virtual Participant, and the
-download, out.
+Three things the Virtual Participant needs are not in this release, because each is to
+be downloaded by the people who use it, from its publisher: CloakBrowser, the patched
+Chromium it joins meetings with (from CloakHQ, https://github.com/CloakHQ/CloakBrowser,
+under the CloakBrowser Binary License), the Zoom Meeting SDK, and the Azure
+Communication Services calling SDK with its effects package (both from the npm
+registry, under Zoom's and Microsoft's terms). The first `./lma-local up`, and the
+first after an update that changes them, downloads them (about 290 MB) before it
+starts anything, shows its progress, checks each against the SHA-256 the release pins,
+and keeps them in Docker volumes. A Virtual Participant then downloads nothing when it
+joins a meeting. If a download fails, `up` stops and says so. `LMA_LOCAL_VP=off` in
+`.lma-local/config.env` leaves the Virtual Participant, and the downloads, out.
 
 ## Commands
 

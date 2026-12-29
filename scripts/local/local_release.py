@@ -17,9 +17,11 @@ Images the compose file does not build (DynamoDB Local, from AWS's own
 registry) are not rebuilt or pushed: the bundle names them where they are
 published, pinned by digest, and each machine pulls them from there.
 
-The Virtual Participant's image is built without the CloakBrowser binary
-(VP_BROWSER_INSTALL=first-start): the bundle installs it on the user's machine
-on first start, from CloakHQ, into a volume (compose/docker-compose.bundle.yml).
+The Virtual Participant's image is built without its deploy-time components
+(LMA_DEPLOY_TIME_COMPONENTS=omit: the CloakBrowser Chromium build, the Zoom
+Meeting SDK and the Azure Communication Services calling SDK): `./lma-local up`
+installs them on the user's machine, from their publishers, before anything
+starts (compose/docker-compose.bundle.yml, local-deployment/release/vp/).
 
 `bundle` writes the bundle again from a release's images.json, without building.
 
@@ -57,11 +59,54 @@ NOTICE_DIR_IN_IMAGE = "/usr/share/doc/lma-local"
 IMAGE_NAMES = {"lma": "server"}
 
 # What a release changes in an image's build, by image: the Virtual Participant
-# leaves the CloakBrowser binary out (its licence lets end users download it,
-# not others redistribute it), and records the commit.
+# leaves out the components that are fetched from their publishers where LMA is
+# installed (lma-virtual-participant-stack/deploy-time-components.json: the
+# CloakBrowser Chromium build, the Zoom Meeting SDK and the Azure Communication
+# Services calling SDK and effects package), and records the commit.
 RELEASE_BUILD_ARGS = {
-    "vp": {"VP_BROWSER_INSTALL": "first-start", "BUILD_SOURCE": "lma-local-release"},
+    "vp": {"LMA_DEPLOY_TIME_COMPONENTS": "omit", "BUILD_SOURCE": "lma-local-release"},
 }
+
+# Those components, and the code a stack's ImageBootstrap adds them with, which
+# the bundle's vp-components service runs on the user's machine.
+VP_COMPONENTS_SPEC = REPO / "lma-virtual-participant-stack" / "deploy-time-components.json"
+VP_COMPONENTS_CODE = (
+    REPO / "lib" / "lma_sdk" / "lma_sdk" / "_core" / "image_bootstrap" / "components.py"
+)
+VP_COMPONENTS_DIR_IN_IMAGE = "/opt/lma-components"
+VP_COMPONENTS_STATE_IN_IMAGE = "/var/lib/lma-components"
+# What components.py imports from oci_ecr.py (which needs boto3), for the parts of
+# it the installer does not call: the image manifest and registry code.
+INLINE_BEGIN = "# lma-inline: begin source-only imports"
+INLINE_END = "# lma-inline: end source-only imports"
+OCI_ECR_STUBS = """\
+# Stand-ins for the names components.py imports from oci_ecr.py, used only by its
+# image manifest and registry code, which the local installer does not run.
+MANIFEST_MEDIA_TYPES = (
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.v2+json",
+)
+
+
+class OciEcrError(Exception):
+    pass
+
+
+class LayoutError(OciEcrError):
+    pass
+
+
+class AwsCallError(OciEcrError):
+    pass
+
+
+class LayoutSource:
+    pass
+
+
+class Copier:
+    pass
+"""
 
 # The org.opencontainers.image.licenses label: LMA's own code is MIT-0; the
 # third-party software in each image is described in the notices it carries.
@@ -71,7 +116,7 @@ TITLES = {
     "asr": "LMA local deployment: streaming speech recognition and diarization",
     "server": "LMA local deployment: web UI, API and functions",
     "transcriber": "LMA local deployment: WebSocket transcriber",
-    "vp": "LMA local deployment: Virtual Participant (CloakBrowser installed on first start)",
+    "vp": "LMA local deployment: Virtual Participant (third-party components installed by lma-local up)",
 }
 
 # Files of the repository copied into every image and into the bundle.
@@ -779,6 +824,51 @@ def ensure_builder(name: str) -> None:
         )
 
 
+def vp_components_module(code: str) -> str:
+    """components.py with its oci_ecr imports replaced by stand-ins, as the
+    stack's inliner replaces them (lib/lma_sdk/.../image_bootstrap/inline.py)."""
+    begin, end = code.find(INLINE_BEGIN), code.find(INLINE_END)
+    if begin < 0 or end < begin:
+        raise ReleaseError(f"{VP_COMPONENTS_CODE} has no source-only import block to replace")
+    return code[:begin] + OCI_ECR_STUBS + code[end + len(INLINE_END) :]
+
+
+def vp_component_mounts(spec: dict) -> list[str]:
+    """The directories the bundle mounts a volume at, one per component: the
+    component's own path, or, for one per architecture (the browser, whose
+    directory is named for its build), the parent those paths share."""
+    mounts = []
+    for component in spec["components"]:
+        paths = {component["path"]} if "path" in component else set()
+        paths |= {a["path"] for a in (component.get("architectures") or {}).values()}
+        if len(paths) == 1:
+            mount = paths.pop()
+        else:
+            parents = {p.rsplit("/", 1)[0] for p in paths}
+            if len(parents) != 1:
+                raise ReleaseError(f"{component['name']}: its paths have no common parent")
+            mount = parents.pop()
+        mounts.append("/" + mount.strip("/"))
+    return mounts
+
+
+def vp_notice_dockerfile(spec: dict) -> str:
+    """The VP image's notice Dockerfile: the installer, and the mount points of
+    its volumes owned by the image's user, so Docker gives new volumes that owner."""
+    owner = spec["owner"]
+    dirs = " ".join([*vp_component_mounts(spec), VP_COMPONENTS_STATE_IN_IMAGE])
+    return (RELEASE_DIR / "Dockerfile.notice").read_text() + (
+        "\n# The Virtual Participant's components are installed where it runs, by\n"
+        "# ./lma-local up (local-deployment/release/vp/install_components.py).\n"
+        f"COPY components/ {VP_COMPONENTS_DIR_IN_IMAGE}/\n"
+        "USER root\n"
+        f"RUN mkdir -p {dirs} \\\n"
+        f"    && chown {owner['uid']}:{owner['gid']} {dirs} \\\n"
+        f"    && chmod 0755 {dirs}\n"
+        f"USER {owner['user']}\n"
+    )
+
+
 def stage_notice_contexts(root: Path, names, asr_bundle: str, allow_restricted: bool) -> None:
     """One build context per image: the notice Dockerfile and the licence
     files, and for the ASR image the attribution of its models."""
@@ -796,6 +886,18 @@ def stage_notice_contexts(root: Path, names, asr_bundle: str, allow_restricted: 
             entry, models = asr_bundle_entry(asr_bundle, allow_restricted)
             (ctx / "licenses" / "ASR_MODELS.md").write_text(
                 asr_models_notice(asr_bundle, entry, models)
+            )
+        if name == "vp":
+            spec = json.loads(VP_COMPONENTS_SPEC.read_text())
+            (ctx / "Dockerfile.notice").write_text(vp_notice_dockerfile(spec))
+            code = ctx / "components"
+            code.mkdir()
+            shutil.copy2(VP_COMPONENTS_SPEC, code / VP_COMPONENTS_SPEC.name)
+            shutil.copy2(
+                RELEASE_DIR / "vp" / "install_components.py", code / "install_components.py"
+            )
+            (code / "lma_vp_components.py").write_text(
+                vp_components_module(VP_COMPONENTS_CODE.read_text())
             )
 
 

@@ -3,34 +3,47 @@
 #
 # Added by ./lma-local in a release bundle (docs/local-deployment-distribution.md).
 #
-# The Virtual Participant's browser, CloakBrowser's patched Chromium, is not in
-# the release's image: its licence lets the people who run it download it from
-# CloakHQ, not others hand it out. So on this machine, before the first
-# Virtual Participant starts, vp-browser runs CloakBrowser's own installer
-# (`python -m cloakbrowser install`, the version the image's wrapper pins),
-# which downloads it from CloakHQ's servers and checks it against their signed
-# checksums, into the vp-browser volume. Later starts find it there and
-# download nothing. The vp containers mount that volume read-only, so a meeting
-# cannot change the browser the next meeting runs.
+# The release's vp image is built without the Virtual Participant's third-party
+# components that are fetched from their publishers where LMA is installed: the
+# CloakBrowser Chromium build, the Zoom Meeting SDK, and the Azure Communication
+# Services calling SDK and effects package
+# (lma-virtual-participant-stack/deploy-time-components.json pins each one).
+# ./lma-local up runs vp-components, on this machine, before anything starts: it
+# downloads each from its publisher (github.com, registry.npmjs.org), checks the
+# pinned SHA-256, and installs it into the volume mounted at its path, with the
+# same code and the same files as a stack's ImageBootstrap
+# (local-deployment/release/vp/install_components.py). Later runs find them
+# installed and download nothing. The vp containers start only after it has
+# succeeded, mount the volumes read-only, and download nothing when they join a
+# meeting; a meeting cannot change what the next one runs.
 services:
-  vp-browser:
+  vp-components:
     profiles: ["vp"]
     image: ${LMA_LOCAL_IMAGE_VP:?run ./lma-local, which sets it from images.env}
-    entrypoint: ["python", "-m", "cloakbrowser", "install"]
-    environment:
-      CLOAKBROWSER_CACHE_DIR: /opt/cloakbrowser
-      CLOAKBROWSER_AUTO_UPDATE: "false"
+    entrypoint: ["python3", "/opt/lma-components/install_components.py"]
     volumes:
-      - vp-browser:/opt/cloakbrowser
+      - vp-cloakbrowser:/opt/cloakbrowser
+      - vp-zoom-meetingsdk:/srv/node_modules/@zoom/meetingsdk
+      - vp-acs-calling:/srv/node_modules/@azure/communication-calling
+      - vp-acs-calling-effects:/srv/node_modules/@azure/communication-calling-effects
+      - vp-components-state:/var/lib/lma-components
     restart: "no"
 
   vp:
     depends_on:
-      vp-browser:
+      vp-components:
         condition: service_completed_successfully
     volumes:
-      - vp-browser:/opt/cloakbrowser:ro
+      - vp-cloakbrowser:/opt/cloakbrowser:ro
+      - vp-zoom-meetingsdk:/srv/node_modules/@zoom/meetingsdk:ro
+      - vp-acs-calling:/srv/node_modules/@azure/communication-calling:ro
+      - vp-acs-calling-effects:/srv/node_modules/@azure/communication-calling-effects:ro
 
 volumes:
-  # CloakBrowser's Chromium, downloaded from CloakHQ on this machine.
-  vp-browser:
+  # The Virtual Participant's components, downloaded on this machine.
+  vp-cloakbrowser:
+  vp-zoom-meetingsdk:
+  vp-acs-calling:
+  vp-acs-calling-effects:
+  # What vp-components installed (its pinned versions and checksums).
+  vp-components-state:
