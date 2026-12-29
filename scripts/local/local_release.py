@@ -859,9 +859,7 @@ def vp_component_mounts(spec: dict) -> list[str]:
     mounts = []
     for component in spec["components"]:
         paths = {component["path"]} if "path" in component else set()
-        paths |= {
-            a["path"] for a in (component.get("architectures") or {}).values() if "path" in a
-        }
+        paths |= {a["path"] for a in (component.get("architectures") or {}).values() if "path" in a}
         if len(paths) == 1:
             mount = paths.pop()
         else:
