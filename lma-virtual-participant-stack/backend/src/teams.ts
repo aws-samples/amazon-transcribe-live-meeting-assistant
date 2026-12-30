@@ -246,7 +246,7 @@ export const TEAMS_MEETING_ENDED_PHRASES: readonly RegExp[] = [
     wholeText(`${DISPLAY_NAME} (?:has|have) ended the meeting(?: for everyone)?`),
     wholeText(`${DISPLAY_NAME} ended the meeting for everyone`),
     wholeText('(?:meeting|call) ended'),
-    wholeText(`you(?:${APOSTROPHE}ve| have)? been removed from (?:the|this) meeting`),
+    wholeText(`you(?:${APOSTROPHE}?ve| have)? been removed from (?:the|this) meeting`),
     wholeText('you were removed from (?:the|this) meeting'),
     wholeText(`${DISPLAY_NAME} removed you from (?:the|this) meeting`),
     wholeText('(?:the|your) call (?:has )?ended'),
@@ -255,7 +255,7 @@ export const TEAMS_MEETING_ENDED_PHRASES: readonly RegExp[] = [
 /** The longest line or text node the phrases are tried on; an end-screen heading is far shorter. */
 export const TEAMS_END_SCREEN_PHRASE_MAX_CHARS = 200;
 
-/** How many of the page's text nodes the post-meeting check reads, at most. */
+/** How many short, visible text nodes outside the excluded areas the post-meeting check keeps, at most. */
 export const TEAMS_END_SCREEN_MAX_TEXT_NODES = 5_000;
 
 /**
@@ -287,7 +287,9 @@ export const TEAMS_END_SCREEN_MAX_CHARS = 100_000;
  * where participants' own words are (a chat message or a caption saying "the
  * meeting has ended" must not end the VP's session), up to `maxChars`, and the
  * short text nodes (up to `maxNodeChars`, at most `maxNodes` of them) of the
- * page's rendered elements outside those areas.
+ * page's visible elements outside those areas. A node counts as visible as
+ * innerText would: its element is rendered, not `visibility: hidden`, and,
+ * where the browser can tell, not fully transparent.
  *
  * The areas are taken out of the text line by line: every line of the page
  * whose text is a line of an excluded area is dropped. An element's own
@@ -334,8 +336,12 @@ export function teamsEndScreenTextInPage({
             const value = (node.nodeValue || '').replace(/\s+/g, ' ').trim();
             if (!value || value.length > maxNodeChars) continue;
             const parent = node.parentElement;
-            if (!parent || parent.getClientRects().length === 0) continue;
-            if (excludedSelector && parent.closest(excludedSelector)) continue;
+            if (!parent || (excludedSelector && parent.closest(excludedSelector))) continue;
+            if (typeof parent.checkVisibility === 'function') {
+                if (!parent.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+            } else if (parent.getClientRects().length === 0) {
+                continue;
+            }
             nodes.push(value);
         }
     }
