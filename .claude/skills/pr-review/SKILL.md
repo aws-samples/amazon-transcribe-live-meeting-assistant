@@ -304,8 +304,9 @@ Flag these immediately when seen in any diff:
 - Bedrock client without retry config — at minimum
   `BotoCoreConfig(retries={"mode": "adaptive", "max_attempts": 50})` for
   inference profiles
-- Missing copyright header (`Copyright (c) 2025 Amazon.com` + MIT license
-  line) at the top of new Python / JS / TS / YAML files
+- Missing copyright header (`Copyright Amazon.com, Inc. or its affiliates. All Rights
+  Reserved.` + `SPDX-License-Identifier: MIT-0`) at the top of new Python / JS / TS /
+  YAML files
 - AppSync `schema.graphql` change without matching updates to resolvers in
   `lma-ai-stack/source/appsync/` or the UI clients in
   `lma-ai-stack/source/ui/src/graphql/`
