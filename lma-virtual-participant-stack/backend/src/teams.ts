@@ -225,21 +225,38 @@ export class WatchdogPeopleCount {
 /**
  * The URLs and the words of the screens Teams shows when the VP is no longer in
  * the meeting: the meeting ended for everyone, the VP left or was removed, or
- * the call ended. One match ends the VP's session in one watchdog poll.
+ * the call ended.
+ *
+ * A URL match ends the VP's session at once: Teams navigates there only when
+ * the VP is out of the meeting. A phrase must be the whole of a line or of a
+ * text node of the page (TEAMS_END_SCREEN_PHRASE_MAX_CHARS at most), as Teams'
+ * own end screen shows it, so a meeting title or a notification that only
+ * contains the words does not match; and it must be seen on two consecutive
+ * watchdog polls (PostMeetingScreenConfirmation), so a passing notification
+ * that is nothing but the words does not end the session either.
  */
 export const TEAMS_POST_MEETING_URL = /\/postmeeting|\/meetingended|calling\/end/i;
+const APOSTROPHE = "(?:'|’)";
+/** A person's display name before "ended the meeting" and the like: no line breaks, at most 120 characters. */
+const DISPLAY_NAME = '[^\\n]{1,120}?';
+const wholeText = (body: string): RegExp => new RegExp(`^${body}[.!]?$`, 'i');
 export const TEAMS_MEETING_ENDED_PHRASES: readonly RegExp[] = [
-    /you(?: have|(?:'|’)ve)? left the meeting/i,
-    /(?:the|this) meeting (?:has )?(?:been )?ended(?!\s+up\b)/i,
-    /(?:has|have) ended the meeting/i,
-    /ended the meeting for everyone/i,
-    // "Meeting ended" or "Call ended" as a heading line of its own.
-    /^\s*(?:meeting|call) ended\.?\s*$/im,
-    /you(?:'|’)?ve been removed from (?:the|this) meeting/i,
-    /you (?:were|have been) removed from (?:the|this) meeting/i,
-    /removed you from (?:the|this) meeting/i,
-    /(?:the|your) call (?:has )?ended/i,
+    wholeText(`you(?: have|${APOSTROPHE}ve)? left the meeting`),
+    wholeText('(?:the|this) meeting (?:has )?(?:been )?ended'),
+    wholeText(`${DISPLAY_NAME} (?:has|have) ended the meeting(?: for everyone)?`),
+    wholeText(`${DISPLAY_NAME} ended the meeting for everyone`),
+    wholeText('(?:meeting|call) ended'),
+    wholeText(`you(?:${APOSTROPHE}?ve| have)? been removed from (?:the|this) meeting`),
+    wholeText('you were removed from (?:the|this) meeting'),
+    wholeText(`${DISPLAY_NAME} removed you from (?:the|this) meeting`),
+    wholeText('(?:the|your) call (?:has )?ended'),
 ];
+
+/** The longest line or text node the phrases are tried on; an end-screen heading is far shorter. */
+export const TEAMS_END_SCREEN_PHRASE_MAX_CHARS = 200;
+
+/** How many short, visible text nodes outside the excluded areas the post-meeting check keeps, at most. */
+export const TEAMS_END_SCREEN_MAX_TEXT_NODES = 5_000;
 
 /**
  * Where the participants' own words are on the page: the chat (its message
@@ -266,18 +283,37 @@ export const TEAMS_END_SCREEN_MAX_CHARS = 100_000;
 
 /**
  * Runs in the page (page.evaluate), so it uses nothing from this module: the
- * page's URL and its visible text without the text of the `excluded` areas,
+ * page's URL, its visible text without the text of the `excluded` areas,
  * where participants' own words are (a chat message or a caption saying "the
- * meeting has ended" must not end the VP's session), up to `maxChars`.
+ * meeting has ended" must not end the VP's session), up to `maxChars`, and the
+ * short text nodes (up to `maxNodeChars`, at most `maxNodes` of them) of the
+ * page's visible elements outside those areas. A node counts as visible as
+ * innerText would: its element is rendered, not `visibility: hidden`, and,
+ * where the browser can tell, not fully transparent.
  *
- * The areas are taken out line by line: every line of the page whose text is a
- * line of an excluded area is dropped. An element's own innerText can break
- * lines differently at its edges from the same text inside the body's, so
- * removing it as one string would sometimes leave it in place.
+ * The areas are taken out of the text line by line: every line of the page
+ * whose text is a line of an excluded area is dropped. An element's own
+ * innerText can break lines differently at its edges from the same text inside
+ * the body's, so removing it as one string would sometimes leave it in place.
+ *
+ * The text nodes are read as well as the lines because innerText runs an
+ * inline heading and the button beside it into one line ("The meeting has
+ * endedRejoin"), which a whole-line phrase would not match.
  */
-export function teamsEndScreenTextInPage({ excluded, maxChars }: { excluded: readonly string[]; maxChars: number }): {
+export function teamsEndScreenTextInPage({
+    excluded,
+    maxChars,
+    maxNodeChars,
+    maxNodes,
+}: {
+    excluded: readonly string[];
+    maxChars: number;
+    maxNodeChars: number;
+    maxNodes: number;
+}): {
     url: string;
     text: string;
+    nodes: string[];
 } {
     const excludedLines = new Set<string>();
     for (const selector of excluded) {
@@ -292,21 +328,64 @@ export function teamsEndScreenTextInPage({ excluded, maxChars }: { excluded: rea
         .split('\n')
         .filter((line) => !excludedLines.has(line.trim()))
         .join('\n');
-    return { url: window.location.href, text: text.slice(0, maxChars) };
+    const nodes: string[] = [];
+    if (document.body && typeof document.createTreeWalker === 'function') {
+        const excludedSelector = excluded.join(',');
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node && nodes.length < maxNodes; node = walker.nextNode()) {
+            const value = (node.nodeValue || '').replace(/\s+/g, ' ').trim();
+            if (!value || value.length > maxNodeChars) continue;
+            const parent = node.parentElement;
+            if (!parent || (excludedSelector && parent.closest(excludedSelector))) continue;
+            if (typeof parent.checkVisibility === 'function') {
+                if (!parent.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+            } else if (parent.getClientRects().length === 0) {
+                continue;
+            }
+            nodes.push(value);
+        }
+    }
+    return { url: window.location.href, text: text.slice(0, maxChars), nodes };
 }
 
 /**
- * Whether the page is one of Teams' post-meeting screens, from its URL and its
- * text without the chat, People pane and captions. Returns what matched, for
- * the log, or null.
+ * Whether the page is one of Teams' post-meeting screens, from its URL, its
+ * text without the chat, People pane and captions, and its short text nodes.
+ * A phrase matches only the whole of a line or of a text node. Returns what
+ * matched, for the log (`url:` or `text:` first), or null.
  */
-export function postMeetingScreenMatch(url: string, text: string): string | null {
+export function postMeetingScreenMatch(url: string, text: string, nodes: readonly string[] = []): string | null {
     if (TEAMS_POST_MEETING_URL.test(url)) return `url:${url.slice(0, 120)}`;
-    for (const re of TEAMS_MEETING_ENDED_PHRASES) {
-        const m = text.match(re);
-        if (m) return `text:${m[0]}`;
+    const candidates = [...text.split('\n'), ...nodes];
+    for (const candidate of candidates) {
+        const value = candidate.replace(/\s+/g, ' ').trim();
+        if (!value || value.length > TEAMS_END_SCREEN_PHRASE_MAX_CHARS) continue;
+        if (TEAMS_MEETING_ENDED_PHRASES.some((re) => re.test(value))) return `text:${value}`;
     }
     return null;
+}
+
+/**
+ * The watchdog's decision on postMeetingScreenMatch's result, poll by poll:
+ * - a URL match ends the session at once (`end`);
+ * - a text match ends it only when the poll before matched too (`end`); the
+ *   first is `confirming`, and the watchdog carries on with the attendee count
+ *   for that poll;
+ * - no match (or an unreadable page) is null and clears a pending text match.
+ */
+export class PostMeetingScreenConfirmation {
+    private textSeen = false;
+
+    observe(how: string | null): 'end' | 'confirming' | null {
+        if (how === null) {
+            this.textSeen = false;
+            return null;
+        }
+        if (how.startsWith('url:')) return 'end';
+        if (this.textSeen) return 'end';
+        this.textSeen = true;
+        return 'confirming';
+    }
 }
 
 /** How late a pane read may be (a skipped turn while the chat is in use) before its count stops holding. */
@@ -2325,6 +2404,8 @@ export default class Teams {
         let pollInFlight = false;
         // The previous poll read the badge itself; on light-meetings its loss is read from the People pane at once (peopleCountStep).
         let badgeReadLastPoll = false;
+        // End-screen text must be seen on two consecutive polls; a post-meeting URL ends at once.
+        const postMeetingScreen = new PostMeetingScreenConfirmation();
         const attendeeWatchdog = setInterval(async () => {
             if (page.isClosed()) {
                 clearInterval(attendeeWatchdog);
@@ -2334,31 +2415,39 @@ export default class Teams {
             pollInFlight = true;
             try {
 
-                // Strongest signal first: Teams renders an unmistakable post-meeting
-                // screen ("You left the meeting" / "The meeting has ended", or a
-                // /postmeeting-style URL). Checking this before the roster badge means
-                // a genuinely-ended meeting is detected in ONE poll instead of waiting
-                // out the badge debounce (GitHub #540).
-                let ended: { ended: boolean; how?: string } = { ended: false };
+                // Strongest signal first: Teams' post-meeting screen ("You left the
+                // meeting" / "The meeting has ended", or a /postmeeting-style URL).
+                // Checking it before the roster badge means an ended meeting is
+                // detected without waiting out the badge debounce (GitHub #540). A
+                // URL ends the session in one poll; the screen's words, matched only
+                // as a whole line or text node, must be seen on two consecutive polls
+                // (PostMeetingScreenConfirmation), so a passing notification cannot
+                // end it (#1126).
+                let how: string | null = null;
                 try {
                     const screen = await page.evaluate(teamsEndScreenTextInPage, {
                         excluded: TEAMS_END_SCREEN_EXCLUDED_SELECTORS,
                         maxChars: TEAMS_END_SCREEN_MAX_CHARS,
+                        maxNodeChars: TEAMS_END_SCREEN_PHRASE_MAX_CHARS,
+                        maxNodes: TEAMS_END_SCREEN_MAX_TEXT_NODES,
                     });
-                    const how = postMeetingScreenMatch(screen.url, screen.text);
-                    if (how) ended = { ended: true, how };
+                    how = postMeetingScreenMatch(screen.url, screen.text, screen.nodes);
                 } catch {
                     // Page closed/navigated or CDP error — fall through to the badge
                     // reading, which handles unknown state with its own debounce.
-                    ended = { ended: false };
+                    how = null;
                 }
 
-                if (ended.ended) {
-                    log.info(`Teams meeting has ended (${ended.how}) — leaving.`);
+                const screenAction = postMeetingScreen.observe(how);
+                if (screenAction === 'end') {
+                    log.info(`Teams meeting has ended (${how}) — leaving.`);
                     clearInterval(attendeeWatchdog);
                     details.start = false;
                     this.requestEnd({ reason: 'host-ended', trigger: 'post-meeting-screen' });
                     return;
+                }
+                if (screenAction === 'confirming') {
+                    log.info(`Teams end-of-meeting text seen (${how}); leaving if the next poll sees it too.`);
                 }
 
                 let reading: AttendeeReading;
