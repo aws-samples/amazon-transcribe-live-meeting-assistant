@@ -894,8 +894,8 @@ test('the post-meeting check leaves the chat, the People pane and the captions o
 });
 
 test('the post-meeting text read leaves out the chat and the captions, and reads past a long chat', async () => {
-    const { teamsEndScreenTextInPage, postMeetingScreenMatch, TEAMS_END_SCREEN_EXCLUDED_SELECTORS, TEAMS_END_SCREEN_MAX_CHARS } =
-        await import('./teams.js');
+    const { teamsEndScreenTextInPage, postMeetingScreenMatch, TEAMS_END_SCREEN_EXCLUDED_SELECTORS, TEAMS_END_SCREEN_MAX_CHARS,
+        TEAMS_END_SCREEN_PHRASE_MAX_CHARS, TEAMS_END_SCREEN_MAX_TEXT_NODES } = await import('./teams.js');
     // A stand-in for the page: body.innerText is the whole visible text, and
     // each excluded area's innerText is a part of it.
     const chat = Array.from({ length: 60 }, (_, i) => `LMA - Bob: consent notice line ${i} for this meeting`).join('\n') +
@@ -916,7 +916,12 @@ test('the post-meeting text read leaves out the chat and the captions, and reads
         };
         g.window = { location: { href: 'https://teams.microsoft.com/light-meetings/launch?lightExperience=true' } };
         try {
-            const screen = teamsEndScreenTextInPage({ excluded: TEAMS_END_SCREEN_EXCLUDED_SELECTORS, maxChars: TEAMS_END_SCREEN_MAX_CHARS });
+            const screen = teamsEndScreenTextInPage({
+                excluded: TEAMS_END_SCREEN_EXCLUDED_SELECTORS,
+                maxChars: TEAMS_END_SCREEN_MAX_CHARS,
+                maxNodeChars: TEAMS_END_SCREEN_PHRASE_MAX_CHARS,
+                maxNodes: TEAMS_END_SCREEN_MAX_TEXT_NODES,
+            });
             return postMeetingScreenMatch(screen.url, screen.text);
         } finally {
             delete g.document;
@@ -927,5 +932,118 @@ test('the post-meeting text read leaves out the chat and the captions, and reads
     // Participants saying it in the chat or the captions does not end the session.
     assert.equal(run(''), null);
     // Teams' own notice after a long chat does.
-    assert.equal(run('The organizer has ended the meeting'), 'text:has ended the meeting');
+    assert.equal(run('The organizer has ended the meeting'), 'text:The organizer has ended the meeting');
+});
+
+test('a meeting title or a notification that only contains an end-of-meeting phrase is not a post-meeting screen', async () => {
+    const { postMeetingScreenMatch } = await import('./teams.js');
+    const inMeeting = 'https://teams.microsoft.com/light-meetings/launch?lightExperience=true';
+    for (const line of [
+        'Retro: the call has ended - what next?',
+        'Postmortem - the meeting has ended early',
+        'Weekly sync (Meeting ended notes)',
+        'Alex: you left the meeting notes open',
+        'Reminder: The meeting has ended for the day, the next one is at 3',
+        'Strahan, Bob has ended the meeting recording',
+    ]) {
+        // Neither as a line of the page nor as a text node of its own.
+        assert.equal(postMeetingScreenMatch(inMeeting, `Chat\nPeople\n${line}\nLeave`), null, line);
+        assert.equal(postMeetingScreenMatch(inMeeting, 'Chat', [line]), null, line);
+    }
+});
+
+test('an end-of-meeting phrase on a line or text node of its own is recognised', async () => {
+    const { postMeetingScreenMatch } = await import('./teams.js');
+    const inMeeting = 'https://teams.microsoft.com/light-meetings/launch?lightExperience=true';
+    assert.equal(postMeetingScreenMatch(inMeeting, 'Rejoin\n  The meeting has ended.  \nDismiss'), 'text:The meeting has ended.');
+    // innerText runs an inline heading into its button; the text node is still whole.
+    assert.equal(postMeetingScreenMatch(inMeeting, 'The meeting has endedRejoin'), null);
+    assert.equal(postMeetingScreenMatch(inMeeting, 'The meeting has endedRejoin', ['The meeting has ended', 'Rejoin']), 'text:The meeting has ended');
+});
+
+test('end-of-meeting text ends the session only when two consecutive polls see it; a post-meeting URL ends it at once', async () => {
+    const { PostMeetingScreenConfirmation } = await import('./teams.js');
+    // A notification that is nothing but the words, seen on one poll, then gone.
+    const toast = new PostMeetingScreenConfirmation();
+    assert.equal(toast.observe(null), null);
+    assert.equal(toast.observe('text:The call has ended'), 'confirming');
+    assert.equal(toast.observe(null), null);
+    assert.equal(toast.observe('text:The call has ended'), 'confirming');
+    assert.equal(toast.observe(null), null);
+    // Teams' end screen stays: the second poll ends the session.
+    const screen = new PostMeetingScreenConfirmation();
+    assert.equal(screen.observe('text:The meeting has ended'), 'confirming');
+    assert.equal(screen.observe('text:The meeting has ended'), 'end');
+    // The URL is unambiguous.
+    assert.equal(new PostMeetingScreenConfirmation().observe('url:https://teams.microsoft.com/v2/postmeeting'), 'end');
+});
+
+test("Teams' end screen ends the session within two polls; a notification of one poll does not", async () => {
+    const { teamsEndScreenTextInPage, postMeetingScreenMatch, PostMeetingScreenConfirmation, TEAMS_END_SCREEN_EXCLUDED_SELECTORS,
+        TEAMS_END_SCREEN_MAX_CHARS, TEAMS_END_SCREEN_PHRASE_MAX_CHARS, TEAMS_END_SCREEN_MAX_TEXT_NODES } = await import('./teams.js');
+    const inMeetingUrl = 'https://teams.microsoft.com/light-meetings/launch?lightExperience=true';
+    const inMeeting = { url: inMeetingUrl, nodes: ['Weekly sync: the call has ended?', 'Chat', 'People', 'Leave'] };
+    const withToast = { url: inMeetingUrl, nodes: [...inMeeting.nodes, 'The call has ended'] };
+    // The end screen as the light-meetings client renders it: the heading inline beside its buttons.
+    const endScreen = { url: inMeetingUrl, nodes: ['The meeting has ended', 'Rejoin', 'Dismiss'] };
+    // One poll's read of a stand-in page: text nodes, and body.innerText with each run of nodes on one line.
+    const poll = (page: { url: string; nodes: string[] }) => {
+        const g = globalThis as unknown as Record<string, unknown>;
+        const textNodes = page.nodes.map((value) => ({ nodeValue: value, parentElement: { getClientRects: () => [{}], closest: () => null } }));
+        g.NodeFilter = { SHOW_TEXT: 4 };
+        g.document = {
+            body: { innerText: page.nodes.join('') },
+            querySelectorAll: () => [],
+            createTreeWalker: () => {
+                let i = 0;
+                return { nextNode: () => textNodes[i++] ?? null };
+            },
+        };
+        g.window = { location: { href: page.url } };
+        try {
+            const screen = teamsEndScreenTextInPage({
+                excluded: TEAMS_END_SCREEN_EXCLUDED_SELECTORS,
+                maxChars: TEAMS_END_SCREEN_MAX_CHARS,
+                maxNodeChars: TEAMS_END_SCREEN_PHRASE_MAX_CHARS,
+                maxNodes: TEAMS_END_SCREEN_MAX_TEXT_NODES,
+            });
+            return postMeetingScreenMatch(screen.url, screen.text, screen.nodes);
+        } finally {
+            delete g.document;
+            delete g.window;
+            delete g.NodeFilter;
+        }
+    };
+    const watchdog = new PostMeetingScreenConfirmation();
+    const actions = [inMeeting, withToast, inMeeting, inMeeting, endScreen, endScreen].map((page) => watchdog.observe(poll(page)));
+    assert.deepEqual(actions, [null, 'confirming', null, null, 'confirming', 'end']);
+    // A hidden or excluded node is not read.
+    const g = globalThis as unknown as Record<string, unknown>;
+    g.NodeFilter = { SHOW_TEXT: 4 };
+    g.document = {
+        body: { innerText: '' },
+        querySelectorAll: () => [],
+        createTreeWalker: () => {
+            const nodes = [
+                { nodeValue: 'The meeting has ended', parentElement: { getClientRects: () => [], closest: () => null } },
+                { nodeValue: 'The call has ended', parentElement: { getClientRects: () => [{}], closest: () => ({}) } },
+            ];
+            let i = 0;
+            return { nextNode: () => nodes[i++] ?? null };
+        },
+    };
+    g.window = { location: { href: inMeetingUrl } };
+    try {
+        const screen = teamsEndScreenTextInPage({
+            excluded: TEAMS_END_SCREEN_EXCLUDED_SELECTORS,
+            maxChars: TEAMS_END_SCREEN_MAX_CHARS,
+            maxNodeChars: TEAMS_END_SCREEN_PHRASE_MAX_CHARS,
+            maxNodes: TEAMS_END_SCREEN_MAX_TEXT_NODES,
+        });
+        assert.deepEqual(screen.nodes, []);
+    } finally {
+        delete g.document;
+        delete g.window;
+        delete g.NodeFilter;
+    }
 });
