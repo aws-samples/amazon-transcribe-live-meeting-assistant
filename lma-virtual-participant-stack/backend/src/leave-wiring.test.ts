@@ -51,7 +51,7 @@ test('the Teams watchdog decides the People pane count through peopleCountStep a
 
 test('the Teams watchdog checks for a post-meeting screen with postMeetingScreenMatch before reading the badge', () => {
     const body = source('teams.ts');
-    assert.match(body, /page\.evaluate\(teamsEndScreenText, \{\s*excluded: TEAMS_END_SCREEN_EXCLUDED_SELECTORS,\s*maxChars: TEAMS_END_SCREEN_MAX_CHARS,\s*\}\)/);
+    assert.match(body, /page\.evaluate\(teamsEndScreenTextInPage, \{\s*excluded: TEAMS_END_SCREEN_EXCLUDED_SELECTORS,\s*maxChars: TEAMS_END_SCREEN_MAX_CHARS,\s*\}\)/);
     assert.match(body, /const how = postMeetingScreenMatch\(screen\.url, screen\.text\);\s*if \(how\) ended = \{ ended: true, how \};/);
     assert.ok(body.indexOf('postMeetingScreenMatch(screen.url') < body.indexOf("document.querySelector('span[data-tid=\"toolbar-item-badge\"]')"));
 });

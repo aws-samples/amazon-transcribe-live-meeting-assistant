@@ -894,7 +894,7 @@ test('the post-meeting check leaves the chat, the People pane and the captions o
 });
 
 test('the post-meeting text read leaves out the chat and the captions, and reads past a long chat', async () => {
-    const { teamsEndScreenText, postMeetingScreenMatch, TEAMS_END_SCREEN_EXCLUDED_SELECTORS, TEAMS_END_SCREEN_MAX_CHARS } =
+    const { teamsEndScreenTextInPage, postMeetingScreenMatch, TEAMS_END_SCREEN_EXCLUDED_SELECTORS, TEAMS_END_SCREEN_MAX_CHARS } =
         await import('./teams.js');
     // A stand-in for the page: body.innerText is the whole visible text, and
     // each excluded area's innerText is a part of it.
@@ -902,6 +902,11 @@ test('the post-meeting text read leaves out the chat and the captions, and reads
         '\nStrahan, Bob: I think the meeting has ended for the others';
     const captions = 'Strahan, Bob: the call has ended, thanks everyone';
     const areas: Record<string, string> = { '#chat-pane-list': chat, '[data-tid="closed-caption-v2-window-wrapper"]': captions };
+    // The areas' own innerText is given edges unlike the body's (a leading and
+    // trailing line break, and a run of blank lines between the chat's lines),
+    // so taking it out as one string would leave it in place.
+    areas['#chat-pane-list'] = `\n${chat.split('\n').join('\n\n')}\n`;
+    areas['[data-tid="closed-caption-v2-window-wrapper"]'] = `  ${captions}\n\n`;
     const run = (banner: string) => {
         const body = `Chat\nPeople\nLeave\n${chat}\n${captions}\n${banner}`;
         const g = globalThis as unknown as Record<string, unknown>;
@@ -911,7 +916,7 @@ test('the post-meeting text read leaves out the chat and the captions, and reads
         };
         g.window = { location: { href: 'https://teams.microsoft.com/light-meetings/launch?lightExperience=true' } };
         try {
-            const screen = teamsEndScreenText({ excluded: TEAMS_END_SCREEN_EXCLUDED_SELECTORS, maxChars: TEAMS_END_SCREEN_MAX_CHARS });
+            const screen = teamsEndScreenTextInPage({ excluded: TEAMS_END_SCREEN_EXCLUDED_SELECTORS, maxChars: TEAMS_END_SCREEN_MAX_CHARS });
             return postMeetingScreenMatch(screen.url, screen.text);
         } finally {
             delete g.document;

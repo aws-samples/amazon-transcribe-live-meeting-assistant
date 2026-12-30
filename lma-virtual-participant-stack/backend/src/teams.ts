@@ -269,18 +269,29 @@ export const TEAMS_END_SCREEN_MAX_CHARS = 100_000;
  * page's URL and its visible text without the text of the `excluded` areas,
  * where participants' own words are (a chat message or a caption saying "the
  * meeting has ended" must not end the VP's session), up to `maxChars`.
+ *
+ * The areas are taken out line by line: every line of the page whose text is a
+ * line of an excluded area is dropped. An element's own innerText can break
+ * lines differently at its edges from the same text inside the body's, so
+ * removing it as one string would sometimes leave it in place.
  */
-export function teamsEndScreenText({ excluded, maxChars }: { excluded: readonly string[]; maxChars: number }): {
+export function teamsEndScreenTextInPage({ excluded, maxChars }: { excluded: readonly string[]; maxChars: number }): {
     url: string;
     text: string;
 } {
-    let text = document.body?.innerText || '';
+    const excludedLines = new Set<string>();
     for (const selector of excluded) {
         document.querySelectorAll(selector).forEach((el) => {
-            const inner = (el as HTMLElement).innerText || '';
-            if (inner) text = text.replace(inner, ' ');
+            for (const line of ((el as HTMLElement).innerText || '').split('\n')) {
+                const trimmed = line.trim();
+                if (trimmed) excludedLines.add(trimmed);
+            }
         });
     }
+    const text = (document.body?.innerText || '')
+        .split('\n')
+        .filter((line) => !excludedLines.has(line.trim()))
+        .join('\n');
     return { url: window.location.href, text: text.slice(0, maxChars) };
 }
 
@@ -2330,7 +2341,7 @@ export default class Teams {
                 // out the badge debounce (GitHub #540).
                 let ended: { ended: boolean; how?: string } = { ended: false };
                 try {
-                    const screen = await page.evaluate(teamsEndScreenText, {
+                    const screen = await page.evaluate(teamsEndScreenTextInPage, {
                         excluded: TEAMS_END_SCREEN_EXCLUDED_SELECTORS,
                         maxChars: TEAMS_END_SCREEN_MAX_CHARS,
                     });
