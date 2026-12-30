@@ -862,6 +862,7 @@ test('Teams post-meeting screens are recognised from their text or URL', async (
         "You've been removed from this meeting",
         'Someone removed you from the meeting',
         'Your call has ended',
+        'Youve been removed from this meeting',
     ]) {
         assert.ok(postMeetingScreenMatch(inMeeting, text), text);
     }
@@ -1027,6 +1028,11 @@ test("Teams' end screen ends the session within two polls; a notification of one
             const nodes = [
                 { nodeValue: 'The meeting has ended', parentElement: { getClientRects: () => [], closest: () => null } },
                 { nodeValue: 'The call has ended', parentElement: { getClientRects: () => [{}], closest: () => ({}) } },
+                // Rendered, but visibility: hidden or fully transparent.
+                {
+                    nodeValue: 'Call ended',
+                    parentElement: { getClientRects: () => [{}], closest: () => null, checkVisibility: () => false },
+                },
             ];
             let i = 0;
             return { nextNode: () => nodes[i++] ?? null };
