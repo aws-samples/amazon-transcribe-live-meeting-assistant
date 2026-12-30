@@ -94,6 +94,9 @@ AREAS: dict[str, str] = {
     "demo_recorder": "product demo recorder, its helpers and the synthetic meeting kit",
     "local": "scripts/local: the local API server's parts and their tests",
     "release_tooling": "the release script (scripts/release.py, make release)",
+    "licence_headers": (
+        "source files, whose header comments the licence header check in scripts/tests reads"
+    ),
     "solution_profile": (
         "the solution profile, its vendored contract and its check, and every file the "
         "profile names as evidence"
@@ -378,6 +381,28 @@ PRIMARY_RULES: tuple[Rule, ...] = _rules(
     ("scripts/verify.sh", "no_ci_coverage"),
     ("scripts/generate_commit_message.sh", "no_ci_coverage"),
     ("scripts/dev-push-vp.sh", "no_ci_coverage"),
+)
+
+#: The source file suffixes whose headers scripts/tests/test_licence_headers.py reads.
+LICENCE_HEADER_SUFFIXES: tuple[str, ...] = (
+    ".py",
+    ".js",
+    ".jsx",
+    ".mjs",
+    ".cjs",
+    ".ts",
+    ".tsx",
+    ".mts",
+    ".sh",
+    ".ps1",
+    ".swift",
+    ".cs",
+    ".css",
+    ".html",
+    ".vtl",
+    ".yaml",
+    ".yml",
+    ".toml",
 )
 
 #: Every match ADDS its areas. These are the cross-suite reads: one suite's tests
@@ -669,6 +694,10 @@ EXTRA_RULES: tuple[Rule, ...] = _rules(
     ("VERSION", "solution_profile"),
     # The release script's tests compare its Regions with the profile check's.
     ("scripts/solution_profile/check.py", "release_tooling"),
+    # scripts/tests/test_licence_headers.py reads the header of every tracked source
+    # file, so any source file runs it. Keep these suffixes equal to its
+    # SOURCE_SUFFIXES; the test checks that they are.
+    *((f"**/*{suffix}", "licence_headers") for suffix in LICENCE_HEADER_SUFFIXES),
 )
 
 #: The solution profile's files, whose ``evidence`` entries name repository paths.
@@ -838,9 +867,10 @@ STEPS: dict[str, Step] = {
     # test also reads every docs page, and the demo recorder checks its storyboard
     # against the demo page and the docs index.
     "pr_review": _step("Advisory AI review tests", "pr_review", "agent_instructions", "docs"),
-    # Runs every suite in scripts/tests: the demo recorder's, the skill layout's and
-    # the release script's. The release tests also read the docs site's sidebar, whose
-    # area (docs_site) runs every step already.
+    # Runs every suite in scripts/tests: the demo recorder's, the skill layout's, the
+    # release script's and the licence header check's. The release tests also read the
+    # docs site's sidebar, whose area (docs_site) runs every step already. The licence
+    # header check reads every source file (licence_headers), and takes under a second.
     "demo_recorder": _step(
         "Demo recorder tests",
         "demo_recorder",
@@ -848,6 +878,7 @@ STEPS: dict[str, Step] = {
         "agent_instructions",
         "docs",
         "templates",
+        "licence_headers",
     ),
     # The scripts/local unit tests import the API's authorizer, dispatcher and
     # realtime handler, the configuration layer, and read the templates' tables
