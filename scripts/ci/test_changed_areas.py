@@ -56,6 +56,15 @@ def ran(paths: list[str]) -> set[str]:
     return {key for key, run in selection.steps.items() if run}
 
 
+def header_check(path: str) -> set[str]:
+    """The step a source file runs for the licence header check in scripts/tests."""
+    return {"demo_recorder"} if Path(path).suffix in ca.LICENCE_HEADER_SUFFIXES else set()
+
+
+def areas_beyond_header_check(path: str) -> set[str]:
+    return set(ca.areas_for(path)) - {"licence_headers"}
+
+
 # --- the selection ------------------------------------------------------------------
 
 
@@ -172,7 +181,7 @@ def test_an_ai_stack_template_change_runs_the_resource_budget_and_cfn_lint(path:
     ],
 )
 def test_the_browser_extension_runs_alone(path: str) -> None:
-    assert ran([path]) == {"browser_extension"}
+    assert ran([path]) == {"browser_extension"} | header_check(path)
 
 
 @pytest.mark.parametrize(
@@ -247,7 +256,7 @@ def test_the_cognito_template_runs_the_extension_smoke_test() -> None:
     ],
 )
 def test_a_desktop_client_change_runs_only_that_clients_job(path: str, job: str) -> None:
-    assert ran([path]) == {job}
+    assert ran([path]) == {job} | header_check(path)
 
 
 def test_a_desktop_client_readme_is_documentation() -> None:
@@ -271,7 +280,8 @@ def test_files_no_step_covers_run_nothing() -> None:
 
 
 def test_utilities_run_only_the_static_tests_that_scan_them() -> None:
-    assert ran(["utilities/websocket-server-mock/x.py"]) == {"ai_stack"}
+    path = "utilities/websocket-server-mock/x.py"
+    assert ran([path]) == {"ai_stack"} | header_check(path)
 
 
 @pytest.mark.parametrize(
@@ -296,7 +306,8 @@ def test_the_docs_site_build_is_not_documentation(path: str) -> None:
 
 
 def test_a_load_simulator_change_runs_its_tests_and_the_static_scan_of_utilities() -> None:
-    assert ran(["utilities/load-simulator/lma_load/cli.py"]) == {"load_simulator", "ai_stack"}
+    path = "utilities/load-simulator/lma_load/cli.py"
+    assert ran([path]) == {"load_simulator", "ai_stack"} | header_check(path)
 
 
 def test_a_rename_out_of_an_area_counts_against_both_areas() -> None:
@@ -921,7 +932,7 @@ def test_an_unreadable_profile_runs_the_profile_step_for_everything(tmp_path) ->
 
 def test_the_release_script_is_linted_and_its_tests_run() -> None:
     """scripts/release.py is ruff-clean and scripts/tests/test_release.py runs for it."""
-    assert set(ca.areas_for("scripts/release.py")) == {"release_tooling"}
+    assert areas_beyond_header_check("scripts/release.py") == {"release_tooling"}
     assert {"python_lint", "demo_recorder"} <= ran(["scripts/release.py"])
     assert "demo_recorder" in ran(["scripts/solution_profile/check.py"])
     # The release tests read the sidebar, whose area runs every step.
@@ -937,7 +948,7 @@ def test_the_security_tooling_is_linted_and_tested_by_the_plumbing_step() -> Non
         "scripts/security/tests/test_zap_scan.py",
     )
     for path in paths:
-        assert set(ca.areas_for(path)) == {"security_tests"}, path
+        assert areas_beyond_header_check(path) == {"security_tests"}, path
         assert {"python_lint", "integ_plumbing"} <= ran([path]), path
     makefile = (REPO_ROOT / "Makefile").read_text()
     assert "$(CURDIR)/scripts/security \\" in makefile
@@ -996,3 +1007,22 @@ def test_the_remote_runner_is_linted_and_does_not_run_everything(path: str) -> N
 
 def test_the_remote_runner_template_runs_the_ai_stack_template_checks() -> None:
     assert "ai_stack" in ran(["scripts/ci/cfn/remote-runner.yml"])
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "lma-ai-stack/source/lambda_functions/user_management/index.py",
+        "lma-ai-stack/source/ui/src/components/stream-audio/upload-language.js",
+        "lma-virtual-participant-stack/backend/src/nova-sonic-config-loader.ts",
+        "lma-desktop-capture-app-stack/source/macos/Package.swift",
+    ],
+)
+def test_a_source_file_runs_the_licence_header_check(path: str) -> None:
+    """scripts/tests/test_licence_headers.py reads every source file's header."""
+    assert "licence_headers" in ca.areas_for(path)
+    assert "demo_recorder" in ran([path])
+
+
+def test_a_documentation_page_does_not_count_as_a_source_header() -> None:
+    assert "licence_headers" not in ca.areas_for("docs/user-based-access-control.md")
