@@ -51,8 +51,14 @@ test('the Teams watchdog decides the People pane count through peopleCountStep a
 
 test('the Teams watchdog checks for a post-meeting screen with postMeetingScreenMatch before reading the badge', () => {
     const body = source('teams.ts');
-    assert.match(body, /page\.evaluate\(teamsEndScreenTextInPage, \{\s*excluded: TEAMS_END_SCREEN_EXCLUDED_SELECTORS,\s*maxChars: TEAMS_END_SCREEN_MAX_CHARS,\s*\}\)/);
-    assert.match(body, /const how = postMeetingScreenMatch\(screen\.url, screen\.text\);\s*if \(how\) ended = \{ ended: true, how \};/);
+    assert.match(
+        body,
+        /page\.evaluate\(teamsEndScreenTextInPage, \{\s*excluded: TEAMS_END_SCREEN_EXCLUDED_SELECTORS,\s*maxChars: TEAMS_END_SCREEN_MAX_CHARS,\s*maxNodeChars: TEAMS_END_SCREEN_PHRASE_MAX_CHARS,\s*maxNodes: TEAMS_END_SCREEN_MAX_TEXT_NODES,\s*\}\)/,
+    );
+    assert.match(body, /how = postMeetingScreenMatch\(screen\.url, screen\.text, screen\.nodes\);/);
+    // Text must be seen on two consecutive polls; only `end` leaves (#1126).
+    assert.match(body, /const screenAction = postMeetingScreen\.observe\(how\);\s*if \(screenAction === 'end'\) \{[\s\S]{0,300}trigger: 'post-meeting-screen'/);
+    assert.match(body, /const postMeetingScreen = new PostMeetingScreenConfirmation\(\);\s*const attendeeWatchdog = setInterval\(/);
     assert.ok(body.indexOf('postMeetingScreenMatch(screen.url') < body.indexOf("document.querySelector('span[data-tid=\"toolbar-item-badge\"]')"));
 });
 
