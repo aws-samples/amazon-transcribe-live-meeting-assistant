@@ -8,12 +8,12 @@ the project the list belongs to. Each test below holds one of them to MIT-0 and 
 Live Meeting Assistant (LMA).
 
 A source header is the first :data:`HEADER_LINES` lines of a tracked file with one of
-:data:`SOURCE_SUFFIXES`. A header that states a licence (an SPDX identifier, "licensed
-under ...", or the name of a licence such as "MIT License" or "Apache License") must
-state MIT-0. Files that carry another party's licence are listed in
-:data:`THIRD_PARTY_FILES`, each with the reason it is not LMA-authored; an entry whose
-file is gone, or whose header no longer names another licence, fails
-:func:`test_third_party_allowlist_is_current`, so the list cannot grow stale.
+:data:`SOURCE_SUFFIXES`. A header that states a licence, in any of the forms
+:func:`header_licence_problems` recognises, must state MIT-0; this file's own header
+is held to that too. Files that carry another party's licence are listed in
+:data:`THIRD_PARTY_FILES`, each with the reason; an entry whose file is gone, or whose
+header no longer names another licence, fails :func:`test_third_party_allowlist_is_current`,
+so the list cannot grow stale.
 
 The file list comes from ``git ls-files``, so untracked files, ``node_modules`` and
 build output are never read.
@@ -35,32 +35,24 @@ REPO = Path(__file__).resolve().parents[2]
 #: line and a multi-line block comment.
 HEADER_LINES = 20
 
-#: CI on a pull request runs this file for a change to any of these suffixes only
-#: because ``scripts/ci/changed_areas.py`` lists the same ones
-#: (``LICENCE_HEADER_SUFFIXES``); :func:`test_ci_runs_this_check_for_every_scanned_suffix`
-#: holds the two lists together.
-SOURCE_SUFFIXES = frozenset(
-    {
-        ".py",
-        ".js",
-        ".jsx",
-        ".mjs",
-        ".cjs",
-        ".ts",
-        ".tsx",
-        ".mts",
-        ".sh",
-        ".ps1",
-        ".swift",
-        ".cs",
-        ".css",
-        ".html",
-        ".vtl",
-        ".yaml",
-        ".yml",
-        ".toml",
-    }
-)
+
+def _load_changed_areas():
+    spec = importlib.util.spec_from_file_location(
+        "changed_areas_for_licence_check", REPO / "scripts" / "ci" / "changed_areas.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    # Registered first: its dataclasses look their module up in sys.modules.
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+CHANGED_AREAS = _load_changed_areas()
+
+#: One list, in ``scripts/ci/changed_areas.py``: CI on a pull request runs this file
+#: for a change to a file with one of these suffixes because that list says so.
+SOURCE_SUFFIXES = frozenset(CHANGED_AREAS.LICENCE_HEADER_SUFFIXES)
 
 #: Tracked files whose header states another party's licence, with the reason.
 THIRD_PARTY_FILES: dict[str, str] = {
@@ -77,6 +69,12 @@ THIRD_PARTY_FILES: dict[str, str] = {
         "section 3.2(a) requires for the noVNC library it imports"
     ),
 }
+
+#: Entries of THIRD_PARTY_FILES that are LMA-authored and must still state MIT-0 beside
+#: the third-party notice they carry.
+MIT0_WITH_THIRD_PARTY_NOTICE = frozenset(
+    {"lma-ai-stack/source/ui/src/components/virtual-participant-layout/VNCViewer.jsx"}
+)
 
 _SPDX = re.compile(r"SPDX-License-Identifier:\s*([^\s*/]+)")
 _LICENSED_UNDER = re.compile(r"licen[cs]ed under\s+(?:the\s+)?(.{0,40})", re.IGNORECASE)
@@ -182,6 +180,9 @@ def test_third_party_allowlist_is_current():
         assert header_licence_problems(read_header(path)), (
             f"{path}'s header no longer names another licence; remove it from THIRD_PARTY_FILES"
         )
+    assert MIT0_WITH_THIRD_PARTY_NOTICE <= THIRD_PARTY_FILES.keys()
+    for path in MIT0_WITH_THIRD_PARTY_NOTICE:
+        assert re.search(r"\bMIT-0\b", read_header(path)), f"{path}'s header no longer states MIT-0"
 
 
 def test_notice_names_mit0():
@@ -202,13 +203,7 @@ def test_third_party_licenses_first_line_names_lma():
 
 
 def test_ci_runs_this_check_for_every_scanned_suffix():
-    spec = importlib.util.spec_from_file_location(
-        "changed_areas_for_licence_check", REPO / "scripts" / "ci" / "changed_areas.py"
-    )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    # Registered first: its dataclasses look their module up in sys.modules.
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    assert set(module.LICENCE_HEADER_SUFFIXES) == SOURCE_SUFFIXES
-    assert "licence_headers" in module.STEPS["demo_recorder"].areas
+    assert SOURCE_SUFFIXES, "changed_areas.py lists no licence header suffixes"
+    assert "licence_headers" in CHANGED_AREAS.STEPS["demo_recorder"].areas
+    for suffix in SOURCE_SUFFIXES:
+        assert "licence_headers" in CHANGED_AREAS.areas_for(f"some/dir/file{suffix}"), suffix
