@@ -37,15 +37,23 @@ test('Teams and Meet pass participant activity to the shared watchdog', () => {
     assert.match(source('google-meet.ts'), /decideAttendeeAction\(reading, watchdogState, watchdogConfig, participantsActiveWithin\(\)\)/);
 });
 
-test('the Teams watchdog decides the People pane count through peopleCountStep and peopleCountAfterRead', () => {
+test('the Teams watchdog decides the People pane count through peopleCountStep and WatchdogPeopleCount', () => {
     const body = source('teams.ts');
     // The pane may be opened after PEOPLE_PANE_QUIET_MS without participant
     // speech (not the 10-minute activity window), and at once when the badge
     // read on the previous poll has gone (#1126).
     assert.match(body, /const badgeWasRead = badgeReadLastPoll;\s*badgeReadLastPoll = reading\.state === 'OK';/);
     assert.match(body, /const mayOpen = !participantsActiveWithin\(PEOPLE_PANE_QUIET_MS\);\s*const people = await this\.peopleCountForWatchdog\(page, mayOpen, badgeWasRead\);/);
-    assert.match(body, /const step = peopleCountStep\(this\.lastPeopleCount, before, mayOpen, badgeJustLost\);/);
-    assert.match(body, /await this\.readPeopleRoster\(page\);\s*return peopleCountAfterRead\(this\.lastPeopleCount, before, Date\.now\(\)\);/);
+    assert.match(body, /const step = peopleCountStep\(this\.lastPeopleCount, Date\.now\(\), mayOpen, badgeJustLost\);/);
+    // Each pane reading counts once, whoever read it: the consent flow reads the pane too (peopleCountAfterRead).
+    assert.match(body, /await this\.readPeopleRoster\(page\);\s*return this\.watchdogPeopleCount\.take\(this\.lastPeopleCount, Date\.now\(\)\);/);
+});
+
+test('the Teams watchdog checks for a post-meeting screen with postMeetingScreenMatch before reading the badge', () => {
+    const body = source('teams.ts');
+    assert.match(body, /page\.evaluate\(teamsEndScreenText, \{\s*excluded: TEAMS_END_SCREEN_EXCLUDED_SELECTORS,\s*maxChars: TEAMS_END_SCREEN_MAX_CHARS,\s*\}\)/);
+    assert.match(body, /const how = postMeetingScreenMatch\(screen\.url, screen\.text\);\s*if \(how\) ended = \{ ended: true, how \};/);
+    assert.ok(body.indexOf('postMeetingScreenMatch(screen.url') < body.indexOf("document.querySelector('span[data-tid=\"toolbar-item-badge\"]')"));
 });
 
 test('participant activity comes from the participants, never from the voice assistant channel', () => {

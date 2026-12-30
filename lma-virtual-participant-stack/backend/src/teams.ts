@@ -177,27 +177,125 @@ export function peopleCountStep(
 }
 
 /**
- * The count after the pane was asked to read again from `readStartedAt`:
- * - a count read since then counts whatever it shows;
- * - one that was not re-read (the pane's own rate limit, PEOPLE_READ_INTERVAL_MS,
- *   answered from its last list) counts if it is fresh and shows others present;
- * - a count of one or fewer from a real read within the last read interval is
- *   `hold`: the watchdog skips the poll, so the polls between two pane reads
- *   neither repeat that reading (which would let one read decide "alone") nor
- *   count as unreadable (which would reset the lonely run, so a VP left alone
- *   would never leave). "Alone" is then decided on consecutive pane reads.
+ * The count after the pane was asked to read again, given `countedAt`: the time
+ * of the last pane reading of one or fewer that the watchdog has already
+ * counted (null for none).
+ *
+ * The People pane has two readers, this watchdog and the consent flow's
+ * participant list (readPeopleRoster, polled every 10 s), and the pane reads at
+ * most once a PEOPLE_READ_INTERVAL_MS for both. So the read that follows a
+ * request is usually the consent flow's, not the watchdog's own, and each
+ * reading is counted once whoever asked for it (#1126):
+ * - a count above one counts while it is fresh (PEOPLE_COUNT_FRESH_MS);
+ * - a count of one or fewer counts once, on the first poll that sees it, while
+ *   it is under a read interval (plus PEOPLE_READ_SLACK_MS) old;
+ * - the same reading on a later poll is `hold`: the watchdog skips the poll, so
+ *   one reading cannot decide "alone" by being seen on several polls, and an
+ *   unreadable poll does not reset the lonely run. "Alone" is then decided on
+ *   consecutive pane readings, about a minute apart.
  * - otherwise null: no usable count.
  */
 export function peopleCountAfterRead(
     last: PeopleCountReading,
-    readStartedAt: number,
+    countedAt: number | null,
     now: number,
 ): number | 'hold' | null {
     if (last === null) return null;
-    if (last.at >= readStartedAt) return last.count;
     const age = now - last.at;
     if (last.count > 1) return age <= PEOPLE_COUNT_FRESH_MS ? last.count : null;
-    return age <= PEOPLE_READ_INTERVAL_MS + PEOPLE_READ_SLACK_MS ? 'hold' : null;
+    if (age > PEOPLE_READ_INTERVAL_MS + PEOPLE_READ_SLACK_MS) return null;
+    return countedAt !== null && last.at <= countedAt ? 'hold' : last.count;
+}
+
+/**
+ * The watchdog's side of peopleCountAfterRead: remembers which pane reading of
+ * one or fewer it has counted, so the next poll holds on it rather than
+ * counting it again, and the poll after a new reading counts that one.
+ */
+export class WatchdogPeopleCount {
+    private countedAt: number | null = null;
+
+    take(last: PeopleCountReading, now: number): number | 'hold' | null {
+        const count = peopleCountAfterRead(last, this.countedAt, now);
+        if (typeof count === 'number' && count <= 1 && last !== null) this.countedAt = last.at;
+        return count;
+    }
+}
+
+/**
+ * The URLs and the words of the screens Teams shows when the VP is no longer in
+ * the meeting: the meeting ended for everyone, the VP left or was removed, or
+ * the call ended. One match ends the VP's session in one watchdog poll.
+ */
+export const TEAMS_POST_MEETING_URL = /\/postmeeting|\/meetingended|calling\/end/i;
+export const TEAMS_MEETING_ENDED_PHRASES: readonly RegExp[] = [
+    /you(?: have|(?:'|’)ve)? left the meeting/i,
+    /(?:the|this) meeting (?:has )?(?:been )?ended(?!\s+up\b)/i,
+    /(?:has|have) ended the meeting/i,
+    /ended the meeting for everyone/i,
+    // "Meeting ended" or "Call ended" as a heading line of its own.
+    /^\s*(?:meeting|call) ended\.?\s*$/im,
+    /you(?:'|’)?ve been removed from (?:the|this) meeting/i,
+    /you (?:were|have been) removed from (?:the|this) meeting/i,
+    /removed you from (?:the|this) meeting/i,
+    /(?:the|your) call (?:has )?ended/i,
+];
+
+/**
+ * Where the participants' own words are on the page: the chat (its message
+ * list and compose box), the People pane and the captions. Their text is left
+ * out of the post-meeting check (postMeetingScreenMatch).
+ */
+export const TEAMS_END_SCREEN_EXCLUDED_SELECTORS: readonly string[] = [
+    '#chat-pane-list',
+    '[data-tid="message-pane-list-runway"]',
+    '[data-tid="chat-pane-message-list"]',
+    '[data-tid="chat-pane-compose-message-footer"]',
+    '[data-tid="chat-bubble-message"]',
+    '[data-tid="ckeditor"]',
+    TEAMS_PEOPLE_TREE_SELECTOR,
+    ...TEAMS_CAPTIONS.rootSelectors,
+];
+
+/**
+ * How much of the page's text the post-meeting check reads. The whole visible
+ * page, not its first few thousand characters: with the chat open, its
+ * messages came first and a notice placed after them was never read.
+ */
+export const TEAMS_END_SCREEN_MAX_CHARS = 100_000;
+
+/**
+ * Runs in the page (page.evaluate), so it uses nothing from this module: the
+ * page's URL and its visible text without the text of the `excluded` areas,
+ * where participants' own words are (a chat message or a caption saying "the
+ * meeting has ended" must not end the VP's session), up to `maxChars`.
+ */
+export function teamsEndScreenText({ excluded, maxChars }: { excluded: readonly string[]; maxChars: number }): {
+    url: string;
+    text: string;
+} {
+    let text = document.body?.innerText || '';
+    for (const selector of excluded) {
+        document.querySelectorAll(selector).forEach((el) => {
+            const inner = (el as HTMLElement).innerText || '';
+            if (inner) text = text.replace(inner, ' ');
+        });
+    }
+    return { url: window.location.href, text: text.slice(0, maxChars) };
+}
+
+/**
+ * Whether the page is one of Teams' post-meeting screens, from its URL and its
+ * text without the chat, People pane and captions. Returns what matched, for
+ * the log, or null.
+ */
+export function postMeetingScreenMatch(url: string, text: string): string | null {
+    if (TEAMS_POST_MEETING_URL.test(url)) return `url:${url.slice(0, 120)}`;
+    for (const re of TEAMS_MEETING_ENDED_PHRASES) {
+        const m = text.match(re);
+        if (m) return `text:${m[0]}`;
+    }
+    return null;
 }
 
 /** How late a pane read may be (a skipped turn while the chat is in use) before its count stops holding. */
@@ -762,6 +860,9 @@ export default class Teams {
     /** The People pane's last "In this meeting (N)" count, and when it was read. */
     private lastPeopleCount: { count: number; at: number } | null = null;
 
+    /** Which of those readings the attendee watchdog has counted (peopleCountAfterRead). */
+    private readonly watchdogPeopleCount = new WatchdogPeopleCount();
+
     /**
      * The attendee count for the attendee watchdog when the badge is missing:
      * the People pane's, on the light-meetings client, while its last reading
@@ -777,11 +878,10 @@ export default class Teams {
      */
     private async peopleCountForWatchdog(page: Page, mayOpen: boolean, badgeJustLost: boolean): Promise<number | 'hold' | null> {
         if (page.isClosed() || this.meetingOver || !isLightMeetingsUrl(page.url())) return null;
-        const before = Date.now();
-        const step = peopleCountStep(this.lastPeopleCount, before, mayOpen, badgeJustLost);
+        const step = peopleCountStep(this.lastPeopleCount, Date.now(), mayOpen, badgeJustLost);
         if (step.action !== 'read') return step.action === 'use' ? step.count : null;
         await this.readPeopleRoster(page);
-        return peopleCountAfterRead(this.lastPeopleCount, before, Date.now());
+        return this.watchdogPeopleCount.take(this.lastPeopleCount, Date.now());
     }
 
     /**
@@ -2230,25 +2330,12 @@ export default class Teams {
                 // out the badge debounce (GitHub #540).
                 let ended: { ended: boolean; how?: string } = { ended: false };
                 try {
-                    ended = await page.evaluate(() => {
-                        const url = window.location.href;
-                        if (/\/postmeeting|\/meetingended|calling\/end/i.test(url)) {
-                            return { ended: true, how: `url:${url.slice(0, 120)}` };
-                        }
-                        const text = (document.body?.innerText || '').slice(0, 4000);
-                        const phrases = [
-                            /you (?:have )?left the meeting/i,
-                            /the meeting (?:has )?ended/i,
-                            /this meeting has ended/i,
-                            /you(?:'|’)?ve been removed from (?:the|this) meeting/i,
-                            /the call (?:has )?ended/i,
-                        ];
-                        for (const re of phrases) {
-                            const m = text.match(re);
-                            if (m) return { ended: true, how: `text:${m[0]}` };
-                        }
-                        return { ended: false };
+                    const screen = await page.evaluate(teamsEndScreenText, {
+                        excluded: TEAMS_END_SCREEN_EXCLUDED_SELECTORS,
+                        maxChars: TEAMS_END_SCREEN_MAX_CHARS,
                     });
+                    const how = postMeetingScreenMatch(screen.url, screen.text);
+                    if (how) ended = { ended: true, how };
                 } catch {
                     // Page closed/navigated or CDP error — fall through to the badge
                     // reading, which handles unknown state with its own debounce.

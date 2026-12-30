@@ -606,15 +606,32 @@ test('a fresh People count showing others is used as it is; a count of one is re
     assert.deepEqual(peopleCountStep(null, now, true), { action: 'read' });
     assert.deepEqual(peopleCountStep(null, now, false), { action: 'none' });
 
-    // After asking for a read: a count read since then counts, even of one.
-    assert.equal(peopleCountAfterRead({ count: 1, at: now }, now, now + 10), 1);
-    // The pane's rate limit answered from its last list: a cached one is held, not
-    // repeated (one read must not decide "alone") and not unreadable (which would
-    // reset the lonely run); an old one is no count at all.
-    assert.equal(peopleCountAfterRead({ count: 1, at: now - 1000 }, now, now + 10), 'hold');
-    assert.equal(peopleCountAfterRead({ count: 1, at: now - 10 * 60_000 }, now, now + 10), null);
-    assert.equal(peopleCountAfterRead({ count: 4, at: now - 1000 }, now, now + 10), 4);
-    assert.equal(peopleCountAfterRead(null, now, now + 10), null);
+    // After asking for a read: a reading of one not yet counted counts once,
+    // whoever read it (#1126), and is held on the polls after that.
+    assert.equal(peopleCountAfterRead({ count: 1, at: now }, null, now + 10), 1);
+    assert.equal(peopleCountAfterRead({ count: 1, at: now - 1000 }, null, now + 10), 1);
+    assert.equal(peopleCountAfterRead({ count: 1, at: now - 1000 }, now - 1000, now + 10), 'hold');
+    assert.equal(peopleCountAfterRead({ count: 1, at: now }, now - 70_000, now + 10), 1);
+    // A reading of one older than a read interval (plus slack) is no count at all.
+    assert.equal(peopleCountAfterRead({ count: 1, at: now - 10 * 60_000 }, null, now + 10), null);
+    assert.equal(peopleCountAfterRead({ count: 4, at: now - 1000 }, now - 1000, now + 10), 4);
+    assert.equal(peopleCountAfterRead({ count: 4, at: now - PEOPLE_COUNT_FRESH_MS - 1 }, null, now), null);
+    assert.equal(peopleCountAfterRead(null, null, now + 10), null);
+});
+
+test('the watchdog counts each People pane reading of one once, whoever read it', async () => {
+    const { WatchdogPeopleCount } = await import('./teams.js');
+    const counter = new WatchdogPeopleCount();
+    const first = { count: 1, at: 1_000 };
+    assert.equal(counter.take(first, 2_000), 1);
+    assert.equal(counter.take(first, 22_000), 'hold');
+    assert.equal(counter.take(first, 42_000), 'hold');
+    const second = { count: 1, at: 71_000 };
+    assert.equal(counter.take(second, 82_000), 1);
+    assert.equal(counter.take(second, 102_000), 'hold');
+    // A count showing others is used on every poll and does not mark anything counted.
+    assert.equal(counter.take({ count: 3, at: 140_000 }, 142_000), 3);
+    assert.equal(counter.take({ count: 3, at: 140_000 }, 162_000), 3);
 });
 
 /**
@@ -632,18 +649,37 @@ const simulateLightMeetings = async (opts: {
     pane: (now: number) => number | null;
     lastSpeechAt?: (now: number) => number | null;
     maxPolls: number;
+    /**
+     * The consent flow's participant list, which reads the pane through the
+     * same rate limit (readPeopleRoster) every 10 s. Its ticks are `consentPhaseMs`
+     * after each 10 s mark and run before a watchdog poll in the same
+     * millisecond. Omitted: the watchdog is the pane's only reader.
+     */
+    consentPhaseMs?: number;
 }): Promise<SimulatedEnd | { poll: null; paneReads: number }> => {
-    const { PEOPLE_PANE_QUIET_MS, peopleCountStep, peopleCountAfterRead } = await import('./teams.js');
+    const { PEOPLE_PANE_QUIET_MS, peopleCountStep, WatchdogPeopleCount } = await import('./teams.js');
     const { PEOPLE_READ_INTERVAL_MS } = await import('./teams-people-pane.js');
     const { PARTICIPANT_ACTIVITY_WINDOW_MS } = await import('./meeting-liveness.js');
     const pollMs = DEFAULT_ATTENDEE_WATCHDOG_CONFIG.pollMs;
+    const consentMs = 10_000;
     const state = fresh();
+    const counter = new WatchdogPeopleCount();
     let last: { count: number; at: number } | null = null;
     let lastRealRead = -Infinity;
     let paneReads = 0;
     let badgeReadLastPoll = false;
-    for (let poll = 0; poll < opts.maxPolls; poll += 1) {
-        const now = poll * pollMs;
+    // readPeopleRoster: a real read at most once a read interval; otherwise the last list answers.
+    const readRoster = (now: number): void => {
+        if (now - lastRealRead < PEOPLE_READ_INTERVAL_MS) return;
+        lastRealRead = now;
+        paneReads += 1;
+        const read = opts.pane(now);
+        if (read !== null) last = { count: read, at: now };
+    };
+    for (let now = 0; now < opts.maxPolls * pollMs; now += 1000) {
+        if (opts.consentPhaseMs !== undefined && now % consentMs === opts.consentPhaseMs) readRoster(now);
+        if (now % pollMs !== 0) continue;
+        const poll = now / pollMs;
         const spoke = opts.lastSpeechAt?.(now) ?? null;
         const spokeWithin = (ms: number) => spoke !== null && now - spoke <= ms;
         const participantsActive = spokeWithin(PARTICIPANT_ACTIVITY_WINDOW_MS);
@@ -656,14 +692,8 @@ const simulateLightMeetings = async (opts: {
             if (step.action === 'use') count = step.count;
             else if (step.action === 'none') count = null;
             else {
-                // readPeopleRoster: a real read at most once a read interval.
-                if (now - lastRealRead >= PEOPLE_READ_INTERVAL_MS) {
-                    lastRealRead = now;
-                    paneReads += 1;
-                    const read = opts.pane(now);
-                    if (read !== null) last = { count: read, at: now };
-                }
-                count = peopleCountAfterRead(last, now, now);
+                readRoster(now);
+                count = counter.take(last, now);
             }
         }
         if (count === 'hold') continue;
@@ -771,4 +801,126 @@ test('with no People count at all, the VP still leaves a silent meeting on the u
     assert.equal(result.trigger, 'attendee-badge-missing');
     const bound = lastSpeech + PARTICIPANT_ACTIVITY_WINDOW_MS + (maxSuppressedPolls + pollsBeforeEndMissing) * pollMs;
     assert.ok(Math.abs(result.at - bound) <= pollMs, `left at ${result.at} ms, bound ${bound} ms`);
+});
+
+// ─── the consent flow reads the People pane too (#1126, 2026-12-30) ─────────
+
+test('a VP left alone leaves within a few minutes when the consent flow takes the pane reads', async () => {
+    // Measured on light-meetings: the badge is missing all meeting, the consent
+    // flow reads the People pane every ~70 s and its tick lands just before the
+    // watchdog's, so every read is the consent flow's. The others leave at 10 min.
+    const leaveAt = 10 * MINUTE;
+    for (const consentPhaseMs of [0, 1000, 5000, 9000]) {
+        const result = ended(
+            await simulateLightMeetings({
+                pane: (now) => (now < leaveAt ? 2 : 1),
+                lastSpeechAt: (now) => Math.min(now, leaveAt - 30_000),
+                consentPhaseMs,
+                maxPolls: 4 * 180,
+            }),
+        );
+        assert.equal(result.reason, 'alone-in-meeting');
+        assert.ok(result.at - leaveAt <= 5 * MINUTE, `phase ${consentPhaseMs}: left ${(result.at - leaveAt) / 1000} s after the others`);
+    }
+});
+
+test('with the consent flow reading the pane, a VP with others present stays', async () => {
+    for (const consentPhaseMs of [0, 5000]) {
+        const result = await simulateLightMeetings({ pane: () => 2, consentPhaseMs, maxPolls: 4 * 180 });
+        assert.equal(result.poll, null);
+    }
+});
+
+test('one People pane reading of one does not end the meeting while others are back on the next', async () => {
+    // A single reading of one (a re-render between two attendees' seats), then others again.
+    let reads = 0;
+    const result = await simulateLightMeetings({
+        pane: () => {
+            reads += 1;
+            return reads === 3 ? 1 : 3;
+        },
+        consentPhaseMs: 0,
+        maxPolls: 4 * 180,
+    });
+    assert.equal(result.poll, null);
+});
+
+// ─── post-meeting screens ───────────────────────────────────────────────────
+
+test('Teams post-meeting screens are recognised from their text or URL', async () => {
+    const { postMeetingScreenMatch } = await import('./teams.js');
+    const inMeeting = 'https://teams.microsoft.com/light-meetings/launch?lightExperience=true';
+    for (const text of [
+        'You left the meeting\nRejoin',
+        "You've left the meeting",
+        'The meeting has ended',
+        'This meeting has ended.',
+        'The organizer has ended the meeting',
+        'Strahan, Bob ended the meeting for everyone',
+        'Meeting ended\nHow was the call quality?',
+        'Call ended',
+        "You've been removed from this meeting",
+        'Someone removed you from the meeting',
+        'Your call has ended',
+    ]) {
+        assert.ok(postMeetingScreenMatch(inMeeting, text), text);
+    }
+    assert.match(postMeetingScreenMatch('https://teams.microsoft.com/v2/postmeeting?x=1', '') ?? '', /^url:/);
+});
+
+test('ordinary in-meeting text is not taken for a post-meeting screen', async () => {
+    const { postMeetingScreenMatch } = await import('./teams.js');
+    const inMeeting = 'https://teams.microsoft.com/light-meetings/launch?lightExperience=true';
+    for (const text of [
+        'Chat\nPeople\nRaise\nView\nMore\nCamera\nMic\nLeave',
+        'In this meeting (2)\nStrahan, Bob\nOrganizer',
+        'Leave the meeting?',
+        'The meeting ended up running long last week, see the notes',
+        'Waiting for others to join',
+    ]) {
+        assert.equal(postMeetingScreenMatch(inMeeting, text), null, text);
+    }
+});
+
+test('the post-meeting check leaves the chat, the People pane and the captions out of the text it reads', async () => {
+    const { TEAMS_END_SCREEN_EXCLUDED_SELECTORS, TEAMS_END_SCREEN_MAX_CHARS } = await import('./teams.js');
+    const { TEAMS_PEOPLE_TREE_SELECTOR } = await import('./teams-people-pane.js');
+    const { TEAMS_CAPTIONS } = await import('./caption-platforms.js');
+    for (const selector of ['#chat-pane-list', '[data-tid="ckeditor"]', TEAMS_PEOPLE_TREE_SELECTOR, ...TEAMS_CAPTIONS.rootSelectors]) {
+        assert.ok(TEAMS_END_SCREEN_EXCLUDED_SELECTORS.includes(selector), selector);
+    }
+    // Not just the first few thousand characters: an open chat used to push a notice out of the read.
+    assert.ok(TEAMS_END_SCREEN_MAX_CHARS >= 50_000);
+});
+
+test('the post-meeting text read leaves out the chat and the captions, and reads past a long chat', async () => {
+    const { teamsEndScreenText, postMeetingScreenMatch, TEAMS_END_SCREEN_EXCLUDED_SELECTORS, TEAMS_END_SCREEN_MAX_CHARS } =
+        await import('./teams.js');
+    // A stand-in for the page: body.innerText is the whole visible text, and
+    // each excluded area's innerText is a part of it.
+    const chat = Array.from({ length: 60 }, (_, i) => `LMA - Bob: consent notice line ${i} for this meeting`).join('\n') +
+        '\nStrahan, Bob: I think the meeting has ended for the others';
+    const captions = 'Strahan, Bob: the call has ended, thanks everyone';
+    const areas: Record<string, string> = { '#chat-pane-list': chat, '[data-tid="closed-caption-v2-window-wrapper"]': captions };
+    const run = (banner: string) => {
+        const body = `Chat\nPeople\nLeave\n${chat}\n${captions}\n${banner}`;
+        const g = globalThis as unknown as Record<string, unknown>;
+        g.document = {
+            body: { innerText: body },
+            querySelectorAll: (selector: string) => (areas[selector] ? [{ innerText: areas[selector] }] : []),
+        };
+        g.window = { location: { href: 'https://teams.microsoft.com/light-meetings/launch?lightExperience=true' } };
+        try {
+            const screen = teamsEndScreenText({ excluded: TEAMS_END_SCREEN_EXCLUDED_SELECTORS, maxChars: TEAMS_END_SCREEN_MAX_CHARS });
+            return postMeetingScreenMatch(screen.url, screen.text);
+        } finally {
+            delete g.document;
+            delete g.window;
+        }
+    };
+    assert.ok(chat.length > 3000);
+    // Participants saying it in the chat or the captions does not end the session.
+    assert.equal(run(''), null);
+    // Teams' own notice after a long chat does.
+    assert.equal(run('The organizer has ended the meeting'), 'text:has ended the meeting');
 });
