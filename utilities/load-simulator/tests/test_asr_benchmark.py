@@ -1,5 +1,5 @@
-# Copyright (c) 2025 Amazon.com
-# This file is licensed under the MIT License.
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
 """ASR benchmark: bundle switching, measurement, pricing, quality and the CLI."""
 
 from __future__ import annotations

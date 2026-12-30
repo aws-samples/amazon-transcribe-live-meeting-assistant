@@ -1,4 +1,4 @@
-The amazon-transcribe-live-call-analytics project includes the following third-party software/licensing:
+The Live Meeting Assistant (LMA) project includes the following third-party software/licensing:
 
 ** GQL - https://github.com/graphql-python/gql
 
