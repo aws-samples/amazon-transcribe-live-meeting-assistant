@@ -15,9 +15,9 @@
     "astro": "astro"
   },
   "dependencies": {
-    "@astrojs/markdown-remark": "^7.3.10",
-    "@astrojs/starlight": "^0.43.2",
-    "astro": "^7.4.14",
+    "@astrojs/markdown-remark": "^7.4.0",
+    "@astrojs/starlight": "^0.43.4",
+    "astro": "^7.5.3",
     "sharp": "^0.35.6",
     "zod": "^4.6.5"
   }
